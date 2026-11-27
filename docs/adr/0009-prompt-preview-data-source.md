@@ -4,7 +4,7 @@ Map #74 裁决（#75 / #77）。系统提示词预览要展示「这段是谁加
 
 ## 背景
 
-- 宿主 `ctx.systemPrompt.assemble()` 返回的 `PromptPresentation` 只有 `{name, text, interpolate}`（`.vendor/deepseek-harness/packages/core/system-prompt/src/index.ts:93-134`），没有贡献者字段。
+- 宿主 `ctx.systemPrompt.assemble()` 返回的 `PromptPresentation` 只有 `{sections, contexts, variables}`（`.vendor/deepseek-harness/packages/core/system-prompt/src/index.ts:167-171`），没有贡献者字段。
 - waterfall 的入参是可变的，handler 可任意增删改，且**没有任何 per-handler 审计面**（本包日志 0 命中；`system-prompt/change` 无 payload 且只在注册时触发）。
 - `complete` 节会把结果压成单节，waterfall 对 sections 的增删改被整体丢弃。
 - scoped 遮蔽在**求值前**生效，被覆盖者的 text provider 一次都没被调用——不是丢弃，是未发生。

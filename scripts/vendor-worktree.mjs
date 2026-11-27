@@ -17,16 +17,26 @@
  * query. Neither accepts a link, wherever it points, so the path must be a real
  * directory in every workspace that runs either.
  *
- * Three tiers, cheapest first:
+ * Four tiers, cheapest first:
  *
  *   1. **hardlink farm** (default in a linked worktree) — link every file of the
  *      main worktree's checkout to the same inode and drop the `.git` pointer.
  *      It costs no disk; the pointer is dropped because two checkouts must not
  *      share one git directory and index. Writes through the farm reach the
  *      canonical checkout, which is acceptable for read-only reference source.
+ *      Usable ONLY when that checkout is already at the pinned commit: a farm
+ *      reproduces its source byte for byte, so farming a stale source would
+ *      materialize the wrong tree while the index claims the pin.
  *   2. **no checkout** — static guards fall back to `$DSH_SOURCE`, so a
  *      worktree that only reads the API contract needs no `.vendor` at all.
- *   3. **independent copy** (`--copy`) — correct but costs the full tree.
+ *   3. **shared clone** — `git clone --shared` into the workspace, then check
+ *      the pin out there. It needs no write access to the source repository at
+ *      all, which is the only tier that works when that repository is read-only:
+ *      `git worktree add` must create `.git/worktrees/<name>` and an in-place
+ *      `checkout` must take `index.lock`, so both die on a read-only mount.
+ *      Objects are borrowed through `objects/info/alternates`, so the git
+ *      directory costs a few MB instead of the full history.
+ *   4. **independent copy** (`--copy`) — correct but costs the full tree.
  *
  * The script is idempotent and probes before it acts:
  *
@@ -41,7 +51,10 @@
  *
  * Usage:
  *   node scripts/vendor-worktree.mjs [--root <worktree>] [--source <path>] [--ref <ref>]
- *                                    [--dry-run] [--copy] [--rebuild] [--clone]
+ *                                    [--dry-run] [--copy] [--rebuild] [--clone] [--worktree]
+ *
+ * `--worktree` asks for a registered `git worktree` instead of the default shared
+ * clone. It is the older behaviour and needs a writable source repository.
  */
 import { execFileSync } from 'node:child_process'
 import {
@@ -56,6 +69,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -71,6 +85,7 @@ const dryRun = args.includes('--dry-run')
 const wantClone = args.includes('--clone')
 const wantCopy = args.includes('--copy')
 const wantRebuild = args.includes('--rebuild')
+const wantWorktree = args.includes('--worktree')
 const explicitSource = flagValue('--source')
 const explicitRef = flagValue('--ref')
 const explicitRoot = flagValue('--root')
@@ -207,6 +222,79 @@ function isRegisteredWorktree(source) {
  */
 function isBareDshTree(path) {
   return !isLink(path) && existsSync(join(path, 'packages')) && !existsSync(join(path, '.git'))
+}
+
+/**
+ * The marker recording which commit a materialized tree was checked out at.
+ *
+ * A farm and a copy carry no `.git` pointer, so they cannot be asked what they
+ * contain — and a farm reproduces its source byte for byte, which means it goes
+ * stale the moment the source is refreshed. The marker makes the pin explicit on
+ * disk, so every tier can answer "am I still the right tree?" without git.
+ *
+ * It is written INTO the materialized tree, so a farm inherits it through the
+ * hardlink from its source and stays consistent for free.
+ */
+function pinMarkerPath(path = TARGET) {
+  return join(path, '.dsh-vendor-pin')
+}
+
+/**
+ * The repository used to resolve and compare pins. It must be the canonical
+ * checkout, never `TARGET`: a farm/copy has no `.git`, so git run there walks up
+ * into THIS repository and answers about the wrong tree.
+ */
+function sourceRepoForPin() {
+  const found = findExistingSource()
+  if (found !== undefined) return found
+  // Nothing outside the workspace: fall back to whatever git can find, which is
+  // correct for a real checkout and merely unhelpful for a farm.
+  return TARGET
+}
+
+/** Whether the canonical repo's `rev` equals `recorded`. */
+function isSameCommit(repo, recorded, rev) {
+  try {
+    return git(repo, ['rev-parse', `${rev}^{commit}`]) === recorded
+  } catch {
+    return false
+  }
+}
+
+/** The commit a materialized tree records, or `undefined` when unmarked. */
+function readPinMarker(path = TARGET) {
+  try {
+    return readFileSync(pinMarkerPath(path), 'utf8').trim() || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The commit `path` currently has checked out.
+ *
+ * Only meaningful for a real checkout. On a farm or copy (no `.git`) git walks
+ * UP into the enclosing repository and answers about THAT tree, so callers must
+ * prefer `readPinMarker` there.
+ */
+function revOf(path) {
+  return git(path, ['rev-parse', 'HEAD'])
+}
+
+/** Record `rev` in the materialized tree so later runs can detect staleness. */
+function writePinMarker(rev) {
+  if (dryRun) {
+    say(`[dry-run] would record pin ${rev} in ${pinMarkerPath()}`)
+    return
+  }
+  const repo = sourceRepoForPin()
+  let resolved = rev
+  try {
+    resolved = git(repo, ['rev-parse', `${rev}^{commit}`])
+  } catch {
+    /* keep the symbolic rev when the repo cannot resolve it */
+  }
+  writeFileSync(pinMarkerPath(), `${resolved}\n`)
 }
 
 /**
@@ -382,9 +470,19 @@ function linkFarm(source) {
     say(`[dry-run] would hardlink ${source} -> ${TARGET} and drop its .git pointer`)
     return
   }
+  // Read the source's pin BEFORE linking. Two reasons: the marker file is
+  // hardlinked along with everything else, so writing it afterwards would write
+  // THROUGH into the canonical checkout (that is the farm's documented hazard);
+  // and `git -C <source>` on a farm-shaped source would walk UP into the
+  // enclosing repository and report the wrong commit.
+  const pinned = readPinMarker(source) ?? revOf(source)
   mkdirSync(dirname(TARGET), { recursive: true })
   linkTree(source, TARGET)
   rmSync(join(TARGET, '.git'), { force: true })
+  // Unlink before writing so the farm owns its marker instead of sharing the
+  // source's inode. Same bytes either way, but a farm must never write through.
+  rmSync(pinMarkerPath(), { force: true })
+  writePinMarker(pinned)
   say(`hardlinked ${source} -> ${TARGET} (shared inodes; .git pointer dropped)`)
 }
 
@@ -404,6 +502,9 @@ function copyCheckout(source) {
     fail(`cp could not copy ${source} to ${TARGET}`)
   }
   rmSync(join(TARGET, '.git'), { force: true })
+  // A copy owns its files outright, so writing the marker is safe; read the pin
+  // before dropping .git so a farm-shaped source cannot walk up to the wrong repo.
+  writePinMarker(readPinMarker(source) ?? revOf(source))
   say(`copied ${source} -> ${TARGET} (independent copy; .git pointer dropped)`)
 }
 
@@ -420,7 +521,59 @@ function addWorktree(source) {
   } catch {
     fail(`git could not create a worktree at ${TARGET} from ${source} (${rev})`)
   }
+  writePinMarker(revOf(TARGET))
   say(`created worktree at ${TARGET} from ${source} (${rev})`)
+}
+
+/**
+ * Whether the git repository behind `path` currently has `rev` checked out.
+ * Used to decide whether a farm may be built from it: a farm is a byte-for-byte
+ * copy, so farming a checkout that sits on another commit silently materializes
+ * the wrong tree.
+ */
+function isAtRev(path, rev) {
+  if (!hasRef(path, rev)) return false
+  try {
+    const head = git(path, ['rev-parse', 'HEAD'])
+    const want = git(path, ['rev-parse', `${rev}^{commit}`])
+    return head === want
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Materialize `TARGET` as a shared clone of `source`, checked out at `rev`.
+ *
+ * This is the only tier that works when the source repository is READ-ONLY, which
+ * is the normal case here: the canonical checkout sits on a read-only mount, so
+ * `git worktree add` cannot create `.git/worktrees/<name>` and an in-place
+ * `checkout` cannot take `index.lock`. A clone writes only inside the workspace.
+ *
+ * `--shared` borrows the source's objects through `objects/info/alternates`
+ * instead of copying them, so the git directory costs a few MB rather than the
+ * full history. The trade-off is a real dependency on the source repository: if
+ * it is pruned or deleted, this checkout loses the objects it does not own.
+ * That is acceptable for read-only reference source that must stay current.
+ */
+function cloneShared(source, rev) {
+  if (dryRun) {
+    say(`[dry-run] would git clone --shared ${source} -> ${TARGET} and check out ${rev}`)
+    return
+  }
+  mkdirSync(dirname(TARGET), { recursive: true })
+  try {
+    execFileSync('git', ['clone', '--shared', '--no-checkout', source, TARGET], { stdio: 'inherit' })
+  } catch {
+    fail(`git could not create a shared clone at ${TARGET} from ${source}`)
+  }
+  try {
+    execFileSync('git', ['-C', TARGET, 'checkout', '--detach', rev], { stdio: 'inherit' })
+  } catch {
+    fail(`shared clone at ${TARGET} could not check out ${rev}`)
+  }
+  writePinMarker(revOf(TARGET))
+  say(`shared-cloned ${source} -> ${TARGET} at ${rev} (objects borrowed via alternates)`)
 }
 
 /** Clone the canonical copy outside the workspace, then worktree from it. */
@@ -452,31 +605,57 @@ function main() {
     say(`reusing existing checkout ${existing}`)
   }
 
-  // A farm or copy already satisfies both gates: never re-create it.
+  // A farm or copy satisfies both gates only while it is still at the pin. A farm
+  // in particular is a byte-for-byte copy of its source, so it silently goes stale
+  // whenever that source is refreshed — and it carries no .git to be asked. The
+  // pin marker is what makes staleness detectable; a missing marker means the tree
+  // predates the marker, which is treated as stale so it gets re-materialized once.
   if (state === 'farm' || state === 'copy') {
-    if (wantRebuild) {
-      say(`--rebuild: replacing the existing ${state} at ${TARGET}`)
+    // Only the marker can answer this: a farm/copy has no .git of its own, so
+    // asking git would walk UP into this repository and report ITS head instead.
+    const recorded = readPinMarker()
+    const atPin = recorded !== undefined && isSameCommit(sourceRepoForPin(), recorded, ref)
+    if (wantRebuild || !atPin) {
+      if (!wantRebuild) {
+        say(
+          recorded === undefined
+            ? `existing ${state} carries no pin marker; re-materializing at ${ref}`
+            : `existing ${state} is at ${recorded.slice(0, 10)}, not ${ref}; re-materializing`,
+        )
+      } else {
+        say(`--rebuild: replacing the existing ${state} at ${TARGET}`)
+      }
       if (!dryRun) rmSync(TARGET, { recursive: true, force: true })
     } else {
       linkNodeModules(existing ?? TARGET)
-      say(`done (no-op: ${state} already materialized)`)
+      say(`done (no-op: ${state} already materialized at ${ref})`)
       return
     }
   }
 
-  // An existing real checkout is a valid end state; only `--rebuild` replaces it,
-  // and only when it is not the main worktree's own checkout (that is the farm source).
+  // An existing real checkout is a valid end state ONLY when it is already at the
+  // pin. A checkout sitting on another commit is the stale case this script exists
+  // to correct: an in-place `checkout` needs a writable gitdir, so the checkout is
+  // replaced wholesale instead. Refusing to touch the main worktree's own checkout
+  // made a DSH bump impossible to apply at all — the pin could never move.
   if (state === 'checkout') {
-    const isMainVendor = resolve(mainWorktreeVendor() ?? '') === resolve(TARGET)
-    if (!wantRebuild || isMainVendor) {
+    const atPin = isAtRev(TARGET, ref)
+    if (atPin && !wantRebuild) {
       if (existing !== undefined && !isRegisteredWorktree(existing)) {
         say(`${TARGET} is a checkout but not a worktree of ${existing}; leaving it as-is`)
       }
       linkNodeModules(existing ?? TARGET)
-      say('done (no-op)')
+      say(`done (no-op: checkout already at ${ref})`)
       return
     }
-    say('--rebuild: replacing the existing checkout with a hardlink farm')
+    if (atPin && wantRebuild) {
+      say(`--rebuild: replacing the checkout (already at ${ref}) with a hardlink farm`)
+    } else {
+      say(
+        `${TARGET} is a checkout at ${git(TARGET, ['rev-parse', '--short', 'HEAD'])}, not ${ref};` +
+          ' refreshing it in place needs a writable gitdir, so it is replaced wholesale',
+      )
+    }
     if (!dryRun) rmSync(TARGET, { recursive: true, force: true })
   }
 
@@ -499,14 +678,34 @@ function main() {
 
   // The main worktree's checkout is the copy that gets refreshed on a DSH bump,
   // so prefer it as the farm source; an outside checkout only has the objects.
+  // A farm copies bytes, so it may only be built from a checkout that is ALREADY
+  // at the pin: otherwise it would reproduce a stale tree under a fresh pin.
   const farmSource = mainWorktreeVendor()
+  const farmIsAtPin = farmSource !== undefined && isAtRev(farmSource, ref)
   if (wantCopy) {
     copyCheckout(source)
-  } else if (farmSource !== undefined && resolve(farmSource) !== resolve(TARGET)) {
-    linkFarm(farmSource)
-  } else {
-    say('no in-workspace checkout to hardlink from; falling back to a git worktree')
+  } else if (wantWorktree) {
+    say('--worktree: using a registered git worktree (needs a writable source repository)')
     addWorktree(source)
+  } else if (farmSource !== undefined && resolve(farmSource) !== resolve(TARGET)) {
+    if (farmIsAtPin) {
+      linkFarm(farmSource)
+    } else {
+      say(
+        `in-workspace checkout is at ${git(farmSource, ['rev-parse', '--short', 'HEAD'])}, not ${ref};` +
+          ' a hardlink farm would reproduce the wrong tree, so using a shared clone instead',
+      )
+      cloneShared(source, resolveRef(source))
+    }
+  } else if (farmSource !== undefined) {
+    // TARGET is itself the in-workspace checkout: there is nothing to farm from,
+    // and refreshing it in place needs a writable gitdir. Replace it wholesale.
+    say('replacing the in-workspace checkout with a shared clone at the pin')
+    if (!dryRun) rmSync(TARGET, { recursive: true, force: true })
+    cloneShared(source, resolveRef(source))
+  } else {
+    say('no in-workspace checkout to hardlink from; using a shared clone')
+    cloneShared(source, resolveRef(source))
   }
   linkNodeModules(source)
   say('done')

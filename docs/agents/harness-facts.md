@@ -51,7 +51,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 - **根的粒度要够。** 语言服务器需要**工程根**（有 `tsconfig` 的那层）才建索引。实测把根设成源仓库的**父目录**（无 tsconfig 的那层）时，`documentSymbol` / `hover` / `references` 全部**静默返回空**（90 秒静置仍为空）——不报错，比报错更危险。本仓文件挂在祖先根下同样归零，是普遍规律。
 - **worktree 的代价**：在源仓库 `.git/worktrees/<name>/` 注册（`remove`/`prune` 必须回源仓库执行）；只能 detached HEAD（分支已被主 checkout 占用）；是快照，不自动跟随上游；占约 205 MB。
 - **不要把 vendor 源码拷进工作区**：实测得到 6 条假诊断（模块解析全断）。
-- **`.vendor/deepseek-harness` 是指针，不是内容。** 索引里是 submodule gitlink（`160000 66491b05e3…`，即 `dsh-v0.2.2-rc.1`），`.gitmodules` 配 `update = none`（`git submodule update --init` 是空操作：不会偷偷克隆 200 MB，也不会在会话运行时改写工作树）＋ `ignore = untracked`（容忍树内 `node_modules` 软链，`git status` 保持干净）。**新克隆拿到的是空目录**，跑 `node scripts/vendor-worktree.mjs` 即按索引里的 pin 检出；pin 比本地 checkout 新时脚本降级到该 checkout 的 `HEAD` 并明确报告。`.gitignore` 用 `.vendor/*` ＋ `!.vendor/deepseek-harness`，所以升 pin 是普通 `git add .vendor/deepseek-harness`，不需要 `-f`。
+- **`.vendor/deepseek-harness` 是指针，不是内容。** 索引里是 submodule gitlink（`160000 4b399c39a6…`，即 `dsh-v0.2.3-alpha.2`），`.gitmodules` 配 `update = none`（`git submodule update --init` 是空操作：不会偷偷克隆 200 MB，也不会在会话运行时改写工作树）＋ `ignore = untracked`（容忍树内 `node_modules` 软链，`git status` 保持干净）。**新克隆拿到的是空目录**，跑 `node scripts/vendor-worktree.mjs` 即按索引里的 pin 检出；pin 比本地 checkout 新时脚本降级到该 checkout 的 `HEAD` 并明确报告。`.gitignore` 用 `.vendor/*` ＋ `!.vendor/deepseek-harness`，所以升 pin 是普通 `git add .vendor/deepseek-harness`，不需要 `-f`。
 
 ## worktree 的 vendor 三档
 
@@ -63,13 +63,18 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
   - 两条合起来才是「必须是真实目录」：git 拒绝任何软链，LSP 拒绝解析后落在根外的任何路径。所以指向工作区内的软链能过 LSP、**过不了 git**。
   - **是不是 git 仓库它完全不管**：往 gitlink 位置放一个只有垃圾文件的普通目录，`git status` 照常退 0，`submodule status` 也正常。所以「必须塞一个 git 仓库」是误解。
 
-- **三档，按代价从低到高：**
+- **四档，按代价从低到高：**
 
   | 档 | 做法 | 磁盘 | 适用 |
   |---|---|---|---|
-  | **1. 硬链接农场** | `node scripts/vendor-worktree.mjs --root <worktree>`（脚本默认走这条） | **0**（共享 inode，约 1.7 秒） | 要读 DSH 源码 / 要 LSP |
+  | **1. 硬链接农场** | `node scripts/vendor-worktree.mjs --root <worktree>`（脚本默认走这条） | **0**（共享 inode，约 1.7 秒） | 要读 DSH 源码 / 要 LSP；**农场源必须已在 pin 上** |
   | **2. 不链 vendor** | 什么都不做 | 0 | 只跑 `check` / 只依赖 API 契约——anchors 会回退到 `$DSH_SOURCE` |
-  | **3. 独立副本** | `--copy` | 198M | 要改 DSH 源码（**硬盘垃圾警告**） |
+  | **3. 共享克隆** | 脚本自动降级（`git clone --shared`） | 树 232M，gitdir 数 MB | 源仓库只读，或源停在别的 commit |
+  | **4. 独立副本** | `--copy` | 232M | 要改 DSH 源码（**硬盘垃圾警告**） |
+
+- **农场只在 pin 上成立。** 农场是逐字节复制，源停在别的 commit 时它会物化出错的树、而索引仍声称新 pin。脚本把签出的 commit 写进物化树里的 `.dsh-vendor-pin`（农场靠硬链接天然继承），对不上就重新物化。
+
+- **共享克隆是唯一能在只读源上工作的档。** 规范 checkout 在只读挂载上时，`git worktree add` 建不了 `.git/worktrees/<name>`、原地 `checkout` 拿不到 `index.lock`，两条都必失败；`git clone --shared` 只往工作区内写，对象走 `objects/info/alternates` 借用。代价是**真依赖源仓库**：源被 prune 或删除后，这份 checkout 会失去它不拥有的对象。要强制走注册 worktree 就加 `--worktree`（需可写源）。
 
 - **第 2 档真的可用**（实测 `.agents/worktrees/research/host-observability` 无 `.vendor`）：`check` 6/6 通过，anchors 走 `paths.mjs` 的 `DSH_SOURCE`（默认 `~/repo/deepseek-harness`）解析全部 `path:line`。只有指向 `.vendor` 内文件的锚点（本仓 1 处：`docs/adr/0009-prompt-preview-data-source.md`）会漂移。
 
@@ -78,6 +83,8 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 - **农场的写穿透是真风险。** 硬链接是「写时共享」：原地写（`>>` 追加等）**会改到主工作区那份**；`rm` 只摘一条链接（主工作区仍在）。vendor 是只读参考源，正常流程没人往里写，但**别把它当沙箱**：要改 DSH 源码先 `--copy` 或 `cp` 一份。
 
 - **刷新时机**：主工作区 `.vendor` 一旦被 `--rebuild` 重建，各农场的硬链接就断了（不会坏，只是变成独立副本，磁盘开始真占）。重建主 vendor 后重跑各 worktree 的 `--rebuild`。
+
+- **升 pin 的机械流程（源只读时唯一可行）**：`git update-index --cacheinfo 160000,<新 commit>,.vendor/deepseek-harness` 改索引 → `node scripts/vendor-worktree.mjs` 重新物化 → `git submodule status` 核（前面不带 `-`/`+`）→ `cat .vendor/deepseek-harness/.dsh-vendor-pin` 核。**不要**指望在只读源里 `checkout` 或 `worktree add`：2026-11-28 实测两者都因只读挂载失败（`index.lock` / `.git/worktrees` 建不出）。
 
 - **平台差异**：NTFS 没有目录硬链接，农场在 Windows 上靠逐文件 `fs.linkSync`（同卷可用）。NTFS 的重解析点（junction / 目录符号链接）是软链语义，过不了上面两道闸门。Windows 上优先第 2 档，要 LSP 才用逐文件农场；跨卷（`EXDEV`）只能 `--copy`。
 
