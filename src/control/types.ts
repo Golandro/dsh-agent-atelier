@@ -19,7 +19,9 @@ import type {
   AliasFinding,
   AliasRegistryLayerSnapshot,
   AssemblyPlan,
+  DiagnosticWire,
   ModelDefinition,
+  WriteDiagnosticKey,
 } from '../contract/index.ts'
 
 /** Re-export the contract-owned field union so the control public entry keeps its shape. */
@@ -99,7 +101,7 @@ export type WriteRejectionCode =
   | 'invalid-edit'
 
 /** One edit that planning refused; data, never a throw. */
-export interface WriteRejection {
+export interface WriteRejection extends DiagnosticWire<WriteDiagnosticKey> {
   readonly code: WriteRejectionCode
   /** Human-readable, one line, safe to show in the UI. */
   readonly message: string
@@ -119,14 +121,14 @@ export type WriteFailureCode = 'conflict' | 'invalid-content' | 'io-error' | 'in
 /** One file's commit result. */
 export type WriteResult =
   | { readonly ok: true; readonly file: string }
-  | {
+  | ({
       readonly ok: false
       /** The file the failure is about, when one was determined. */
       readonly file: string | undefined
       readonly code: WriteFailureCode
       /** Human-readable, one line, safe to show in the UI. */
       readonly message: string
-    }
+    } & DiagnosticWire<WriteDiagnosticKey>)
 
 /** Commit never throws: every failure is one result row. */
 export interface WriteReport {
