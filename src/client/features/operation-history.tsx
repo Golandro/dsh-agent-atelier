@@ -10,10 +10,16 @@
 import { createElement as h } from 'react'
 import { nsClass } from '../ui-core/class-names.ts'
 import { panelViewId } from '../ui-core/panel-types.ts'
+import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import type { WritePlan, WriteReport } from '../../control/index.ts'
 import type { ReactNode } from 'react'
 
+/** 本组件的译者座位（票 #102）。 */
+type HistoryT = AtelierT<AtelierKey, AtelierDict>
+
 export interface OperationHistoryProps {
+  /** 译者座位（票 #102）：标题、计数、空态与逐条报告都从这里取。 */
+  readonly t: HistoryT
   /** 待写入预览（plan 成功后出现）；null 表示当前没有待确认的写入。 */
   readonly plan: WritePlan | null
   /** 历史报告，最新在前；每条带写入时的工作空间名（票 37，视图侧包装，不改 WriteReport）。 */
@@ -42,34 +48,37 @@ export function OperationHistory(props: OperationHistoryProps): ReactNode {
       hidden: props.hidden === true,
     },
     h('div', { className: 'history-head' },
-      h('h2', { className: 'history-title' }, '操作历史'),
-      h('span', { className: 'dim' }, `${props.reports.length} 笔 · ${fileCount} 文件`)),
+      h('h2', { className: 'history-title' }, props.t('history.title')),
+      h('span', { className: 'dim' }, props.t('history.count', {
+        reports: String(props.reports.length),
+        files: String(fileCount),
+      }))),
     h('div', { className: 'history-body' },
-      props.plan !== null && props.plan.entries.length > 0 && renderPendingPlan(props.plan),
+      props.plan !== null && props.plan.entries.length > 0 && renderPendingPlan(props.t, props.plan),
       empty
-        ? h('div', { className: 'dim history-empty' }, '（尚无操作）')
-        : props.reports.map(renderReport)))
+        ? h('div', { className: 'dim history-empty' }, props.t('history.empty'))
+        : props.reports.map((entry, index) => renderReport(props.t, entry, index))))
 }
 
 /** 待写入预览：逐 entry 一个 chip（文件 · 覆盖块），确认按钮在编辑器 chrome。 */
-function renderPendingPlan(plan: WritePlan): ReactNode {
+function renderPendingPlan(t: HistoryT, plan: WritePlan): ReactNode {
   return h('section', { className: 'history-sec' },
-    h('h5', null, `待写入预览（${plan.entries.length} 文件）`),
+    h('h5', null, t('history.pendingTitle', { count: String(plan.entries.length) })),
     h('div', { className: 'plan-chips' },
       plan.entries.map((entry, i) => h('span', { key: i, className: 'plan-chip' },
         h('code', null, entry.file), ` · ${entry.blockIds.join(' / ')}`))))
 }
 
 /** 一次 commit 的 WriteReport：逐文件 ok / 失败（code + message）。 */
-function renderReport(entry: HistoryEntry, index: number): ReactNode {
+function renderReport(t: HistoryT, entry: HistoryEntry, index: number): ReactNode {
   return h('section', { key: index, className: 'history-sec' },
     h('h5', null,
-      `第 ${index + 1} 笔 `,
+      t('history.entryIndex', { index: String(index + 1) }), ' ',
       h('span', { className: 'tag tag-scope' }, entry.workspace)),
     entry.report.results.map((result, i) => {
-      const file = result.ok ? result.file : (result.file ?? '（未知文件）')
+      const file = result.ok ? result.file : (result.file ?? t('history.unknownFile'))
       return h('div', { key: i, className: 'write-row' },
-        h('span', { className: `tag ${result.ok ? 'tag-ok' : 'tag-err'}` }, result.ok ? '已写入' : '失败'),
+        h('span', { className: `tag ${result.ok ? 'tag-ok' : 'tag-err'}` }, result.ok ? t('history.written') : t('history.failed')),
         h('code', { className: 'fs-path' }, file),
         !result.ok && h('span', { className: 'dim' }, `${result.code} · ${result.message}`))
     }))

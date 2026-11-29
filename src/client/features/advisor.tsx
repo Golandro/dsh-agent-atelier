@@ -12,7 +12,11 @@
  */
 import { createElement as h, useState } from 'react'
 import type { ChangeEvent as ReactChangeEvent, ReactNode } from 'react'
+import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import type { ControlFinding, ControlSnapshot } from '../../control/index.ts'
+
+/** 本组件的译者座位（票 #102）。 */
+type AdvisorT = AtelierT<AtelierKey, AtelierDict>
 
 /** cross-layer 家族的发现形状（判别联合收窄）。 */
 type CrossLayerItem = Extract<ControlFinding, { readonly origin: 'cross-layer' }>
@@ -20,6 +24,8 @@ type AgentScanItem = Extract<ControlFinding, { readonly origin: 'agent-scan' }>
 type RegistryLayerItem = Extract<ControlFinding, { readonly origin: 'registry-layer' }>
 
 export interface AdvisorPanelProps {
+  /** 译者座位（票 #102）：本面板的每一段文案都从这里取。 */
+  readonly t: AdvisorT
   readonly snapshot: ControlSnapshot
   /** 当前选中的 agent（通道表的选择器与发现的「打开」跳转用）；可为 null。 */
   readonly selectedAgent: string | null
@@ -36,22 +42,56 @@ type SnapshotPlan = NonNullable<ControlSnapshot['assemblies'][string]>
 type SnapshotSection = SnapshotPlan['sections'][number]
 type SnapshotDimension = SnapshotPlan['breakpoints'][number]['dimension']
 
-/** 已知节的中文说明；规划新增的节回落到原始节名。 */
-const SECTION_LABEL: Readonly<Record<string, string>> = {
-  'atelier:model-sys': 'per-model 系统提示词',
-  'channel:tools': 'mode 工具集',
-  'deployment:persona-prefix': 'persona',
-  'atelier:skills': '预置技能（skills）',
-  'channel:digest': 'agent/别名目录',
-  'channel:first-message': 'brief',
-  'channel:pre-step': 'compaction / 提醒',
+/**
+ * 已知节的展示词；规划新增的节回落到原始节名。
+ *
+ * 票 #102：不用常量表 + `t(SECTION_LABEL[name])`。表的键是**动态的节名**（规划器
+ * 可以新增节），提取器解不出值就是动态键（票 #106）；改成 switch 里的字面量键，
+ * 未知节仍按原文回落到 `section.name`。
+ */
+function sectionLabel(t: AdvisorT, name: string): string {
+  switch (name) {
+    case 'atelier:model-sys':
+      return t('advisor.section.modelSys')
+    case 'channel:tools':
+      return t('advisor.section.tools')
+    case 'deployment:persona-prefix':
+      return t('advisor.section.persona')
+    case 'atelier:skills':
+      return t('advisor.section.skills')
+    case 'channel:digest':
+      return t('advisor.section.digest')
+    case 'channel:first-message':
+      return t('advisor.section.brief')
+    case 'channel:pre-step':
+      return t('advisor.section.preStep')
+    default:
+      return name
+  }
 }
 
-const DIMENSION_LABEL: Readonly<Record<SnapshotDimension, string>> = {
-  model: '切模型在此断',
-  agent: '切 Agent 在此断',
-  registry: '注册表变 → digest 变 → 发新消息',
-  tools: '工具集变化在此断',
+/** 变维度的展示词（闭集，四种）。 */
+function dimensionLabel(t: AdvisorT, dimension: SnapshotDimension): string {
+  switch (dimension) {
+    case 'model':
+      return t('advisor.dimension.model')
+    case 'agent':
+      return t('advisor.dimension.agent')
+    case 'registry':
+      return t('advisor.dimension.registry')
+    case 'tools':
+      return t('advisor.dimension.tools')
+  }
+}
+
+/** 放置方式的展示词：system 通道可执行即「注册」，否则是「锚点」。 */
+function placementLabel(t: AdvisorT, executable: boolean): string {
+  return executable ? t('advisor.plan.placementRegistered') : t('advisor.plan.placementAnchor')
+}
+
+/** 切换维度的按钮词（与上表的 agent / model 两行同源，但用在按钮上）。 */
+function switchLabel(t: AdvisorT, kind: 'agent' | 'model'): string {
+  return kind === 'agent' ? t('advisor.plan.switchAgent') : t('advisor.plan.switchModel')
 }
 
 /** 某节最初依赖的维度（规划里只有第一个依赖行算断点）；天然尾巴为空。 */
@@ -65,13 +105,19 @@ function breakpointDimensions(plan: SnapshotPlan): ReadonlyMap<string, readonly 
   return bySection
 }
 
-/** 一行里展示的变维度；没有则说明它是天然尾巴。 */
-function sectionDependencies(section: SnapshotSection): string {
-  return section.variesWith.length === 0 ? '无（天然尾巴）' : section.variesWith.join(' / ')
+/**
+ * 一行里展示的变维度；没有则说明它是天然尾巴。
+ *
+ * 票 #102：**收座位、返回译文**（与 #100 / #101 的盲区助手同一形状，`t` 放第一
+ * 个参数）。返回值当 `h()` 子节点用，守卫在调用处就停，看不见这里原来的字面量
+ * （简报 §12）——所以这条必须手工清点，基线降多少都证明不了它已键化。
+ */
+function sectionDependencies(t: AdvisorT, section: SnapshotSection): string {
+  return section.variesWith.length === 0 ? t('advisor.section.naturalTail') : section.variesWith.join(' / ')
 }
 
 export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
-  const { snapshot } = props
+  const { snapshot, t } = props
   const [switchKind, setSwitchKind] = useState<'agent' | 'model'>('agent')
   const [aliasDraft, setAliasDraft] = useState('')
   const [targetDraft, setTargetDraft] = useState('')
@@ -111,17 +157,18 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
   )
 
   return h('div', { className: 'advisor' },
-    h('h3', { className: 'advisor-title' }, '顾问面板 ', h('span', { className: 'dim' }, '（诊断非阻挡 · 建议不是门禁）')),
-    props.workspaceTitle !== undefined && h('div', { className: 'advisor-scope dim' }, `工作空间：${props.workspaceTitle}`),
+    h('h3', { className: 'advisor-title' }, t('advisor.title'), ' ', h('span', { className: 'dim' }, t('advisor.subtitle'))),
+    props.workspaceTitle !== undefined && h('div', { className: 'advisor-scope dim' }, t('advisor.scope', { title: props.workspaceTitle })),
 
     /* ① 校验发现：三个家族各自成组，分组映射写死 */
     h('section', { className: 'advisor-sec' },
       h('h4', null,
-        '跨层校验 ',
-        h('span', { className: 'dim' }, `${crossErrors} error / ${crossHints} hint`),
-        h('span', { className: 'dim' }, '（unknown-alias / unknown-model-target / raw-model-escape / alias-fan-in）')),
-      crossLayer.length === 0 && h('div', { className: 'dim' }, '无发现。'),
+        t('advisor.crossLayer.title'), ' ',
+        h('span', { className: 'dim' }, t('advisor.crossLayer.count', { errors: String(crossErrors), hints: String(crossHints) })),
+        h('span', { className: 'dim' }, t('advisor.crossLayer.codes'))),
+      crossLayer.length === 0 && h('div', { className: 'dim' }, t('advisor.noFindings')),
       crossLayer.map((item, i) => renderFindingRow(
+        t,
         `${item.finding.code}-${i}`,
         item.finding.code,
         item.finding.severity,
@@ -131,9 +178,10 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
       ))),
 
     h('section', { className: 'advisor-sec' },
-      h('h4', null, 'agent 扫描诊断 ', h('span', { className: 'dim' }, `${agentScan.length} 条`)),
-      agentScan.length === 0 && h('div', { className: 'dim' }, '无发现。'),
+      h('h4', null, t('advisor.agentScan.title'), ' ', h('span', { className: 'dim' }, t('advisor.count', { count: String(agentScan.length) }))),
+      agentScan.length === 0 && h('div', { className: 'dim' }, t('advisor.noFindings')),
       agentScan.map((item, i) => renderFindingRow(
+        t,
         `agent-scan-${i}`,
         item.diagnostic.code,
         undefined,
@@ -143,9 +191,10 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
       ))),
 
     h('section', { className: 'advisor-sec' },
-      h('h4', null, 'registry 层诊断 ', h('span', { className: 'dim' }, `${registryLayer.length} 条`)),
-      registryLayer.length === 0 && h('div', { className: 'dim' }, '无发现。'),
+      h('h4', null, t('advisor.registryLayer.title'), ' ', h('span', { className: 'dim' }, t('advisor.count', { count: String(registryLayer.length) }))),
+      registryLayer.length === 0 && h('div', { className: 'dim' }, t('advisor.noFindings')),
       registryLayer.map((item, i) => renderFindingRow(
+        t,
         `registry-layer-${i}`,
         item.diagnostic.code,
         undefined,
@@ -156,32 +205,32 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
 
     /* ② 组装规划 + 断点推演（票 04：服务端计划是唯一来源） */
     h('section', { className: 'advisor-sec' },
-      h('h4', null, '缓存断点推演 ', h('span', { className: 'dim' }, '（组装规划器输出）')),
+      h('h4', null, t('advisor.plan.title'), ' ', h('span', { className: 'dim' }, t('advisor.plan.subtitle'))),
       h('div', { className: 'bp-controls' },
-        h('span', { className: 'dim' }, '当前'),
+        h('span', { className: 'dim' }, t('advisor.plan.current')),
         h('select',
           {
             className: 'select',
             value: props.selectedAgent ?? '',
             onChange: (e: ReactChangeEvent<HTMLSelectElement>) => props.onSelectAgent(e.target.value),
           },
-          props.selectedAgent === null && h('option', { value: '' }, '（未选择）'),
+          props.selectedAgent === null && h('option', { value: '' }, t('advisor.plan.unselected')),
           snapshot.agents.map((a) => h('option', { key: a.agentName, value: a.agentName }, a.agentName))),
         h('span', { className: 'editor-spacer' }),
         h('button',
           { type: 'button', className: `btn btn-sm${switchKind === 'agent' ? ' btn-primary' : ''}`, onClick: () => setSwitchKind('agent') },
-          '切 Agent'),
+          t('advisor.plan.switchAgent')),
         h('button',
           { type: 'button', className: `btn btn-sm${switchKind === 'model' ? ' btn-primary' : ''}`, onClick: () => setSwitchKind('model') },
-          '切模型')),
+          t('advisor.plan.switchModel'))),
       plan === undefined
-        ? h('div', { className: 'dim' }, '模型链无法解析，或组装服务未挂载；该 Agent 当前不可召唤，没有可渲染的规划。')
-        : renderAssemblyPlan(plan, switchKind),
-      h('p', { className: 'dim advisor-note' }, '推荐别名顺序 = 最可能的断点最晚（D10）。例：smart→fast 把换档断点推到 persona 之后尽可能晚的位置。')),
+        ? h('div', { className: 'dim' }, t('advisor.plan.unavailable'))
+        : renderAssemblyPlan(t, plan, switchKind),
+      h('p', { className: 'dim advisor-note' }, t('advisor.plan.aliasOrderNote'))),
 
     /* ③ S5 别名重映射 · 即时影响预览（纯预览，无写操作——注册表写属票 14） */
     h('section', { className: 'advisor-sec' },
-      h('h4', null, 'S5 别名重映射 · 即时影响预览'),
+      h('h4', null, t('advisor.alias.title')),
       h('div', { className: 'bp-controls' },
         h('select',
           {
@@ -193,7 +242,7 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
               setTargetDraft(next?.targets[0] ?? '')
             },
           },
-          userAliases.length === 0 && h('option', { value: '' }, '（无可用别名）'),
+          userAliases.length === 0 && h('option', { value: '' }, t('advisor.alias.noAliases')),
           userAliases.map((a) => h('option', { key: a.alias, value: a.alias }, a.alias))),
         h('span', { className: 'dim' }, '→'),
         h('select',
@@ -204,51 +253,70 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
           },
           modelOptions.map((m) => h('option', { key: m.modelName, value: m.modelName }, m.modelName)))),
       impactVisible && h('div', { className: 'card impact-card' },
-        h('div', null, '注入名 ', h('code', null, aliasName), ' ', h('b', null, '不变'), '（registry-order 契约不暴露实际模型名）'),
+        h('div', null, t('advisor.alias.injectedName'), ' ', h('code', null, aliasName), ' ', h('b', null, t('advisor.alias.unchanged')), t('advisor.alias.injectedNameNote')),
         h('div', null,
-          '实际命中：',
-          before !== undefined ? `${before.provider}/${before.model}` : '（无）',
+          t('advisor.alias.hit'),
+          before !== undefined ? `${before.provider}/${before.model}` : t('advisor.alias.noHit'),
           ' → ',
           h('b', null, after !== undefined ? `${after.provider}/${after.model}` : '?'),
-          after !== undefined && !after.available && h('span', { className: 'dim' }, '（该条目 available: false，解析时会跳过）')),
+          after !== undefined && !after.available && h('span', { className: 'dim' }, t('advisor.alias.unavailable'))),
         h('div', null,
-          '受影响 agent：',
+          t('advisor.alias.affected'),
           affectedAgents.length > 0
             ? affectedAgents.map((name) => h('button',
                 { key: name, type: 'button', className: 'btn btn-sm', onClick: () => props.onSelectAgent(name) }, name))
-            : h('span', { className: 'dim' }, '无')),
-        h('div', { className: 'dim' }, '重映射落盘（registry 写）属票 14：此处仅预览，不做任何写操作。'))),
+            : h('span', { className: 'dim' }, t('advisor.alias.none'))),
+        h('div', { className: 'dim' }, t('advisor.alias.previewNote')))),
 
     /* ④ fork 断点知识库（静态条目） */
     h('section', { className: 'advisor-sec' },
-      h('h4', null, 'fork 断点知识库 ', h('span', { className: 'dim' }, '（spec §2.1–§2.4）')),
+      h('h4', null, t('advisor.kb.title'), ' ', h('span', { className: 'dim' }, t('advisor.kb.subtitle'))),
       h('div', { className: 'card kb-card' },
-        h('p', null, h('b', null, 'fork ≠ 缓存延续。'), 'fork 继承的是父会话的', h('b', null, '前缀消息史'), '（重放），但子代理的 system 头由子的组装器', h('b', null, '重新生成'), '——前缀缓存从头部就断了。'),
-        h('p', null, 'fork 省的是「组装」（不用重述上下文），不是「缓存」。选 spawn/fork 时别拿缓存当理由。')),
+        h('p', null,
+          h('b', null, t('advisor.kb.forkTitle')),
+          t('advisor.kb.forkInherits'),
+          h('b', null, t('advisor.kb.prefixHistory')),
+          t('advisor.kb.forkReplay'),
+          h('b', null, t('advisor.kb.regenerated')),
+          t('advisor.kb.forkBreak')),
+        h('p', null, t('advisor.kb.forkNote'))),
 
-      h('h4', null, '顺序反模式 ', h('span', { className: 'dim' }, '（D10）')),
+      h('h4', null, t('advisor.kb.antiPattern'), ' ', h('span', { className: 'dim' }, t('advisor.kb.antiPatternSubtitle'))),
       h('div', { className: 'card kb-card' },
-        h('p', null, h('span', { className: 'tag tag-err' }, '反例'), ' 把最稳的别名放最前：每次换档都在最早位置断，长任务反复重建前缀。'),
-        h('p', null, h('span', { className: 'tag tag-ok' }, '推荐'), ' 按「最可能的断点最晚」排序；换档发生在 persona 之后，前面的公共前缀（model-sys 等）保住。'),
-        h('p', null, h('b', null, '插值边界：'), '模型条目的 ', h('code', null, 'sysPrompt'), ' 只代入 ', h('code', null, '{{provider}}'), ' / ', h('code', null, '{{model}}'), '；其他 ', h('code', null, '{{...}}'), ' 以 ', h('code', null, 'interpolate: false'), ' 保持字面。persona 保留宿主原生插值。')),
+        h('p', null, h('span', { className: 'tag tag-err' }, t('advisor.kb.antiTag')), ' ', t('advisor.kb.antiExample')),
+        h('p', null, h('span', { className: 'tag tag-ok' }, t('advisor.kb.recommendedTag')), ' ', t('advisor.kb.recommended')),
+        // 下面四个 <code> 里的是**字面语法**（字段名与模板占位符语法），不键化：
+        // 把 `sysPrompt` 或 `{{provider}}` 译成别的词就是错的。它们仍留在守卫基线里，
+        // 是「有意不译」而非漏译（票 #102 的落地评论有记录）。
+        h('p', null,
+          h('b', null, t('advisor.kb.interpolation')),
+          t('advisor.kb.modelEntry'), ' ',
+          h('code', null, 'sysPrompt'), ' ',
+          t('advisor.kb.substitutes'), ' ',
+          h('code', null, '{{provider}}'), ' / ', h('code', null, '{{model}}'),
+          t('advisor.kb.others'), ' ',
+          h('code', null, '{{...}}'), ' ',
+          t('advisor.kb.with'), ' ',
+          h('code', null, 'interpolate: false'),
+          t('advisor.kb.literalTail'))),
 
-      h('h4', null, 'DSH 原生行为 ', h('span', { className: 'dim' }, '（不在本插件规划内）')),
+      h('h4', null, t('advisor.kb.nativeTitle'), ' ', h('span', { className: 'dim' }, t('advisor.kb.nativeSubtitle'))),
       h('div', { className: 'card kb-card' },
-        h('p', null, 'AGENTS.md 作为 unfiltered 上下文按 change 门控；compaction / 提醒走 pre-step 通道。它们由宿主管理，规划器只建模锚点、不接管其行为。'))),
+        h('p', null, t('advisor.kb.nativeNote')))),
 
     /* ⑤ requiredTools/skills 声明清单（不核验——06 接入后核验） */
     h('section', { className: 'advisor-sec' },
-      h('h4', null, 'requiredTools / skills 声明清单'),
-      declaringAgents.length === 0 && h('div', { className: 'dim' }, '没有 agent 声明工具或技能。'),
+      h('h4', null, t('advisor.declare.title')),
+      declaringAgents.length === 0 && h('div', { className: 'dim' }, t('advisor.declare.none')),
       declaringAgents.map((agent) => h('div', { key: agent.agentName, className: 'card kb-card declare-card' },
         h('p', null, h('b', null, agent.name === '' ? agent.agentName : agent.name), h('span', { className: 'dim' }, `（${agent.agentName}）`)),
         (agent.requiredTools?.length ?? 0) > 0 && h('p', null,
-          h('span', { className: 'dim' }, 'requiredTools：'),
+          h('span', { className: 'dim' }, t('advisor.declare.tools')),
           agent.requiredTools?.map((tool) => h('code', { key: tool, className: 'declare-item' }, tool))),
         (agent.skills?.length ?? 0) > 0 && h('p', null,
-          h('span', { className: 'dim' }, 'skills：'),
+          h('span', { className: 'dim' }, t('advisor.declare.skills')),
           agent.skills?.map((skill) => h('code', { key: skill, className: 'declare-item' }, skill))))),
-      h('p', { className: 'dim advisor-note' }, 'wire 契约没有已知工具/技能集，这里只呈现声明、不自行核验；「06 接入后核验」——工具集交集（D9）与预置技能存在性（D20）由票 06 的警告通道提供。')),
+      h('p', { className: 'dim advisor-note' }, t('advisor.declare.note'))),
   )
 }
 
@@ -257,48 +325,53 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
  * 高亮由 `plan.breakpoints` 查得，客户端不另算「什么变化会断」。
  */
 function renderAssemblyPlan(
+  t: AdvisorT,
   plan: SnapshotPlan,
   switchKind: 'agent' | 'model',
 ): ReactNode {
   const breakpointsBySection = breakpointDimensions(plan)
   const switchBreakpoint = plan.breakpoints.find((breakpoint) => breakpoint.dimension === switchKind)
-  const switchLabel = switchKind === 'agent' ? '切 Agent' : '切模型'
+  const switchName = switchLabel(t, switchKind)
   return h('div', null,
     h('table', { className: 'channel-table' },
       h('thead', null, h('tr', null,
-        h('th', null, '内容'),
-        h('th', null, '通道'),
-        h('th', null, '放置'),
-        h('th', null, '变维度'),
-        h('th', null, '断点'))),
+        h('th', null, t('advisor.table.content')),
+        h('th', null, t('advisor.table.channel')),
+        h('th', null, t('advisor.table.placement')),
+        h('th', null, t('advisor.table.dimension')),
+        h('th', null, t('advisor.table.breakpoint')))),
       h('tbody', null,
         plan.sections.map((section, index) => {
           const broken = switchBreakpoint?.section === section.name && switchBreakpoint.channel === section.channel
           const breakpoints = breakpointsBySection?.get(section.name) ?? []
           return h('tr', { key: `${section.channel}-${section.name}-${index}`, className: broken ? 'bp' : undefined },
             h('td', null,
-              SECTION_LABEL[section.name] ?? section.name,
+              sectionLabel(t, section.name),
               h('span', { className: 'dim' }, ` ${section.name}`),
-              broken && h('span', { className: 'bp-mark', title: DIMENSION_LABEL[switchKind] }, '⚡')),
+              broken && h('span', { className: 'bp-mark', title: dimensionLabel(t, switchKind) }, '⚡')),
             h('td', { className: 'dim' }, section.channel),
             h('td', { className: 'dim' }, section.channel === 'system'
-              ? `${section.executable ? '注册' : '锚点'} · order ${section.order}`
-              : '计划数组'),
-            h('td', { className: 'dim' }, sectionDependencies(section)),
+              ? t('advisor.plan.placementOrder', {
+                  // 嵌套 t() 提到外面：提取器在外层 t() 处就返回，嵌在实参里的
+                  // t() 看不见，键会变成「字典里有、提取器没抽出」的孤儿。
+                  placement: placementLabel(t, section.executable),
+                  order: String(section.order),
+                })
+              : t('advisor.plan.planArray')),
+            h('td', { className: 'dim' }, sectionDependencies(t, section)),
             h('td', { className: 'dim' }, breakpoints.length === 0
               ? '—'
-              : breakpoints.map((dimension) => DIMENSION_LABEL[dimension]).join(' / ')))
+              : breakpoints.map((dimension) => dimensionLabel(t, dimension)).join(' / ')))
         }))),
     switchBreakpoint === undefined
-      && h('p', { className: 'dim advisor-note' }, `当前规划没有「${switchLabel}」断点。`),
-    h('h4', null, '顺序 lint ', h('span', { className: 'dim' }, `${plan.lints.length} 条`)),
+      && h('p', { className: 'dim advisor-note' }, t('advisor.plan.noBreakpoint', { label: switchName })),
+    h('h4', null, t('advisor.lint.title'), ' ', h('span', { className: 'dim' }, t('advisor.count', { count: String(plan.lints.length) }))),
     plan.lints.length === 0
-      ? h('div', { className: 'dim' }, '无顺序反模式。')
+      ? h('div', { className: 'dim' }, t('advisor.lint.none'))
       : plan.lints.map((lint, index) => h('div', { key: `${lint.code}-${index}`, className: 'finding hint' },
           h('span', { className: 'tag tag-warn' }, lint.code),
           h('span', { className: 'finding-msg' }, lint.message))),
-    h('p', { className: 'dim advisor-note' },
-      '推荐顺序 = 缓存分层（D10）：model-sys → tools → persona → skills → digest → 首消息 → pre-step。'))
+    h('p', { className: 'dim advisor-note' }, t('advisor.lint.orderNote')))
 }
 
 /**
@@ -307,6 +380,7 @@ function renderAssemblyPlan(
  * 没有严重度字段，用中性徽标呈现。
  */
 function renderFindingRow(
+  t: AdvisorT,
   key: string,
   code: string,
   severity: 'error' | 'hint' | undefined,
@@ -319,5 +393,5 @@ function renderFindingRow(
     h('span', { className: tagClass }, code),
     h('span', { className: 'finding-msg' }, message),
     agentName !== undefined && agentName !== ''
-      && h('button', { type: 'button', className: 'btn btn-sm', onClick: () => onSelectAgent(agentName) }, '打开'))
+      && h('button', { type: 'button', className: 'btn btn-sm', onClick: () => onSelectAgent(agentName) }, t('advisor.finding.open')))
 }

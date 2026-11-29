@@ -86,7 +86,7 @@ export interface AgentsWorkspaceProps {
 
 type DocState = 'idle' | 'loading' | 'ready' | 'error'
 
-type SaveState =
+export type SaveState =
   | { readonly status: 'idle' }
   | { readonly status: 'planning' }
   | { readonly status: 'planned'; readonly plan: WritePlan; readonly edits: readonly DocumentEdit[] }
@@ -524,7 +524,10 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
         h(LazyAgentListView, { t, snapshot, selected, onSelect: handleSelect })),
 
       selected !== null && h(PaneSplitter, {
-        label: `调整列表宽度（列表最小 ${PANE_LIST_MIN_REM}rem，编辑器最小 ${PANE_CONTENT_MIN_REM}rem）`,
+        label: t('panel.editor.splitterLabel', {
+          listMin: String(PANE_LIST_MIN_REM),
+          editorMin: String(PANE_CONTENT_MIN_REM),
+        }),
         value: pane.listWidth,
         min: pane.minList,
         max: pane.maxListWidth,
@@ -538,73 +541,45 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
             h('span', { className: 'editor-title' }, agent?.name ?? selected),
             doc !== null && h('span',
               { className: `tag ${doc.source === 'bundled' ? 'tag-bundled' : 'tag-user'}` },
-              `${layerLabel(doc.source)}${doc.source === 'bundled' ? ' · 只读' : ''}`),
+              // 只读后缀走参数化的整条键：拼串会让后半段落在守卫的盲区外。
+              doc.source === 'bundled'
+                ? t('panel.editor.layerTagReadonly', { layer: layerLabel(t, doc.source) })
+                : layerLabel(t, doc.source)),
             h('span', { className: 'editor-path', title: doc?.path ?? '' },
               h('code', { className: 'editor-path-text' }, doc?.path ?? '')),
             h('span', { className: 'editor-spacer' }),
             h('div', { className: 'editor-utils' },
               h('button',
                 { type: 'button', className: 'btn btn-sm', 'aria-pressed': advisorOpen, onClick: () => setAdvisorOpen(!advisorOpen) },
-                '顾问'),
+                t('panel.editor.advisorToggle')),
               h('button',
                 {
                   type: 'button',
                   className: 'btn btn-sm btn-icon editor-close',
-                  'aria-label': `关闭 ${selected} 的编辑器`,
-                  title: '关闭编辑器（草稿按 agent 保留）',
+                  'aria-label': t('panel.editor.closeAria', { name: selected }),
+                  title: t('panel.editor.closeHint'),
                   onClick: () => handleSelect(null),
                 },
                 '×'))),
 
-          h('div', { className: 'editor-toolbar' },
-            h('span', { className: 'editor-status' },
-              dirtyCount === 0
-                ? h('span', { className: 'dim' }, '无未保存改动')
-                : h('span', { className: 'editor-dirty-chip' },
-                    h('span', { className: 'lbl-full' }, `${dirtyCount} 块未保存`),
-                    h('span', { className: 'lbl-tiny' }, `${dirtyCount} 块`))),
-            h('span', { className: 'editor-tool-sep', 'aria-hidden': true }, '·'),
-            save.status === 'planning' && h('span', { className: 'dim' }, '正在计划写入…'),
-            save.status === 'committing' && h('span', { className: 'dim' }, '正在写入…'),
-            save.status === 'failed' && h('span', { className: 'save-failed', role: 'alert' }, `保存失败：${save.message}`),
-            h('span', { className: 'editor-spacer' }),
-            h('button',
-              { type: 'button', className: 'btn btn-sm', disabled: dirtyCount === 0 || saveBusy, onClick: handleRevertAll },
-              h('span', { className: 'lbl-full' }, '全部回退'),
-              h('span', { className: 'lbl-compact' }, '回退')),
-            h('button',
-              { type: 'button', className: 'btn btn-sm btn-primary', disabled: dirtyCount === 0 || saveBusy, onClick: handleSaveAll },
-              h('span', { className: 'lbl-full' }, '保存全部'),
-              h('span', { className: 'lbl-compact' }, '保存')))),
+          h(EditorToolbar, {
+            t,
+            dirtyCount,
+            save,
+            busy: saveBusy,
+            onRevertAll: handleRevertAll,
+            onSaveAll: handleSaveAll,
+          })),
 
-        save.status === 'planned' && save.plan.rejections.length > 0 && h('div', { className: 'plan-rejects', role: 'alert' },
-          h('div', { className: 'dim' }, '计划拒绝了以下编辑，未写入：'),
-          save.plan.rejections.map((rejection, i) => h('div', { key: i, className: 'plan-reject-row' },
-            h('span', { className: 'tag tag-err' }, rejection.code),
-            h('span', { className: 'dim' }, `编辑 #${rejection.editIndex}`),
-            h('span', null, rejection.message)))),
-
-        save.status === 'planned' && save.plan.rejections.length === 0 && h('div', { className: 'plan-preview' },
-          save.plan.entries.length > 0
-            ? h(Fragment, null,
-                h('div', { className: 'plan-chips' },
-                  save.plan.entries.map((entry, i) => h('span', { key: i, className: 'plan-chip' },
-                    h('code', null, entry.file), ` · ${entry.blockIds.join(' / ')}`))),
-                h('span', { className: 'editor-spacer' }),
-                h('button', { type: 'button', className: 'btn btn-sm', onClick: handleCancelPlan }, '取消'),
-                h('button', { type: 'button', className: 'btn btn-sm btn-primary', onClick: confirmCommit },
-                  `确认写入（${save.plan.entries.length} 文件）`))
-            : h('span', { className: 'dim' }, '（无可写入内容）'),
-          save.plan.entries.length === 0 && h('span', { className: 'editor-spacer' }),
-          save.plan.entries.length === 0 && h('button', { type: 'button', className: 'btn btn-sm', onClick: handleCancelPlan }, '取消')),
+        h(PlanPreview, { t, save, onCancel: handleCancelPlan, onConfirm: confirmCommit }),
 
         h('div', { className: 'editor-body' },
-          docState === 'loading' && h('div', { className: 'doc-editor-status' }, '正在加载文档…'),
-          docState === 'error' && h('div', { className: 'doc-editor-status doc-editor-status-error', role: 'alert' },
-            h('p', null, `文档加载失败：${docError}`),
-            h('button',
-              { type: 'button', className: 'btn btn-sm', onClick: () => setComposeAttempt((a) => a + 1) },
-              '重试')),
+          h(DocStatus, {
+            t,
+            state: docState,
+            error: docError,
+            onRetry: () => setComposeAttempt((a) => a + 1),
+          }),
           docState === 'ready' && doc !== null && h(EditorMount, {
             // 译者座位随挂载器下传到编辑器 chunk（票 #101）。
             t,
@@ -619,7 +594,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
           })),
 
         advisorOpen && h('div', { className: nsClass('advisor-panel') },
-          h(AdvisorPanel, { snapshot, selectedAgent: selected, workspaceTitle, onSelectAgent: handleSelect }))),
+          h(AdvisorPanel, { t, snapshot, selectedAgent: selected, workspaceTitle, onSelectAgent: handleSelect }))),
 
       selected === null && h('div', { className: nsClass('pane-placeholder') },
         h('p', null, t('panel.placeholder.title')),
@@ -628,7 +603,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
           { type: 'button', className: 'btn btn-sm', 'aria-pressed': advisorOpen, onClick: () => setAdvisorOpen(!advisorOpen) },
           t(advisorOpen ? 'panel.advisor.close' : 'panel.advisor.open')),
         advisorOpen && h('div', { className: nsClass('advisor-panel') },
-          h(AdvisorPanel, { snapshot, selectedAgent: selected, workspaceTitle, onSelectAgent: handleSelect })))),
+          h(AdvisorPanel, { t, snapshot, selectedAgent: selected, workspaceTitle, onSelectAgent: handleSelect })))),
 
       h('section',
         {
@@ -673,12 +648,110 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
         })),
 
       h(OperationHistory, {
+        t,
         plan: save.status === 'planned' || save.status === 'committing' ? save.plan : null,
         reports,
         hidden: tab !== 'history',
       }),
     ),
   )
+}
+
+
+/* ── 编辑器三块可测接缝（票 #102） ────────────────────────────────────
+ *
+ * 这三块原本内联在页面里，静态渲染够不着（选中 agent 只能靠交互产生），于是
+ * 它们的文案永远没有断言。抽成收 props 的函数后，测试可以直接渲染它们——
+ * 键化后的文案才有「断言渲染结果」这条路可走，而不是只靠基线数字。
+ */
+
+/** 编辑器工具条：脏计数 / 保存状态 + 回退与保存两个动作。 */
+export interface EditorToolbarProps {
+  readonly t: AtelierT<AtelierKey, AtelierDict>
+  readonly dirtyCount: number
+  readonly save: SaveState
+  readonly busy: boolean
+  onRevertAll(): void
+  onSaveAll(): void
+}
+
+export function EditorToolbar(props: EditorToolbarProps): ReactNode {
+  const { t, save, dirtyCount } = props
+  return h('div', { className: 'editor-toolbar' },
+    h('span', { className: 'editor-status' },
+      dirtyCount === 0
+        ? h('span', { className: 'dim' }, t('panel.editor.noDirty'))
+        : h('span', { className: 'editor-dirty-chip' },
+            h('span', { className: 'lbl-full' }, t('panel.editor.dirtyCount', { count: String(dirtyCount) })),
+            h('span', { className: 'lbl-tiny' }, t('panel.editor.dirtyCountCompact', { count: String(dirtyCount) })))),
+    h('span', { className: 'editor-tool-sep', 'aria-hidden': true }, '·'),
+    save.status === 'planning' && h('span', { className: 'dim' }, t('panel.editor.planning')),
+    save.status === 'committing' && h('span', { className: 'dim' }, t('panel.editor.committing')),
+    save.status === 'failed' && h('span', { className: 'save-failed', role: 'alert' }, t('panel.editor.saveFailed', { message: save.message })),
+    h('span', { className: 'editor-spacer' }),
+    h('button',
+      { type: 'button', className: 'btn btn-sm', disabled: dirtyCount === 0 || props.busy, onClick: props.onRevertAll },
+      h('span', { className: 'lbl-full' }, t('panel.editor.revertAll')),
+      h('span', { className: 'lbl-compact' }, t('panel.editor.revertAllCompact'))),
+    h('button',
+      { type: 'button', className: 'btn btn-sm btn-primary', disabled: dirtyCount === 0 || props.busy, onClick: props.onSaveAll },
+      h('span', { className: 'lbl-full' }, t('panel.editor.saveAll')),
+      h('span', { className: 'lbl-compact' }, t('panel.editor.saveAllCompact'))))
+}
+
+/** 计划预览：拒绝清单（逐条 code + 序号）或待写入确认。 */
+export interface PlanPreviewProps {
+  readonly t: AtelierT<AtelierKey, AtelierDict>
+  readonly save: SaveState
+  onCancel(): void
+  onConfirm(): void
+}
+
+export function PlanPreview(props: PlanPreviewProps): ReactNode {
+  const { t, save } = props
+  if (save.status !== 'planned') return null
+  if (save.plan.rejections.length > 0) {
+    return h('div', { className: 'plan-rejects', role: 'alert' },
+      h('div', { className: 'dim' }, t('panel.editor.planRejected')),
+      save.plan.rejections.map((rejection, i) => h('div', { key: i, className: 'plan-reject-row' },
+        h('span', { className: 'tag tag-err' }, rejection.code),
+        h('span', { className: 'dim' }, t('panel.editor.editIndex', { index: String(rejection.editIndex) })),
+        h('span', null, rejection.message))))
+  }
+  const entries = save.plan.entries
+  return h('div', { className: 'plan-preview' },
+    entries.length > 0
+      ? h(Fragment, null,
+          h('div', { className: 'plan-chips' },
+            entries.map((entry, i) => h('span', { key: i, className: 'plan-chip' },
+              h('code', null, entry.file), ` · ${entry.blockIds.join(' / ')}`))),
+          h('span', { className: 'editor-spacer' }),
+          h('button', { type: 'button', className: 'btn btn-sm', onClick: props.onCancel }, t('panel.editor.cancel')),
+          h('button', { type: 'button', className: 'btn btn-sm btn-primary', onClick: props.onConfirm },
+            t('panel.editor.confirmWrite', { count: String(entries.length) })))
+      : h('span', { className: 'dim' }, t('panel.editor.nothingToWrite')),
+    entries.length === 0 && h('span', { className: 'editor-spacer' }),
+    entries.length === 0 && h('button', { type: 'button', className: 'btn btn-sm', onClick: props.onCancel }, t('panel.editor.cancel')))
+}
+
+/** 文档状态区：加载中 / 失败（带 message 与重试）/ 就绪（交给挂载器）。 */
+export interface DocStatusProps {
+  readonly t: AtelierT<AtelierKey, AtelierDict>
+  readonly state: DocState
+  readonly error: string
+  onRetry(): void
+}
+
+export function DocStatus(props: DocStatusProps): ReactNode {
+  if (props.state === 'loading') {
+    return h('div', { className: 'doc-editor-status' }, props.t('panel.editor.docLoading'))
+  }
+  if (props.state === 'error') {
+    return h('div', { className: 'doc-editor-status doc-editor-status-error', role: 'alert' },
+      h('p', null, props.t('panel.editor.docFailed', { message: props.error })),
+      h('button', { type: 'button', className: 'btn btn-sm', onClick: props.onRetry }, props.t('shell.retry')))
+  }
+  return null
 }
 
 /* ── 懒加载列表（与编辑器同样的 loading / 失败 / 重试处理） ───────────── */
@@ -688,12 +761,12 @@ function LazyAgentListView(props: AgentListViewProps): ReactNode {
   const chunk = useAbortableLoad(() => loadListChunk())
 
   if (chunk.status === 'loading') {
-    return h('div', { className: 'list-chunk-status' }, '列表加载中…')
+    return h('div', { className: 'list-chunk-status' }, props.t('list.mount.loading'))
   }
   if (chunk.status === 'error') {
     return h('div', { className: 'list-chunk-status list-chunk-status-error', role: 'alert' },
-      h('p', null, `列表加载失败：${chunk.error}`),
-      h('button', { type: 'button', className: 'btn btn-sm', onClick: chunk.retry }, '重试'))
+      h('p', null, props.t('list.mount.failed', { message: chunk.error })),
+      h('button', { type: 'button', className: 'btn btn-sm', onClick: chunk.retry }, props.t('shell.retry')))
   }
   const ListView = chunk.value.AgentListView as (p: AgentListViewProps) => ReactNode
   return h(ListView, props)
@@ -713,13 +786,22 @@ function linkAbort(signal: AbortSignal | undefined, controller: AbortController)
   return () => signal.removeEventListener('abort', onAbort)
 }
 
-/** 来源层标签（视图文案，照搬原型 model.ts 的 layerLabel）。 */
-function layerLabel(source: ComposedAgentDocument['source']): string {
+/**
+ * 来源层标签（视图文案，照搬原型 model.ts 的 layerLabel）。
+ *
+ * 票 #102：**收座位、返回译文**（与 #100 / #101 的盲区助手同一形状，`t` 放第一个
+ * 参数）。返回值拼进 `h()` 子节点，守卫在拼接表达式里就停，看不见这些字面量
+ * （简报 §12）——手工清点才数得到。
+ *
+ * 键复用批次一列表 chunk 的 `list.layer.*`：层标签是**跨视图共用的同一套文案**，
+ * 编辑器头与列表行必须说同一个词，所以不另立一组 `panel.editor.layer.*`。
+ */
+function layerLabel(t: AtelierT<AtelierKey, AtelierDict>, source: ComposedAgentDocument['source']): string {
   switch (source) {
-    case 'project-dsh': return 'workspace · .dsh'
-    case 'project-agents': return 'workspace · .agents'
-    case 'user-dsh': return 'user · ~/.dsh'
-    case 'user-agents': return 'user · ~/.agents'
-    case 'bundled': return 'bundled'
+    case 'project-dsh': return t('list.layer.projectDsh')
+    case 'project-agents': return t('list.layer.projectAgents')
+    case 'user-dsh': return t('list.layer.userDsh')
+    case 'user-agents': return t('list.layer.userAgents')
+    case 'bundled': return t('list.layer.bundled')
   }
 }

@@ -192,14 +192,14 @@ describe('工作空间选择器选项', () => {
 
 describe('操作历史视图', () => {
   it('空状态说明还没有操作', () => {
-    const html = renderToStaticMarkup(h(OperationHistory, { plan: null, reports: [] }))
+    const html = renderToStaticMarkup(h(OperationHistory, { t: testT, plan: null, reports: [] }))
     expect(html).toContain('操作历史')
     expect(html).toContain('（尚无操作）')
   })
 
   it('逐条呈现真实 commit 报告与产生它的工作空间', () => {
     const reports: HistoryEntry[] = [{ report: { results: [{ ok: true, file: '/tmp/default.agent.md' }] }, workspace: 'Alpha 工作区' }]
-    const html = renderToStaticMarkup(h(OperationHistory, { plan: null, reports }))
+    const html = renderToStaticMarkup(h(OperationHistory, { t: testT, plan: null, reports }))
     expect(html).toContain('已写入')
     expect(html).toContain('/tmp/default.agent.md')
     expect(html).toContain('Alpha 工作区')
@@ -210,7 +210,7 @@ describe('操作历史视图', () => {
       entries: [{ file: '/tmp/default.agent.md', content: 'x', blockIds: ['prose'], baseText: 'x' }],
       rejections: [],
     }
-    const html = renderToStaticMarkup(h(OperationHistory, { plan, reports: [] }))
+    const html = renderToStaticMarkup(h(OperationHistory, { t: testT, plan, reports: [] }))
     expect(html).toContain('待写入预览')
     expect(html).toContain('/tmp/default.agent.md')
   })
