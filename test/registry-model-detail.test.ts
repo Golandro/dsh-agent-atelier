@@ -14,6 +14,7 @@ import {
   ModelsPageView,
 } from '../src/client/chunks/registry/model-links.tsx'
 import type { ModelsPageState, ModelsPageViewProps } from '../src/client/chunks/registry/model-links.tsx'
+import { testT } from './support/i18n.ts'
 import {
   EMPTY_ADD_MODEL_DRAFT,
   addModelCheckOf,
@@ -261,6 +262,7 @@ function render(
   extra: Partial<ModelsPageViewProps> = {},
 ): string {
   return renderToStaticMarkup(h(ModelsPageView, {
+    t: testT,
     snapshot,
     state: state(patch),
     onState: () => {},
@@ -527,7 +529,7 @@ describe('删除门禁', () => {
 
   it('有引用且有下层同名声明：允许并给出接管层', () => {
     const row = modelRow(snapshot, 'merged', 'fast')
-    const gate = deleteGateOf(row)
+    const gate = deleteGateOf(testT, row)
     expect(gate.allowed).toBe(true)
     expect(gate.needsConfirm).toBe(true)
     expect(gate.refs.map((alias) => alias.alias)).toEqual(['smart', 'twin'])
@@ -537,7 +539,7 @@ describe('删除门禁', () => {
 
   it('有引用但没有下层：拒绝，改列引用', () => {
     const row = modelRow(snapshot, 'merged', 'orphan')
-    const gate = deleteGateOf(row)
+    const gate = deleteGateOf(testT, row)
     expect(gate.allowed).toBe(false)
     expect(gate.block).toBe('referenced')
     expect(gate.refs.map((alias) => alias.alias)).toEqual(['orphan-alias', 'legacy'])
@@ -546,17 +548,17 @@ describe('删除门禁', () => {
 
   it('无引用：允许但要求二次确认', () => {
     const row = modelRow(snapshot, 'merged', 'idle')
-    expect(deleteGateOf(row).allowed).toBe(true)
-    expect(deleteGateOf(row).needsConfirm).toBe(true)
+    expect(deleteGateOf(testT, row).allowed).toBe(true)
+    expect(deleteGateOf(testT, row).needsConfirm).toBe(true)
   })
 
   it('内置合成只读；被高层覆盖的层行不能在层空间删除', () => {
     const builtIn = modelRow(snapshot, 'merged', 'dsh-default')
-    expect(deleteGateOf(builtIn)).toMatchObject({ allowed: false, block: 'read-only' })
-    expect(deleteGateOf(builtIn).reason).toContain('合成条目只读')
+    expect(deleteGateOf(testT, builtIn)).toMatchObject({ allowed: false, block: 'read-only' })
+    expect(deleteGateOf(testT, builtIn).reason).toContain('合成条目只读')
 
     const covered = modelRow(snapshot, 'user', 'fast')
-    const gate = deleteGateOf(covered)
+    const gate = deleteGateOf(testT, covered)
     expect(gate.allowed).toBe(false)
     expect(gate.block).toBe('covered')
     expect(gate.reason).toContain('接管')
@@ -572,43 +574,43 @@ describe('新增模型条目', () => {
   const snapshot = fixture()
 
   it('合并视图落工作区层，用户空间落用户层', () => {
-    expect(addModelTargetOf(snapshot, 'merged')).toEqual({ target: { source: 'project-dsh', label: 'project · .dsh', path: PROJECT_PATH } })
-    expect(addModelTargetOf(snapshot, 'project').target?.source).toBe('project-dsh')
-    expect(addModelTargetOf(snapshot, 'user').target?.source).toBe('user-dsh')
+    expect(addModelTargetOf(testT, snapshot, 'merged')).toEqual({ target: { source: 'project-dsh', label: 'project · .dsh', path: PROJECT_PATH } })
+    expect(addModelTargetOf(testT, snapshot, 'project').target?.source).toBe('project-dsh')
+    expect(addModelTargetOf(testT, snapshot, 'user').target?.source).toBe('user-dsh')
   })
 
   it('重名、空字段与非法字符都在提交前拦下', () => {
-    const duplicate = addModelCheckOf(snapshot, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'fast', provider: 'acme', model: 'chat' })
+    const duplicate = addModelCheckOf(testT, snapshot, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'fast', provider: 'acme', model: 'chat' })
     expect(duplicate.canSubmit).toBe(false)
     expect(duplicate.problems.map((problem) => problem.field)).toContain('name')
     expect(duplicate.problems.map((problem) => problem.message).join('\n')).toContain('已有同名模型条目')
 
-    const empty = addModelCheckOf(snapshot, 'merged', EMPTY_ADD_MODEL_DRAFT)
+    const empty = addModelCheckOf(testT, snapshot, 'merged', EMPTY_ADD_MODEL_DRAFT)
     expect(empty.problems.map((problem) => problem.field)).toEqual(['name', 'provider', 'model'])
     expect(empty.canSubmit).toBe(false)
 
-    const invalid = addModelCheckOf(snapshot, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'bad name', provider: 'acme', model: 'chat' })
+    const invalid = addModelCheckOf(testT, snapshot, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'bad name', provider: 'acme', model: 'chat' })
     expect(invalid.canSubmit).toBe(false)
   })
 
   it('合法草稿可以提交，载荷按目标层与去空白构造', () => {
     const draft = { name: 'new-model', provider: ' acme ', model: ' chat ', sysPrompt: '', available: true }
-    const check = addModelCheckOf(snapshot, 'merged', draft)
+    const check = addModelCheckOf(testT, snapshot, 'merged', draft)
     expect(check.canSubmit).toBe(true)
     expect(check.target?.source).toBe('project-dsh')
     const edit = buildAddModelEdit(check.target as never, draft)
     expect(edit).toMatchObject({ kind: 'addModel', modelName: 'new-model', provider: 'acme', model: 'chat', source: 'project-dsh' })
     expect('sysPrompt' in edit).toBe(false)
 
-    const userCheck = addModelCheckOf(snapshot, 'user', draft)
+    const userCheck = addModelCheckOf(testT, snapshot, 'user', draft)
     expect(buildAddModelEdit(userCheck.target as never, draft)).toMatchObject({ source: 'user-dsh' })
   })
 
   it('没有项目根时合并 / 工作区空间禁写并说明', () => {
     const global = snapshotOf({ projectRoot: null, layers: [layer('user-dsh')] })
-    expect(addModelTargetOf(global, 'merged').problem?.message).toContain('没有项目根')
-    expect(addModelTargetOf(global, 'project').problem?.message).toContain('没有项目根')
-    expect(addModelCheckOf(global, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'p', model: 'm' }).canSubmit).toBe(false)
+    expect(addModelTargetOf(testT, global, 'merged').problem?.message).toContain('没有项目根')
+    expect(addModelTargetOf(testT, global, 'project').problem?.message).toContain('没有项目根')
+    expect(addModelCheckOf(testT, global, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'p', model: 'm' }).canSubmit).toBe(false)
   })
 })
 

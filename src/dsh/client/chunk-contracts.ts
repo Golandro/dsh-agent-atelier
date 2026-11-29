@@ -23,6 +23,7 @@
 
 import type { AliasRegistrySource, PromptPreviewHandler } from '../../contract/index.ts'
 import type { AgentChainReport, ControlSnapshot, RegistryEdit, WriteFailureCode, WriteResult } from '../../control/index.ts'
+import type { AtelierDict, AtelierKey, AtelierT } from '../../client/index.ts'
 
 /** Editable block kind the editor chunk renders (v1 ruling: no clip rows). */
 export type EditorBlockKind = 'frontmatter' | 'prose'
@@ -174,6 +175,16 @@ export type RegistryChainHandler = (
 ) => Promise<AgentChainReport>
 
 /**
+ * The translator seat the registry chunk renders through (ticket #100).
+ *
+ * A chunk cannot reach `ctx.locale` (it only receives props), so the seat is
+ * threaded down from the shell: `page.tsx` → `RegistryMount` → the chunk views.
+ * The key union and dictionary are the client entry's — the chunk only names the
+ * already-composed seat type, it does not own a second key list.
+ */
+export type RegistryTranslator = AtelierT<AtelierKey, AtelierDict>
+
+/**
  * Props the lazy registry views render from (ticket 59). The seam carries
  * **pure data plus `on*` callbacks only**: the host-resolved snapshot, never a
  * client/service object, and never a re-merge (the host already resolved
@@ -181,6 +192,13 @@ export type RegistryChainHandler = (
  * callbacks land with their pages (tickets 63/68), which extend this shape.
  */
 export interface RegistryViewProps {
+  /**
+   * Translator seat for every display word this chunk renders (ticket #100).
+   * Display-word helpers take it as their **first argument** and return the
+   * translation: returning a key and letting the caller write `t(helper(x))`
+   * is a dynamic key the extractor cannot read (#87 Q8 forbids it).
+   */
+  readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
   /**
    * Pending focus target routed to this page (ticket 60). The page locates it

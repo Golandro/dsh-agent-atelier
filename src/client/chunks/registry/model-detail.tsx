@@ -8,7 +8,7 @@
  */
 import { createElement as h, Fragment } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
-import type { PanelFocus, RegistryDestination } from '../../../dsh/client/chunk-contracts.ts'
+import type { PanelFocus, RegistryDestination, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type { ControlSnapshot } from '../../../control/index.ts'
 import type { ModelRow, RegistrySpace } from './registry-model.ts'
 import { registryLayerLabel } from './registry-model.ts'
@@ -39,6 +39,8 @@ import type {
 } from './model-detail.ts'
 
 export interface ModelDetailBodyProps {
+  /** 译者座位（票 #100）：展示词助手收它、返回译文。 */
+  readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
   readonly row: ModelRow
   readonly space: RegistrySpace
@@ -61,14 +63,14 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
   const row = props.row
   const facts = availabilityFactsOf(row)
   const group = modelGroupFactsOf(props.snapshot, props.space, row)
-  const gate = deleteGateOf(row)
+  const gate = deleteGateOf(props.t, row)
   return h(
     'div',
     { className: 'model-detail-model' },
     h(
       'dl',
       { className: 'model-facts' },
-      h(Fact, { label: '空间' }, props.spaceName + ' · ' + registryLayerLabel(row.source)),
+      h(Fact, { label: '空间' }, props.spaceName + ' · ' + registryLayerLabel(props.t, row.source)),
       h(Fact, { label: '文件' }, h('code', null, rowPathLabel(row))),
       h(Fact, { label: '路线' }, h('code', null, row.route), row.route === row.effectiveRoute ? null : h('span', { className: 'dim' }, ' · 生效 ' + row.effectiveRoute)),
       h(Fact, { label: '层关系' }, row.layer.label === '' ? '无同名冲突' : row.layer.label),
@@ -76,9 +78,9 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
         facts.declared === undefined
           ? h('span', { className: 'tag tag-dim' }, '无层声明')
           : h('span', { className: 'tag ' + (facts.declared ? 'tag-ok' : 'tag-warn') }, facts.declared ? '可用' : '停用'),
-        h('span', { className: 'dim' }, ' · ' + (facts.declared === undefined ? '内置 / 合成条目没有层声明，值由宿主合成' : registryLayerLabel(facts.declaredLayer) + (facts.declaredPath === undefined ? '' : ' · ' + facts.declaredPath))),
+        h('span', { className: 'dim' }, ' · ' + (facts.declared === undefined ? '内置 / 合成条目没有层声明，值由宿主合成' : registryLayerLabel(props.t, facts.declaredLayer) + (facts.declaredPath === undefined ? '' : ' · ' + facts.declaredPath))),
       ),
-      h(Fact, { label: '生效值' }, h('span', { className: 'tag ' + (facts.effective ? 'tag-ok' : 'tag-warn') }, facts.effective ? '可用' : '停用'), h('span', { className: 'dim' }, ' · 合并后 · ' + registryLayerLabel(facts.effectiveLayer))),
+      h(Fact, { label: '生效值' }, h('span', { className: 'tag ' + (facts.effective ? 'tag-ok' : 'tag-warn') }, facts.effective ? '可用' : '停用'), h('span', { className: 'dim' }, ' · 合并后 · ' + registryLayerLabel(props.t, facts.effectiveLayer))),
       h(Fact, { label: '组' },
         h('code', null, facts.group),
         facts.group === row.name ? h('span', { className: 'dim' }, '（默认：自身条目名）') : null,
@@ -90,6 +92,7 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
       : h('p', { className: 'dim model-avail-note' }, '池内混用不同 modelGroup 的提示（pool-mixed-groups）归别名诊断；本页只按 modelGroup 归组，不重复告警。'),
     h(WriteFeedback, { write: props.write }),
     h(AvailabilitySection, {
+      t: props.t,
       row,
       facts,
       triggers: group.triggers,
@@ -97,16 +100,18 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
       onToggleAvailable: props.onToggleAvailable,
     }),
     h(GroupSection, {
+      t: props.t,
       group,
       rowName: row.name,
       writeBusy: props.writeBusy,
       onToggleGroup: props.onToggleGroup,
     }),
-    h(AliasesSection, { row, onRequestFocus: props.onRequestFocus }),
-    h(FanInSection, { row, onRequestFocus: props.onRequestFocus }),
-    h(ReachSection, { row, onRequestFocus: props.onRequestFocus }),
-    h(PromptSection, { row, onRequestFocus: props.onRequestFocus }),
+    h(AliasesSection, { t: props.t, row, onRequestFocus: props.onRequestFocus }),
+    h(FanInSection, { t: props.t, row, onRequestFocus: props.onRequestFocus }),
+    h(ReachSection, { t: props.t, row, onRequestFocus: props.onRequestFocus }),
+    h(PromptSection, { t: props.t, row, onRequestFocus: props.onRequestFocus }),
     h(DeleteSection, {
+      t: props.t,
       row,
       gate,
       deleteConfirm: props.deleteConfirm,
@@ -121,6 +126,7 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
 /* ── 可用开关 ─────────────────────────────────────────────────────── */
 
 interface AvailabilitySectionProps {
+  readonly t: RegistryTranslator
   readonly row: ModelRow
   readonly facts: ModelAvailabilityFacts
   /** 组内声明 false 的条目：折叠的唯一解释，与组成员区同源。 */
@@ -157,7 +163,7 @@ function AvailabilitySection(props: AvailabilitySectionProps): ReactNode {
     h(
       'p',
       { className: 'dim model-avail-note' },
-      '声明层：' + registryLayerLabel(props.facts.declaredLayer) +
+      '声明层：' + registryLayerLabel(props.t, props.facts.declaredLayer) +
         (props.facts.declaredPath === undefined ? '' : ' · ' + props.facts.declaredPath) +
         '；开关写这一层。',
     ),
@@ -184,7 +190,7 @@ function availabilityNotes(props: AvailabilitySectionProps): ReactNode {
       ? h(
           'p',
           { key: 'covered', className: 'model-avail-warn' },
-          '本条声明被 ' + registryLayerLabel(facts.effectiveLayer) + ' 接管；生效值来自该层，编辑 available 请切到合并视图。',
+          '本条声明被 ' + registryLayerLabel(props.t, facts.effectiveLayer) + ' 接管；生效值来自该层，编辑 available 请切到合并视图。',
         )
       : null,
     props.onToggleAvailable === undefined
@@ -197,6 +203,7 @@ function availabilityNotes(props: AvailabilitySectionProps): ReactNode {
 /* ── 组成员与整组开关 ─────────────────────────────────────────────── */
 
 interface GroupSectionProps {
+  readonly t: RegistryTranslator
   readonly group: ModelGroupFacts
   readonly rowName: string
   readonly writeBusy?: boolean | undefined
@@ -230,6 +237,7 @@ function GroupSection(props: GroupSectionProps): ReactNode {
       { className: 'model-group-list' },
       group.members.map((member) => h(GroupMemberRow, {
         key: member.name,
+        t: props.t,
         member,
         current: member.name === props.rowName,
       })),
@@ -262,6 +270,7 @@ function GroupSection(props: GroupSectionProps): ReactNode {
 }
 
 interface GroupMemberRowProps {
+  readonly t: RegistryTranslator
   readonly member: GroupMemberFacts
   readonly current: boolean
 }
@@ -284,7 +293,7 @@ function GroupMemberRow(props: GroupMemberRowProps): ReactNode {
       props.current ? h('span', { className: 'dim' }, ' · 本条') : null,
     ),
     h('code', { className: 'model-group-route' }, member.route),
-    h('span', { className: 'tag ' + sourceTagClass(member.declaredLayer) }, registryLayerLabel(member.declaredLayer)),
+    h('span', { className: 'tag ' + sourceTagClass(member.declaredLayer) }, registryLayerLabel(props.t, member.declaredLayer)),
     declared === undefined
       ? h('span', { className: 'tag tag-dim' }, '无层声明')
       : h('span', { className: 'tag ' + (declared ? 'tag-ok' : 'tag-warn') }, '声明 ' + (declared ? '可用' : '停用')),
@@ -299,7 +308,13 @@ function GroupMemberRow(props: GroupMemberRowProps): ReactNode {
 
 /* ── 别名引用 / fan-in / 触达 ────────────────────────────────────── */
 
+/**
+ * 跳转区共用 props。`t` 由 AliasesSection / FanInSection / PromptSection 消费
+ * （层标签与 sysPrompt 预览注脚）；ReachSection 只渲染 agent 名，用不到但共用
+ * 同一个形状，免得为它单开一个变体。
+ */
 interface JumpProps {
+  readonly t: RegistryTranslator
   readonly row: ModelRow
   readonly onRequestFocus?: ModelDetailBodyProps['onRequestFocus']
 }
@@ -318,7 +333,7 @@ function AliasesSection(props: JumpProps): ReactNode {
             key: alias.alias,
             type: 'button',
             className: 'btn btn-sm alias-chip',
-            title: registryLayerLabel(alias.source),
+            title: registryLayerLabel(props.t, alias.source),
             'data-jump': 'alias',
             'aria-label': '在模型关联页定位别名 ' + alias.alias,
             onClick: () => props.onRequestFocus?.({ kind: 'alias', name: alias.alias }, 'models'),
@@ -342,7 +357,7 @@ function FanInSection(props: JumpProps): ReactNode {
             key: alias.alias,
             type: 'button',
             className: 'btn btn-sm alias-chip',
-            title: registryLayerLabel(alias.source),
+            title: registryLayerLabel(props.t, alias.source),
             'data-jump': 'alias',
             'aria-label': '在模型关联页定位别名 ' + alias.alias,
             onClick: () => props.onRequestFocus?.({ kind: 'alias', name: alias.alias }, 'models'),
@@ -397,7 +412,7 @@ function PromptSection(props: JumpProps): ReactNode {
       : h('pre', { className: 'model-prompt', 'data-model-prompt': props.row.name }, prompt),
     props.row.source === props.row.effective.source
       ? null
-      : h('p', { className: 'dim model-avail-note' }, '预览取运行时生效值（' + registryLayerLabel(props.row.effective.source) + '）；本层声明 ' + registryLayerLabel(props.row.source) + '。'),
+      : h('p', { className: 'dim model-avail-note' }, '预览取运行时生效值（' + registryLayerLabel(props.t, props.row.effective.source) + '）；本层声明 ' + registryLayerLabel(props.t, props.row.source) + '。'),
     h(
       'button',
       {
@@ -416,6 +431,7 @@ function PromptSection(props: JumpProps): ReactNode {
 /* ── 删除门禁 ─────────────────────────────────────────────────────── */
 
 interface DeleteSectionProps {
+  readonly t: RegistryTranslator
   readonly row: ModelRow
   readonly gate: ModelDeleteGate
   readonly deleteConfirm: boolean
@@ -441,7 +457,7 @@ function deleteBody(props: DeleteSectionProps): ReactNode {
       Fragment,
       null,
       h('p', { className: gate.block === 'referenced' ? 'model-avail-warn' : 'dim' }, gate.reason ?? '不能删除。'),
-      gate.block === 'referenced' ? referenceList(gate) : null,
+      gate.block === 'referenced' ? referenceList(props.t, gate) : null,
     )
   }
   return h(
@@ -449,10 +465,10 @@ function deleteBody(props: DeleteSectionProps): ReactNode {
     null,
     gate.refs.length === 0
       ? h('p', { className: 'dim' }, '没有别名引用这个条目。')
-      : referenceList(gate),
+      : referenceList(props.t, gate),
     gate.takeover === undefined
       ? null
-      : h('p', { className: 'dim model-avail-note' }, '删除后由下层接管：' + registryLayerLabel(gate.takeover.source) + ' · ' + (gate.takeover.path ?? '（无文件）') + '。'),
+      : h('p', { className: 'dim model-avail-note' }, '删除后由下层接管：' + registryLayerLabel(props.t, gate.takeover.source) + ' · ' + (gate.takeover.path ?? '（无文件）') + '。'),
     gate.file === undefined ? null : h('p', { className: 'dim model-avail-note' }, '写入文件：' + gate.file),
     props.onRequestDelete === undefined
       ? h('p', { className: 'dim model-avail-note' }, '当前没有接入写通道，删除只读。')
@@ -474,7 +490,7 @@ function deleteBody(props: DeleteSectionProps): ReactNode {
           h('p', null, '确认删除 ' + props.row.name + '？'),
           gate.takeover === undefined
             ? null
-            : h('p', { className: 'dim' }, '删除后由下层接管：' + registryLayerLabel(gate.takeover.source) + ' · ' + (gate.takeover.path ?? '（无文件）') + '。'),
+            : h('p', { className: 'dim' }, '删除后由下层接管：' + registryLayerLabel(props.t, gate.takeover.source) + ' · ' + (gate.takeover.path ?? '（无文件）') + '。'),
           h('p', { className: 'dim' }, '引用列表：' + (gate.refs.length === 0 ? '无' : gate.refs.map((alias) => alias.alias).join('、'))),
           h('p', { className: 'dim' }, '写入文件：' + (gate.file ?? '（无文件）')),
           h(
@@ -498,7 +514,7 @@ function deleteBody(props: DeleteSectionProps): ReactNode {
   )
 }
 
-function referenceList(gate: ModelDeleteGate): ReactNode {
+function referenceList(t: RegistryTranslator, gate: ModelDeleteGate): ReactNode {
   return h(
     Fragment,
     null,
@@ -513,7 +529,7 @@ function referenceList(gate: ModelDeleteGate): ReactNode {
           type: 'button',
           className: 'btn btn-sm alias-chip',
           'data-model-ref': alias.alias,
-          title: registryLayerLabel(alias.source),
+          title: registryLayerLabel(t, alias.source),
           disabled: true,
         },
         alias.alias,

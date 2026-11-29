@@ -14,7 +14,7 @@
  */
 import { createElement as h, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from 'react'
-import type { PanelFocus, RegistryDestination, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
+import type { PanelFocus, RegistryDestination, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
 import { errorMessage, isAbortError } from '../../../control/index.ts'
 import type { ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
 import { AliasDetailBody } from './alias-detail.tsx'
@@ -110,6 +110,8 @@ export const INITIAL_MODELS_PAGE_STATE: ModelsPageState = {
 export type ModelsPagePatch = Partial<Pick<ModelsPageState, 'space' | 'kind' | 'text' | 'sort' | 'direction' | 'onlyIssues' | 'detailOpen' | 'remapTarget' | 'addOpen' | 'addDraft' | 'deleteConfirm'>>
 
 export interface ModelsPageViewProps {
+  /** 译者座位（票 #100）：展示词助手收它、返回译文。 */
+  readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
   readonly state: ModelsPageState
   onState(patch: ModelsPagePatch): void
@@ -343,6 +345,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
                 { className: 'model-rows', role: 'listbox', 'aria-label': `${kindNoun(state.kind)}列表` },
                 rows.map((row) => h(ModelRowView, {
                   key: row.key,
+                  t: props.t,
                   row,
                   selected: row.key === selectedKey,
                   tabStop: row.key === tabStopKey,
@@ -363,6 +366,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
         : null,
       state.detailOpen
         ? h(ModelDetailPane, {
+            t: props.t,
             snapshot,
             space,
             selectedRow,
@@ -428,6 +432,7 @@ function emptyCopy(reason: EmptyStateProps['reason'], noun: string): { readonly 
 }
 
 interface ModelDetailPaneProps {
+  readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
   readonly space: RegistrySpace
   readonly selectedRow: RegistryRow | null
@@ -489,7 +494,7 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
               null,
               h('span', { className: 'tag tag-scope' }, kindNoun(row.kind)),
               h('span', { className: 'model-detail-name', title: row.name }, row.name),
-              h('span', { className: 'tag ' + sourceTagClass(row.source) }, registryLayerLabel(row.source)),
+              h('span', { className: 'tag ' + sourceTagClass(row.source) }, registryLayerLabel(props.t, row.source)),
               relationClass === null ? null : h('span', { className: 'tag ' + relationClass }, row.layer.label),
               row.kind === 'alias'
                 ? h(
@@ -525,7 +530,7 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
         ? h(AddModelForm, {
             spaceName: spaceLabel(props.space),
             draft: props.addDraft,
-            check: addModelCheckOf(props.snapshot, props.space, props.addDraft),
+            check: addModelCheckOf(props.t, props.snapshot, props.space, props.addDraft),
             write: props.write,
             writeBusy: props.writeBusy,
             onDraftChange: (patch: Partial<AddModelDraft>) => props.onState({ addDraft: { ...props.addDraft, ...patch } }),
@@ -541,6 +546,7 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
             )
           : row.kind === 'alias'
             ? h(AliasDetailBody, {
+                t: props.t,
                 snapshot: props.snapshot,
                 row,
                 space: props.space,
@@ -551,6 +557,7 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
                 onRequestFocus: props.onRequestFocus,
               })
             : h(ModelDetailBody, {
+                t: props.t,
                 snapshot: props.snapshot,
                 row,
                 space: props.space,
@@ -712,7 +719,7 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
   }
 
   const addModel = (draft: AddModelDraft): void => {
-    const check = addModelCheckOf(props.snapshot, page.space, draft)
+    const check = addModelCheckOf(props.t, props.snapshot, page.space, draft)
     if (!check.canSubmit || check.target === undefined) return
     const name = draft.name.trim()
     // 写后回读会让新行进入快照；选中先指向它，回读完成后详情自动接上。
@@ -765,6 +772,7 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
   }, [props.focus, props.snapshot, state.space, props.onFocusConsumed])
 
   return h(ModelsPageView, {
+    t: props.t,
     snapshot: props.snapshot,
     state,
     onState: applyState,

@@ -637,6 +637,8 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
         },
         h(RegistryMount, {
           view: 'models',
+          // 译者座位下传到 registry chunk（票 #100）。
+          t: props.t,
           snapshot,
           focus: pendingFocus?.destination === 'models' ? pendingFocus.focus : null,
           onFocusConsumed: handleFocusConsumed,
@@ -656,6 +658,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
         },
         h(RegistryMount, {
           view: 'prompts',
+          t: props.t,
           snapshot,
           focus: pendingFocus?.destination === 'prompts' ? pendingFocus.focus : null,
           onFocusConsumed: handleFocusConsumed,

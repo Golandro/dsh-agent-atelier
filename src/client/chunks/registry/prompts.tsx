@@ -19,7 +19,7 @@
  */
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
-import type { PromptPreviewView, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
+import type { PromptPreviewView, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
 import type { RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
 import { errorMessage, isAbortError } from '../../../control/index.ts'
 import type { ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
@@ -71,6 +71,8 @@ export const INITIAL_PROMPTS_PAGE_STATE: PromptsPageState = {
 }
 
 export interface PromptsPageViewProps {
+  /** 译者座位（票 #100）：展示词助手收它、返回译文。 */
+  readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
   readonly state: PromptsPageState
   readonly write?: ModelWriteUi | undefined
@@ -129,6 +131,7 @@ function promptsBody(props: PromptsPageViewProps, cards: readonly PromptCard[]):
     props.preview === undefined
       ? null
       : h(PromptPreviewPanel, {
+          t: props.t,
           state: props.preview,
           agents: props.previewAgents ?? [],
           wired: props.previewWired === true,
@@ -150,6 +153,7 @@ function promptsBody(props: PromptsPageViewProps, cards: readonly PromptCard[]):
           { className: 'prompts-grid' },
           cards.map((card) => h(PromptCardView, {
             key: card.name,
+            t: props.t,
             card,
             draft: promptTextOf(card, props.state.drafts),
             dirty: isPromptDirty(card, props.state.drafts),
@@ -164,6 +168,7 @@ function promptsBody(props: PromptsPageViewProps, cards: readonly PromptCard[]):
 }
 
 interface PromptCardViewProps {
+  readonly t: RegistryTranslator
   readonly card: PromptCard
   readonly draft: string
   readonly dirty: boolean
@@ -190,7 +195,7 @@ function PromptCardView(props: PromptCardViewProps): ReactNode {
       'div',
       { className: 'prompt-card-head' },
       h('span', { className: 'prompt-card-name', title: card.name }, card.name),
-      h('span', { className: 'tag ' + sourceTagClass(card.source) }, registryLayerLabel(card.source)),
+      h('span', { className: 'tag ' + sourceTagClass(card.source) }, registryLayerLabel(props.t, card.source)),
       card.available ? null : h('span', { className: 'tag tag-warn' }, '停用 · 解析时跳过'),
       card.readOnly ? h('span', { className: 'tag tag-bundled' }, '只读') : null,
       h('span', { className: 'prompt-card-fill' }),
@@ -359,6 +364,7 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
   }, [props.focus, props.snapshot, props.onFocusConsumed])
 
   return h(PromptsPageView, {
+    t: props.t,
     snapshot: props.snapshot,
     state,
     write,

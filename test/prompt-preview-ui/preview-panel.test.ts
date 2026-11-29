@@ -22,6 +22,7 @@ import {
 } from '../../src/client/chunks/registry/prompt-preview-model.ts'
 import { PromptsPageView } from '../../src/client/chunks/registry/prompts.tsx'
 import { INITIAL_PROMPTS_PAGE_STATE } from '../../src/client/chunks/registry/prompts.tsx'
+import { testT } from '../support/i18n.ts'
 
 import type {
   PromptPreviewPanelState,
@@ -54,6 +55,7 @@ function renderPanel(
   options: { readonly wired?: boolean; readonly agents?: readonly string[] } = {},
 ): string {
   return renderToStaticMarkup(h(PromptPreviewPanel, {
+    t: testT,
     state,
     agents: options.agents ?? AGENTS,
     wired: options.wired ?? true,
@@ -380,6 +382,7 @@ describe('新鲜度条与副作用提示', () => {
 describe('挂在系统提示词页（不新增页签）', () => {
   it('预览在 prompts 页内渲染，页根仍是 section.prompts-page', () => {
     const html = renderToStaticMarkup(h(PromptsPageView, {
+      t: testT,
       snapshot: snapshotWithModel(),
       state: INITIAL_PROMPTS_PAGE_STATE,
       preview: readyState(fullView()),
@@ -398,6 +401,7 @@ describe('挂在系统提示词页（不新增页签）', () => {
 
   it('空模型条目时预览照常可见（预览读的是 agent，不是模型条目）', () => {
     const html = renderToStaticMarkup(h(PromptsPageView, {
+      t: testT,
       snapshot: EMPTY_SNAPSHOT,
       state: INITIAL_PROMPTS_PAGE_STATE,
       preview: readyState(fullView()),
@@ -411,6 +415,7 @@ describe('挂在系统提示词页（不新增页签）', () => {
 
   it('不传 preview 时页面结构与原来一致（预览是可选插槽）', () => {
     const html = renderToStaticMarkup(h(PromptsPageView, {
+      t: testT,
       snapshot: EMPTY_SNAPSHOT,
       state: INITIAL_PROMPTS_PAGE_STATE,
     }))

@@ -15,6 +15,7 @@ import type {
   RegistryHealth,
 } from './registry-model.ts'
 import { healthLabel, remapImpact, routeKey } from './registry-model.ts'
+import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
 /** 链报告（票 58 的 AgentChainReport 投影），不 import contract 深路径。 */
 export type AliasChainReport = AgentChainReport['report']
@@ -135,33 +136,39 @@ export function healthTagClass(
 }
 
 export function poolHealthLabel(
+  t: RegistryTranslator,
   entry: AliasPoolEntry,
   candidates: readonly AliasChainCandidate[],
 ): string {
-  return healthLabel(poolHealthOf(entry, candidates))
+  return healthLabel(t, poolHealthOf(entry, candidates))
 }
 
-/** 候选未命中的一句话原因。 */
-export function chainSkipLabel(skip: AliasChainSkip): string {
+/**
+ * 候选未命中的一句话原因。
+ *
+ * 票 #100：收译者座位、返回译文，键字面量留在 switch 里（提取器读得到字面量，
+ * 调用方写 `t(chainSkipLabel(x))` 则是动态键）。
+ */
+export function chainSkipLabel(t: RegistryTranslator, skip: AliasChainSkip): string {
   switch (skip) {
     case 'not-reached':
-      return '前序目标已命中，未到达'
+      return t('registry.chainSkip.notReached')
     case 'unknown-alias':
-      return '别名不存在'
+      return t('registry.chainSkip.unknownAlias')
     case 'unknown-model':
-      return '目标模型条目不存在'
+      return t('registry.chainSkip.unknownModel')
     case 'unavailable':
-      return 'available:false，解析时跳过'
+      return t('registry.chainSkip.unavailable')
     case 'not-allowed':
-      return '不在允许的路线内'
+      return t('registry.chainSkip.notAllowed')
     case 'unsupported-effort':
-      return '不支持该 reasoning effort'
+      return t('registry.chainSkip.unsupportedEffort')
   }
 }
 
 /** 候选结论：命中或未命中的原因。 */
-export function candidateSkipText(candidate: AliasChainCandidate): string {
-  return candidate.skipped === undefined ? '本次命中' : chainSkipLabel(candidate.skipped)
+export function candidateSkipText(t: RegistryTranslator, candidate: AliasChainCandidate): string {
+  return candidate.skipped === undefined ? t('registry.chainSkip.hit') : chainSkipLabel(t, candidate.skipped)
 }
 
 /** 命中这条别名的候选（无 skipped 且有路线）。 */

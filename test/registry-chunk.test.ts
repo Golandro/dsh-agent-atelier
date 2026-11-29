@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest'
 import { ModelRegistryView, PromptRegistryView } from '../src/client/chunks/registry/index.tsx'
 import { RegistryMount } from '../src/client/ui-react/registry-mount.tsx'
 
+import { testT, testTEn } from './support/i18n.ts'
+
 import type { AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlSnapshot } from '../src/control/index.ts'
 
@@ -53,7 +55,7 @@ const snapshot = snapshotWith([FAST], [SMART])
 
 describe('registry chunk 视图', () => {
   it('模型关联视图：ListPane 外壳 + 可见/全部计数 + 行', () => {
-    const html = renderToStaticMarkup(h(ModelRegistryView, { snapshot }))
+    const html = renderToStaticMarkup(h(ModelRegistryView, { t: testT, snapshot }))
     expect(html).toContain('data-registry-view="models"')
     expect(html).toContain('list-pane-title')
     expect(html).toContain('模型关联')
@@ -64,23 +66,36 @@ describe('registry chunk 视图', () => {
   })
 
   it('系统提示词视图：空快照走空态，有模型时出生效层卡片', () => {
-    const empty = renderToStaticMarkup(h(PromptRegistryView, { snapshot: snapshotWith([]) }))
+    const empty = renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot: snapshotWith([]) }))
     expect(empty).toContain('data-registry-view="prompts"')
     expect(empty).toContain('系统提示词')
     expect(empty).toContain('0 条目')
     expect(empty).toContain('还没有任何模型条目')
     expect(empty).not.toContain('model-row')
 
-    const filled = renderToStaticMarkup(h(PromptRegistryView, { snapshot }))
+    const filled = renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot }))
     expect(filled).toContain('data-prompt-card="fast"')
     expect(filled).toContain('1 条目')
     expect(filled).not.toContain('model-row')
+  })
+
+  it('两个视图的层标签都随座位换语言（票 #100）', () => {
+    // 层标签是这三个助手里唯一出现在两个页面上的词；换座位即换语言。
+    expect(renderToStaticMarkup(h(ModelRegistryView, { t: testT, snapshot }))).toContain('project · .dsh')
+    const modelsEn = renderToStaticMarkup(h(ModelRegistryView, { t: testTEn, snapshot }))
+    expect(modelsEn).toContain('Project · .dsh')
+    expect(modelsEn).not.toContain('project · .dsh')
+
+    expect(renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot }))).toContain('project · .dsh')
+    const promptsEn = renderToStaticMarkup(h(PromptRegistryView, { t: testTEn, snapshot }))
+    expect(promptsEn).toContain('Project · .dsh')
+    expect(promptsEn).not.toContain('project · .dsh')
   })
 })
 
 describe('registry 挂载器', () => {
   it('首帧是加载态，带页名与加载中样式，不会白屏', () => {
-    const html = renderToStaticMarkup(h(RegistryMount, { view: 'models', snapshot: snapshotWith([]) }))
+    const html = renderToStaticMarkup(h(RegistryMount, { view: 'models', t: testT, snapshot: snapshotWith([]) }))
     expect(html).toContain('list-chunk-status')
     expect(html).toContain('模型关联加载中…')
   })

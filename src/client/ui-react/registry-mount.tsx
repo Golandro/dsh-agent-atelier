@@ -49,6 +49,8 @@ export function RegistryMount(props: RegistryMountProps): ReactNode {
     ? chunk.value.ModelRegistryView
     : chunk.value.PromptRegistryView) as (viewProps: RegistryViewProps) => ReactNode
   return h('div', { className: nsClass('registry-mount') }, h(View, {
+    // 译者座位随 props 下传到 chunk（票 #100）：chunk 拿不到 ctx.locale。
+    t: props.t,
     snapshot: props.snapshot,
     focus: props.focus ?? null,
     onFocusConsumed: props.onFocusConsumed,

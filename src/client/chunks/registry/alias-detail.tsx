@@ -27,8 +27,11 @@ import {
 } from './alias-detail.ts'
 
 import type { AliasChainCandidate, AliasChainState } from './alias-detail.ts'
+import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
 export interface AliasDetailProps {
+  /** 译者座位（票 #100）：展示词助手收它、返回译文。 */
+  readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
   readonly row: AliasRow
   readonly space: RegistrySpace
@@ -65,13 +68,13 @@ export function AliasDetailBody(props: AliasDetailProps): ReactNode {
     h(
       'dl',
       { className: 'model-facts' },
-      h(Fact, { label: '空间' }, spaceLabelOf(props.space) + ' · ' + registryLayerLabel(row.source)),
+      h(Fact, { label: '空间' }, spaceLabelOf(props.space) + ' · ' + registryLayerLabel(props.t, row.source)),
       h(Fact, { label: '文件' }, h('code', null, row.path ?? '（内置，无文件）')),
       h(Fact, { label: '目标' }, h(AliasTargetFact, { row, onRequestFocus: props.onRequestFocus })),
       h(Fact, { label: '层关系' }, row.layer.label === '' ? '无同名冲突' : row.layer.label),
     ),
-    h(AliasPoolSection, { row, candidates }),
-    h(ChainSection, { row, chain, candidates, onRetryChain: props.onRetryChain }),
+    h(AliasPoolSection, { t: props.t, row, candidates }),
+    h(ChainSection, { t: props.t, row, chain, candidates, onRetryChain: props.onRetryChain }),
     h(UsersSection, { row, onRequestFocus: props.onRequestFocus }),
     h(FanInSection, { row, onRequestFocus: props.onRequestFocus }),
     h(RemapSection, {
@@ -118,6 +121,7 @@ function AliasTargetFact(props: AliasTargetFactProps): ReactNode {
 }
 
 interface AliasPoolSectionProps {
+  readonly t: RegistryTranslator
   readonly row: AliasRow
   readonly candidates: readonly AliasChainCandidate[]
 }
@@ -145,7 +149,7 @@ function AliasPoolSection(props: AliasPoolSectionProps): ReactNode {
           h(
             'span',
             { className: 'tag ' + healthTagClass(health), title: 'health 来自解析报告；缺省未判定' },
-            healthLabel(health),
+            healthLabel(props.t, health),
           ),
           h('span', { className: 'alias-pool-reason' }, entry.reason),
           entry.route === undefined ? null : h('code', { className: 'alias-pool-route' }, entry.route),
@@ -156,6 +160,7 @@ function AliasPoolSection(props: AliasPoolSectionProps): ReactNode {
 }
 
 interface ChainSectionProps {
+  readonly t: RegistryTranslator
   readonly row: AliasRow
   readonly chain: AliasChainState
   readonly candidates: readonly AliasChainCandidate[]
@@ -215,7 +220,7 @@ function chainBody(props: ChainSectionProps): ReactNode {
         : h(
             'ol',
             { className: 'alias-chain-candidates' },
-            props.candidates.map((candidate, index) => h(AliasCandidateRow, { key: index, candidate })),
+            props.candidates.map((candidate, index) => h(AliasCandidateRow, { key: index, t: props.t, candidate })),
           ),
       h('p', { className: 'dim alias-chain-note' }, '来自 /agent-atelier/chain 的解析报告；页面不重跑引擎。'),
     ),
@@ -223,6 +228,7 @@ function chainBody(props: ChainSectionProps): ReactNode {
 }
 
 interface AliasCandidateRowProps {
+  readonly t: RegistryTranslator
   readonly candidate: AliasChainCandidate
 }
 
@@ -232,8 +238,8 @@ function AliasCandidateRow(props: AliasCandidateRowProps): ReactNode {
     'li',
     { className: 'alias-chain-candidate' },
     h('code', null, candidateRouteLabel(candidate)),
-    h('span', { className: 'tag ' + healthTagClass(candidate.health) }, healthLabel(candidate.health)),
-    h('span', { className: 'alias-chain-skip' }, candidateSkipText(candidate)),
+    h('span', { className: 'tag ' + healthTagClass(candidate.health) }, healthLabel(props.t, candidate.health)),
+    h('span', { className: 'alias-chain-skip' }, candidateSkipText(props.t, candidate)),
     candidate.modelName === undefined
       ? null
       : h('span', { className: 'dim' }, '条目 ' + candidate.modelName),

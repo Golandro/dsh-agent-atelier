@@ -34,6 +34,7 @@ import {
   remapPreviewOf,
 } from '../src/client/chunks/registry/alias-detail.ts'
 import { buildRegistryRows } from '../src/client/chunks/registry/registry-model.ts'
+import { testT, testTEn } from './support/i18n.ts'
 
 import type { AliasChainReport, AliasChainState, AliasCopyStatus } from '../src/client/chunks/registry/alias-detail.ts'
 import type { AliasRow } from '../src/client/chunks/registry/registry-model.ts'
@@ -202,6 +203,7 @@ function render(
   } = {},
 ): string {
   return renderToStaticMarkup(h(ModelsPageView, {
+    t: testT,
     snapshot,
     state: { ...INITIAL_MODELS_PAGE_STATE, ...patch },
     onState: () => {},
@@ -249,10 +251,10 @@ describe('解析链到池的投影', () => {
 
   it('健康缺省读作未判定，不按 available 猜', () => {
     const entry = (name: string) => row.pool.find((item) => item.name === name)
-    expect(poolHealthLabel(entry('fast') as never, candidates)).toBe('降级')
-    expect(poolHealthLabel(entry('slow') as never, candidates)).toBe('未判定')
-    expect(poolHealthLabel(entry('idle') as never, candidates)).toBe('已停用')
-    expect(poolHealthLabel(entry('ghost') as never, candidates)).toBe('未判定')
+    expect(poolHealthLabel(testT, entry('fast') as never, candidates)).toBe('降级')
+    expect(poolHealthLabel(testT, entry('slow') as never, candidates)).toBe('未判定')
+    expect(poolHealthLabel(testT, entry('idle') as never, candidates)).toBe('已停用')
+    expect(poolHealthLabel(testT, entry('ghost') as never, candidates)).toBe('未判定')
   })
 
   it('池状态与健康分色：未到达灰，异常 warn/err', () => {
@@ -271,13 +273,34 @@ describe('解析链到池的投影', () => {
   })
 
   it('候选原因覆盖全部 skip 词，命中候选读作本次命中', () => {
-    expect(chainSkipLabel('not-reached')).toBe('前序目标已命中，未到达')
-    expect(chainSkipLabel('unknown-alias')).toBe('别名不存在')
-    expect(chainSkipLabel('unknown-model')).toBe('目标模型条目不存在')
-    expect(chainSkipLabel('unavailable')).toBe('available:false，解析时跳过')
-    expect(chainSkipLabel('not-allowed')).toBe('不在允许的路线内')
-    expect(chainSkipLabel('unsupported-effort')).toBe('不支持该 reasoning effort')
-    expect(candidateSkipText(candidates[0] as never)).toBe('本次命中')
+    expect(chainSkipLabel(testT, 'not-reached')).toBe('前序目标已命中，未到达')
+    expect(chainSkipLabel(testT, 'unknown-alias')).toBe('别名不存在')
+    expect(chainSkipLabel(testT, 'unknown-model')).toBe('目标模型条目不存在')
+    expect(chainSkipLabel(testT, 'unavailable')).toBe('available:false，解析时跳过')
+    expect(chainSkipLabel(testT, 'not-allowed')).toBe('不在允许的路线内')
+    expect(chainSkipLabel(testT, 'unsupported-effort')).toBe('不支持该 reasoning effort')
+    expect(candidateSkipText(testT, candidates[0] as never)).toBe('本次命中')
+  })
+
+  it('换英文座位后三个助手返回英文，中文整块退场（票 #100）', () => {
+    // 键在助手内部，调用方只递座位：同一份数据、换 t 就换语言。
+    expect(chainSkipLabel(testTEn, 'not-reached')).toBe('Not reached: an earlier target already matched')
+    expect(chainSkipLabel(testTEn, 'unsupported-effort')).toBe('Unsupported reasoning effort')
+    expect(candidateSkipText(testTEn, candidates[0] as never)).toBe('Matched this time')
+    const entry = (name: string) => row.pool.find((item) => item.name === name)
+    expect(poolHealthLabel(testTEn, entry('fast') as never, candidates)).toBe('Degraded')
+    expect(poolHealthLabel(testTEn, entry('ghost') as never, candidates)).toBe('Not determined')
+    for (const label of [
+      chainSkipLabel(testTEn, 'not-reached'),
+      chainSkipLabel(testTEn, 'unknown-alias'),
+      chainSkipLabel(testTEn, 'unknown-model'),
+      chainSkipLabel(testTEn, 'unavailable'),
+      chainSkipLabel(testTEn, 'not-allowed'),
+      chainSkipLabel(testTEn, 'unsupported-effort'),
+      candidateSkipText(testTEn, candidates[0] as never),
+    ]) {
+      expect(label).not.toMatch(/[\u4e00-\u9fff]/)
+    }
   })
 })
 
