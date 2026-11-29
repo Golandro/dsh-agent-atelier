@@ -1,0 +1,42 @@
+{
+  "scope": "all",
+  "total": 552,
+  "wings": {
+    "ui": 465,
+    "server": 87
+  },
+  "files": {
+    "src/assembly/planner.ts": 3,
+    "src/assembly/segments.ts": 2,
+    "src/catalog/alias-registry.ts": 7,
+    "src/catalog/discovery.ts": 6,
+    "src/client/chunks/editor/chrome.ts": 8,
+    "src/client/chunks/editor/index.ts": 1,
+    "src/client/chunks/list/index.tsx": 22,
+    "src/client/chunks/list/row-view.tsx": 4,
+    "src/client/chunks/registry/alias-detail.ts": 7,
+    "src/client/chunks/registry/alias-detail.tsx": 44,
+    "src/client/chunks/registry/model-detail.ts": 20,
+    "src/client/chunks/registry/model-detail.tsx": 93,
+    "src/client/chunks/registry/model-links.ts": 6,
+    "src/client/chunks/registry/model-links.tsx": 56,
+    "src/client/chunks/registry/model-rows.tsx": 1,
+    "src/client/chunks/registry/prompt-preview-model.ts": 17,
+    "src/client/chunks/registry/prompt-preview.tsx": 39,
+    "src/client/chunks/registry/prompts.tsx": 15,
+    "src/client/chunks/registry/registry-model.ts": 3,
+    "src/client/features/advisor.tsx": 84,
+    "src/client/features/operation-history.tsx": 8,
+    "src/client/features/page.tsx": 24,
+    "src/client/ui-core/scope-bootstrap.ts": 1,
+    "src/client/ui-core/workspace-scope.ts": 3,
+    "src/client/ui-react/editor-mount.tsx": 3,
+    "src/client/ui-react/registry-mount.tsx": 3,
+    "src/client/ui-react/workspace-select.tsx": 3,
+    "src/control/registry-edit.ts": 14,
+    "src/control/writes.ts": 5,
+    "src/dsh/host/summon.ts": 17,
+    "src/dsh/host/ui-host.ts": 4,
+    "src/dsh/host/wire.ts": 29
+  }
+}

@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { listFiles } from './files.mjs'
+import { parseSourceFile } from './parse-cache.mjs'
 import { ROOT } from './paths.mjs'
 import { dim, red } from './ui.mjs'
 
@@ -92,8 +93,7 @@ const MATRIX_ROOTS = ['src']
  * @returns {{line: number, source: string, runtime: boolean}[]}
  */
 export function scanImports(fileName, text) {
-  const kind = fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
-  const sourceFile = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false, kind)
+  const sourceFile = parseSourceFile(fileName, text)
   const lineOf = (node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
   const imports = []
   const add = (node, source, runtime) => imports.push({ line: lineOf(node), source, runtime })
