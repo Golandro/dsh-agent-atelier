@@ -19,7 +19,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { listFiles } from './files.mjs'
-import { analyzeUiCopy, mayHoldOutput } from './i18n-ast.mjs'
+import { analyzeUiCopy, LOCALE_KEY, mayHoldOutput } from './i18n-ast.mjs'
 import { ROOT } from './paths.mjs'
 import { dim, red, yellow } from './ui.mjs'
 
@@ -143,6 +143,16 @@ export function judgeUiCopy(scan, baseline, { minimumFiles = MINIMUM_FILES } = {
     problems.push({
       kind: 'ui-copy',
       text: `基线总数回退：${baseline.total} → ${total}（只许降不许升；迁移批次改完文案后把 ${BASELINE_PATH} 的数字改小）`,
+    })
+  }
+
+  // 抽出来的键必须过宿主的键形正则（`LOCALE_KEY` 是外部仲裁者，见简报 §2）：
+  // 过不了就是「字典里注册了但宿主不认」的键，等到运行期才发现太晚。
+  for (const [key, where] of scan.keys) {
+    if (LOCALE_KEY.test(key)) continue
+    problems.push({
+      kind: 'ui-copy',
+      text: `键形不合规：${JSON.stringify(key)}（${where.join(', ')}）——必须过宿主的 LOCALE_KEY 正则 ${LOCALE_KEY}`,
     })
   }
 

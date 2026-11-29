@@ -239,6 +239,8 @@ function selfTest() {
       check('ui-copy 总数回退要报错', judgeUiCopy(one, { scope: 'all', total: 0, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).problems.some((problem) => problem.text.includes('基线总数回退')))
       check('ui-copy 发现面空转必须报错（文件数低于下限）', judgeUiCopy(one, { scope: 'all', total: 1, files: {} }, { minimumFiles: 99 }).problems.some((problem) => problem.text.includes('发现面空转')))
       check('ui-copy 动态键要报错', judgeUiCopy({ ...one, dynamicKeys: ['memory.tsx:1 t(KEY)'] }, { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).problems.some((problem) => problem.text.includes('动态键')))
+      check('ui-copy 键形不合规要报错', judgeUiCopy({ ...one, keys: [['Not_A_Key', ['memory.tsx:1']]] }, { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).problems.some((problem) => problem.text.includes('键形不合规')))
+      check('ui-copy 合规键不报错', judgeUiCopy({ ...one, keys: [['panel.registry.title', ['memory.tsx:1']]] }, { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).problems.length === 0)
       check('ui-copy 界面翼范围只算 UI 翼', judgeUiCopy(one, { scope: 'ui', total: 1, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).wings.server === 0)
       const built = buildBaseline(one, { scope: 'ui' })
       check('ui-copy 基线生成器按条目去重', built.total === 1 && built.files['src/client/a.tsx'] === 1 && built.wings.ui === 1)
