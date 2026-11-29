@@ -22,6 +22,7 @@
  * 契约层不能 import 装配层，所以这里自带一份，由 `test/host-prompt-preview.test.ts`
  * 钉住两者可互相赋值。
  */
+import type { DiagnosticWire, PreviewMissingKey } from './diagnostics.ts'
 import type { ChainResolutionReport } from './types.ts'
 import type { AssemblyPlan } from './assembly.ts'
 import type { PromptPart, PromptSegmentsView, PromptShadow, PromptSourceId } from './prompt-preview.ts'
@@ -107,13 +108,21 @@ export type PromptPreviewMissingItem =
   | 'host-config'
 
 /** 一项缺口：缺什么，为什么缺。 */
-export interface PromptPreviewMissing {
+export interface PromptPreviewMissing extends DiagnosticWire<PreviewMissingKey> {
   readonly item: PromptPreviewMissingItem
+  /** 给人看的一句话；键缺失时 UI 读它（ADR-0010 第 2 条）。 */
   readonly reason: string
 }
 
-/** 降级说明：到哪一档、为什么、还缺什么。 */
-export interface PromptPreviewDegradation {
+/**
+ * 降级说明：到哪一档、为什么、还缺什么。
+ *
+ * `messageKey` 在这里**只对档位 ③ 有意义**：那时 `reason` 是 `missing[0].reason`
+ * 的逐字复制（键已在那个缺口项上）。档位 ② 的 `reason` 是引擎 `error.message`、
+ * ④ 的是任意 `errorMessage(error)`，两者都是**原样透传的外部文本**，不键化——
+ * 给它们写键等于把任意错误串伪装成一条固定文案。
+ */
+export interface PromptPreviewDegradation extends DiagnosticWire<PreviewMissingKey> {
   readonly tier: PromptPreviewTier
   /** 给人看的一句话；宿主/引擎自己的消息原样带出，不改写。 */
   readonly reason: string

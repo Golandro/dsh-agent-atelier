@@ -21,6 +21,8 @@
  * Every field is JSON-serializable, so a view crosses any transport unchanged.
  */
 
+import type { DiagnosticWire, SegmentDiagnosticKey } from './diagnostics.ts'
+
 /**
  * First-level source: the 7 contributor classes, split by **registrant role**
  * (spec §2).
@@ -128,7 +130,7 @@ export type PromptSegmentDiagnosticCode =
   | 'missing-from-assembly'
 
 /** One diagnostic signal; not an error, never thrown. */
-export interface PromptSegmentDiagnostic {
+export interface PromptSegmentDiagnostic extends DiagnosticWire<SegmentDiagnosticKey> {
   readonly code: PromptSegmentDiagnosticCode
   /** The second-level key involved (host assembly name). */
   readonly name: string

@@ -128,6 +128,30 @@ describe('类型层验收：坏输入在编译期报错', () => {
   })
 })
 
+describe('诊断键闭集：键必须落在闭集里（票 #98）', () => {
+  // 闭集把「错键」与「1:N 族漏 slot」压成同一件事：两者都是「该字面量不在联合里」。
+  // TS2820 是 TS2322 的「你是不是想写 X」变体——只要拼写与某个合法键相近就会升级，
+  // 所以这里同时接受两种码，断的是**报错存在且位置在字面量上**，不是码的措辞。
+  it('闭集外的键 → 编译期报错（错拼 / 漏 slot / 没这个族）', () => {
+    expect(codesOf('diag-unknown-key.ts').length).toBeGreaterThan(0)
+    for (const code of codesOf('diag-unknown-key.ts')) expect(['TS2322', 'TS2820']).toContain(code)
+  })
+
+  it('1:N 族漏写 slot 或 slot 拼错 → 编译期报错', () => {
+    expect(codesOf('diag-missing-slot.ts').length).toBeGreaterThan(0)
+    for (const code of codesOf('diag-missing-slot.ts')) expect(['TS2322', 'TS2820']).toContain(code)
+  })
+
+  it('明确不键化的 code 给了键 → 编译期报错（拼接型消息不可键化）', () => {
+    expect(codesOf('diag-never-key.ts').length).toBeGreaterThan(0)
+    for (const code of codesOf('diag-never-key.ts')) expect(['TS2322', 'TS2820']).toContain(code)
+  })
+
+  it('八处消息类型的合法键 → 零错误（证明闭集不是把所有输入都拒掉）', () => {
+    expect(codesOf('diag-ok.ts')).toEqual([])
+  })
+})
+
 describe('类型层验收：变长元组写法被证伪（设计依据）', () => {
   it('同一句错键，变长元组报 TS2554（参数个数），本仓双重重载报 TS2345（键错）', () => {
     // 这条断言的作用是钉住选型依据：两种写法对同一句错键给出不同诊断，
@@ -152,12 +176,13 @@ describe('类型层验收：正向对照', () => {
       'no-param-key-with-params.ts', 'seat-component-needs-t.ts', 'seat-key-domain.ts', 'seat-ok.ts',
       'seat-without-locale.ts', 'seat-wrong-namespace.ts', 'variadic-form-misreports.ts', 'wrong-key.ts',
       'wrong-param-name-far.ts', 'wrong-param-name.ts',
+      'diag-ok.ts', 'diag-unknown-key.ts', 'diag-missing-slot.ts', 'diag-never-key.ts',
     ]
     expect([...compiled].sort()).toEqual([...expected].sort())
     // 负向探针除了「被编译」还要「真的报错」；正向对照反之。
     const errored = new Set(diagnostics.map((d) => d.file.split('/').pop()))
     for (const file of expected) {
-      if (file === 'seat-ok.ts' || file === 'host-seat-compat.ts') {
+      if (file === 'seat-ok.ts' || file === 'host-seat-compat.ts' || file === 'diag-ok.ts') {
         expect(errored.has(file), file + ' 不该报错').toBe(false)
       } else {
         expect(errored.has(file), file + ' 应报错').toBe(true)
