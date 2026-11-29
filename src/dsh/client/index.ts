@@ -141,8 +141,9 @@ export function apply(ctx: ClientContext): void {
         name: 'sidebar.panellist',
         id: PANEL_ID,
         order: 5,
-        locale: ATELIER_NS,
-        // 标签是 thunk：宿主在 locale 变化时重读（resolveSlotLabel），切语言即时生效。
+        // 侧栏行的文案不走 t 座位：宿主自己解析列表标签（ui-sidebar 的
+        // resolveSlotLabel），所以这里给一个 thunk，宿主在语言变化时重读。
+        // 声明 locale 反而会合成一个没人用的 t，故不声明。
         label: () => t('panel.title'),
       },
       AgentControlIcon,

@@ -81,12 +81,15 @@ describe('注册面', () => {
     expect([...inject]).toEqual(['slots', 'locale'])
   })
 
-  it('两个条目都声明了 agentAtelier 座位（否则组件拿不到 t）', () => {
+  it('main 条目声明 agentAtelier 座位（组件靠它拿 t）；侧栏行靠 label thunk 取文案', () => {
     const slots = createFakeSlots()
     apply(createContext(createFakeLocale(), slots))
     const registered = slots.entries()
     expect(registered.map((entry) => entry.options.name)).toEqual(['sidebar.panellist', 'main'])
-    for (const entry of registered) expect(entry.options.locale).toBe(ATELIER_NS)
+    // 侧栏行没有 t 可消费（图标无文案），文案在 label 上；给它合成 t 只是死重量。
+    expect(registered[0]?.options.locale).toBeUndefined()
+    expect(typeof registered[0]?.options.label).toBe('function')
+    expect(registered[1]?.options.locale).toBe(ATELIER_NS)
   })
 
   it('字典以三参形式分别注册 zh 与 en（两参重载在甲路线下不可用）', () => {

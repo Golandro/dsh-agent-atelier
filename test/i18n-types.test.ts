@@ -48,7 +48,34 @@ function compileProbes(): readonly Diagnostic[] {
     .map((match) => ({ file: match[1] as string, code: match[2] as string }))
 }
 
+/**
+ * Every probe file the program actually compiled.
+ *
+ * Parsed from `--listFiles` rather than inferred from diagnostics: a file with
+ * no errors never appears in the diagnostic stream, so "no error" and "not
+ * compiled" would be indistinguishable — exactly the silent-green failure
+ * this suite exists to prevent.
+ */
+function programFiles(): readonly string[] {
+  let output = ''
+  try {
+    output = execFileSync(
+      process.execPath,
+      ['node_modules/typescript/bin/tsc', '-p', TSCONFIG, '--listFiles', '--pretty', 'false'],
+      { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' },
+    )
+  } catch (error) {
+    const failure = error as { stdout?: string }
+    output = failure.stdout ?? ''
+  }
+  return output
+    .split('\n')
+    .filter((line) => line.includes('test/fixtures/i18n/') && line.endsWith('.ts'))
+    .map((line) => line.slice(line.lastIndexOf('/') + 1))
+}
+
 const diagnostics = compileProbes()
+const compiled = programFiles()
 
 /** 某个探针文件报出的错误码集合（去重排序）。 */
 function codesOf(file: string): readonly string[] {
@@ -64,8 +91,12 @@ describe('类型层验收：坏输入在编译期报错', () => {
     expect(codesOf('missing-param.ts')).toEqual(['TS2345'])
   })
 
-  it('占位符参数名写错 → TS2561', () => {
+  it('占位符参数名写错（typo）→ TS2561', () => {
     expect(codesOf('wrong-param-name.ts')).toEqual(['TS2561'])
+  })
+
+  it('占位符参数名写错（毫不相近）→ TS2353', () => {
+    expect(codesOf('wrong-param-name-far.ts')).toEqual(['TS2353'])
   })
 
   it('无占位符的键却给了参数 → TS2345', () => {
@@ -102,18 +133,26 @@ describe('类型层验收：正向对照', () => {
     expect(codesOf('seat-ok.ts')).toEqual([])
   })
 
+  it('宿主真实座位可赋给组件声明的座位类型（宽签名能当 prop 用）', () => {
+    expect(codesOf('host-seat-compat.ts')).toEqual([])
+  })
+
   it('每个探针文件都在程序里（防止 include 漂移导致的假绿）', () => {
     const expected = [
-      'en-extra-key.ts', 'en-missing-key.ts', 'missing-param.ts', 'no-param-key-with-params.ts',
-      'seat-component-needs-t.ts', 'seat-key-domain.ts', 'seat-ok.ts', 'seat-without-locale.ts',
-      'seat-wrong-namespace.ts', 'wrong-key.ts', 'wrong-param-name.ts',
+      'en-extra-key.ts', 'en-missing-key.ts', 'host-seat-compat.ts', 'missing-param.ts',
+      'no-param-key-with-params.ts', 'seat-component-needs-t.ts', 'seat-key-domain.ts', 'seat-ok.ts',
+      'seat-without-locale.ts', 'seat-wrong-namespace.ts', 'wrong-key.ts', 'wrong-param-name-far.ts',
+      'wrong-param-name.ts',
     ]
-    // 无错误的文件不会出现在 diagnostics 里，所以用 --listFiles 单独确认更硬：
-    // 这里退一步，至少要求「有错误的文件」是 expected 的子集且覆盖了每个负向探针。
-    const files = new Set(diagnostics.map((d) => d.file.split('/').pop()))
+    expect([...compiled].sort()).toEqual([...expected].sort())
+    // 负向探针除了「被编译」还要「真的报错」；正向对照反之。
+    const errored = new Set(diagnostics.map((d) => d.file.split('/').pop()))
     for (const file of expected) {
-      if (file === 'seat-ok.ts') continue
-      expect(files.has(file), file + ' 应报错').toBe(true)
+      if (file === 'seat-ok.ts' || file === 'host-seat-compat.ts') {
+        expect(errored.has(file), file + ' 不该报错').toBe(false)
+      } else {
+        expect(errored.has(file), file + ' 应报错').toBe(true)
+      }
     }
   })
 })
