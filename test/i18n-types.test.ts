@@ -128,6 +128,15 @@ describe('类型层验收：坏输入在编译期报错', () => {
   })
 })
 
+describe('类型层验收：变长元组写法被证伪（设计依据）', () => {
+  it('同一句错键，变长元组报 TS2554（参数个数），本仓双重重载报 TS2345（键错）', () => {
+    // 这条断言的作用是钉住选型依据：两种写法对同一句错键给出不同诊断，
+    // 而 TS2554 会把排查引向「参数少了」。它同时是本仓不用变长元组的回归锁。
+    expect(codesOf('variadic-form-misreports.ts')).toEqual(['TS2554'])
+    expect(codesOf('wrong-key.ts')).toEqual(['TS2345'])
+  })
+})
+
 describe('类型层验收：正向对照', () => {
   it('声明 locale 且键域正确 → 零错误（证明探针本身没坏）', () => {
     expect(codesOf('seat-ok.ts')).toEqual([])
@@ -141,8 +150,8 @@ describe('类型层验收：正向对照', () => {
     const expected = [
       'en-extra-key.ts', 'en-missing-key.ts', 'host-seat-compat.ts', 'missing-param.ts',
       'no-param-key-with-params.ts', 'seat-component-needs-t.ts', 'seat-key-domain.ts', 'seat-ok.ts',
-      'seat-without-locale.ts', 'seat-wrong-namespace.ts', 'wrong-key.ts', 'wrong-param-name-far.ts',
-      'wrong-param-name.ts',
+      'seat-without-locale.ts', 'seat-wrong-namespace.ts', 'variadic-form-misreports.ts', 'wrong-key.ts',
+      'wrong-param-name-far.ts', 'wrong-param-name.ts',
     ]
     expect([...compiled].sort()).toEqual([...expected].sort())
     // 负向探针除了「被编译」还要「真的报错」；正向对照反之。
