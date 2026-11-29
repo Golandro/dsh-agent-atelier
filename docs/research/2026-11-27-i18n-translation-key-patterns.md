@@ -22,7 +22,7 @@
 7. **服务端没有 i18n，先例是「键化 + 客户端翻译」而不是「服务端出文案」。** VS Code 两代（`vscode-nls` 的 `localize('key', "…{0}", …)` 与 `@vscode/l10n` 的「消息即键 + `{0}`」）、浏览器扩展 `_locales/messages.json`（`$name$` + `$1`）、RFC 9457（`type` URI 是主标识，`title`/`detail` 才是人读的）、gRPC（只有数字码）都指向同一形状（§3）。
 8. **惰性 chunk 拿 `t` 的方式是「主包注册字典、chunk 通过 props 收 `t`」。** 宿主 PDF/终端两个真实 chunk 都是这么接的：字典与 `ctx.locale.register` 在主包（`packages/client/ui-sidebar-documentpreview/src/client/pdf/index.ts:27-35`），chunk 只写 `import type {} from './locales.ts'` 并从 `PropsLocale<'sidebarPdf'>` 拿 `t`（`packages/client/ui-sidebar-documentpreview/src/client/pdf/pdf.tsx:32`）。chunk 内部**从不**碰 `ctx.locale`（§5）。
 9. **宿主不发「按 locale 懒加载字典」，它把 8 种语言全部静态打进主包。** 每个 `register` 调用都是 `{ zh, en, ja, es, fr, de, ru, pt }` 八个字面量对象（`packages/client/locale/src/client/index.ts:586-587` 及上面 §5.1 的各包）。本仓若照抄，678 条文案 × 8 语言的体量必须先算清楚（§5.3、§7）。
-10. **本仓的「零运行时依赖」约束被高估了。** 真正的守卫是 **import 矩阵**，不是「不许声明 dependencies」：`bundle.mjs` 只禁 `@deepseek-ai/*` 进 `dependencies`（`scripts/checklist/bundle.mjs:11-22`，第三方库明确允许，2026-10-17 裁决），而 `matrix.mjs` 只允许三个 chunk 子层 `thirdParty: true`（`scripts/checklist/matrix.mjs:68-72`），`src/client` 主壳只允许 `react` 这一个 external（同文件 :71、:184）。**结论不变**（仍不该引库），但理由要换成「主壳不可引、宿主已提供、两套语言状态会打架」（§0.1、§「在零运行时依赖约束下的可行落点」）。
+10. **本仓的「零运行时依赖」约束被高估了。** 真正的守卫是 **import 矩阵**，不是「不许声明 dependencies」：`bundle.mjs` 只禁 `@deepseek-ai/*` 进 `dependencies`（`scripts/checklist/bundle.mjs:11-22`，第三方库明确允许，2026-10-17 裁决），而 `matrix.mjs` 只允许三个 chunk 子层 `thirdParty: true`（`scripts/checklist/matrix.mjs:68-72`），`src/client` 主壳只允许 `react` 这一个 external（同文件 :71、:193）。**结论不变**（仍不该引库），但理由要换成「主壳不可引、宿主已提供、两套语言状态会打架」（§0.1、§「在零运行时依赖约束下的可行落点」）。
 
 ---
 
@@ -33,7 +33,7 @@
 三条理由（都有一手源）：
 
 - **语言状态会分叉。** 宿主已经把语言偏好持久化、把 `<html lang>` 同步、把 Language 设置行占住（`packages/client/locale/src/client/index.ts:149-154`、`:256-262`、`:622-630`）。i18next/react-intl 各自持有一份 locale 与自己的 provider，插件若不桥接就看不到 `locale/change`，于是「设置里改语言、插件界面不跟着变」；桥接则等于把宿主的服务重写一遍。
-- **主壳引不进来。** `src/client` 与 `src/dsh/client` 的矩阵只放行 `react`（`scripts/checklist/matrix.mjs:71-72`），任何第三方 import 直接判违规（同文件 :184）。库只能落在 `src/client/chunks/*`（`thirdParty: true`），而主壳的侧栏行、面板标题、错误提示都在主壳里。
+- **主壳引不进来。** `src/client` 与 `src/dsh/client` 的矩阵只放行 `react`（`scripts/checklist/matrix.mjs:71-72`），任何第三方 import 直接判违规（同文件 :193）。库只能落在 `src/client/chunks/*`（`thirdParty: true`），而主壳的侧栏行、面板标题、错误提示都在主壳里。
 - **体积换不来能力。** 宿主已提供的能力（查找链、回退、类型化键、注入座位）正是这些库的主价值；剩下的增量只有 ICU 语法，而 ICU 语法可以用 `intl-messageformat` 单独取用（34.3 kB / 10.2 kB gzip），不必连带整套框架。
 
 | 方案 | 消息格式 | 类型安全 | 体积（min / gzip） | 维护状态（latest / 发布日） | 零依赖可行性 | 适配本仓代价 |
@@ -247,7 +247,7 @@ t('a.name',  { name: 'x' })            // error TS2345: Property 'count' is miss
 
 | 层 | 允许的第三方 | 证据 |
 |---|---|---|
-| `src/client/chunks/editor|list|registry` | **任意第三方**（`thirdParty: true`，只禁 `@deepseek-ai/*` 与 `node:*`） | `scripts/checklist/matrix.mjs:68-70`、判定分支 :176-183 |
+| `src/client/chunks/editor|list|registry` | **任意第三方**（`thirdParty: true`，只禁 `@deepseek-ai/*` 与 `node:*`） | `scripts/checklist/matrix.mjs:68-70`、判定分支 :174-193 |
 | `src/client`（主壳）、`src/dsh/client` | **只有 `react`**（platform external） | 同文件 :71-72；其它外部包一律报「引用外部包」（:184） |
 | `src/control`、`src/catalog`、`src/resolve`、`src/assembly`、`src/contract`、`src/yaml`、`src/providers` | **零**（只放行 `node:*` 白名单） | 同文件 :57-66 |
 | `src/dsh/host` | 零（`@deepseek-ai/cordis` 仅 type-only） | 同文件 :73、:174-175 |
@@ -397,7 +397,7 @@ host 侧（`src/control`、`src/catalog`、`src/resolve`、`src/dsh/host`）不�
 
 ### 6.2 可移植到本仓的最小实现（三条断言）
 
-1. **无硬编码文案**：`src/client/**`（含 chunks）除字典文件外，不得出现含 CJK 的字符串字面量。AST 版 ~80 行；本仓已有 AST 先例（`scripts/checklist/matrix.mjs:90-130` 的 `scanImports`）与自测习惯（`scripts/checklist/self-test.mjs`）。
+1. **无硬编码文案**：`src/client/**`（含 chunks）除字典文件外，不得出现含 CJK 的字符串字面量。AST 版 ~80 行；本仓已有 AST 先例（`scripts/checklist/matrix.mjs:94-139` 的 `scanImports`）与自测习惯（`scripts/checklist/self-test.mjs`）。
 2. **字典键对齐**：`zh` 与 `en` 的键集合相同（类型化注册已在编译期保证，但运行时守卫能抓「用 `satisfies` 绕过」的写法）；`en` 与其它语言的占位符 token 集合相同（照抄 `localeTokens` 正则）。
 3. **调用点参数齐全**（宿主没有的那条）：对每个 `t('k', params)`，比较 `params` 的键集合与字典模板里 `{name}` 的集合。两种实现：类型层（§2.5 探针 B，编译期）+ AST 层（运行时/CI，能覆盖 `bind` 出来的动态 `t`）。
 
