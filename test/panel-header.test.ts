@@ -15,6 +15,7 @@ import { PanelHeader } from '../src/client/ui-react/panel-header.tsx'
 import { panelTabKey, panelViewId } from '../src/client/ui-core/panel-types.ts'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { WORKSPACE_LIST_ID, WorkspaceListbox, workspaceChoiceLabel, workspaceOptionId, workspaceSelectKey } from '../src/client/ui-react/workspace-select.tsx'
+import { testT } from './support/i18n.ts'
 
 import type { WritePlan } from '../src/control/index.ts'
 import type { HistoryEntry } from '../src/client/features/operation-history.tsx'
@@ -38,6 +39,7 @@ function renderHeader(tab: PanelTab, scope: PanelHeaderScope = defaultScope()): 
     onRefresh: noop,
     scope,
     onSelectWorkspace: noop,
+    t: testT,
   }))
 }
 
