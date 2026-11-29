@@ -9,7 +9,7 @@
  * 位置映射（mapPos），不持有布局规则。
  */
 import type { DecorationSet } from '@codemirror/view'
-import type { EditorBlock, EditorBlockKind, EditorFraming } from '../../../dsh/client/chunk-contracts.ts'
+import type { ChunkTranslator, EditorBlock, EditorBlockKind, EditorFraming } from '../../../dsh/client/chunk-contracts.ts'
 
 /** 组合文档里的一个活动块（位置为文档坐标）。 */
 export interface LiveBlock {
@@ -39,6 +39,26 @@ export interface DocumentLayout {
   readonly text: string
   readonly blocks: readonly LiveBlock[]
   readonly fences: readonly FenceRange[]
+}
+
+/**
+ * 一次挂载的身份：这三项**参与静态扩展或已挂载的 DOM**，变化时必须整体重建视图
+ * （原型即以 `useEffect([readonly])` 重新挂载）。
+ *
+ * 票 #101 把译者座位并进来：块头 widget 的文案在 `toDOM` 时写死进 DOM，座位换了
+ * 若不重建，界面上会留着旧语言的块头。座位在宿主侧每次语言 revision 都铸新引用
+ * （`localeSeatCache`），所以「引用变了」正是「语言变了」的判据——chunk 不订阅
+ * revision，只能靠这一条。
+ */
+export interface EditorViewIdentity {
+  readonly readonly: boolean
+  readonly agentName: string
+  readonly t: ChunkTranslator
+}
+
+/** 身份是否等价：等价则走对账，不等价则销毁重建。 */
+export function sameViewIdentity(a: EditorViewIdentity, b: EditorViewIdentity): boolean {
+  return a.readonly === b.readonly && a.agentName === b.agentName && a.t === b.t
 }
 
 /** 逐块取当前文本：草稿优先，无草稿回落到已存文本。 */

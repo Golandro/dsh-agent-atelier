@@ -25,24 +25,41 @@ export interface RegistryMountProps extends RegistryViewProps {
   readonly view: RegistryViewKind
 }
 
-/** 加载态文案用的页名（模型关联 / 系统提示词）。 */
-const VIEW_LABEL: Readonly<Record<RegistryViewKind, string>> = {
-  models: '模型关联',
-  prompts: '系统提示词',
+/**
+ * 加载态文案（票 #101）：两个页各有一对「加载中 / 加载失败」键。
+ *
+ * 不用「表 + `t(table[view].loading)`」：那是动态键，提取器看不到值（#87 Q8）。
+ * 页名也不再拼进模板串——`t(`${label}加载中…`)` 同样是动态键。
+ */
+function loadingCopy(t: RegistryMountProps['t'], view: RegistryViewKind): string {
+  switch (view) {
+    case 'models':
+      return t('registry.mount.models.loading')
+    case 'prompts':
+      return t('registry.mount.prompts.loading')
+  }
+}
+
+function failedCopy(t: RegistryMountProps['t'], view: RegistryViewKind, message: string): string {
+  switch (view) {
+    case 'models':
+      return t('registry.mount.models.failed', { message })
+    case 'prompts':
+      return t('registry.mount.prompts.failed', { message })
+  }
 }
 
 export function RegistryMount(props: RegistryMountProps): ReactNode {
   // chunk 懒加载与失败重试走共享状态机（票 26 / 簇 G）。
   const chunk = useAbortableLoad(loadRegistryChunk)
-  const label = VIEW_LABEL[props.view]
 
   if (chunk.status === 'loading') {
-    return h('div', { className: 'list-chunk-status' }, `${label}加载中…`)
+    return h('div', { className: 'list-chunk-status' }, loadingCopy(props.t, props.view))
   }
   if (chunk.status === 'error') {
     return h('div', { className: 'list-chunk-status list-chunk-status-error', role: 'alert' },
-      h('p', null, `${label}加载失败：${chunk.error}`),
-      h('button', { type: 'button', className: 'btn btn-sm', onClick: chunk.retry }, '重试'))
+      h('p', null, failedCopy(props.t, props.view, chunk.error)),
+      h('button', { type: 'button', className: 'btn btn-sm', onClick: chunk.retry }, props.t('shell.retry')))
   }
   // chunk 契约的返回类型是 unknown（chunk 侧不依赖 React 类型）；这里与列表挂载器同样收窄成组件签名。
   const View = (props.view === 'models'

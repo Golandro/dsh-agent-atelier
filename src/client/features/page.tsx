@@ -370,7 +370,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
   }
 
   const recordReport = (report: WriteReport): void => {
-    setReports((prev) => [{ report, workspace: workspaceChoiceLabel(choice) }, ...prev])
+    setReports((prev) => [{ report, workspace: workspaceChoiceLabel(props.t, choice) }, ...prev])
   }
 
   const clearCommittedDrafts = (edits: readonly DocumentEdit[]): void => {
@@ -494,7 +494,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
 
   // 单栏/双栏由 styles.css 的 `@container pane` 决定；这里只标记「有没有打开编辑器」。
   const pageClass = `${nsClass('agents-page')}${selected !== null ? '' : ' editor-closed'}`
-  const workspaceTitle = workspaceChoiceLabel(choice)
+  const workspaceTitle = workspaceChoiceLabel(t, choice)
 
   return h(Fragment, null,
     h(PanelHeader, {
@@ -520,7 +520,8 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
           style: { '--list-width': `${Math.round(pane.listWidth)}px` } as CSSProperties,
         },
         h('div', { className: nsClass('agent-list') },
-        h(LazyAgentListView, { snapshot, selected, onSelect: handleSelect })),
+        // 列表 chunk 的译者座位也经 props 线程（票 #101）；加载态文案属批次二。
+        h(LazyAgentListView, { t, snapshot, selected, onSelect: handleSelect })),
 
       selected !== null && h(PaneSplitter, {
         label: `调整列表宽度（列表最小 ${PANE_LIST_MIN_REM}rem，编辑器最小 ${PANE_CONTENT_MIN_REM}rem）`,
@@ -605,6 +606,8 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
               { type: 'button', className: 'btn btn-sm', onClick: () => setComposeAttempt((a) => a + 1) },
               '重试')),
           docState === 'ready' && doc !== null && h(EditorMount, {
+            // 译者座位随挂载器下传到编辑器 chunk（票 #101）。
+            t,
             agentName: doc.agentName,
             framing: doc.framing,
             blocks: doc.blocks,

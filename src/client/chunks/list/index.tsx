@@ -20,7 +20,7 @@ import {
 import type { ColumnDef, ColumnFiltersState, SortingState } from '@tanstack/react-table'
 import { evaluateAgentQuery } from '../../../control/index.ts'
 import type { AgentListQuery, AgentRow } from '../../../control/index.ts'
-import type { AgentListViewProps } from '../../../dsh/client/chunk-contracts.ts'
+import type { AgentListViewProps, ChunkTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import { ListPane } from './list-pane.tsx'
 import { deriveRows, displayName, layerRank, modelCount } from './rows.ts'
 import { AgentCard, AgentDetail } from './row-view.tsx'
@@ -42,8 +42,28 @@ interface ListUiState {
 
 const INITIAL_UI: ListUiState = { text: '', layer: 'all', onlyIssues: false, sort: 'name', direction: 'asc' }
 
-/** 排序键的展示词：issues 用「诊断」（冻结词 issues 指诊断计数）。 */
-const SORT_LABEL: Readonly<Record<SortKey, string>> = { name: '名称', layer: '层级', issues: '诊断', models: '模型数' }
+/**
+ * 排序键的展示词：issues 用「诊断」（冻结词 issues 指诊断计数）。
+ *
+ * 票 #101：这里**不用常量表 + `t(SORT_LABEL[key])`**。规格 §7 允许那种写法，但
+ * 提取器今天还解不开（票 #106），落地就是「动态键」红。改成 `switch` 里的字面量
+ * 键：每种语言一条 `t()`，提取器与守卫都看得见。
+ */
+function sortFieldLabel(t: ChunkTranslator, key: SortKey): string {
+  switch (key) {
+    case 'name':
+      return t('list.sort.field.name')
+    case 'layer':
+      return t('list.sort.field.layer')
+    case 'issues':
+      return t('list.sort.field.issues')
+    case 'models':
+      return t('list.sort.field.models')
+  }
+}
+
+/** 四个排序轴，顺序即下拉选项顺序。 */
+const SORT_KEYS: readonly SortKey[] = ['name', 'layer', 'issues', 'models']
 
 type ViewMode = 'content' | 'compact'
 
@@ -72,7 +92,7 @@ const columns: ColumnDef<typeof features, AgentRow>[] = [
 ]
 
 export function AgentListView(props: AgentListViewProps): unknown {
-  const { snapshot, selected, onSelect } = props
+  const { snapshot, selected, onSelect, t } = props
   const [mode, setMode] = useState<ViewMode>('content')
   const [ui, setUi] = useState<ListUiState>(INITIAL_UI)
   const listRef = useRef<HTMLElement>(null)
@@ -150,11 +170,11 @@ export function AgentListView(props: AgentListViewProps): unknown {
     {
       listRef,
       className: mode === 'content' ? 'agent-list content-mode' : 'agent-list compact-mode',
-      title: '智能体',
+      title: t('list.title'),
       count: `${tableRows.length}/${snapshot.agents.length}`,
       headAction: h(
         'div',
-        { className: 'agent-view-toggle', role: 'group', 'aria-label': 'Agent 列表视图' },
+        { className: 'agent-view-toggle', role: 'group', 'aria-label': t('list.view.group') },
         h(
           'button',
           {
@@ -163,7 +183,7 @@ export function AgentListView(props: AgentListViewProps): unknown {
             'aria-pressed': mode === 'content',
             onClick: () => setMode('content'),
           },
-          '内容',
+          t('list.view.content'),
         ),
         h(
           'button',
@@ -173,7 +193,7 @@ export function AgentListView(props: AgentListViewProps): unknown {
             'aria-pressed': mode === 'compact',
             onClick: () => setMode('compact'),
           },
-          '紧凑',
+          t('list.view.compact'),
         ),
       ),
       tools: h(
@@ -184,8 +204,8 @@ export function AgentListView(props: AgentListViewProps): unknown {
           type: 'search',
           value: ui.text,
           // 冻结求值器的 haystack 只覆盖 agentName / 显示名 / 描述，占位文案据此收敛。
-          placeholder: '搜索名称 / 描述',
-          'aria-label': '搜索 agent',
+          placeholder: t('list.search.placeholder'),
+          'aria-label': t('list.search.label'),
           onChange: (event: ChangeEvent<HTMLInputElement>) => table.setGlobalFilter(event.target.value),
         }),
         h(
@@ -196,32 +216,32 @@ export function AgentListView(props: AgentListViewProps): unknown {
             {
               className: 'select list-filter',
               value: ui.layer,
-              'aria-label': '按层级筛选',
+              'aria-label': t('list.filter.layer.label'),
               onChange: (event: ChangeEvent<HTMLSelectElement>) => {
                 const layer = event.target.value as LayerFilter
                 // 展示词 workspace 对应冻结查询里的 project 层。
                 table.getColumn('layer')?.setFilterValue(layer === 'all' ? undefined : layer)
               },
             },
-            h('option', { value: 'all' }, '全部层级'),
-            h('option', { value: 'project' }, 'workspace'),
-            h('option', { value: 'user' }, 'user'),
-            h('option', { value: 'bundled' }, 'bundled'),
+            h('option', { value: 'all' }, t('list.filter.layer.all')),
+            h('option', { value: 'project' }, t('list.filter.layer.workspace')),
+            h('option', { value: 'user' }, t('list.filter.layer.user')),
+            h('option', { value: 'bundled' }, t('list.filter.layer.bundled')),
           ),
           h(
             'select',
             {
               className: 'select list-filter',
               value: ui.sort,
-              'aria-label': '排序字段',
+              'aria-label': t('list.sort.label'),
               onChange: (event: ChangeEvent<HTMLSelectElement>) => {
                 const sort = event.target.value as SortKey
                 // 诊断轴默认降序（问题多的排前面），其余默认升序。
                 table.setSorting([{ id: sort, desc: sort === 'issues' }])
               },
             },
-            (Object.keys(SORT_LABEL) as SortKey[]).map((key) =>
-              h('option', { key, value: key }, `按${SORT_LABEL[key]}`),
+            SORT_KEYS.map((key) =>
+              h('option', { key, value: key }, t('list.sort.option', { field: sortFieldLabel(t, key) })),
             ),
           ),
           h(
@@ -229,8 +249,8 @@ export function AgentListView(props: AgentListViewProps): unknown {
             {
               type: 'button',
               className: 'btn-icon list-sort-dir',
-              title: ui.direction === 'asc' ? '升序（点击切降序）' : '降序（点击切升序）',
-              'aria-label': ui.direction === 'asc' ? '升序' : '降序',
+              title: ui.direction === 'asc' ? t('list.sort.ascHint') : t('list.sort.descHint'),
+              'aria-label': ui.direction === 'asc' ? t('list.sort.asc') : t('list.sort.desc'),
               onClick: () => table.setSorting([{ id: ui.sort, desc: ui.direction === 'asc' }]),
             },
             ui.direction === 'asc' ? '↑' : '↓',
@@ -243,7 +263,7 @@ export function AgentListView(props: AgentListViewProps): unknown {
               'aria-pressed': ui.onlyIssues,
               onClick: () => table.getColumn('issues')?.setFilterValue(ui.onlyIssues ? undefined : 0),
             },
-            '仅问题',
+            t('list.filter.issues.only'),
           ),
         ),
       ),
@@ -252,21 +272,22 @@ export function AgentListView(props: AgentListViewProps): unknown {
         null,
         // 空态两档：库里没有 agent（重试走页面壳的 Reload），或有库但筛选无命中。
         snapshot.agents.length === 0
-          ? h('div', { className: 'list-empty dim' }, '没有发现任何 agent')
+          ? h('div', { className: 'list-empty dim' }, t('list.empty.noAgents'))
           : tableRows.length === 0
             ? h(
                 'div',
                 { className: 'list-empty dim' },
-                '没有匹配的 agent',
-                h('button', { type: 'button', className: 'btn btn-sm', onClick: clearFilters }, '清空筛选'),
+                t('list.empty.noMatches'),
+                h('button', { type: 'button', className: 'btn btn-sm', onClick: clearFilters }, t('list.empty.clear')),
               )
             : null,
         h(
           'div',
-          { className: 'agent-rows', role: 'listbox', 'aria-label': 'Agent 列表' },
+          { className: 'agent-rows', role: 'listbox', 'aria-label': t('list.rows.label') },
           tableRows.map((row) => {
             const { agent, errors, hints } = row.original
             const common = {
+              t,
               agent,
               selected: selected === agent.agentName,
               errors,
