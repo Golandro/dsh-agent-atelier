@@ -10,6 +10,7 @@ import type { PanelFocus, RegistryDestination } from '../../../dsh/client/chunk-
 import type { ControlSnapshot } from '../../../control/index.ts'
 import type { AliasRow, RegistrySpace } from './registry-model.ts'
 import { healthLabel, layerRelationLabel, registryLayerLabel } from './registry-model.ts'
+import { spaceLabel } from './model-links.ts'
 import {
   activeRemapOption,
   aliasCandidatesOf,
@@ -68,16 +69,17 @@ export function AliasDetailBody(props: AliasDetailProps): ReactNode {
     h(
       'dl',
       { className: 'model-facts' },
-      h(Fact, { label: '空间' }, spaceLabelOf(props.space) + ' · ' + registryLayerLabel(props.t, row.source)),
-      h(Fact, { label: '文件' }, h('code', null, row.path ?? '（内置，无文件）')),
-      h(Fact, { label: '目标' }, h(AliasTargetFact, { row, onRequestFocus: props.onRequestFocus })),
-      h(Fact, { label: '层关系' }, row.layer.kind === 'none' ? props.t('registry.relation.none') : layerRelationLabel(props.t, row.layer)),
+      h(Fact, { label: props.t('registry.fact.space') }, spaceLabel(props.t, props.space) + ' · ' + registryLayerLabel(props.t, row.source)),
+      h(Fact, { label: props.t('registry.fact.file') }, h('code', null, row.path ?? props.t('registry.row.path.builtIn'))),
+      h(Fact, { label: props.t('registry.fact.target') }, h(AliasTargetFact, { t: props.t, row, onRequestFocus: props.onRequestFocus })),
+      h(Fact, { label: props.t('registry.fact.layerRelation') }, row.layer.kind === 'none' ? props.t('registry.relation.none') : layerRelationLabel(props.t, row.layer)),
     ),
     h(AliasPoolSection, { t: props.t, row, candidates }),
     h(ChainSection, { t: props.t, row, chain, candidates, onRetryChain: props.onRetryChain }),
-    h(UsersSection, { row, onRequestFocus: props.onRequestFocus }),
-    h(FanInSection, { row, onRequestFocus: props.onRequestFocus }),
+    h(UsersSection, { t: props.t, row, onRequestFocus: props.onRequestFocus }),
+    h(FanInSection, { t: props.t, row, onRequestFocus: props.onRequestFocus }),
     h(RemapSection, {
+      t: props.t,
       snapshot: props.snapshot,
       row,
       remapTarget: props.remapTarget,
@@ -87,35 +89,30 @@ export function AliasDetailBody(props: AliasDetailProps): ReactNode {
   )
 }
 
-function spaceLabelOf(space: RegistrySpace): string {
-  if (space === 'project') return '工作区'
-  if (space === 'user') return '用户'
-  return '合并'
-}
-
 interface AliasTargetFactProps {
+  readonly t: RegistryTranslator
   readonly row: AliasRow
   readonly onRequestFocus: AliasDetailProps['onRequestFocus']
 }
 
 function AliasTargetFact(props: AliasTargetFactProps): ReactNode {
   const target = props.row.selectedTarget
-  if (target === undefined) return h('span', { className: 'dim' }, '（没有可用目标）')
+  if (target === undefined) return h('span', { className: 'dim' }, props.t('registry.alias.noTarget'))
   return h(
     Fragment,
     null,
     h('code', null, target.name),
-    h('span', { className: 'dim' }, ' · ' + (target.route ?? '（路线未知）')),
+    h('span', { className: 'dim' }, ' · ' + (target.route ?? props.t('registry.alias.routeUnknown'))),
     h(
       'button',
       {
         type: 'button',
         className: 'btn btn-sm alias-jump',
         'data-jump': 'model',
-        'aria-label': '在模型关联页定位模型条目 ' + target.name,
+        'aria-label': props.t('registry.alias.locateModelAria', { name: target.name }),
         onClick: () => props.onRequestFocus?.({ kind: 'model', name: target.name }, 'models'),
       },
-      '打开模型详情',
+      props.t('registry.alias.openModel'),
     ),
   )
 }
@@ -130,7 +127,7 @@ function AliasPoolSection(props: AliasPoolSectionProps): ReactNode {
   return h(
     'section',
     { className: 'detail-sec' },
-    h('h5', { className: 'detail-sec-title' }, '目标池 · 顺序即优先级（' + props.row.targets.length + ' 项）'),
+    h('h5', { className: 'detail-sec-title' }, props.t('registry.alias.pool.title', { count: String(props.row.targets.length) })),
     h(
       'ol',
       { className: 'alias-pool' },
@@ -145,10 +142,10 @@ function AliasPoolSection(props: AliasPoolSectionProps): ReactNode {
           },
           h('span', { className: 'alias-pool-index', 'aria-hidden': true }, String(entry.index + 1)),
           h('code', { className: 'alias-pool-name' }, entry.name),
-          h('span', { className: 'tag ' + poolStateTagClass(entry.state) }, poolStateLabel(entry.state)),
+          h('span', { className: 'tag ' + poolStateTagClass(entry.state) }, poolStateLabel(props.t, entry.state)),
           h(
             'span',
-            { className: 'tag ' + healthTagClass(health), title: 'health 来自解析报告；缺省未判定' },
+            { className: 'tag ' + healthTagClass(health), title: props.t('registry.alias.healthTitle') },
             healthLabel(props.t, health),
           ),
           h('span', { className: 'alias-pool-reason' }, entry.reason),
@@ -171,7 +168,7 @@ function ChainSection(props: ChainSectionProps): ReactNode {
   return h(
     'section',
     { className: 'detail-sec' },
-    h('h5', { className: 'detail-sec-title' }, '解析链诊断'),
+    h('h5', { className: 'detail-sec-title' }, props.t('registry.alias.chain.title')),
     chainBody(props),
   )
 }
@@ -179,50 +176,52 @@ function ChainSection(props: ChainSectionProps): ReactNode {
 function chainBody(props: ChainSectionProps): ReactNode {
   const chain = props.chain
   if (props.row.users.length === 0) {
-    return h('p', { className: 'dim alias-chain-note' }, '没有 agent 的 modelOrder 使用这个别名。')
+    return h('p', { className: 'dim alias-chain-note' }, props.t('registry.alias.chain.noUsers'))
   }
   if (chain.status === 'idle') {
-    return h('p', { className: 'dim alias-chain-note' }, '解析链未读取（按需读面 /agent-atelier/chain）。')
+    return h('p', { className: 'dim alias-chain-note' }, props.t('registry.alias.chain.idle'))
   }
   if (chain.status === 'loading') {
-    return h('p', { className: 'alias-chain-status', role: 'status' }, '正在读取 ' + chain.agent + ' 的解析链…')
+    return h('p', { className: 'alias-chain-status', role: 'status' }, props.t('registry.alias.chain.loading', { agent: chain.agent }))
   }
   if (chain.status === 'error') {
     return h(
       'div',
       { className: 'alias-chain-error', role: 'alert' },
-      h('p', null, '解析链读取失败：' + chain.message),
+      h('p', null, props.t('registry.alias.chain.failed', { message: chain.message })),
       props.onRetryChain === undefined
         ? null
-        : h('button', { type: 'button', className: 'btn btn-sm', onClick: props.onRetryChain }, '重试'),
+        : h('button', { type: 'button', className: 'btn btn-sm', onClick: props.onRetryChain }, props.t('shell.retry')),
     )
   }
-  const verdict = chainVerdictOf(chain.report, props.row.name, chain.exhausted)
+  const verdict = chainVerdictOf(props.t, chain.report, props.row.name, chain.exhausted)
   return h(
     'details',
     { className: 'alias-chain-diag' },
-    h('summary', null, '解析链诊断（agent ' + chain.agent + '）'),
+    h('summary', null, props.t('registry.alias.chain.titleWithAgent', { agent: chain.agent })),
     h(
       'div',
       { className: 'alias-chain-body' },
       h('div', { className: 'alias-chain-verdict' }, h('span', { className: 'tag tag-' + verdict.tone }, verdict.text)),
       chain.exhausted
-        ? h('p', { className: 'alias-chain-warn', role: 'alert' }, '链耗尽：会话启动会按硬错误处理。')
+        ? h('p', { className: 'alias-chain-warn', role: 'alert' }, props.t('registry.alias.chain.exhaustedWarn'))
         : null,
       h(
         'p',
         { className: 'dim alias-chain-note' },
-        '候选 ' + props.candidates.length + ' 个 · reasoning effort 来源：' +
-          effortSourceLabel(chain.report.effortSource) + ' · 只读现有快照',
+        props.t('registry.alias.chain.summary', {
+          count: String(props.candidates.length),
+          source: effortSourceLabel(props.t, chain.report.effortSource),
+        }),
       ),
       props.candidates.length === 0
-        ? h('p', { className: 'dim' }, '这个别名在这条链里没有候选。')
+        ? h('p', { className: 'dim' }, props.t('registry.alias.chain.noCandidates'))
         : h(
             'ol',
             { className: 'alias-chain-candidates' },
             props.candidates.map((candidate, index) => h(AliasCandidateRow, { key: index, t: props.t, candidate })),
           ),
-      h('p', { className: 'dim alias-chain-note' }, '来自 /agent-atelier/chain 的解析报告；页面不重跑引擎。'),
+      h('p', { className: 'dim alias-chain-note' }, props.t('registry.alias.chain.sourceNote')),
     ),
   )
 }
@@ -237,16 +236,17 @@ function AliasCandidateRow(props: AliasCandidateRowProps): ReactNode {
   return h(
     'li',
     { className: 'alias-chain-candidate' },
-    h('code', null, candidateRouteLabel(candidate)),
+    h('code', null, candidateRouteLabel(props.t, candidate)),
     h('span', { className: 'tag ' + healthTagClass(candidate.health) }, healthLabel(props.t, candidate.health)),
     h('span', { className: 'alias-chain-skip' }, candidateSkipText(props.t, candidate)),
     candidate.modelName === undefined
       ? null
-      : h('span', { className: 'dim' }, '条目 ' + candidate.modelName),
+      : h('span', { className: 'dim' }, props.t('registry.alias.chain.entry', { name: candidate.modelName })),
   )
 }
 
 interface JumpSectionProps {
+  readonly t: RegistryTranslator
   readonly row: AliasRow
   readonly onRequestFocus: AliasDetailProps['onRequestFocus']
 }
@@ -255,9 +255,9 @@ function UsersSection(props: JumpSectionProps): ReactNode {
   return h(
     'section',
     { className: 'detail-sec' },
-    h('h5', { className: 'detail-sec-title' }, '使用者（Agent ×' + props.row.users.length + '）'),
+    h('h5', { className: 'detail-sec-title' }, props.t('registry.alias.users.title', { count: String(props.row.users.length) })),
     props.row.users.length === 0
-      ? h('p', { className: 'dim' }, '没有 agent 的 modelOrder 使用这个别名。')
+      ? h('p', { className: 'dim' }, props.t('registry.alias.chain.noUsers'))
       : h(
           'div',
           { className: 'alias-chips' },
@@ -268,7 +268,7 @@ function UsersSection(props: JumpSectionProps): ReactNode {
               type: 'button',
               className: 'btn btn-sm alias-chip',
               'data-jump': 'agent',
-              'aria-label': '在智能体列表定位 ' + name,
+              'aria-label': props.t('registry.model.locateAgentAria', { name }),
               onClick: () => props.onRequestFocus?.({ kind: 'agent', name }),
             },
             name,
@@ -281,9 +281,9 @@ function FanInSection(props: JumpSectionProps): ReactNode {
   return h(
     'section',
     { className: 'detail-sec' },
-    h('h5', { className: 'detail-sec-title' }, '同线路别名（fan-in）'),
+    h('h5', { className: 'detail-sec-title' }, props.t('registry.model.fanInTitle')),
     props.row.fanIn.length === 0
-      ? h('p', { className: 'dim' }, '没有其它别名指向同一线路。')
+      ? h('p', { className: 'dim' }, props.t('registry.model.fanInEmpty'))
       : h(
           'div',
           { className: 'alias-chips' },
@@ -294,7 +294,7 @@ function FanInSection(props: JumpSectionProps): ReactNode {
               type: 'button',
               className: 'btn btn-sm alias-chip',
               'data-jump': 'alias',
-              'aria-label': '在模型关联页定位别名 ' + alias.alias,
+              'aria-label': props.t('registry.model.locateAliasAria', { name: alias.alias }),
               onClick: () => props.onRequestFocus?.({ kind: 'alias', name: alias.alias }, 'models'),
             },
             alias.alias,
@@ -304,6 +304,7 @@ function FanInSection(props: JumpSectionProps): ReactNode {
 }
 
 interface RemapSectionProps {
+  readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
   readonly row: AliasRow
   readonly remapTarget: string | null
@@ -317,24 +318,26 @@ function RemapSection(props: RemapSectionProps): ReactNode {
   const preview = active === undefined
     ? undefined
     : remapPreviewOf(props.snapshot, props.row, active.name)
+  // 嵌套的 t() 会被键提取器吞掉（简报 §11）：先取到局部变量，外层占位符照样填。
+  const noCurrent = props.t('registry.alias.remap.noCurrent')
   return h(
     'section',
     { className: 'detail-sec' },
-    h('h5', { className: 'detail-sec-title' }, '重映射影响预览'),
+    h('h5', { className: 'detail-sec-title' }, props.t('registry.alias.remap.title')),
     options.length === 0
-      ? h('p', { className: 'dim' }, '没有可用的模型条目可供预览。')
+      ? h('p', { className: 'dim' }, props.t('registry.alias.remap.empty'))
       : h(
           'select',
           {
             className: 'select',
             value: active?.name ?? '',
-            'aria-label': '重映射目标',
+            'aria-label': props.t('registry.alias.remap.label'),
             onChange: (event: ChangeEvent<HTMLSelectElement>) => props.onRemapTarget?.(event.target.value),
           },
           options.map((option) => h(
             'option',
             { key: option.name, value: option.name },
-            option.current ? option.name + '（当前）' : option.name,
+            option.current ? props.t('registry.alias.remap.current', { name: option.name }) : option.name,
           )),
         ),
     preview === undefined
@@ -342,17 +345,20 @@ function RemapSection(props: RemapSectionProps): ReactNode {
       : h(
           'div',
           { className: 'alias-impact' },
-          h('div', null, '新目标 ' + preview.target.name + ' · ' + preview.target.route),
+          h('div', null, props.t('registry.alias.remap.newTarget', { name: preview.target.name, route: preview.target.route })),
           h(
             'div',
             { className: 'dim' },
             preview.current
-              ? '目标未改变（仍是当前目标）。'
-              : '当前目标 ' + (props.row.selectedTarget?.name ?? '（无）') + ' → ' + preview.target.name,
+              ? props.t('registry.alias.remap.unchanged')
+              : props.t('registry.alias.remap.changed', {
+                  from: props.row.selectedTarget?.name ?? noCurrent,
+                  to: preview.target.name,
+                }),
           ),
-          h('div', null, '受影响（Agent ×' + preview.affected.length + '）'),
+          h('div', null, props.t('registry.alias.remap.affected', { count: String(preview.affected.length) })),
           preview.affected.length === 0
-            ? h('p', { className: 'dim' }, '没有 agent 使用该别名；改动不影响会话。')
+            ? h('p', { className: 'dim' }, props.t('registry.alias.remap.noAffected'))
             : h(
                 'div',
                 { className: 'alias-chips' },
@@ -363,13 +369,13 @@ function RemapSection(props: RemapSectionProps): ReactNode {
                     type: 'button',
                     className: 'btn btn-sm alias-chip',
                     'data-jump': 'agent',
-                    'aria-label': '在智能体列表定位 ' + name,
+                    'aria-label': props.t('registry.model.locateAgentAria', { name }),
                     onClick: () => props.onRequestFocus?.({ kind: 'agent', name }),
                   },
                   name,
                 )),
               ),
-          h('p', { className: 'alias-impact-note' }, '只读现有快照：预览不改写、不重跑引擎；别名注入名不变，受影响集合由 agent 的 modelOrder 决定，换 target 不改名单。写入归票 65。'),
+          h('p', { className: 'alias-impact-note' }, props.t('registry.alias.remap.note')),
         ),
   )
 }

@@ -15,10 +15,10 @@ import {
 } from '../../src/client/chunks/registry/prompt-preview.tsx'
 import {
   INITIAL_PREVIEW_PANEL_STATE,
-  PREVIEW_MTIME_NOTE,
-  PREVIEW_SIDE_EFFECT_HEADLINE,
-  PREVIEW_STATIC_NOTICE,
-  PREVIEW_TIER_LABEL,
+  previewMtimeNote,
+  previewSideEffectHeadline,
+  previewStaticNotice,
+  previewTierLabel,
 } from '../../src/client/chunks/registry/prompt-preview-model.ts'
 import { PromptsPageView } from '../../src/client/chunks/registry/prompts.tsx'
 import { INITIAL_PROMPTS_PAGE_STATE } from '../../src/client/chunks/registry/prompts.tsx'
@@ -101,7 +101,7 @@ describe('首帧与读面接入', () => {
   it('还没读取时先声明副作用，并说清「还没读取」', () => {
     const html = renderPanel(panelState())
     expect(html).toContain('data-preview-panel="1"')
-    expect(html).toContain(PREVIEW_SIDE_EFFECT_HEADLINE)
+    expect(html).toContain(previewSideEffectHeadline(testT))
     expect(html).toContain('还没读取预览')
     expect(html).toContain('读取预览')
     expect(html).toContain('文件 mtime')
@@ -237,8 +237,8 @@ describe('四档降级各有可见态', () => {
   it('① 完整：档位标签是「完整装配」，没有「非宿主装配结果」', () => {
     const html = renderPanel(readyState(fullView()))
     expect(html).toContain('data-preview-tier="full"')
-    expect(html).toContain(PREVIEW_TIER_LABEL.full)
-    expect(html).not.toContain(PREVIEW_STATIC_NOTICE)
+    expect(html).toContain(previewTierLabel(testT, 'full'))
+    expect(html).not.toContain(previewStaticNotice(testT))
     // 段组照常渲染。
     expect(html).toContain('data-preview-segment="harness:identity"')
   })
@@ -246,7 +246,7 @@ describe('四档降级各有可见态', () => {
   it('② 链耗尽：档位、原因与候选报告都可见', () => {
     const html = renderPanel(readyState(chainExhaustedView()))
     expect(html).toContain('data-preview-tier="chain-exhausted"')
-    expect(html).toContain(PREVIEW_TIER_LABEL['chain-exhausted'])
+    expect(html).toContain(previewTierLabel(testT, 'chain-exhausted'))
     expect(html).toContain('原因：chain exhausted')
     expect(html).toContain('data-preview-chain="1"')
     expect(html).toContain('候选 2 个')
@@ -256,7 +256,7 @@ describe('四档降级各有可见态', () => {
   it('③ 静态回退：标「非宿主装配结果」并逐项列 missing', () => {
     const html = renderPanel(readyState(staticView()))
     expect(html).toContain('data-preview-tier="static"')
-    expect(html).toContain(PREVIEW_STATIC_NOTICE)
+    expect(html).toContain(previewStaticNotice(testT))
     expect(html).toContain('data-preview-missing="1"')
     expect(html).toContain('live-agent')
     expect(html).toContain('该 agent 当前没有活跃会话')
@@ -266,7 +266,7 @@ describe('四档降级各有可见态', () => {
   it('④ 空态：档位、原因原文都在，没有段组', () => {
     const html = renderPanel(readyState(emptyStateView()))
     expect(html).toContain('data-preview-tier="empty"')
-    expect(html).toContain(PREVIEW_TIER_LABEL.empty)
+    expect(html).toContain(previewTierLabel(testT, 'empty'))
     expect(html).toContain('ENOENT registry.yaml')
     expect(html).not.toContain('data-preview-segment=')
   })
@@ -334,7 +334,8 @@ describe('四档降级各有可见态', () => {
   })
 
   it('四档的档位标签两两不同（每一档都看得出是哪一档）', () => {
-    const labels = new Set(Object.values(PREVIEW_TIER_LABEL))
+    // 四档各有自己的词（票 #104：常量表改 switch 后按档取词）。
+    const labels = new Set((['full', 'chain-exhausted', 'static', 'empty'] as const).map((tier) => previewTierLabel(testT, tier)))
     expect(labels.size).toBe(4)
   })
 })
@@ -349,7 +350,7 @@ describe('新鲜度条与副作用提示', () => {
     expect(html).toContain('fast-agent')
     expect(html).toContain('/work')
     expect(html).toContain('文件 mtime')
-    expect(html).toContain(PREVIEW_MTIME_NOTE)
+    expect(html).toContain(previewMtimeNote(testT))
   })
 
   it('顶部条不把 scanId 说成「数据代次 / 加载代次」，且明写不自动重载', () => {
@@ -369,7 +370,7 @@ describe('新鲜度条与副作用提示', () => {
   it('副作用：常驻标题 + 读面声明的逐条说法（原样，不改写）', () => {
     const html = renderPanel(readyState(fullView()))
     expect(html).toContain('data-preview-side-effect="1"')
-    expect(html).toContain(PREVIEW_SIDE_EFFECT_HEADLINE)
+    expect(html).toContain(previewSideEffectHeadline(testT))
     expect(html).toContain('本接口会真实执行 system-prompt/assemble waterfall 的每个 handler。')
   })
 

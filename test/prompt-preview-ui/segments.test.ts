@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 
 import { promptSegmentParts } from '../../src/assembly/index.ts'
 import { previewPartsOf, previewShadowText } from '../../src/client/chunks/registry/prompt-preview-model.ts'
+import { testT } from '../support/i18n.ts'
 
 import type { PromptSegmentBase, PromptShadow } from '../../src/contract/index.ts'
 
@@ -62,7 +63,7 @@ describe('段内块判定与装配侧同结果', () => {
 
 describe('遮蔽文案（字面量口径，服务端副本已删）', () => {
   it('三例各说各的：opaque 不猜，visible 原样点名（含空串）', () => {
-    expect(SHADOWS.map((shadow) => previewShadowText(shadow))).toEqual([
+    expect(SHADOWS.map((shadow) => previewShadowText(testT, shadow))).toEqual([
       '遮蔽关系不可见',
       '遮蔽了同名注册（preset scope）',
       '遮蔽了同名注册（）',
@@ -70,6 +71,6 @@ describe('遮蔽文案（字面量口径，服务端副本已删）', () => {
   })
 
   it('opaque 永远只说「遮蔽关系不可见」', () => {
-    expect(previewShadowText({ visibility: 'opaque' })).toBe('遮蔽关系不可见')
+    expect(previewShadowText(testT, { visibility: 'opaque' })).toBe('遮蔽关系不可见')
   })
 })

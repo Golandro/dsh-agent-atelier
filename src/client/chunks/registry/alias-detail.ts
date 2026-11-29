@@ -63,10 +63,10 @@ export function aliasCandidatesOf(
   )
 }
 
-/** 候选的路线文案；未知 target 的候选没有路线。 */
-export function candidateRouteLabel(candidate: AliasChainCandidate): string {
+/** 候选的路线文案；未知 target 的候选没有路线（票 #104：座位参数，返回译文）。 */
+export function candidateRouteLabel(t: RegistryTranslator, candidate: AliasChainCandidate): string {
   return candidate.route === undefined
-    ? '（目标模型条目缺失）'
+    ? t('registry.alias.candidateRoute.missing')
     : routeKey(candidate.route)
 }
 
@@ -89,17 +89,22 @@ export function poolHealthOf(
   return candidateForPool(entry, candidates)?.health ?? entry.health
 }
 
-/** 池状态词（存在 / available / 命中位置）。 */
-export function poolStateLabel(state: AliasPoolState): string {
+/**
+ * 池状态词（存在 / available / 命中位置）。
+ *
+ * 票 #104：收译者座位、返回译文。这是守卫的已知盲区助手（#107），
+ * 形状与 #100 / #103 一致：`t` 放第一个参数，键字面量留在 switch 里。
+ */
+export function poolStateLabel(t: RegistryTranslator, state: AliasPoolState): string {
   switch (state) {
     case 'selected':
-      return '命中'
+      return t('registry.alias.poolState.selected')
     case 'not-reached':
-      return '未到达'
+      return t('registry.alias.poolState.notReached')
     case 'unknown-model':
-      return '不存在'
+      return t('registry.alias.poolState.unknownModel')
     case 'disabled':
-      return '停用'
+      return t('registry.alias.poolState.disabled')
   }
 }
 
@@ -191,33 +196,40 @@ export interface ChainVerdict {
  * 链耗尽（会话启动会失败）。文案只消费报告，不重算。
  */
 export function chainVerdictOf(
+  t: RegistryTranslator,
   report: AliasChainReport,
   alias: string,
   exhausted: boolean,
 ): ChainVerdict {
   const step = aliasStepOf(report, alias)
-  if (step === undefined) return { text: '该 agent 的 modelOrder 未包含这个别名', tone: 'err' }
-  if (step.skipped === 'unknown-alias') return { text: '别名不在 registry 快照里', tone: 'err' }
+  if (step === undefined) return { text: t('registry.alias.verdict.notInOrder'), tone: 'err' }
+  if (step.skipped === 'unknown-alias') return { text: t('registry.alias.verdict.unknownAlias'), tone: 'err' }
   const winner = aliasWinnerCandidate(report, alias)
   if (winner !== undefined) {
-    const name = winner.modelName === undefined ? '' : winner.modelName + ' '
-    return { text: '命中 ' + name + '· ' + candidateRouteLabel(winner), tone: 'ok' }
+    const route = candidateRouteLabel(t, winner)
+    // 命中时目标名可能有也可能没有：两档各自成句，英文语序与中文不同。
+    return {
+      text: winner.modelName === undefined
+        ? t('registry.alias.verdict.hitUnnamed', { route })
+        : t('registry.alias.verdict.hitNamed', { name: winner.modelName, route }),
+      tone: 'ok',
+    }
   }
-  if (exhausted) return { text: '链耗尽：本别名的目标都没有命中', tone: 'err' }
-  if (report.selectedBy === 'raw') return { text: '别名未命中：链回退到原始 model 链', tone: 'warn' }
-  if (report.selectedBy === 'alias') return { text: '别名未命中：后续别名先命中', tone: 'warn' }
-  return { text: '别名未命中', tone: 'warn' }
+  if (exhausted) return { text: t('registry.alias.verdict.exhausted'), tone: 'err' }
+  if (report.selectedBy === 'raw') return { text: t('registry.alias.verdict.fellBackRaw'), tone: 'warn' }
+  if (report.selectedBy === 'alias') return { text: t('registry.alias.verdict.laterAliasWon'), tone: 'warn' }
+  return { text: t('registry.alias.verdict.missed'), tone: 'warn' }
 }
 
-/** 生效 reasoning effort 的来源词。 */
-export function effortSourceLabel(source: AliasChainReport['effortSource']): string {
+/** 生效 reasoning effort 的来源词（票 #104：座位参数，返回译文）。 */
+export function effortSourceLabel(t: RegistryTranslator, source: AliasChainReport['effortSource']): string {
   switch (source) {
     case 'chain':
-      return '目标条目'
+      return t('registry.alias.effortSource.chain')
     case 'agent':
-      return 'agent 默认'
+      return t('registry.alias.effortSource.agent')
     case 'none':
-      return '未设置'
+      return t('registry.alias.effortSource.none')
   }
 }
 

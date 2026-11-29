@@ -1,8 +1,8 @@
 {
   "scope": "all",
-  "total": 219,
+  "total": 98,
   "wings": {
-    "ui": 132,
+    "ui": 11,
     "server": 87
   },
   "files": {
@@ -10,12 +10,7 @@
     "src/assembly/segments.ts": 2,
     "src/catalog/alias-registry.ts": 7,
     "src/catalog/discovery.ts": 6,
-    "src/client/chunks/registry/alias-detail.ts": 7,
-    "src/client/chunks/registry/alias-detail.tsx": 43,
     "src/client/chunks/registry/model-detail.tsx": 3,
-    "src/client/chunks/registry/prompt-preview-model.ts": 17,
-    "src/client/chunks/registry/prompt-preview.tsx": 39,
-    "src/client/chunks/registry/prompts.tsx": 15,
     "src/client/features/advisor.tsx": 4,
     "src/client/ui-core/scope-bootstrap.ts": 1,
     "src/client/ui-core/workspace-scope.ts": 3,

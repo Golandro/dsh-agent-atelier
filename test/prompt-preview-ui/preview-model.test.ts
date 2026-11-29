@@ -6,12 +6,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  PREVIEW_MTIME_NOTE,
-  PREVIEW_NO_AUTORELOAD_NOTE,
-  PREVIEW_SIDE_EFFECT_HEADLINE,
-  PREVIEW_SOURCE_LABELS,
-  PREVIEW_STATIC_NOTICE,
-  PREVIEW_TIER_LABEL,
+  PREVIEW_SOURCE_ORDINALS,
   buildPreviewSourceRows,
   buildUnattributedRows,
   isPreviewCollapsed,
@@ -24,6 +19,12 @@ import {
   previewSegmentCount,
   previewSegmentTags,
   previewShadowText,
+  previewMtimeNote,
+  previewNoAutoReloadNote,
+  previewSideEffectHeadline,
+  previewSourceTitle,
+  previewStaticNotice,
+  previewTierLabel,
   previewStateLoading,
   previewStateSettled,
   previewStateWithAgent,
@@ -32,7 +33,7 @@ import {
   toggledPreviewGroup,
 } from '../../src/client/chunks/registry/prompt-preview-model.ts'
 import { INITIAL_PREVIEW_PANEL_STATE } from '../../src/client/chunks/registry/prompt-preview-model.ts'
-import { testT } from '../support/i18n.ts'
+import { testT, testTEn } from '../support/i18n.ts'
 import {
   SOURCE_ORDER,
   chainExhaustedView,
@@ -46,8 +47,8 @@ import {
 
 describe('7 条来源的分组', () => {
   it('7 条来源各有词表，顺序与契约一致，空组保留', () => {
-    expect(Object.keys(PREVIEW_SOURCE_LABELS)).toEqual([...SOURCE_ORDER])
-    const rows = buildPreviewSourceRows(emptyView())
+    expect(Object.keys(PREVIEW_SOURCE_ORDINALS)).toEqual([...SOURCE_ORDER])
+    const rows = buildPreviewSourceRows(testT, emptyView())
     expect(rows).toHaveLength(7)
     expect(rows.map((row) => row.source)).toEqual([...SOURCE_ORDER])
     // 空组不隐藏：段数为 0，仍带标题与注册者说明。
@@ -60,7 +61,7 @@ describe('7 条来源的分组', () => {
   })
 
   it('组标题带规格里的圈号，注册者一句话可读', () => {
-    const rows = buildPreviewSourceRows(sevenSourceView())
+    const rows = buildPreviewSourceRows(testT, sevenSourceView())
     const bySource = new Map(rows.map((row) => [row.source, row]))
     expect(bySource.get('harness-identity')?.heading).toBe('① harness identity')
     expect(bySource.get('tool-guidance')?.heading).toBe('⑤ 工具说明节')
@@ -68,8 +69,27 @@ describe('7 条来源的分组', () => {
     expect(bySource.get('atelier-section')?.registrant).toContain('本仓 sink')
   })
 
+  it('票 #104：换英文座位后标题与注册者都是英文，圈号不变', () => {
+    // 圈号是规格编号（不翻译），标题与注册者是文案（要翻）。
+    expect(previewSourceTitle(testT, 'tool-guidance')).toBe('工具说明节')
+    expect(previewSourceTitle(testTEn, 'tool-guidance')).not.toBe(previewSourceTitle(testT, 'tool-guidance'))
+
+    const rows = buildPreviewSourceRows(testTEn, sevenSourceView())
+    const bySource = new Map(rows.map((row) => [row.source, row]))
+    // 圈号逐字保留（它是规格里的编号，不是词）。
+    expect(bySource.get('harness-identity')?.heading).toBe('① Harness identity')
+    expect(bySource.get('tool-guidance')?.heading).toBe('⑤ Tool guidance sections')
+    expect(bySource.get('tool-declaration')?.heading).toBe('⑦ Tool declarations')
+    expect(bySource.get('atelier-section')?.registrant).toContain('this repo')
+    // 反向：英文行里不该留中文。
+    for (const row of rows) {
+      expect(row.heading).not.toMatch(/[\u4e00-\u9fff]/)
+      expect(row.registrant).not.toMatch(/[\u4e00-\u9fff]/)
+    }
+  })
+
   it('组内段按宿主装配名呈现，行 key 不撞（同名的 context 与 section 各占一行）', () => {
-    const rows = buildPreviewSourceRows(sevenSourceView())
+    const rows = buildPreviewSourceRows(testT, sevenSourceView())
     const allKeys = rows.flatMap((row) => row.segments.map((segment) => segment.key))
     expect(new Set(allKeys).size).toBe(allKeys.length)
     const tool = rows.find((row) => row.source === 'tool-guidance')
@@ -77,11 +97,11 @@ describe('7 条来源的分组', () => {
   })
 
   it('不可归因的段单独成组，且不借用任何一级来源的标题', () => {
-    const rows = buildUnattributedRows(shadowedView())
+    const rows = buildUnattributedRows(testT, shadowedView())
     expect(rows.map((row) => row.name)).toEqual(['unknown:section'])
     expect(rows[0]?.key.startsWith('unattributed')).toBe(true)
     // 7 组里没有这一段（不猜来源）。
-    const grouped = buildPreviewSourceRows(shadowedView()).flatMap((row) => row.segments.map((s) => s.name))
+    const grouped = buildPreviewSourceRows(testT, shadowedView()).flatMap((row) => row.segments.map((s) => s.name))
     expect(grouped).not.toContain('unknown:section')
   })
 
@@ -137,23 +157,23 @@ describe('段内块（多块才展开，内容不丢）', () => {
 
 describe('标注：改写 / 遮蔽 / 层 / 别名', () => {
   it('waterfall 改写只在 true 时标注（缺席不等于「没改写」）', () => {
-    const rewritten = previewSegmentTags({ name: 'a', surface: 'section', text: '', rewrittenByWaterfall: true })
+    const rewritten = previewSegmentTags(testT, { name: 'a', surface: 'section', text: '', rewrittenByWaterfall: true })
     expect(rewritten.map((tag) => tag.text)).toContain('已被 waterfall 改写')
-    const unknown = previewSegmentTags({ name: 'a', surface: 'section', text: '' })
+    const unknown = previewSegmentTags(testT, { name: 'a', surface: 'section', text: '' })
     expect(unknown.map((tag) => tag.text)).not.toContain('已被 waterfall 改写')
   })
 
   it('遮蔽：visible 给出被遮蔽者，opaque 只说「遮蔽关系不可见」', () => {
-    expect(previewShadowText({ visibility: 'opaque' })).toBe('遮蔽关系不可见')
-    expect(previewShadowText({ visibility: 'visible', displaced: 'preset scope' })).toContain('preset scope')
-    const opaque = previewSegmentTags({ name: 'a', surface: 'section', text: '', shadowedBy: { visibility: 'opaque' } })
+    expect(previewShadowText(testT, { visibility: 'opaque' })).toBe('遮蔽关系不可见')
+    expect(previewShadowText(testT, { visibility: 'visible', displaced: 'preset scope' })).toContain('preset scope')
+    const opaque = previewSegmentTags(testT, { name: 'a', surface: 'section', text: '', shadowedBy: { visibility: 'opaque' } })
     expect(opaque.map((tag) => tag.text)).toContain('遮蔽关系不可见')
     // opaque 不得编出遮蔽者：文案里没有任何「遮蔽了同名注册」。
     expect(opaque.map((tag) => tag.text).join(' ')).not.toContain('遮蔽了同名注册')
   })
 
   it('层与别名只在账本记了时出现，别名只在与宿主名不同时标注', () => {
-    const tags = previewSegmentTags({
+    const tags = previewSegmentTags(testT, {
       name: 'atelier:model-sys',
       surface: 'section',
       text: '',
@@ -162,16 +182,16 @@ describe('标注：改写 / 遮蔽 / 层 / 别名', () => {
     })
     expect(tags.map((tag) => tag.text)).toContain('来自 .dsh/agents/assembly.yml')
     expect(tags.map((tag) => tag.text)).toContain('规划名 model-system')
-    const sameName = previewSegmentTags({ name: 'x', surface: 'section', text: '', planName: 'x' })
+    const sameName = previewSegmentTags(testT, { name: 'x', surface: 'section', text: '', planName: 'x' })
     expect(sameName.map((tag) => tag.text)).not.toContain('规划名 x')
   })
 
   it('context / tool 通道各自标注，section 不标注', () => {
-    const context = previewSegmentTags({ name: 'c', surface: 'context', text: '' })
+    const context = previewSegmentTags(testT, { name: 'c', surface: 'context', text: '' })
     expect(context.map((tag) => tag.text)).toContain('运行时 context')
-    const tool = previewSegmentTags({ name: 't', surface: 'tool', text: '' })
+    const tool = previewSegmentTags(testT, { name: 't', surface: 'tool', text: '' })
     expect(tool.map((tag) => tag.text)).toContain('工具声明')
-    const section = previewSegmentTags({ name: 's', surface: 'section', text: '' })
+    const section = previewSegmentTags(testT, { name: 's', surface: 'section', text: '' })
     expect(section).toEqual([])
   })
 })
@@ -186,12 +206,12 @@ describe('四档降级各有可见态', () => {
 
   it('四档各有横幅文案；③ 必须一眼看出「非宿主装配结果」', () => {
     for (const tier of ['full', 'chain-exhausted', 'static', 'empty'] as const) {
-      expect(PREVIEW_TIER_LABEL[tier]).not.toBe('')
-      expect(previewTierBanner(tier)).not.toBe('')
+      expect(previewTierLabel(testT, tier)).not.toBe('')
+      expect(previewTierBanner(testT, tier)).not.toBe('')
     }
-    expect(PREVIEW_STATIC_NOTICE).toBe('非宿主装配结果')
-    expect(previewTierBanner('static')).toContain(PREVIEW_STATIC_NOTICE)
-    expect(previewTierBanner('static')).toContain('没有跑 assemble()')
+    expect(previewStaticNotice(testT)).toBe('非宿主装配结果')
+    expect(previewTierBanner(testT, 'static')).toContain(previewStaticNotice(testT))
+    expect(previewTierBanner(testT, 'static')).toContain('没有跑 assemble()')
   })
 
   it('② 附链解析报告：候选路线 + 未命中原因，不重算引擎', () => {
@@ -207,12 +227,12 @@ describe('四档降级各有可见态', () => {
   })
 
   it('③ 逐项列 missing（缺什么、为什么）', () => {
-    const lines = previewMissingLines(staticView().degraded)
+    const lines = previewMissingLines(testT, staticView().degraded)
     expect(lines).toHaveLength(2)
     expect(lines[0]).toContain('live-agent')
     expect(lines[0]).toContain('没有活跃会话')
     expect(lines[1]).toContain('host-config')
-    expect(previewMissingLines(undefined)).toEqual([])
+    expect(previewMissingLines(testT, undefined)).toEqual([])
   })
 
   it('④ 空态：原因原样带出，不出现段组', () => {
@@ -223,7 +243,7 @@ describe('四档降级各有可见态', () => {
   })
 
   it('诊断信号逐条列出（不是错误）', () => {
-    const lines = previewDiagnosticLines(shadowedView().diagnostics)
+    const lines = previewDiagnosticLines(testT, shadowedView().diagnostics)
     expect(lines).toHaveLength(2)
     expect(lines[0]).toContain('alias-mismatch')
     expect(lines[1]).toContain('missing-from-assembly')
@@ -232,7 +252,7 @@ describe('四档降级各有可见态', () => {
 
 describe('顶部新鲜度条（Captain 裁决口径）', () => {
   it('只给装配时刻 / 本次请求序号 / agent / 扫描起点 / mtime 不可用', () => {
-    const lines = previewFreshnessLines({
+    const lines = previewFreshnessLines(testT, {
       agentName: 'fast-agent',
       cwd: '/work',
       assembledAt: '2026-11-26T05:00:00.000Z',
@@ -242,16 +262,16 @@ describe('顶部新鲜度条（Captain 裁决口径）', () => {
     expect(lines[1]?.value).toBe('42')
     expect(lines[1]?.note).toContain('不是数据代次')
     expect(lines[4]?.value).toBe('不可用')
-    expect(lines[4]?.note).toBe(PREVIEW_MTIME_NOTE)
+    expect(lines[4]?.note).toBe(previewMtimeNote(testT))
   })
 
   it('用户全局时扫描起点写「用户全局」，不编路径', () => {
-    const lines = previewFreshnessLines({ agentName: 'a', cwd: null, assembledAt: 'now', scanId: 1 })
+    const lines = previewFreshnessLines(testT, { agentName: 'a', cwd: null, assembledAt: 'now', scanId: 1 })
     expect(lines[3]?.value).toContain('用户全局')
   })
 
   it('scanId 的标签与值都不叫「代次」；不自动重载是明写的', () => {
-    const lines = previewFreshnessLines({ agentName: 'a', cwd: '/w', assembledAt: 'now', scanId: 1 })
+    const lines = previewFreshnessLines(testT, { agentName: 'a', cwd: '/w', assembledAt: 'now', scanId: 1 })
     // 标签与值里绝不出现「数据代次」「加载代次」——那是错误口径。
     for (const line of lines) {
       expect(line.label).not.toContain('代次')
@@ -262,12 +282,12 @@ describe('顶部新鲜度条（Captain 裁决口径）', () => {
     expect(scan?.label).toBe('本次请求序号')
     expect(scan?.note).toContain('不是数据代次')
     expect(scan?.note).not.toContain('加载代次')
-    expect(PREVIEW_NO_AUTORELOAD_NOTE).toContain('不会自动重载')
-    expect(PREVIEW_MTIME_NOTE).toContain('不判断「文件是否已改」')
+    expect(previewNoAutoReloadNote(testT)).toContain('不会自动重载')
+    expect(previewMtimeNote(testT)).toContain('不判断「文件是否已改」')
   })
 
   it('副作用标题是「预览会真实执行装配链」', () => {
-    expect(PREVIEW_SIDE_EFFECT_HEADLINE).toBe('预览会真实执行装配链')
+    expect(previewSideEffectHeadline(testT)).toBe('预览会真实执行装配链')
   })
 })
 
