@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 
 import { promptSegmentParts, promptShadowLabel } from '../../src/assembly/index.ts'
 import { previewPartsOf, previewShadowText } from '../../src/client/chunks/registry/prompt-preview-model.ts'
+import { testT } from '../support/i18n.ts'
 
 import type { PromptSegmentBase, PromptShadow } from '../../src/contract/index.ts'
 
@@ -61,11 +62,11 @@ describe('段内块判定与装配侧同结果', () => {
 describe('遮蔽文案与装配侧同结果', () => {
   it('opaque 与 visible 的每一例都逐字一致', () => {
     for (const shadow of SHADOWS) {
-      expect(previewShadowText(shadow)).toBe(promptShadowLabel(shadow))
+      expect(previewShadowText(testT, shadow)).toBe(promptShadowLabel(shadow))
     }
   })
 
   it('opaque 永远只说「遮蔽关系不可见」', () => {
-    expect(previewShadowText({ visibility: 'opaque' })).toBe('遮蔽关系不可见')
+    expect(previewShadowText(testT, { visibility: 'opaque' })).toBe('遮蔽关系不可见')
   })
 })

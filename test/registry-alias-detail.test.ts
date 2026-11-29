@@ -237,7 +237,7 @@ describe('解析链到池的投影', () => {
     expect(aliasStepOf(REVIEWER_REPORT, 'smart')?.orderIndex).toBe(0)
     expect(aliasCandidatesOf(REVIEWER_REPORT, 'smart')).toHaveLength(4)
     expect(aliasCandidatesOf(REVIEWER_REPORT, 'twin')).toEqual([])
-    expect(candidateRouteLabel(candidates[3] as never)).toContain('目标模型条目缺失')
+    expect(candidateRouteLabel(testT, candidates[3] as never)).toContain('目标模型条目缺失')
     expect(aliasWinnerCandidate(REVIEWER_REPORT, 'smart')?.modelName).toBe('fast')
   })
 
@@ -258,10 +258,10 @@ describe('解析链到池的投影', () => {
   })
 
   it('池状态与健康分色：未到达灰，异常 warn/err', () => {
-    expect(poolStateLabel('selected')).toBe('命中')
-    expect(poolStateLabel('not-reached')).toBe('未到达')
-    expect(poolStateLabel('unknown-model')).toBe('不存在')
-    expect(poolStateLabel('disabled')).toBe('停用')
+    expect(poolStateLabel(testT, 'selected')).toBe('命中')
+    expect(poolStateLabel(testT, 'not-reached')).toBe('未到达')
+    expect(poolStateLabel(testT, 'unknown-model')).toBe('不存在')
+    expect(poolStateLabel(testT, 'disabled')).toBe('停用')
     expect(poolStateTagClass('selected')).toBe('tag-ok')
     expect(poolStateTagClass('not-reached')).toBe('tag-dim')
     expect(poolStateTagClass('unknown-model')).toBe('tag-err')
@@ -306,10 +306,10 @@ describe('解析链到池的投影', () => {
 
 describe('链结论', () => {
   it('命中时给出条目与路线；effort 来源有独立词', () => {
-    expect(chainVerdictOf(REVIEWER_REPORT, 'smart', false)).toEqual({ text: '命中 fast · acme/chat', tone: 'ok' })
-    expect(effortSourceLabel('chain')).toBe('目标条目')
-    expect(effortSourceLabel('agent')).toBe('agent 默认')
-    expect(effortSourceLabel('none')).toBe('未设置')
+    expect(chainVerdictOf(testT, REVIEWER_REPORT, 'smart', false)).toEqual({ text: '命中 fast · acme/chat', tone: 'ok' })
+    expect(effortSourceLabel(testT, 'chain')).toBe('目标条目')
+    expect(effortSourceLabel(testT, 'agent')).toBe('agent 默认')
+    expect(effortSourceLabel(testT, 'none')).toBe('未设置')
   })
 
   it('链耗尽、原始 model 回退与别名缺失各有结论', () => {
@@ -320,7 +320,7 @@ describe('链结论', () => {
       selectedBy: 'none',
       effortSource: 'none',
     }
-    expect(chainVerdictOf(exhausted, 'smart', true)).toEqual({ text: '链耗尽：本别名的目标都没有命中', tone: 'err' })
+    expect(chainVerdictOf(testT, exhausted, 'smart', true)).toEqual({ text: '链耗尽：本别名的目标都没有命中', tone: 'err' })
 
     const raw: AliasChainReport = {
       aliasChain: [{ orderIndex: 0, alias: 'smart', targets: ['ghost'] }],
@@ -332,8 +332,8 @@ describe('链结论', () => {
       selectedBy: 'raw',
       effortSource: 'chain',
     }
-    expect(chainVerdictOf(raw, 'smart', false).tone).toBe('warn')
-    expect(chainVerdictOf(raw, 'smart', false).text).toContain('原始 model 链')
+    expect(chainVerdictOf(testT, raw, 'smart', false).tone).toBe('warn')
+    expect(chainVerdictOf(testT, raw, 'smart', false).text).toContain('原始 model 链')
 
     const missing: AliasChainReport = {
       aliasChain: [{ orderIndex: 0, alias: 'smart', targets: [], skipped: 'unknown-alias' }],
@@ -342,7 +342,7 @@ describe('链结论', () => {
       selectedBy: 'none',
       effortSource: 'none',
     }
-    expect(chainVerdictOf(missing, 'smart', false)).toEqual({ text: '别名不在 registry 快照里', tone: 'err' })
+    expect(chainVerdictOf(testT, missing, 'smart', false)).toEqual({ text: '别名不在 registry 快照里', tone: 'err' })
   })
 
   it('切换选中后到达的旧报告按未读取处理', () => {

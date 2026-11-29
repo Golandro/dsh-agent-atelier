@@ -107,14 +107,16 @@ export function PromptsPageView(props: PromptsPageViewProps): ReactNode {
 
   return h(
     'section',
-    { className: 'prompts-page', 'data-registry-view': 'prompts', 'aria-label': '系统提示词' },
+    { className: 'prompts-page', 'data-registry-view': 'prompts', 'aria-label': props.t('registry.prompts.page.label') },
     h(
       ListPane,
       {
         listRef: bodyRef,
         className: 'prompts-list',
-        title: '系统提示词',
-        count: dirty === 0 ? `${cards.length} 条目` : `${cards.length} 条目 · ${dirty} 未保存`,
+        title: props.t('registry.prompts.page.label'),
+        count: dirty === 0
+          ? props.t('registry.prompts.count', { count: String(cards.length) })
+          : props.t('registry.prompts.countDirty', { count: String(cards.length), dirty: String(dirty) }),
         headAction: null,
         children: promptsBody(props, cards),
       },
@@ -145,8 +147,8 @@ function promptsBody(props: PromptsPageViewProps, cards: readonly PromptCard[]):
       ? h(
           'div',
           { className: 'list-empty' },
-          h('div', { className: 'model-empty-title' }, '还没有任何模型条目'),
-          h('div', { className: 'dim' }, '模型条目来自 registry.yaml 的 models: 段；先在「模型关联」页新增条目，再回来调提示词。'),
+          h('div', { className: 'model-empty-title' }, props.t('registry.prompts.empty.title')),
+          h('div', { className: 'dim' }, props.t('registry.prompts.empty.body')),
         )
       : h(
           'div',
@@ -189,17 +191,17 @@ function PromptCardView(props: PromptCardViewProps): ReactNode {
     {
       className: 'prompt-card' + (props.highlighted ? ' focus' : '') + (card.available ? '' : ' off'),
       'data-prompt-card': card.name,
-      'aria-label': card.name + ' 的系统提示词',
+      'aria-label': props.t('registry.prompts.card.label', { name: card.name }),
     },
     h(
       'div',
       { className: 'prompt-card-head' },
       h('span', { className: 'prompt-card-name', title: card.name }, card.name),
       h('span', { className: 'tag ' + sourceTagClass(card.source) }, registryLayerLabel(props.t, card.source)),
-      card.available ? null : h('span', { className: 'tag tag-warn' }, '停用 · 解析时跳过'),
-      card.readOnly ? h('span', { className: 'tag tag-bundled' }, '只读') : null,
+      card.available ? null : h('span', { className: 'tag tag-warn' }, props.t('registry.prompts.card.disabled')),
+      card.readOnly ? h('span', { className: 'tag tag-bundled' }, props.t('registry.group.readOnly')) : null,
       h('span', { className: 'prompt-card-fill' }),
-      props.dirty ? h('span', { className: 'tag tag-warn' }, '未保存') : null,
+      props.dirty ? h('span', { className: 'tag tag-warn' }, props.t('registry.prompts.card.dirty')) : null,
     ),
     h('div', { className: 'prompt-card-route' }, h('code', null, card.route)),
     // 只读条目用 readOnly 而不是 disabled：disabled 的 textarea 不能选中文本，
@@ -209,8 +211,8 @@ function PromptCardView(props: PromptCardViewProps): ReactNode {
       rows: 3,
       value: props.draft,
       readOnly: !editable || props.onDraft === undefined,
-      placeholder: '（无 sysPrompt —— 未调优）',
-      'aria-label': card.name + ' 的 sysPrompt',
+      placeholder: props.t('registry.prompts.card.placeholder'),
+      'aria-label': props.t('registry.prompts.card.areaLabel', { name: card.name }),
       'data-prompt-area': card.name,
       onChange: (event: ChangeEvent<HTMLTextAreaElement>) => props.onDraft?.(card, event.target.value),
     }),
@@ -220,8 +222,10 @@ function PromptCardView(props: PromptCardViewProps): ReactNode {
       h(
         'span',
         { className: 'prompt-card-meta' },
-        h('span', { className: 'dim prompt-card-path', title: promptPathLabel(card) }, promptPathLabel(card)),
-        h('span', { className: 'dim' }, card.aliases.length === 0 ? '无别名指向' : '别名 ×' + String(card.aliases.length)),
+        h('span', { className: 'dim prompt-card-path', title: promptPathLabel(props.t, card) }, promptPathLabel(props.t, card)),
+        h('span', { className: 'dim' }, card.aliases.length === 0
+          ? props.t('registry.prompts.card.noAliases')
+          : props.t('registry.prompts.card.aliasCount', { count: String(card.aliases.length) })),
       ),
       h(
         'button',
@@ -229,11 +233,11 @@ function PromptCardView(props: PromptCardViewProps): ReactNode {
           type: 'button',
           className: 'btn btn-sm',
           'data-prompt-revert': card.name,
-          'aria-label': promptActionLabel('revert', card.name),
+          'aria-label': promptActionLabel(props.t, 'revert', card.name),
           disabled: !props.dirty || props.onRevert === undefined,
           onClick: () => props.onRevert?.(card),
         },
-        '回退',
+        props.t('registry.prompts.revert'),
       ),
       h(
         'button',
@@ -241,16 +245,16 @@ function PromptCardView(props: PromptCardViewProps): ReactNode {
           type: 'button',
           className: 'btn btn-sm btn-primary',
           'data-prompt-save': card.name,
-          'aria-label': promptActionLabel('save', card.name),
+          'aria-label': promptActionLabel(props.t, 'save', card.name),
           disabled: !canSave,
           onClick: () => props.onSave?.(card),
         },
-        '保存',
+        props.t('registry.prompts.save'),
       ),
     ),
-    editable ? null : h('p', { className: 'dim prompt-card-note' }, '内置 / 合成条目只读：没有 registry 层文件可写。'),
+    editable ? null : h('p', { className: 'dim prompt-card-note' }, props.t('registry.prompts.readOnlyNote')),
     props.onSave === undefined
-      ? h('p', { className: 'dim prompt-card-note' }, '当前没有接入写通道，提示词只读。')
+      ? h('p', { className: 'dim prompt-card-note' }, props.t('registry.prompts.noWriteChannel'))
       : null,
   )
 }
@@ -344,7 +348,7 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
     const text = promptTextOf(card, state.drafts)
     const edit = setSysPromptEditOf(card, text)
     if (edit === null) return
-    runWrite([edit], '保存 ' + card.name + ' 的 sysPrompt', (outcome) => {
+    runWrite([edit], props.t('registry.prompts.saveLabel', { name: card.name }), (outcome) => {
       // 只有回读成功、新值真的进了快照，草稿才清；回读失败时保留，卡片继续显示用户改动。
       setState((previous) => ({ ...previous, drafts: draftsAfterWrite(card, previous.drafts, outcome) }))
     })

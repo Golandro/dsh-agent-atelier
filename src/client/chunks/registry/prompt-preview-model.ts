@@ -46,21 +46,66 @@ export interface PreviewSourceLabel {
   readonly registrant: string
 }
 
-/** 7 条来源的固定词表。键是契约层的封闭联合，缺一条编译期就报错。 */
-export const PREVIEW_SOURCE_LABELS: Readonly<Record<PromptSourceId, PreviewSourceLabel>> = {
-  'harness-identity': { ordinal: '①', title: 'harness identity', registrant: '宿主 SystemPrompt 构造函数内联注册' },
-  'deployment-persona': { ordinal: '②', title: '部署 persona', registrant: 'system-prompt 行 config 的 persona 前后缀' },
-  'preset-persona': { ordinal: '③', title: 'preset persona', registrant: 'preset scope 注册的同名段（遮蔽部署那份）' },
-  'atelier-section': { ordinal: '④', title: 'atelier 装配行', registrant: '本仓 sink 注册的节（atelier: 前缀）' },
-  'tool-guidance': { ordinal: '⑤', title: '工具说明节', registrant: '非本仓注册，只按名字前缀（tools:）归类；真实注册方本仓看不到' },
-  'runtime-context': { ordinal: '⑥', title: '运行时 context', registrant: '各插件 systemPrompt.context()' },
-  'tool-declaration': { ordinal: '⑦', title: '工具声明', registrant: 'ToolsService 唯一 provider 的工具 schema' },
+/**
+ * 7 条来源的固定词表：**只有圈号是数据**，标题与注册者都是文案。
+ *
+ * 票 #104：原来这张表直接把中文塞进值里，换语言改不动。现在表里只留圈号
+ * （规格编号，不翻译），两个词各走一个 switch + 字面量键——不用
+ * `t(TABLE[k])`，那是运行时的表值，提取器解不出（#102 已踩）。
+ */
+export const PREVIEW_SOURCE_ORDINALS: Readonly<Record<PromptSourceId, string>> = {
+  'harness-identity': '①',
+  'deployment-persona': '②',
+  'preset-persona': '③',
+  'atelier-section': '④',
+  'tool-guidance': '⑤',
+  'runtime-context': '⑥',
+  'tool-declaration': '⑦',
+}
+
+/** 一级来源的标题词（票 #104：座位参数，返回译文）。 */
+export function previewSourceTitle(t: RegistryTranslator, source: PromptSourceId): string {
+  switch (source) {
+    case 'harness-identity':
+      return t('registry.preview.source.harnessIdentity.title')
+    case 'deployment-persona':
+      return t('registry.preview.source.deploymentPersona.title')
+    case 'preset-persona':
+      return t('registry.preview.source.presetPersona.title')
+    case 'atelier-section':
+      return t('registry.preview.source.atelierSection.title')
+    case 'tool-guidance':
+      return t('registry.preview.source.toolGuidance.title')
+    case 'runtime-context':
+      return t('registry.preview.source.runtimeContext.title')
+    case 'tool-declaration':
+      return t('registry.preview.source.toolDeclaration.title')
+  }
+}
+
+/** 一级来源的注册者说明（同上）。 */
+export function previewSourceRegistrant(t: RegistryTranslator, source: PromptSourceId): string {
+  switch (source) {
+    case 'harness-identity':
+      return t('registry.preview.source.harnessIdentity.registrant')
+    case 'deployment-persona':
+      return t('registry.preview.source.deploymentPersona.registrant')
+    case 'preset-persona':
+      return t('registry.preview.source.presetPersona.registrant')
+    case 'atelier-section':
+      return t('registry.preview.source.atelierSection.registrant')
+    case 'tool-guidance':
+      return t('registry.preview.source.toolGuidance.registrant')
+    case 'runtime-context':
+      return t('registry.preview.source.runtimeContext.registrant')
+    case 'tool-declaration':
+      return t('registry.preview.source.toolDeclaration.registrant')
+  }
 }
 
 /** 一级来源的标题（含圈号），用于组标题。 */
-export function previewSourceHeading(source: PromptSourceId): string {
-  const label = PREVIEW_SOURCE_LABELS[source]
-  return label.ordinal + ' ' + label.title
+export function previewSourceHeading(t: RegistryTranslator, source: PromptSourceId): string {
+  return PREVIEW_SOURCE_ORDINALS[source] + ' ' + previewSourceTitle(t, source)
 }
 
 /* ── 段与组的行 ─────────────────────────────────────────────────── */
@@ -88,22 +133,27 @@ export function previewPartsOf(segment: PromptSegmentBase): PromptSegmentParts {
  * `opaque` 必须如实说「不可见」——兼容模式下宿主节的遮蔽关系没有审计面，
  * 猜一个遮蔽者就是撒谎（ADR-0009 后果第 2 条）。
  */
-export function previewShadowText(shadow: NonNullable<PromptSegmentBase['shadowedBy']>): string {
-  return shadow.visibility === 'visible' ? '遮蔽了同名注册（' + shadow.displaced + '）' : '遮蔽关系不可见'
+export function previewShadowText(
+  t: RegistryTranslator,
+  shadow: NonNullable<PromptSegmentBase['shadowedBy']>,
+): string {
+  return shadow.visibility === 'visible'
+    ? t('registry.preview.shadow.visible', { name: shadow.displaced })
+    : t('registry.preview.shadow.opaque')
 }
 
 /** 一段上的全部标注（只写宿主产物 / 账本真的给了的，缺席不等于「没有」）。 */
-export function previewSegmentTags(segment: PromptSegmentBase): readonly PreviewTag[] {
+export function previewSegmentTags(t: RegistryTranslator, segment: PromptSegmentBase): readonly PreviewTag[] {
   const tags: PreviewTag[] = []
-  if (segment.rewrittenByWaterfall === true) tags.push({ text: '已被 waterfall 改写', tone: 'warn' })
-  if (segment.shadowedBy !== undefined) tags.push({ text: previewShadowText(segment.shadowedBy), tone: 'warn' })
-  if (segment.layer !== undefined) tags.push({ text: '来自 ' + segment.layer, tone: 'dim' })
+  if (segment.rewrittenByWaterfall === true) tags.push({ text: t('registry.preview.tag.rewritten'), tone: 'warn' })
+  if (segment.shadowedBy !== undefined) tags.push({ text: previewShadowText(t, segment.shadowedBy), tone: 'warn' })
+  if (segment.layer !== undefined) tags.push({ text: t('registry.preview.tag.layer', { layer: segment.layer }), tone: 'dim' })
   // 二级键是宿主装配名；规划名不同只作别名标注（诊断另有 alias-mismatch 一条）。
   if (segment.planName !== undefined && segment.planName !== segment.name) {
-    tags.push({ text: '规划名 ' + segment.planName, tone: 'dim' })
+    tags.push({ text: t('registry.preview.tag.planName', { name: segment.planName }), tone: 'dim' })
   }
-  if (segment.surface === 'context') tags.push({ text: '运行时 context', tone: 'dim' })
-  if (segment.surface === 'tool') tags.push({ text: '工具声明', tone: 'dim' })
+  if (segment.surface === 'context') tags.push({ text: t('registry.preview.source.runtimeContext.title'), tone: 'dim' })
+  if (segment.surface === 'tool') tags.push({ text: t('registry.preview.source.toolDeclaration.title'), tone: 'dim' })
   return tags
 }
 
@@ -126,15 +176,21 @@ export interface PreviewSegmentRow {
  * 不会亮**。与其留一个不亮的位子让人以为「没数据＝没子块」，不如在 UI 里说清楚
  * 缺的是数据源。将来宿主开放扩展字段时，改的是这条文案与投影，不是这里的判定。
  */
-export const PREVIEW_PARTS_UNAVAILABLE = '本版没有段内块数据源：兼容模式下宿主装配会丢弃节的扩展字段，工具说明节的子块又由 PTC 注册（本仓账本收不到）。'
+export function previewPartsUnavailable(t: RegistryTranslator): string {
+  return t('registry.preview.partsUnavailable')
+}
 
 /** 一段的行；`groupKey` 只参与 React key，不进可见文案。 */
-export function previewSegmentRowOf(segment: PromptSegmentBase, groupKey: string): PreviewSegmentRow {
+export function previewSegmentRowOf(
+  t: RegistryTranslator,
+  segment: PromptSegmentBase,
+  groupKey: string,
+): PreviewSegmentRow {
   return {
     key: groupKey + '\u0000' + segment.name,
     name: segment.name,
     text: segment.text,
-    tags: previewSegmentTags(segment),
+    tags: previewSegmentTags(t, segment),
     parts: previewPartsOf(segment),
   }
 }
@@ -148,24 +204,25 @@ export interface PreviewSourceRow {
 }
 
 /** 一组分段行；`view.sources` 已按固定顺序给齐（投影方的责任，这里不重排）。 */
-export function buildPreviewSourceRows(view: PromptSegmentsView): readonly PreviewSourceRow[] {
-  return view.sources.map((group) => {
-    const label = PREVIEW_SOURCE_LABELS[group.source]
-    return {
-      source: group.source,
-      heading: previewSourceHeading(group.source),
-      registrant: label.registrant,
-      segments: group.segments.map((segment) => previewSegmentRowOf(segment, group.source)),
-      empty: group.segments.length === 0,
-    }
-  })
+export function buildPreviewSourceRows(
+  t: RegistryTranslator,
+  view: PromptSegmentsView,
+): readonly PreviewSourceRow[] {
+  return view.sources.map((group) => ({
+    source: group.source,
+    heading: previewSourceHeading(t, group.source),
+    registrant: previewSourceRegistrant(t, group.source),
+    segments: group.segments.map((segment) => previewSegmentRowOf(t, segment, group.source)),
+    empty: group.segments.length === 0,
+  }))
 }
 
 /** 认不出一级来源的段：单独一组，不塞进任何来源（不猜）。 */
 export function buildUnattributedRows(
+  t: RegistryTranslator,
   view: PromptSegmentsView,
 ): readonly (PreviewSegmentRow & { readonly key: string })[] {
-  return view.unattributed.map((segment: UnattributedPromptSegment) => previewSegmentRowOf(segment, 'unattributed'))
+  return view.unattributed.map((segment: UnattributedPromptSegment) => previewSegmentRowOf(t, segment, 'unattributed'))
 }
 
 /* ── 折叠状态（受控；缺省展开） ───────────────────────────────────── */
@@ -192,39 +249,55 @@ export function toggledPreviewGroup(collapsed: PreviewCollapsed, source: PromptS
 /** 界面口径的档位：① 完整（没有 degraded 字段）+ 契约层的三档。 */
 export type PreviewTier = 'full' | PromptPreviewTier
 
-/** 档位词：① 是「没有 degraded」，不是第四个字符串（契约层同口径）。 */
-export const PREVIEW_TIER_LABEL: Readonly<Record<PreviewTier, string>> = {
-  full: '完整装配',
-  'chain-exhausted': '链耗尽',
-  static: '静态回退',
-  empty: '空态',
+/**
+ * 档位词：① 是「没有 degraded」，不是第四个字符串（契约层同口径）。
+ *
+ * 票 #104：常量表改成 switch + 字面量键（表值 → 动态键，#102 已踩）。
+ */
+export function previewTierLabel(t: RegistryTranslator, tier: PreviewTier): string {
+  switch (tier) {
+    case 'full':
+      return t('registry.preview.tier.full')
+    case 'chain-exhausted':
+      return t('registry.preview.tier.chainExhausted')
+    case 'static':
+      return t('registry.preview.tier.static')
+    case 'empty':
+      return t('registry.preview.tier.empty')
+  }
 }
 
 /** ③ 的固定说法：降级时必须一眼看出这不是宿主装配结果。 */
-export const PREVIEW_STATIC_NOTICE = '非宿主装配结果'
+export function previewStaticNotice(t: RegistryTranslator): string {
+  return t('registry.preview.staticNotice')
+}
 
 export function previewTierOf(degraded: PromptPreviewDegradation | undefined): PreviewTier {
   return degraded === undefined ? 'full' : degraded.tier
 }
 
 /** 档位横幅：一句话说清「这一档意味着什么」。 */
-export function previewTierBanner(tier: PreviewTier): string {
+export function previewTierBanner(t: RegistryTranslator, tier: PreviewTier): string {
   switch (tier) {
     case 'full':
-      return '本次预览读的是宿主真实装配产物：分段、运行时 context 与工具声明都来自这一次 assemble()。'
+      return t('registry.preview.banner.full')
     case 'chain-exhausted':
-      return '链耗尽：模型链没有选中任何路由，装配没有发生。下面是引擎的解析报告，不是提示词。'
+      return t('registry.preview.banner.chainExhausted')
     case 'static':
-      return PREVIEW_STATIC_NOTICE + '：宿主装配面不可用，本次没有跑 assemble()、没有 waterfall，也没有工具声明。'
+      return t('registry.preview.banner.static', { notice: previewStaticNotice(t) })
     case 'empty':
-      return '空态：连 agent 文档与模型链都取不到，没有可预览的对象。'
+      return t('registry.preview.banner.empty')
   }
 }
 
 /** 缺口的逐项文案（③ 的 missing 是「缺什么、为什么」的清单）。 */
-export function previewMissingLines(degraded: PromptPreviewDegradation | undefined): readonly string[] {
+export function previewMissingLines(
+  t: RegistryTranslator,
+  degraded: PromptPreviewDegradation | undefined,
+): readonly string[] {
   if (degraded === undefined) return []
-  return degraded.missing.map((item) => item.item + '：' + item.reason)
+  // item / reason 是宿主给的原文，原样透传；只有分隔格式是我们的。
+  return degraded.missing.map((item) => t('registry.preview.missingLine', { item: item.item, reason: item.reason }))
 }
 
 /**
@@ -240,15 +313,19 @@ export function previewChainSkipLines(
   if (report === undefined) return []
   const lines = report.candidates.map((candidate) => {
     const route = candidate.route === undefined
-      ? '（目标模型条目缺失）'
+      ? t('registry.alias.candidateRoute.missing')
       : candidate.route.provider + '/' + candidate.route.model
     const reason = candidate.skipped === undefined
       ? t('registry.chainSkip.hit')
       : chainSkipLabel(t, candidate.skipped)
     return route + ' · ' + reason
   })
-  const head = '候选 ' + String(report.candidates.length) + ' 个 · 命中来源：' +
-    (report.selectedBy === 'alias' ? '别名链' : report.selectedBy === 'raw' ? '原始 model 链' : '无（链耗尽）')
+  const source = report.selectedBy === 'alias'
+    ? t('registry.preview.chain.byAlias')
+    : report.selectedBy === 'raw'
+      ? t('registry.preview.chain.byRaw')
+      : t('registry.preview.chain.byNone')
+  const head = t('registry.preview.chain.head', { count: String(report.candidates.length), source })
   return [head, ...lines]
 }
 
@@ -325,29 +402,43 @@ export interface PreviewFreshnessLine {
 }
 
 /** 「文件 mtime 不可用」的完整说法：不判断「文件是否已改」，也不假装文档是新的。 */
-export const PREVIEW_MTIME_NOTE =
-  '本仓没有文档 mtime 的数据源（快照不带 scanId、文件端口不读 mtime），因此不判断「文件是否已改」，也不假装文档是新的。'
+export function previewMtimeNote(t: RegistryTranslator): string {
+  return t('registry.preview.freshness.mtimeNote')
+}
 
 /** 「不自动重载」：预览是一次快照，文件改动后要用户自己再读一次。 */
-export const PREVIEW_NO_AUTORELOAD_NOTE = '预览不会自动重载：文件改动后请重新读取一次。'
+export function previewNoAutoReloadNote(t: RegistryTranslator): string {
+  return t('registry.preview.freshness.noAutoReloadNote')
+}
 
 /** 新鲜度条的行（顺序固定；不出现「数据代次」「加载代次」这类词）。 */
-export function previewFreshnessLines(view: {
-  readonly agentName: string
-  readonly cwd: string | null
-  readonly assembledAt: string
-  readonly scanId: number
-}): readonly PreviewFreshnessLine[] {
+export function previewFreshnessLines(
+  t: RegistryTranslator,
+  view: {
+    readonly agentName: string
+    readonly cwd: string | null
+    readonly assembledAt: string
+    readonly scanId: number
+  },
+): readonly PreviewFreshnessLine[] {
+  // label / note 是我们的文案；value 里只有 cwd 可能是用户路径（原样透传）。
   return [
-    { label: '装配时刻', value: view.assembledAt },
+    { label: t('registry.preview.freshness.assembledAt'), value: view.assembledAt },
     {
-      label: '本次请求序号',
+      label: t('registry.preview.freshness.scanId'),
       value: String(view.scanId),
-      note: '读面每请求自增的序号，不是数据代次：它只用来丢弃过期回答。',
+      note: t('registry.preview.freshness.scanIdNote'),
     },
-    { label: '装配所用 agent', value: view.agentName },
-    { label: '扫描起点', value: view.cwd === null ? '用户全局（无项目根）' : view.cwd },
-    { label: '文件 mtime', value: '不可用', note: PREVIEW_MTIME_NOTE },
+    { label: t('registry.preview.freshness.agent'), value: view.agentName },
+    {
+      label: t('registry.preview.freshness.cwd'),
+      value: view.cwd === null ? t('registry.preview.freshness.userOnly') : view.cwd,
+    },
+    {
+      label: t('registry.preview.freshness.mtime'),
+      value: t('registry.preview.freshness.unavailable'),
+      note: previewMtimeNote(t),
+    },
   ]
 }
 
@@ -357,13 +448,21 @@ export function previewSideEffectLines(sideEffects: readonly string[]): readonly
 }
 
 /** 预览页常驻的副作用声明：即使还没请求，也要先告诉用户这次点击会真的跑装配。 */
-export const PREVIEW_SIDE_EFFECT_HEADLINE = '预览会真实执行装配链'
+export function previewSideEffectHeadline(t: RegistryTranslator): string {
+  return t('registry.preview.sideEffectHeadline')
+}
 
 /** 诊断信号（alias-mismatch / missing-from-assembly）：不是错误，逐条列出。 */
 export function previewDiagnosticLines(
+  t: RegistryTranslator,
   diagnostics: readonly PromptSegmentDiagnostic[],
 ): readonly string[] {
-  return diagnostics.map((diagnostic) => diagnostic.code + ' · ' + diagnostic.name + '：' + diagnostic.message)
+  // code / name / message 都是宿主原文，原样透传；只有分隔格式是我们的。
+  return diagnostics.map((diagnostic) => t('registry.preview.diagnosticLine', {
+    code: diagnostic.code,
+    name: diagnostic.name,
+    message: diagnostic.message,
+  }))
 }
 
 /** 视图里的段总数（标题计数用）。 */
