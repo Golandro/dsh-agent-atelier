@@ -17,11 +17,12 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentControlIcon } from '../src/client/ui-react/agent-control-icon.tsx'
 import { PanelHeader } from '../src/client/ui-react/panel-header.tsx'
-import { AgentsWorkspace } from '../src/client/features/page.tsx'
+import { AgentsWorkspace, DocStatus, EditorToolbar, PlanPreview } from '../src/client/features/page.tsx'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
+import type { SaveState } from '../src/client/features/page.tsx'
 import type { ControlClient, ControlSnapshot } from '../src/control/index.ts'
 import type { AtelierT } from '../src/contract/index.ts'
 import type { AtelierDict, AtelierKey } from '../src/client/locales/zh.ts'
@@ -198,5 +199,127 @@ describe('侧栏图标不受语言影响', () => {
     const html = renderToStaticMarkup(h(AgentControlIcon, { size: 18, active: false }))
     expect(html).toContain('aria-hidden="true"')
     expect(html).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+})
+
+describe('主壳批次二：整页英文（#102）', () => {
+  /** 整页英文渲染里，本批覆盖的面一条中文都不许剩。 */
+  const BATCH_TWO_SLICE_IDS = ['panel-view-agents', 'panel-view-history']
+
+  it('历史视图整块换英文（标题 / 计数 / 空态）', () => {
+    const html = renderToStaticMarkup(h(AgentsWorkspace, {
+      client: CLIENT, initialSnapshot: SNAPSHOT, initialChoice: USER_CHOICE,
+      scope: SCOPE, initialTab: 'history', t: testTEn,
+    }))
+    const history = sliceBetween(html, 'id="panel-view-history"', '</section>')
+    expect(history).toContain('History')
+    expect(history).toContain('0 written · 0 files')
+    expect(history).toContain('(no operations yet)')
+    expect(hasCjk(history)).toBe(false)
+  })
+
+  it('历史视图中文侧逐字不变', () => {
+    const html = renderToStaticMarkup(h(AgentsWorkspace, {
+      client: CLIENT, initialSnapshot: SNAPSHOT, initialChoice: USER_CHOICE,
+      scope: SCOPE, initialTab: 'history', t: testT,
+    }))
+    expect(html).toContain('操作历史')
+    expect(html).toContain('0 笔 · 0 文件')
+    expect(html).toContain('（尚无操作）')
+  })
+
+  it('列表 chunk 的加载态走座位（#101 交接的三条）', () => {
+    // 列表 chunk 是懒加载的：静态渲染停在这里，正好验证这三条。
+    expect(renderWorkspace(testT)).toContain('列表加载中…')
+    const en = renderWorkspace(testTEn)
+    expect(en).toContain('Loading list…')
+    expect(en).not.toContain('列表加载中…')
+  })
+
+  it('占位块与顾问开关随座位换语言（本批接管的部分）', () => {
+    const en = renderWorkspace(testTEn)
+    expect(en).toContain('Advisor panel')
+    expect(en).toContain('Select an agent on the left to start editing.')
+    expect(hasCjk(sliceBetween(en, 'pane-placeholder', '</div>'))).toBe(false)
+  })
+
+  it('整页英文：本批覆盖的两个视图切片没有中文残留', () => {
+    const html = renderWorkspace(testTEn)
+    for (const id of BATCH_TWO_SLICE_IDS) {
+      expect(html, id).toContain(id)
+    }
+    // 历史切片必须干净；智能体切片的列表 chunk 是懒加载（上面单独验）。
+    const history = sliceBetween(html, 'id="panel-view-history"', '</section>')
+    expect(hasCjk(history)).toBe(false)
+  })
+})
+
+describe('编辑器外壳三块接缝（#102）', () => {
+  const noop = (): void => {}
+
+  function toolbar(save: SaveState, dirtyCount: number, t: typeof testT): string {
+    return renderToStaticMarkup(h(EditorToolbar, { t, dirtyCount, save, busy: false, onRevertAll: noop, onSaveAll: noop }))
+  }
+
+  it('工具条：脏计数 / 状态词 / 两个动作都随座位换语言', () => {
+    const clean = toolbar({ status: 'idle' }, 0, testT)
+    expect(clean).toContain('无未保存改动')
+    expect(clean).toContain('全部回退')
+    expect(clean).toContain('保存全部')
+    expect(toolbar({ status: 'idle' }, 0, testTEn)).toContain('No unsaved changes')
+
+    const dirty = toolbar({ status: 'idle' }, 3, testT)
+    expect(dirty).toContain('3 块未保存')
+    expect(dirty).toContain('3 块')
+    const dirtyEn = toolbar({ status: 'idle' }, 3, testTEn)
+    expect(dirtyEn).toContain('3 blocks unsaved')
+    expect(dirtyEn).toContain('Revert all')
+    expect(dirtyEn).toContain('Save all')
+    expect(dirtyEn).not.toContain('全部回退')
+  })
+
+  it('工具条：三种进行中 / 失败状态各自成键', () => {
+    const plan = { entries: [], rejections: [] }
+    expect(toolbar({ status: 'planning' }, 0, testTEn)).toContain('Planning the write…')
+    expect(toolbar({ status: 'committing', plan, edits: [] }, 0, testTEn)).toContain('Writing…')
+    expect(toolbar({ status: 'failed', message: 'boom' }, 0, testTEn)).toContain('Save failed: boom')
+    expect(toolbar({ status: 'failed', message: 'boom' }, 0, testT)).toContain('保存失败：boom')
+  })
+
+  it('计划预览：待写入与拒绝两档都走字典', () => {
+    const entries = [{ file: '/tmp/a.agent.md', content: 'x', blockIds: ['prose' as const], baseText: 'x' }]
+    const planned = { status: 'planned' as const, plan: { entries, rejections: [] }, edits: [] }
+    expect(renderToStaticMarkup(h(PlanPreview, { t: testT, save: planned, onCancel: noop, onConfirm: noop })))
+      .toContain('确认写入（1 文件）')
+    const en = renderToStaticMarkup(h(PlanPreview, { t: testTEn, save: planned, onCancel: noop, onConfirm: noop }))
+    expect(en).toContain('Confirm write (1 files)')
+    expect(en).toContain('Cancel')
+
+    const empty = { status: 'planned' as const, plan: { entries: [], rejections: [] }, edits: [] }
+    expect(renderToStaticMarkup(h(PlanPreview, { t: testTEn, save: empty, onCancel: noop, onConfirm: noop })))
+      .toContain('(nothing to write)')
+
+    const rejected = {
+      status: 'planned' as const,
+      plan: { entries: [], rejections: [{ code: 'STALE_BASE' as const, editIndex: 2, message: 'disk moved' }] },
+      edits: [],
+    } as unknown as SaveState
+    const zh = renderToStaticMarkup(h(PlanPreview, { t: testT, save: rejected, onCancel: noop, onConfirm: noop }))
+    expect(zh).toContain('计划拒绝了以下编辑，未写入：')
+    expect(zh).toContain('编辑 #2')
+    const rejectedEn = renderToStaticMarkup(h(PlanPreview, { t: testTEn, save: rejected, onCancel: noop, onConfirm: noop }))
+    expect(rejectedEn).toContain('The plan rejected these edits; nothing was written:')
+    expect(rejectedEn).toContain('Edit #2')
+  })
+
+  it('文档状态区：加载中 / 失败带 message / 就绪不渲染', () => {
+    expect(renderToStaticMarkup(h(DocStatus, { t: testT, state: 'loading', error: '', onRetry: noop })))
+      .toContain('正在加载文档…')
+    expect(renderToStaticMarkup(h(DocStatus, { t: testTEn, state: 'loading', error: '', onRetry: noop })))
+      .toContain('Loading the document…')
+    const failed = renderToStaticMarkup(h(DocStatus, { t: testTEn, state: 'error', error: 'ENOENT', onRetry: noop }))
+    expect(failed).toContain('Document failed to load: ENOENT')
+    expect(failed).toContain('Retry')
+    expect(renderToStaticMarkup(h(DocStatus, { t: testT, state: 'ready', error: '', onRetry: noop }))).toBe('')
   })
 })

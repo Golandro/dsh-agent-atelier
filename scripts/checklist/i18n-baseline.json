@@ -1,8 +1,8 @@
 {
   "scope": "all",
-  "total": 507,
+  "total": 395,
   "wings": {
-    "ui": 420,
+    "ui": 308,
     "server": 87
   },
   "files": {
@@ -20,9 +20,7 @@
     "src/client/chunks/registry/prompt-preview.tsx": 39,
     "src/client/chunks/registry/prompts.tsx": 15,
     "src/client/chunks/registry/registry-model.ts": 3,
-    "src/client/features/advisor.tsx": 84,
-    "src/client/features/operation-history.tsx": 8,
-    "src/client/features/page.tsx": 24,
+    "src/client/features/advisor.tsx": 4,
     "src/client/ui-core/scope-bootstrap.ts": 1,
     "src/client/ui-core/workspace-scope.ts": 3,
     "src/control/registry-edit.ts": 14,
