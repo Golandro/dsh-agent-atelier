@@ -78,11 +78,15 @@ const IMPORT_MATRIX = [
 const MATRIX_ROOTS = ['src']
 
 /**
- * 用 TypeScript AST 扫一个模块的 import/export-from：静态、副作用、动态。
+ * 用 TypeScript AST 扫一个模块的 import/export-from：静态、副作用、动态，
+ * 以及类型查询 `import('…')`（`ImportTypeNode`，含 `typeof import('…')`）。
  * 不依赖 `lib/`，也不做类型检查——`pnpm run typecheck` 负责那一层。
  *
  * type-only 判定看语法节点而不是文本：`import type`、`import { type A }`、
  * `export type` 都会被正确识别（后者在 `verbatimModuleSyntax` 下不产生运行时加载）。
+ * 类型查询只出现在类型位置、编译期整条擦除，因此一律记 `runtime: false`：
+ * dsh 层的 cordis type-only 例外照样放行，但跨层/宿主包/node: 的依赖方向仍受管辖
+ * （否则 `type LEAK = import('../../catalog/index').X` 是静默越层通道）。
  *
  * @param {string} fileName 用于 AST 推断脚本类型（`.ts`/`.tsx`）
  * @returns {{line: number, source: string, runtime: boolean}[]}
@@ -119,6 +123,11 @@ export function scanImports(fileName, text) {
       add(node, node.moduleSpecifier.text, !exportIsTypeOnly(node))
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
       add(node, node.moduleReference.expression.text, !node.isTypeOnly)
+    } else if (ts.isImportTypeNode(node)) {
+      // 类型查询 `import('…')` / `typeof import('…')`：编译期擦除，故 runtime=false；
+      // 但依赖方向照样受管，否则它是绕过矩阵的静默通道。
+      const literal = ts.isLiteralTypeNode(node.argument) ? node.argument.literal : undefined
+      if (literal !== undefined && ts.isStringLiteralLike(literal)) add(node, literal.text, false)
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       const [argument] = node.arguments
       if (argument !== undefined && ts.isStringLiteralLike(argument)) add(node, argument.text, true)
