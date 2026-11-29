@@ -186,11 +186,15 @@ function namesOf(members: readonly GroupMemberFacts[]): string {
  * 内置 / 合成条目恒为 available:true（宿主合成时就写死），因此只读组员永远
  * 不是触发者；拦截文案里的「写不到」只会指向更高层的声明。
  */
-export function groupTogglePlanOf(facts: ModelGroupFacts, action: ModelGroupAction): ModelGroupTogglePlan {
+export function groupTogglePlanOf(
+  t: RegistryTranslator,
+  facts: ModelGroupFacts,
+  action: ModelGroupAction,
+): ModelGroupTogglePlan {
   const triggers = facts.members.filter((member) => member.trigger)
   if (action === 'open') {
     if (triggers.length === 0) {
-      return { action, group: facts.name, edits: [], blocked: '组内没有声明 available:false 的条目，整组已经可用。' }
+      return { action, group: facts.name, edits: [], blocked: t('registry.group.blocked.openAlreadyAvailable') }
     }
     const locked = triggers.filter((member) => !member.editable)
     if (locked.length > 0) {
@@ -198,7 +202,7 @@ export function groupTogglePlanOf(facts: ModelGroupFacts, action: ModelGroupActi
         action,
         group: facts.name,
         edits: [],
-        blocked: '组内 ' + namesOf(locked) + ' 的停用声明在更高层，本空间写不到；请切到合并视图再开启整组。',
+        blocked: t('registry.group.blocked.openNotWritable', { members: namesOf(locked) }),
       }
     }
     return {
@@ -207,7 +211,7 @@ export function groupTogglePlanOf(facts: ModelGroupFacts, action: ModelGroupActi
       edits: triggers.map((member) => ({ kind: 'setAvailable', modelName: member.name, available: true })),
       ...(triggers.length === 1
         ? {}
-        : { note: '开启要清掉全部 ' + String(triggers.length) + ' 条 false 声明；任一条残留都会把整组折成停用。' }),
+        : { note: t('registry.group.openNote', { count: String(triggers.length) }) }),
     }
   }
   const targets = facts.members.filter((member) => member.editable && member.declaredAvailable === true)
@@ -218,16 +222,16 @@ export function groupTogglePlanOf(facts: ModelGroupFacts, action: ModelGroupActi
       group: facts.name,
       edits: [],
       blocked: skipped.length === 0
-        ? '组内没有声明可用的条目，整组已经停用。'
-        : '组内 ' + namesOf(skipped) + ' 的声明在本空间不可写；请切到合并视图再关整组。',
+        ? t('registry.group.blocked.closeAlreadyDisabled')
+        : t('registry.group.blocked.closeNotWritable', { members: namesOf(skipped) }),
     }
   }
   return {
     action,
     group: facts.name,
     edits: targets.map((member) => ({ kind: 'setAvailable', modelName: member.name, available: false })),
-    note: '写 ' + namesOf(targets) + ' 的 available:false；单条声明即足以让整组停用，逐条写是为了单条重开后整组仍保持停用。' +
-      (skipped.length === 0 ? '' : '另有 ' + namesOf(skipped) + ' 在本空间不可写，本次不写入。'),
+    note: t('registry.group.closeNote', { members: namesOf(targets) })
+      + (skipped.length === 0 ? '' : t('registry.group.closeNoteSkipped', { members: namesOf(skipped) })),
   }
 }
 
@@ -271,7 +275,7 @@ export function deleteGateOf(t: RegistryTranslator, row: ModelRow): ModelDeleteG
       ...base,
       allowed: false,
       block: 'read-only',
-      reason: row.synthesized ? '合成条目只读，不能删除。' : '内置条目只读，不能删除。',
+      reason: row.synthesized ? t('registry.delete.reason.synthesized') : t('registry.delete.reason.builtIn'),
       needsConfirm: false,
     }
   }
@@ -280,7 +284,7 @@ export function deleteGateOf(t: RegistryTranslator, row: ModelRow): ModelDeleteG
       ...base,
       allowed: false,
       block: 'covered',
-      reason: '本条声明被 ' + registryLayerLabel(t, row.effective.source) + ' 接管；删除只能在合并视图对生效声明执行。',
+      reason: t('registry.delete.reason.covered', { layer: registryLayerLabel(t, row.effective.source) }),
       needsConfirm: false,
     }
   }
@@ -289,7 +293,7 @@ export function deleteGateOf(t: RegistryTranslator, row: ModelRow): ModelDeleteG
       ...base,
       allowed: false,
       block: 'referenced',
-      reason: '被 ' + String(refs.length) + ' 个别名引用，且没有更低层同名声明可接管；删除会让别名悬空。',
+      reason: t('registry.delete.reason.referenced', { count: String(refs.length) }),
       needsConfirm: false,
     }
   }
@@ -361,14 +365,11 @@ export function addModelTargetOf(
 ): { readonly target?: AddModelTarget; readonly problem?: AddModelProblem } {
   if (space === 'merged' && snapshot.scope.projectRoot === null) {
     return {
-      problem: {
-        field: 'space',
-        message: '合并视图的新增会写入工作区层；当前没有项目根（用户全局），不能新增模型条目。',
-      },
+      problem: { field: 'space', message: t('registry.add.problem.noProjectRootMerged') },
     }
   }
   if (space === 'project' && snapshot.scope.projectRoot === null) {
-    return { problem: { field: 'space', message: '当前没有项目根，工作区层不可写。' } }
+    return { problem: { field: 'space', message: t('registry.add.problem.noProjectRoot') } }
   }
   const source: AddModelLayerSource = space === 'user' ? 'user-dsh' : 'project-dsh'
   const layer = snapshot.registryLayers.find((candidate) => candidate.source === source)
@@ -397,15 +398,17 @@ export function addModelCheckOf(
   const target = resolution.target
   const name = draft.name.trim()
 
-  if (name === '') problems.push({ field: 'name', message: '模型条目名必填。' })
+  if (name === '') problems.push({ field: 'name', message: t('registry.add.problem.nameRequired') })
   else if (!MODEL_ENTRY_NAME_RE.test(name)) {
-    problems.push({ field: 'name', message: '名称只允许字母、数字、下划线、点与短横线（与 registry 条目名一致）。' })
+    problems.push({ field: 'name', message: t('registry.add.problem.nameCharset') })
   } else if (target !== undefined && layerModelsOf(snapshot, target.source).some((model) => model.modelName === name)) {
-    problems.push({ field: 'name', message: target.label + '已有同名模型条目「' + name + '」。' })
+    // 层标签是整句的一部分（原来就是 `target.label + 整句`），所以 {layer} 进占位符：
+    // 中文逐字不变，英文读作 "project · .dsh already has a model entry named “fast”."。
+    problems.push({ field: 'name', message: t('registry.add.problem.duplicate', { layer: target.label, name }) })
   }
 
-  if (draft.provider.trim() === '') problems.push({ field: 'provider', message: 'provider 必填。' })
-  if (draft.model.trim() === '') problems.push({ field: 'model', message: 'model 必填。' })
+  if (draft.provider.trim() === '') problems.push({ field: 'provider', message: t('registry.add.problem.providerRequired') })
+  if (draft.model.trim() === '') problems.push({ field: 'model', message: t('registry.add.problem.modelRequired') })
 
   return {
     ...(target === undefined ? {} : { target }),
@@ -442,11 +445,17 @@ export interface ModelWriteLine {
   readonly text: string
 }
 
-export function writeHeadlineOf(outcome: RegistryWriteOutcome): string {
-  if (outcome.status === 'busy') return '写入未发送'
-  if (outcome.status === 'failed') return '写入失败'
-  if (outcome.status === 'partial') return '部分写入（' + String(outcome.changedCount) + ' 笔成功）'
-  return '已写入（' + String(outcome.changedCount) + ' 笔）'
+export function writeHeadlineOf(t: RegistryTranslator, outcome: RegistryWriteOutcome): string {
+  switch (outcome.status) {
+    case 'busy':
+      return t('registry.write.headline.busy')
+    case 'failed':
+      return t('registry.write.headline.failed')
+    case 'partial':
+      return t('registry.write.headline.partial', { count: String(outcome.changedCount) })
+    case 'ok':
+      return t('registry.write.headline.ok', { count: String(outcome.changedCount) })
+  }
 }
 
 export function writeToneOf(outcome: RegistryWriteOutcome): 'ok' | 'warn' | 'err' {
@@ -456,22 +465,26 @@ export function writeToneOf(outcome: RegistryWriteOutcome): 'ok' | 'warn' | 'err
 }
 
 /** 成功行、失败行与回读结果各占一行；宿主消息原样展示。 */
-export function writeLinesOf(outcome: RegistryWriteOutcome): readonly ModelWriteLine[] {
+export function writeLinesOf(t: RegistryTranslator, outcome: RegistryWriteOutcome): readonly ModelWriteLine[] {
+  // 宿主没返回文件时的兜底；嵌套 t() 会被键提取器吞掉，先取到局部变量。
+  const noFile = t('registry.write.rowNoFile')
   const lines: ModelWriteLine[] = []
   for (const row of outcome.rows) {
-    if (row.ok) lines.push({ tone: 'ok', text: '已写入 ' + (row.file ?? '（宿主未返回文件）') })
-    else lines.push({ tone: 'err', text: '写入失败（' + row.code + '）：' + row.message })
+    if (row.ok) lines.push({ tone: 'ok', text: t('registry.write.rowOk', { file: row.file ?? noFile }) })
+    else {
+      lines.push({ tone: 'err', text: t('registry.write.rowFailed', { code: row.code, message: row.message }) })
+    }
   }
   if (outcome.status === 'busy') {
-    lines.push({ tone: 'warn', text: '另一次 registry 写入还在进行，本次没有发送。' })
+    lines.push({ tone: 'warn', text: t('registry.write.busy') })
   }
   if (outcome.status === 'failed' && outcome.rows.length === 0) {
-    lines.push({ tone: 'err', text: '写入失败，宿主没有返回结果行。' })
+    lines.push({ tone: 'err', text: t('registry.write.noRows') })
   }
   if (outcome.reloadError !== undefined) {
-    lines.push({ tone: 'warn', text: '写入已落盘，但回读失败：' + outcome.reloadError })
+    lines.push({ tone: 'warn', text: t('registry.write.reloadFailed', { error: outcome.reloadError }) })
   } else if (outcome.changedCount > 0 && outcome.status !== 'busy') {
-    lines.push({ tone: 'ok', text: '写后快照已回读。' })
+    lines.push({ tone: 'ok', text: t('registry.write.reloaded') })
   }
   return lines
 }

@@ -1,8 +1,8 @@
 {
   "scope": "all",
-  "total": 395,
+  "total": 219,
   "wings": {
-    "ui": 308,
+    "ui": 132,
     "server": 87
   },
   "files": {
@@ -11,15 +11,11 @@
     "src/catalog/alias-registry.ts": 7,
     "src/catalog/discovery.ts": 6,
     "src/client/chunks/registry/alias-detail.ts": 7,
-    "src/client/chunks/registry/alias-detail.tsx": 44,
-    "src/client/chunks/registry/model-detail.ts": 20,
-    "src/client/chunks/registry/model-detail.tsx": 93,
-    "src/client/chunks/registry/model-links.ts": 6,
-    "src/client/chunks/registry/model-links.tsx": 56,
+    "src/client/chunks/registry/alias-detail.tsx": 43,
+    "src/client/chunks/registry/model-detail.tsx": 3,
     "src/client/chunks/registry/prompt-preview-model.ts": 17,
     "src/client/chunks/registry/prompt-preview.tsx": 39,
     "src/client/chunks/registry/prompts.tsx": 15,
-    "src/client/chunks/registry/registry-model.ts": 3,
     "src/client/features/advisor.tsx": 4,
     "src/client/ui-core/scope-bootstrap.ts": 1,
     "src/client/ui-core/workspace-scope.ts": 3,

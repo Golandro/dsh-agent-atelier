@@ -63,6 +63,16 @@ describe('registry chunk 视图', () => {
     expect(html).toContain('role="listbox"')
     expect(html).toContain('model-row')
     expect(html).toContain('smart')
+    // 票 #103：chunk 外壳换英文座位必须整体变英文。只断批次三负责的外壳与行
+    // ——别名正文（目标池 / 链诊断）归批次四 #104，现在还是中文。
+    const en = renderToStaticMarkup(h(ModelRegistryView, { t: testTEn, snapshot }))
+    expect(en).toContain('aria-label="Model links"')
+    expect(en).toContain('aria-label="Alias list"')
+    expect(en).toContain('aria-label="Entry details"')
+    expect(en).toContain('Search aliases / targets / users')
+    expect(en).toContain('Issues only')
+    expect(en).not.toContain('aria-label="模型关联"')
+    expect(en).not.toContain('aria-label="条目详情"')
   })
 
   it('系统提示词视图：空快照走空态，有模型时出生效层卡片', () => {
@@ -77,6 +87,9 @@ describe('registry chunk 视图', () => {
     expect(filled).toContain('data-prompt-card="fast"')
     expect(filled).toContain('1 条目')
     expect(filled).not.toContain('model-row')
+
+    // 系统提示词页本身的文案归批次四 #104；这里只确认批次三没有把它的
+    // 空态词表抢过去（模型关联页的空态是 registry.empty.*，两套互不覆盖）。
   })
 
   it('两个视图的层标签都随座位换语言（票 #100）', () => {

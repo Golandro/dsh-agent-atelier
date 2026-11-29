@@ -140,7 +140,7 @@ function promptsBody(props: PromptsPageViewProps, cards: readonly PromptCard[]):
           onToggleGroup: props.onPreviewToggle,
         }),
     // 写反馈页面级一次：一批写入只有一份结果，逐卡复制只会造出 N 条 role=alert。
-    props.write === undefined ? null : h(WriteFeedback, { write: props.write }),
+    props.write === undefined ? null : h(WriteFeedback, { t: props.t, write: props.write }),
     promptsEmptyOf(props.snapshot)
       ? h(
           'div',
