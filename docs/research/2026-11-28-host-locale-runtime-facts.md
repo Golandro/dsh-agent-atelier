@@ -9,7 +9,7 @@
 | # | 问题 | 结论 | 证据来自 |
 | --- | --- | --- | --- |
 | 1 | 能否 `inject: ['locale']` | **成立**。与到达顺序无关：cordis 按**服务**等待，consumer 先注册、provider 后到仍正确激活 | 3808 真机 + cordis 单元探针 |
-| 2 | 惰性 chunk 怎么拿 `t` | **成立**（props 收 `t`），且**类型层不需要 import 宿主包**：裸 `declare module` + `import()` 类型查询在 import 矩阵下**零违规** | chunk 构建脚本 + tsc + 矩阵扫描 |
+| 2 | 惰性 chunk 怎么拿 `t` | **成立**（props 收 `t`），且**类型层不需要 import 宿主包**：裸 `declare module` 在 import 矩阵下**零违规**（`import()` 类型查询**不再**零违规——#97 已补该通道，见 §2.3 更正） | chunk 构建脚本 + tsc + 矩阵扫描 |
 | 3 | `register` 是否强制 zh+en | **成立**，且是**编译期**强制。缺任一基线是 `TS2345`；缺键是 `TS2741`（两类错误可区分） | tsc 探针 |
 | 4 | 语言切换是否自动重渲染 | **成立**，无需自己订阅 `locale/change`。切换后整站实时重渲染 | 3808 真机 + 渲染器源码 |
 | 5 | 能否照抄宿主 i18n 守卫 | **函数可照抄、判定边界不可照抄**。直接跑本仓源码：117 文件 **209 处命中 / 23 文件**，含明显误报 | 宿主守卫函数实跑 |
@@ -92,7 +92,7 @@ window.__ModuleLoader__.load({ id: "<pkg>", chunk: "client.list.js", factory: (r
 
 ### 2.3 类型层的真问题：`PropsLocale` 要 import 宿主包吗
 
-这是 #92 记下的阻塞点。宿主把 `t` 的键类型放在 `@deepseek-ai/dsh-client-ui-slots` 的 `LocaleNamespaceMap` 里（`packages/client/ui-slots/src/index.ts:39`），而本仓 import 矩阵**禁止任何层 import `@deepseek-ai/*`**（`scripts/checklist/matrix.mjs:176-179`，chunk 子层 `thirdParty: true` 时明拒）。
+这是 #92 记下的阻塞点。宿主把 `t` 的键类型放在 `@deepseek-ai/dsh-client-ui-slots` 的 `LocaleNamespaceMap` 里（`packages/client/ui-slots/src/index.ts:39`），而本仓 import 矩阵**禁止任何层 import `@deepseek-ai/*`**（`scripts/checklist/matrix.mjs:183-188`，chunk 子层 `thirdParty: true` 时明拒）。
 
 **实测：不需要 import 也能声明合并。** 两个变体：
 
@@ -115,7 +115,9 @@ p2-augment.ts      []                                                           
 p2-import-type.ts  [{"line":1,"source":"@deepseek-ai/dsh-client-ui-slots","runtime":false}]  ← 一条 type-only
 ```
 
-**A 变体完全不产生 import 声明**，因为 `declare module 'x'` 在无 import 的 .ts 里是**模块增强**语法，不是 import；`import('x').T` 是类型查询，也归 TS 擦除。矩阵只看 import/export-from，所以 A 零违规。
+**A 变体完全不产生 import 声明**，因为 `declare module 'x'` 在无 import 的 .ts 里是**模块增强**语法，不是 import；`import('x').T` 是类型查询，也归 TS 擦除。
+
+> **更正（#97，2026-11-29）**：上面「A 零违规」成立的前提是**当时的矩阵不看 `ImportTypeNode`**。那是缺口不是许可：`scanImports` 现在也认类型查询（`runtime: false`），所以 `type Keys = import('@deepseek-ai/dsh-client-ui-slots').LocaleKeysOf<'atelier.list'>` 在禁止宿主包的层（chunk / client 主壳 / contract 等）会被判「引用宿主包 / 引用外部包」。**仍然成立的是**「声明合并不需要 import」——`declare module` 那段本身零 import；**不再成立的是**「类型查询能白拿 `LocaleKeysOf`」：要用 `LocaleKeysOf` 就得在该层引宿主包，矩阵会拦。dsh 层的 `typeof import('@deepseek-ai/cordis')` 例外不受影响（type-only 仍放行）。
 
 > 这条修正了 #92 的部分前提：#92 说「参数级类型安全必须引 ui-slots，而没有任何层可以引它」。**声明合并本身不需要引**。真正的代价是：`LocaleNamespaceMap` 的键 union 声明必须落在**每个需要类型化 `t` 的层**（裸 augmentation 是全局的，写一次即可），而 `PropsLocale` 这类**已导出的别名**用不上——它需要 `import type`。但自己写等价类型（`TranslateNS<'ns'>` 的展开）可行，A 变体已证明类型查询能拿到 `LocaleKeysOf`。
 
@@ -264,7 +266,8 @@ src/client/chunks/list/row-view.tsx:79:73 [aria-label property] "无诊断"
 ## 6. 与既有裁决的关系
 
 - **#88（占位符语法，已定命名 `{name}`）**：本次实测复核了运行期实现 `template.replace(/\{(\w+)\}/g, …)`（`packages/client/locale/src/client/index.ts:476`），**未变**。结论不变。
-- **#92（类型化键与 t 座位）**：本次实测**部分推翻**其阻塞判断——「必须 import ui-slots」不成立，裸 `declare module` + `import()` 类型查询在矩阵下零违规（§2.3）。剩余代价是 `PropsLocale` 这类**已导出别名**用不上，需自己展开等价类型。#92 的裁决可据此重开。
+- **#92（类型化键与 t 座位）**：本次实测**部分推翻**其阻塞判断——「必须 import ui-slots」不成立，裸 `declare module` 在矩阵下零违规（§2.3）。剩余代价是 `PropsLocale` 这类**已导出别名**用不上，需自己展开等价类型。#92 的裁决可据此重开。
+  - **#97 后的更正**：`import('@deepseek-ai/…')` 类型查询当时之所以「零违规」，是因为矩阵不认 `ImportTypeNode`（缺口，已补）。现在类型查询与 `import type` 同样受依赖方向管辖，因此「用类型查询白拿宿主类型」这条路不再通；裸 `declare module` 合并这条路仍通。
 - **#89 / #87 / #93**：本次未涉及，不受影响。
 
 ## 7. 探针清单（可复现）

@@ -36,6 +36,12 @@ function selfTest() {
     check('AST：export type 判 type-only', scan('export type { A } from \'./a.ts\'\n')[0]?.runtime === false)
     check('AST：export { type A } 判 type-only', scan('export { type A } from \'./a.ts\'\n')[0]?.runtime === false)
     check('AST：多行 import 行号取语句头', scan('import {\n  A,\n} from \'./a.ts\'\n')[0]?.line === 1)
+    // 类型查询 import('…')（ImportTypeNode）：编译期擦除，但依赖方向必须入扫描面（#97）。
+    check('AST：类型查询 import(…) 也入扫描面', scan('type L = import(\'./a.ts\').A\n')[0]?.source === './a.ts')
+    check('AST：类型查询判 type-only', scan('type L = import(\'./a.ts\').A\n')[0]?.runtime === false)
+    check('AST：typeof import(…) 也入扫描面', scan('type L = typeof import(\'./a.ts\')\n')[0]?.source === './a.ts')
+    check('AST：类型查询行号取类型节点头', scan('\n\ntype L = import(\'./a.ts\').A\n')[0]?.line === 3)
+    check('AST：非字面量类型查询不误报', scan('type L = import(someName).A\n').length === 0)
 
     mkdirSync(join(tmp, '.probe'))
     check('findScratchDirs 能发现 .probe', findScratchDirs(tmp).includes('.probe/'))
@@ -136,6 +142,15 @@ function selfTest() {
       violation('matrix dsh 走 catalog 深路径应报错', 'src/dsh/host/bad-catalog-deep.ts', 'import { f } from \'../../catalog/inner.ts\'\n', 'bad-catalog-deep.ts:1')
       violation('matrix providers 走 catalog/index 应报错（设计只准 ports 子入口）', 'src/providers/fs/bad-catalog-index.ts', 'import { f } from \'../../catalog/index.ts\'\n', 'bad-catalog-index.ts:1')
       violation('matrix resolve 走 catalog 深路径应报错（新包边界）', 'src/resolve/bad-catalog.ts', 'import { f } from \'../catalog/inner.ts\'\n', 'bad-catalog.ts:1')
+      // 类型查询 import('…') 不许当越层后门（#97）：三条通道各来一发，加一条正例。
+      // 断言带上判定文本，防止「碰巧因为别的规则红」冒充覆盖。
+      violation('matrix chunk 类型查询越层应报错', 'src/client/chunks/list/bad-type-deep.ts', 'export type LEAK = import(\'../../../catalog/index.ts\').A\n', 'bad-type-deep.ts:1 相对引用 "../../../catalog/index.ts" 越层')
+      violation('matrix chunk 类型查询引用宿主包应报错', 'src/client/chunks/list/bad-type-host.ts', 'export type Ctx = import(\'@deepseek-ai/cordis\').Context\n', 'bad-type-host.ts:1 引用宿主包 "@deepseek-ai/cordis"')
+      // contract 层对任何包一律报「引用外部包」（既有判定，非本票新增）。
+      violation('matrix contract 类型查询引用宿主包应报错', 'src/contract/bad-type-host.ts', 'export type Ctx = import(\'@deepseek-ai/cordis\').Context\n', 'bad-type-host.ts:1 引用外部包 "@deepseek-ai/cordis"')
+      violation('matrix client 类型查询引用 node 内置应报错', 'src/client/bad-type-node.ts', 'export type S = import(\'node:fs\').Stats\n', 'bad-type-node.ts:1 引用 "node:fs"')
+      put('src/dsh/host/type-query.ts', 'export type Cordis = typeof import(\'@deepseek-ai/cordis\')\n')
+      check('matrix dsh 层 typeof import(cordis) 类型查询仍放行', !checkImportMatrix(mtmp).some((p) => p.includes('type-query.ts')))
       put('src/index.ts', 'export { f } from \'./catalog/inner.ts\'\n')
       check('matrix 入口走深路径应报错', checkImportMatrix(mtmp).some((p) => p.includes('src/index.ts:1')))
     } finally {
