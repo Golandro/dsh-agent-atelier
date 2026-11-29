@@ -14,7 +14,7 @@ import {
   ModelsPageView,
 } from '../src/client/chunks/registry/model-links.tsx'
 import type { ModelsPageState, ModelsPageViewProps } from '../src/client/chunks/registry/model-links.tsx'
-import { testT } from './support/i18n.ts'
+import { testT, testTEn } from './support/i18n.ts'
 import {
   EMPTY_ADD_MODEL_DRAFT,
   addModelCheckOf,
@@ -260,15 +260,30 @@ function render(
   snapshot: ControlSnapshot,
   patch: Partial<ModelsPageState> = {},
   extra: Partial<ModelsPageViewProps> = {},
+  t: ModelsPageViewProps['t'] = testT,
 ): string {
   return renderToStaticMarkup(h(ModelsPageView, {
-    t: testT,
+    t,
     snapshot,
     state: state(patch),
     onState: () => {},
     onSelect: () => {},
     ...extra,
   }))
+}
+
+/**
+ * 同一份输入用英文座位再渲染一次（票 #103）。
+ *
+ * 中文断言锚定「迁移前逐字不变」，英文断言锚定「真的键化了」——只断中文的话，
+ * 一条漏译（文案还硬编码着）照样全绿。两个方向都要断。
+ */
+function renderEn(
+  snapshot: ControlSnapshot,
+  patch: Partial<ModelsPageState> = {},
+  extra: Partial<ModelsPageViewProps> = {},
+): string {
+  return render(snapshot, patch, extra, testTEn)
 }
 
 function detailOf(html: string): string {
@@ -382,7 +397,7 @@ describe('组成员与整组开关', () => {
 
   it('整组关闭写组内所有可写且可用的条目（多笔）', () => {
     const group = modelGroupFactsOf(snapshot, 'merged', modelRow(snapshot, 'merged', 'cross-a'))
-    const plan = groupTogglePlanOf(group, 'close')
+    const plan = groupTogglePlanOf(testT, group, 'close')
     expect(plan.action).toBe('close')
     expect(plan.edits).toEqual([
       { kind: 'setAvailable', modelName: 'cross-a', available: false },
@@ -390,6 +405,8 @@ describe('组成员与整组开关', () => {
     ])
     expect(plan.blocked).toBeUndefined()
     expect(plan.note).toContain('cross-a / cross-b')
+    // 票 #103：计划的说明文字是渲染结果，两种语言各断一次。
+    expect(groupTogglePlanOf(testTEn, group, 'close').note).toContain('cross-a / cross-b')
   })
 
   it('层空间整组关闭只写本层可写组成员，其余注明不写入', () => {
@@ -398,34 +415,41 @@ describe('组成员与整组开关', () => {
       ['cross-a', false],
       ['cross-b', true],
     ])
-    const plan = groupTogglePlanOf(group, 'close')
+    const plan = groupTogglePlanOf(testT, group, 'close')
     expect(plan.edits).toEqual([{ kind: 'setAvailable', modelName: 'cross-b', available: false }])
     expect(plan.note).toContain('cross-a')
     expect(plan.note).toContain('本次不写入')
+    const planEn = groupTogglePlanOf(testTEn, group, 'close')
+    expect(planEn.note).toContain('cross-a')
+    expect(planEn.note).not.toContain('本次不写入')
+    expect(planEn.note).toContain('not writable in this space')
   })
 
   it('组员全在更高层时整组关闭被拦下并说明', () => {
     const group = modelGroupFactsOf(snapshot, 'user', modelRow(snapshot, 'user', 'dup-a'))
-    const plan = groupTogglePlanOf(group, 'close')
+    const plan = groupTogglePlanOf(testT, group, 'close')
     expect(plan.edits).toEqual([])
     expect(plan.blocked).toContain('dup-a')
   })
 
   it('整组开启清掉可写的 false 声明；全写不到时才拦下', () => {
     const gpu = modelGroupFactsOf(snapshot, 'merged', modelRow(snapshot, 'merged', 'gpu-a'))
-    expect(groupTogglePlanOf(gpu, 'open').edits).toEqual([
+    expect(groupTogglePlanOf(testT, gpu, 'open').edits).toEqual([
       { kind: 'setAvailable', modelName: 'gpu-a', available: true },
     ])
 
     // 组内有一条 false 声明在更高层：整组开不起来，不写半批。
     const userGroup = modelGroupFactsOf(snapshot, 'user', modelRow(snapshot, 'user', 'guard-b'))
-    const userPlan = groupTogglePlanOf(userGroup, 'open')
+    const userPlan = groupTogglePlanOf(testT, userGroup, 'open')
     expect(userPlan.edits).toEqual([])
     expect(userPlan.blocked).toContain('guard-a')
     expect(userPlan.blocked).toContain('合并视图')
+    const userPlanEn = groupTogglePlanOf(testTEn, userGroup, 'open')
+    expect(userPlanEn.blocked).toContain('guard-a')
+    expect(userPlanEn.blocked).toContain('merged view')
 
     const mergedGroup = modelGroupFactsOf(snapshot, 'merged', modelRow(snapshot, 'merged', 'guard-b'))
-    const mergedPlan = groupTogglePlanOf(mergedGroup, 'open')
+    const mergedPlan = groupTogglePlanOf(testT, mergedGroup, 'open')
     expect(mergedPlan.edits).toEqual([{ kind: 'setAvailable', modelName: 'guard-a', available: true }])
     expect(mergedPlan.blocked).toBeUndefined()
   })
@@ -464,10 +488,11 @@ describe('组成员与整组开关', () => {
     })
     const group = modelGroupFactsOf(mixed, 'user', modelRow(mixed, 'user', 'y'))
     expect(group.triggers).toEqual(['x', 'y'])
-    const plan = groupTogglePlanOf(group, 'open')
+    const plan = groupTogglePlanOf(testT, group, 'open')
     expect(plan.edits).toEqual([])
     expect(plan.blocked).toContain('x')
     expect(plan.blocked).toContain('合并视图')
+    expect(groupTogglePlanOf(testTEn, group, 'open').blocked).toContain('merged view')
   })
 
   it('组内全部停用声明都可写时整组开启一次清完', () => {
@@ -482,13 +507,14 @@ describe('组成员与整组开关', () => {
       ],
     })
     const group = modelGroupFactsOf(mixed, 'merged', modelRow(mixed, 'merged', 'p'))
-    const plan = groupTogglePlanOf(group, 'open')
+    const plan = groupTogglePlanOf(testT, group, 'open')
     expect(plan.blocked).toBeUndefined()
     expect(plan.edits).toEqual([
       { kind: 'setAvailable', modelName: 'p', available: true },
       { kind: 'setAvailable', modelName: 'q', available: true },
     ])
     expect(plan.note).toContain('全部 2 条')
+    expect(groupTogglePlanOf(testTEn, group, 'open').note).toContain('all 2 false declarations')
   })
 
   it('内置 / 合成组员恒为 true，不冒充触发者：开启只清可读的 false 声明', () => {
@@ -496,7 +522,7 @@ describe('组成员与整组开关', () => {
     // 合成条目 available 恒为 true（宿主合成时写死），触发者是同组的 mixed-a。
     expect(group.triggers).toEqual(['mixed-a'])
     expect(group.opaque).toEqual(['dsh-default'])
-    const plan = groupTogglePlanOf(group, 'open')
+    const plan = groupTogglePlanOf(testT, group, 'open')
     expect(plan.blocked).toBeUndefined()
     expect(plan.edits).toEqual([{ kind: 'setAvailable', modelName: 'mixed-a', available: true }])
     expect(plan.note).toBeUndefined()
@@ -544,6 +570,7 @@ describe('删除门禁', () => {
     expect(gate.block).toBe('referenced')
     expect(gate.refs.map((alias) => alias.alias)).toEqual(['orphan-alias', 'legacy'])
     expect(gate.reason).toContain('悬空')
+    expect(deleteGateOf(testTEn, row).reason).toContain('dangling')
   })
 
   it('无引用：允许但要求二次确认', () => {
@@ -556,12 +583,14 @@ describe('删除门禁', () => {
     const builtIn = modelRow(snapshot, 'merged', 'dsh-default')
     expect(deleteGateOf(testT, builtIn)).toMatchObject({ allowed: false, block: 'read-only' })
     expect(deleteGateOf(testT, builtIn).reason).toContain('合成条目只读')
+    expect(deleteGateOf(testTEn, builtIn).reason).toContain('Synthesized entries are read-only')
 
     const covered = modelRow(snapshot, 'user', 'fast')
     const gate = deleteGateOf(testT, covered)
     expect(gate.allowed).toBe(false)
     expect(gate.block).toBe('covered')
     expect(gate.reason).toContain('接管')
+    expect(deleteGateOf(testTEn, covered).reason).toContain('taken over by')
   })
 
   it('编辑载荷只带名字，服务端按生效声明解析文件', () => {
@@ -584,6 +613,8 @@ describe('新增模型条目', () => {
     expect(duplicate.canSubmit).toBe(false)
     expect(duplicate.problems.map((problem) => problem.field)).toContain('name')
     expect(duplicate.problems.map((problem) => problem.message).join('\n')).toContain('已有同名模型条目')
+    const duplicateEn = addModelCheckOf(testTEn, snapshot, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'fast', provider: 'acme', model: 'chat' })
+    expect(duplicateEn.problems.map((problem) => problem.message).join('\n')).toContain('already has a model entry named')
 
     const empty = addModelCheckOf(testT, snapshot, 'merged', EMPTY_ADD_MODEL_DRAFT)
     expect(empty.problems.map((problem) => problem.field)).toEqual(['name', 'provider', 'model'])
@@ -609,6 +640,7 @@ describe('新增模型条目', () => {
   it('没有项目根时合并 / 工作区空间禁写并说明', () => {
     const global = snapshotOf({ projectRoot: null, layers: [layer('user-dsh')] })
     expect(addModelTargetOf(testT, global, 'merged').problem?.message).toContain('没有项目根')
+    expect(addModelTargetOf(testTEn, global, 'merged').problem?.message).toContain('no project root')
     expect(addModelTargetOf(testT, global, 'project').problem?.message).toContain('没有项目根')
     expect(addModelCheckOf(testT, global, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'p', model: 'm' }).canSubmit).toBe(false)
   })
@@ -621,9 +653,10 @@ describe('写结果词表', () => {
       rows: [{ ok: true, file: PROJECT_PATH, editIndex: 0 }],
       changedCount: 1,
     }
-    expect(writeHeadlineOf(outcome)).toBe('已写入（1 笔）')
+    expect(writeHeadlineOf(testT, outcome)).toBe('已写入（1 笔）')
+    expect(writeHeadlineOf(testTEn, outcome)).toBe('Written (1 edits)')
     expect(writeToneOf(outcome)).toBe('ok')
-    expect(writeLinesOf(outcome).map((line) => line.text)).toEqual(['已写入 ' + PROJECT_PATH, '写后快照已回读。'])
+    expect(writeLinesOf(testT, outcome).map((line) => line.text)).toEqual(['已写入 ' + PROJECT_PATH, '写后快照已回读。'])
   })
 
   it('失败 / 部分 / 回读失败与 busy 各有词', () => {
@@ -632,9 +665,10 @@ describe('写结果词表', () => {
       rows: [{ ok: false, file: undefined, code: 'invalid-edit', message: 'boom', editIndex: 0 }],
       changedCount: 0,
     }
-    expect(writeHeadlineOf(failed)).toBe('写入失败')
+    expect(writeHeadlineOf(testT, failed)).toBe('写入失败')
+    expect(writeHeadlineOf(testTEn, failed)).toBe('Write failed')
     expect(writeToneOf(failed)).toBe('err')
-    expect(writeLinesOf(failed).map((line) => line.text).join('\n')).toContain('（invalid-edit）：boom')
+    expect(writeLinesOf(testT, failed).map((line) => line.text).join('\n')).toContain('（invalid-edit）：boom')
 
     const reloadFailed: RegistryWriteOutcome = {
       status: 'partial',
@@ -643,10 +677,12 @@ describe('写结果词表', () => {
       reloadError: 'state failed',
     }
     expect(writeToneOf(reloadFailed)).toBe('err')
-    expect(writeLinesOf(reloadFailed).map((line) => line.text).join('\n')).toContain('回读失败：state failed')
+    expect(writeLinesOf(testT, reloadFailed).map((line) => line.text).join('\n')).toContain('回读失败：state failed')
+    expect(writeLinesOf(testTEn, reloadFailed).map((line) => line.text).join('\n')).toContain('the read-back failed: state failed')
 
     const busy: RegistryWriteOutcome = { status: 'busy', rows: [], changedCount: 0 }
-    expect(writeHeadlineOf(busy)).toBe('写入未发送')
+    expect(writeHeadlineOf(testT, busy)).toBe('写入未发送')
+    expect(writeHeadlineOf(testTEn, busy)).toBe('Write not sent')
     expect(writeToneOf(busy)).toBe('warn')
   })
 })
@@ -677,6 +713,23 @@ describe('模型详情静态输出', () => {
     // 票 64 的别名详情仍是独立正文，不与模型字段混在一起。
     expect(detail).not.toContain('目标池')
     expect(detail).not.toContain('解析链诊断')
+
+    // 票 #103：同一份输入换英文座位，界面必须整体变英文（漏译会在这里红）。
+    const en = detailOf(renderEn(snapshot, { kind: 'model', selected: { kind: 'model', name: 'fast' } }, WRITE_EXTRAS))
+    expect(en).toContain('Availability switch (available)')
+    expect(en).toContain('Effective')
+    expect(en).toContain('Declared')
+    expect(en).toContain('Aliases pointing at this entry (×2)')
+    expect(en).toContain('Aliases on the same route (fan-in)')
+    expect(en).toContain('Agents reached (×3)')
+    expect(en).toContain('Locate reviewer in the agent list')
+    expect(en).toContain('via smart')
+    expect(en).toContain('System prompt (sysPrompt)')
+    expect(en).toContain('Locate the model entry fast on the system prompts page')
+    expect(en).toContain('Delete entry')
+    expect(en).toContain('A lower layer takes over after deletion: User · ~/.dsh')
+    expect(en).not.toContain('可用开关')
+    expect(en).not.toContain('删除条目')
   })
 
   it('组折叠时列出组员、触发者与整组开启动作', () => {
@@ -694,6 +747,15 @@ describe('模型详情静态输出', () => {
     expect(detail).toContain('声明值')
     expect(detail).toContain('生效值')
     expect(detail).not.toContain('整组开关归票 67')
+
+    const en = detailOf(renderEn(snapshot, { kind: 'model', selected: { kind: 'model', name: 'gpu-b' } }, WRITE_EXTRAS))
+    expect(en).toContain('Disabled by group')
+    expect(en).toContain('Group members (×2)')
+    expect(en).toContain('Fold trigger')
+    expect(en).toContain('Folded by the group')
+    expect(en).toContain('Enable group')
+    expect(en).not.toContain('组成员（×')
+    expect(en).not.toContain('折叠触发')
   })
 
   it('层空间整组关闭只计可写组员，并标注跨层组员', () => {
@@ -807,6 +869,16 @@ describe('模型详情静态输出', () => {
     expect(ok).toContain('已写入（1 笔）')
     expect(ok).toContain('data-model-write="ok"')
     expect(ok).toContain('写后快照已回读。')
+
+    const okEn = detailOf(renderEn(snapshot, { kind: 'model', selected: { kind: 'model', name: 'fast' } }, {
+      write: {
+        status: 'done',
+        outcome: { status: 'ok', rows: [{ ok: true, file: PROJECT_PATH, editIndex: 0 }], changedCount: 1 },
+      },
+    }))
+    expect(okEn).toContain('Written (1 edits)')
+    expect(okEn).toContain('The post-write snapshot was read back.')
+    expect(okEn).not.toContain('已写入（1 笔）')
 
     const failed = detailOf(render(snapshot, { kind: 'model', selected: { kind: 'model', name: 'fast' } }, {
       write: {

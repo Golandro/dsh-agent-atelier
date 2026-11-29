@@ -7,7 +7,7 @@
  */
 import { createElement as h } from 'react'
 import type { ReactNode } from 'react'
-import { registryLayerLabel } from './registry-model.ts'
+import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'
 import type { RegistryRow } from './registry-model.ts'
 import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import {
@@ -35,9 +35,11 @@ export interface ModelRowViewProps {
 export function ModelRowView(props: ModelRowViewProps): ReactNode {
   const row = props.row
   const route = rowRoute(row)
-  const target = row.kind === 'alias' ? aliasTargetLabel(row) : route ?? props.t('registry.row.route.undeclared')
+  const target = row.kind === 'alias'
+    ? aliasTargetLabel(props.t, row)
+    : route ?? props.t('registry.row.route.undeclared')
   const relationClass = relationTagClass(row.layer.kind)
-  const tags = rowIssueTags(row)
+  const tags = rowIssueTags(props.t, row)
 
   return h(
     'button',
@@ -63,7 +65,7 @@ export function ModelRowView(props: ModelRowViewProps): ReactNode {
       h(
         'span',
         { className: `model-ref-count${rowRefCount(row) === 0 ? ' none' : ''}` },
-        rowRefLabel(row),
+        rowRefLabel(props.t, row),
       ),
     ),
     h(
@@ -73,11 +75,11 @@ export function ModelRowView(props: ModelRowViewProps): ReactNode {
       ...tags.map((tag) => h('span', { key: tag.text, className: `tag ${tag.className}` }, tag.text)),
       relationClass === null
         ? null
-        : h('span', { className: `tag ${relationClass}` }, row.layer.label),
+        : h('span', { className: `tag ${relationClass}` }, layerRelationLabel(props.t, row.layer)),
       h(
         'span',
-        { className: 'model-row-path', title: rowPathLabel(row) },
-        h('code', { className: 'model-row-path-text' }, rowPathLabel(row)),
+        { className: 'model-row-path', title: rowPathLabel(props.t, row) },
+        h('code', { className: 'model-row-path-text' }, rowPathLabel(props.t, row)),
       ),
     ),
   )

@@ -14,6 +14,7 @@ import {
   buildRegistryRows,
   evaluateRegistryQuery,
   healthLabel,
+  layerRelationLabel,
   registryLayerLabel,
   remapImpact,
   rowKey,
@@ -242,17 +243,22 @@ describe('层关系：遮蔽 / 覆盖 / 被覆盖 / 接管', () => {
 
   it('merged 行显示遮蔽 N，并指向删掉赢家后的接管层', () => {
     const mergedAlias = pick(buildAliasRows(snapshot, 'merged'), 'primary')
-    expect(mergedAlias.layer).toMatchObject({ kind: 'shadows', count: 1, label: '遮蔽 1' })
+    // 票 #103：展示词不再挂在数据上，断言改成「渲染结果」——用译者座位翻出来的
+    // 那一句，而不是数据里的中文常量。
+    expect(mergedAlias.layer).toMatchObject({ kind: 'shadows', count: 1 })
+    expect(layerRelationLabel(testT, mergedAlias.layer)).toBe('遮蔽 1')
+    expect(layerRelationLabel(testTEn, mergedAlias.layer)).toBe('Shadows 1')
     expect(mergedAlias.layer.takeover).toEqual({ source: 'user-dsh', path: USER_PATH })
 
     const mergedModel = pick(buildModelRows(snapshot, 'merged'), 'fast')
     expect(mergedModel.layer.kind).toBe('shadows')
-    expect(mergedModel.layer.label).toBe('遮蔽 1')
+    expect(layerRelationLabel(testT, mergedModel.layer)).toBe('遮蔽 1')
   })
 
   it('project 行显示覆盖 N，并列出被覆盖的 user 声明', () => {
     const projectAlias = pick(buildAliasRows(snapshot, 'project'), 'primary')
-    expect(projectAlias.layer).toMatchObject({ kind: 'covers', count: 1, label: '覆盖 1' })
+    expect(projectAlias.layer).toMatchObject({ kind: 'covers', count: 1 })
+    expect(layerRelationLabel(testT, projectAlias.layer)).toBe('覆盖 1')
     expect(projectAlias.layer.covered).toEqual([{ source: 'user-dsh', path: USER_PATH }])
     expect(projectAlias.layer.takeover).toEqual({ source: 'user-dsh', path: USER_PATH })
 
@@ -263,7 +269,8 @@ describe('层关系：遮蔽 / 覆盖 / 被覆盖 / 接管', () => {
 
   it('user 行显示被覆盖，并标注高层赢家', () => {
     const userAlias = pick(buildAliasRows(snapshot, 'user'), 'primary')
-    expect(userAlias.layer).toMatchObject({ kind: 'covered', count: 1, label: '被覆盖' })
+    expect(userAlias.layer).toMatchObject({ kind: 'covered', count: 1 })
+    expect(layerRelationLabel(testT, userAlias.layer)).toBe('被覆盖')
     expect(userAlias.layer.coveredBy).toEqual({ source: 'project-dsh', path: PROJECT_PATH })
     expect(userAlias.layer.takeover).toBeUndefined()
 

@@ -10,6 +10,7 @@ import type { ControlSnapshot } from '../../../control/index.ts'
 import {
   buildRegistryRows,
   evaluateRegistryQuery,
+  layerRelationLabel,
   registryLayerLabel,
   rowKey,
 } from './registry-model.ts'
@@ -84,16 +85,44 @@ export function layerOf(
   return snapshot.registryLayers.find((layer) => layer.source === source)
 }
 
-/** 页面的三档空间展示词。 */
-export function spaceLabel(space: RegistrySpace): string {
-  if (space === 'project') return '工作区'
-  if (space === 'user') return '用户'
-  return '合并'
+/**
+ * 页面的三档空间展示词（票 #103：收座位、返回译文）。
+ *
+ * 这一组是守卫的已知盲区助手（简报 §11 / 票 #107）：调用方把它当 `h()` 子节点，
+ * 守卫在函数调用处就停了。形状与 #100 的三个展示词助手一致：`t` 放第一个参数、
+ * 返回译文（返回键再由调用方 `t(helper(x))` 是动态键，提取器解不出值）。
+ */
+export function spaceLabel(t: RegistryTranslator, space: RegistrySpace): string {
+  switch (space) {
+    case 'project':
+      return t('registry.space.project')
+    case 'user':
+      return t('registry.space.user')
+    case 'merged':
+      return t('registry.space.merged')
+  }
 }
 
-/** 类别展示词。 */
-export function kindNoun(kind: RegistryKind): string {
-  return kind === 'alias' ? '别名' : '模型条目'
+/** 空间的完整说明（分段控件的 title）。 */
+export function spaceTitle(t: RegistryTranslator, space: RegistrySpace): string {
+  switch (space) {
+    case 'project':
+      return t('registry.space.projectTitle')
+    case 'user':
+      return t('registry.space.userTitle')
+    case 'merged':
+      return t('registry.space.mergedTitle')
+  }
+}
+
+/** 类别展示词（盲区助手，形状同上）。 */
+export function kindNoun(t: RegistryTranslator, kind: RegistryKind): string {
+  switch (kind) {
+    case 'alias':
+      return t('registry.kind.alias')
+    case 'model':
+      return t('registry.kind.model')
+  }
 }
 
 /**
@@ -269,8 +298,8 @@ export function relationTagClass(kind: RegistryRow['layer']['kind']): string | n
 }
 
 /** 别名行第一行的目标名：优先当前选中的池条目，其次声明的首目标。 */
-export function aliasTargetLabel(row: Extract<RegistryRow, { kind: 'alias' }>): string {
-  return row.selectedTarget?.name ?? row.targets[0] ?? '（未声明目标）'
+export function aliasTargetLabel(t: RegistryTranslator, row: Extract<RegistryRow, { kind: 'alias' }>): string {
+  return row.selectedTarget?.name ?? row.targets[0] ?? t('registry.row.noTarget')
 }
 
 /** 行的 provider/model 路线：模型行取声明路线；别名行取目标条目的路线。 */
@@ -287,9 +316,15 @@ export function rowRefCount(row: RegistryRow): number {
   return row.kind === 'alias' ? row.users.length : row.aliases.length
 }
 
-export function rowRefLabel(row: RegistryRow): string {
-  if (row.kind === 'alias') return row.users.length === 0 ? '未使用' : `Agent ×${row.users.length}`
-  return row.aliases.length === 0 ? '无别名' : `别名 ×${row.aliases.length}`
+export function rowRefLabel(t: RegistryTranslator, row: RegistryRow): string {
+  if (row.kind === 'alias') {
+    return row.users.length === 0
+      ? t('registry.row.refs.unused')
+      : t('registry.row.refs.agents', { count: String(row.users.length) })
+  }
+  return row.aliases.length === 0
+    ? t('registry.row.refs.none')
+    : t('registry.row.refs.aliases', { count: String(row.aliases.length) })
 }
 
 /** 行上的状态 tag（悬空 / 停用 / 只读 / 合成），顺序固定。 */
@@ -298,25 +333,27 @@ export interface RowTag {
   readonly className: string
 }
 
-export function rowIssueTags(row: RegistryRow): readonly RowTag[] {
+export function rowIssueTags(t: RegistryTranslator, row: RegistryRow): readonly RowTag[] {
   const tags: RowTag[] = []
   if (row.kind === 'alias') {
-    if (row.dangling) tags.push({ text: '悬空', className: 'tag-err' })
-    if (row.disabled) tags.push({ text: '目标停用', className: 'tag-warn' })
-    if (row.readOnly) tags.push({ text: '内置 · 只读', className: 'tag-bundled' })
+    if (row.dangling) tags.push({ text: t('registry.tag.dangling'), className: 'tag-err' })
+    if (row.disabled) tags.push({ text: t('registry.tag.targetDisabled'), className: 'tag-warn' })
+    if (row.readOnly) tags.push({ text: t('registry.tag.builtInReadOnly'), className: 'tag-bundled' })
     return tags
   }
-  if (row.groupFolded) tags.push({ text: '组级停用', className: 'tag-warn' })
-  else if (!row.available) tags.push({ text: '停用', className: 'tag-warn' })
-  if (row.synthesized) tags.push({ text: '合成', className: 'tag-bundled' })
-  else if (row.readOnly) tags.push({ text: '内置 · 只读', className: 'tag-bundled' })
+  if (row.groupFolded) tags.push({ text: t('registry.tag.groupDisabled'), className: 'tag-warn' })
+  else if (!row.available) tags.push({ text: t('registry.tag.disabled'), className: 'tag-warn' })
+  if (row.synthesized) tags.push({ text: t('registry.tag.synthesized'), className: 'tag-bundled' })
+  else if (row.readOnly) tags.push({ text: t('registry.tag.builtInReadOnly'), className: 'tag-bundled' })
   return tags
 }
 
 /** 行第二行的 path 文案：内置与合成条目没有文件。 */
-export function rowPathLabel(row: RegistryRow): string {
+export function rowPathLabel(t: RegistryTranslator, row: RegistryRow): string {
   if (row.path !== undefined) return row.path
-  return row.kind === 'model' && row.synthesized ? '（合成，无文件）' : '（内置，无文件）'
+  return row.kind === 'model' && row.synthesized
+    ? t('registry.row.path.synthesized')
+    : t('registry.row.path.builtIn')
 }
 
 /**
@@ -326,7 +363,22 @@ export function rowPathLabel(row: RegistryRow): string {
  * `haystack` 则相反，放层原值（见 registry-model.ts）。
  */
 export function rowAriaLabel(t: RegistryTranslator, row: RegistryRow): string {
-  const target = row.kind === 'alias' ? aliasTargetLabel(row) : rowRoute(row) ?? '未声明路线'
-  const relation = row.layer.label === '' ? '' : `，${row.layer.label}`
-  return `${row.name}，${kindNoun(row.kind)}，${target}，${rowRefLabel(row)}，${registryLayerLabel(t, row.source)}${relation}`
+  const target = row.kind === 'alias' ? aliasTargetLabel(t, row) : rowRoute(row) ?? t('registry.row.route.undeclared')
+  const relation = layerRelationLabel(t, row.layer)
+  return relation === ''
+    ? t('registry.row.ariaLabel', {
+        name: row.name,
+        kind: kindNoun(t, row.kind),
+        target,
+        refs: rowRefLabel(t, row),
+        layer: registryLayerLabel(t, row.source),
+      })
+    : t('registry.row.ariaLabelRelation', {
+        name: row.name,
+        kind: kindNoun(t, row.kind),
+        target,
+        refs: rowRefLabel(t, row),
+        layer: registryLayerLabel(t, row.source),
+        relation,
+      })
 }
