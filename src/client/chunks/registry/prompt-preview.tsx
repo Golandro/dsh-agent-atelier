@@ -43,12 +43,15 @@ import type {
   PromptPreviewView,
   PromptSegmentsView,
   PromptSourceId,
+  RegistryTranslator,
 } from '../../../dsh/client/chunk-contracts.ts'
 import type { PromptPreviewPanelState, PreviewSourceRow, PreviewTag } from './prompt-preview-model.ts'
 
 /* ── 受控视图 ─────────────────────────────────────────────────────── */
 
 export interface PromptPreviewPanelProps {
+  /** 译者座位（票 #100）。 */
+  readonly t: RegistryTranslator
   readonly state: PromptPreviewPanelState
   /** 可预览的 agent 名（来自快照，页面已按名字排序）。 */
   readonly agents: readonly string[]
@@ -196,7 +199,7 @@ function previewBody(props: PromptPreviewPanelProps, view: PromptPreviewView | u
   return h(
     'div',
     { className: 'preview-body' },
-    tierBanner(tier, view),
+    tierBanner(props.t, tier, view),
     showGroups ? sourceGroups(props, view.segments) : null,
     unattributedBlock(view),
     diagnosticsBlock(view),
@@ -204,7 +207,7 @@ function previewBody(props: PromptPreviewPanelProps, view: PromptPreviewView | u
   )
 }
 
-function tierBanner(tier: ReturnType<typeof previewTierOf>, view: PromptPreviewView): ReactNode {
+function tierBanner(t: RegistryTranslator, tier: ReturnType<typeof previewTierOf>, view: PromptPreviewView): ReactNode {
   const tone = tier === 'full' ? 'tag-ok' : tier === 'static' ? 'tag-warn' : 'tag-err'
   return h(
     'div',
@@ -215,8 +218,8 @@ function tierBanner(tier: ReturnType<typeof previewTierOf>, view: PromptPreviewV
       ? null
       : h('span', { className: 'dim preview-tier-reason' }, '原因：' + view.degraded.reason),
     tier === 'static' ? h('span', { className: 'tag tag-warn' }, PREVIEW_STATIC_NOTICE) : null,
-    missingBlock(view),
-    chainBlock(view),
+    missingBlock(t, view),
+    chainBlock(t, view),
     // ③ 档的两块证据：本仓规划 + 生效 config。①②④ 档 plan 也可能在（②③ 有），
     // 但只有 ③ 档需要它来解释「宿主不可用」；按需渲染，不按档位硬编码。
     tier === 'static' ? planBlock(view) : null,
@@ -224,7 +227,7 @@ function tierBanner(tier: ReturnType<typeof previewTierOf>, view: PromptPreviewV
   )
 }
 
-function missingBlock(view: PromptPreviewView): ReactNode {
+function missingBlock(_t: RegistryTranslator, view: PromptPreviewView): ReactNode {
   const lines = previewMissingLines(view.degraded)
   if (lines.length === 0) return null
   return h(
@@ -235,8 +238,8 @@ function missingBlock(view: PromptPreviewView): ReactNode {
   )
 }
 
-function chainBlock(view: PromptPreviewView): ReactNode {
-  const lines = previewChainSkipLines(view.degraded)
+function chainBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
+  const lines = previewChainSkipLines(t, view.degraded)
   if (lines.length === 0) return null
   return h(
     'div',

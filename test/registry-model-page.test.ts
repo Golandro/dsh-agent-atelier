@@ -24,6 +24,7 @@ import {
   stepSelection,
 } from '../src/client/chunks/registry/model-links.ts'
 import { buildRegistryRows, evaluateRegistryQuery } from '../src/client/chunks/registry/registry-model.ts'
+import { testT } from './support/i18n.ts'
 
 import type {
   AgentDefinition,
@@ -161,6 +162,7 @@ function state(patch: Partial<ModelsPageState> = {}): ModelsPageState {
 
 function render(snapshot: ControlSnapshot, pageState: ModelsPageState): string {
   return renderToStaticMarkup(h(ModelsPageView, {
+    t: testT,
     snapshot,
     state: pageState,
     onState: () => {},

@@ -14,9 +14,12 @@ import {
   buildRegistryRows,
   evaluateRegistryQuery,
   healthLabel,
+  registryLayerLabel,
   remapImpact,
   rowKey,
 } from '../src/client/chunks/registry/registry-model.ts'
+
+import { testT, testTEn } from './support/i18n.ts'
 
 import type {
   AgentDefinition,
@@ -500,7 +503,7 @@ describe('health 缺省未判定，存在时原样透传', () => {
     const primary = pick(aliases, 'primary')
     expect(primary.health).toBeUndefined()
     expect(primary.pool[0]?.health).toBeUndefined()
-    expect(healthLabel(undefined)).toBe('未判定')
+    expect(healthLabel(testT, undefined)).toBe('未判定')
   })
 
   it('按 route 传入时原样透传，缺省行仍然未判定', () => {
@@ -511,12 +514,32 @@ describe('health 缺省未判定，存在时原样透传', () => {
     expect(primary.health).toBe('degraded')
     expect(primary.pool[0]?.health).toBe('degraded')
     expect(primary.pool[1]?.health).toBe('disabled')
-    expect(healthLabel(primary.health)).toBe('降级')
-    expect(healthLabel('active')).toBe('正常')
-    expect(healthLabel('disabled')).toBe('已停用')
+    expect(healthLabel(testT, primary.health)).toBe('降级')
+    expect(healthLabel(testT, 'active')).toBe('正常')
+    expect(healthLabel(testT, 'disabled')).toBe('已停用')
 
     const backup = pick(buildAliasRows(baseSnapshot(), 'merged', { healthByRoute: {} }), 'backup')
     expect(backup.health).toBeUndefined()
+  })
+
+  it('层标签与健康词都走座位：换英文座位就换语言（票 #100）', () => {
+    expect(registryLayerLabel(testT, 'project-dsh')).toBe('project · .dsh')
+    expect(registryLayerLabel(testT, 'user-dsh')).toBe('user · ~/.dsh')
+    expect(registryLayerLabel(testT, 'built-in')).toBe('built-in')
+    expect(registryLayerLabel(testTEn, 'project-dsh')).toBe('Project · .dsh')
+    expect(registryLayerLabel(testTEn, 'user-dsh')).toBe('User · ~/.dsh')
+    expect(registryLayerLabel(testTEn, 'built-in')).toBe('Built-in')
+    expect(healthLabel(testTEn, undefined)).toBe('Not determined')
+    expect(healthLabel(testTEn, 'active')).toBe('Healthy')
+    expect(healthLabel(testTEn, 'degraded')).toBe('Degraded')
+    expect(healthLabel(testTEn, 'disabled')).toBe('Disabled')
+  })
+
+  it('搜索面用层原值而不是译文：换语言后命中集合不变（票 #100）', () => {
+    const rows = buildAliasRows(baseSnapshot(), 'merged')
+    // 机器词进 haystack，所以中英两个座位搜同一个词结果一致。
+    expect(evaluateRegistryQuery(rows, { text: 'user-dsh' }).map((row) => row.name)).toEqual(['backup'])
+    expect(evaluateRegistryQuery(rows, { text: 'project-dsh' }).map((row) => row.name)).not.toContain('backup')
   })
 })
 
@@ -587,8 +610,13 @@ describe('模块边界', () => {
     expect(source).not.toMatch(/from\s+['"]react['"]/)
     expect(source).not.toMatch(/from\s+['"]node:/)
     expect(source).not.toMatch(/from\s+['"]@deepseek-ai\//)
-    const relativeSources = [...source.matchAll(/from\s+['"](\.\.?\/[^'"]+)['"]/g)]
-      .flatMap((match) => match[1] === undefined ? [] : [match[1]])
-    expect(relativeSources.filter((specifier) => !specifier.startsWith('./') && specifier !== '../../../control/index.ts')).toEqual([])
+    // 跨包只允许 type-only：票 #100 起展示词助手收译者座位，座位类型来自 chunk 契约
+    // （纯类型，运行时擦除）。运行时跨包依赖仍然只有 control 的值入口。
+    const imports = [...source.matchAll(/import\s+(type\s+)?[^'"]*from\s+['"](\.\.?\/[^'"]+)['"]/g)]
+      .flatMap((match) => (match[2] === undefined ? [] : [{ typeOnly: match[1] !== undefined, specifier: match[2] }]))
+    const runtime = imports.filter((entry) => !entry.typeOnly)
+    expect(runtime.filter((entry) => !entry.specifier.startsWith('./') && entry.specifier !== '../../../control/index.ts')).toEqual([])
+    expect(imports.filter((entry) => entry.typeOnly && !entry.specifier.startsWith('./'))
+      .map((entry) => entry.specifier)).toEqual(['../../../control/index.ts', '../../../dsh/client/chunk-contracts.ts'])
   })
 })

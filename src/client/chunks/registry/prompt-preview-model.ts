@@ -20,6 +20,7 @@
  */
 import { errorMessage, isAbortError } from '../../../control/index.ts'
 import { chainSkipLabel } from './alias-detail.ts'
+import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
 import type {
   PromptPart,
@@ -231,14 +232,19 @@ export function previewMissingLines(degraded: PromptPreviewDegradation | undefin
  *
  * 报告是引擎原样输出，这里只做「路线 · 原因」的排版，不重算解析、不判断谁该赢。
  */
-export function previewChainSkipLines(degraded: PromptPreviewDegradation | undefined): readonly string[] {
+export function previewChainSkipLines(
+  t: RegistryTranslator,
+  degraded: PromptPreviewDegradation | undefined,
+): readonly string[] {
   const report = degraded?.report
   if (report === undefined) return []
   const lines = report.candidates.map((candidate) => {
     const route = candidate.route === undefined
       ? '（目标模型条目缺失）'
       : candidate.route.provider + '/' + candidate.route.model
-    const reason = candidate.skipped === undefined ? '本次命中' : chainSkipLabel(candidate.skipped)
+    const reason = candidate.skipped === undefined
+      ? t('registry.chainSkip.hit')
+      : chainSkipLabel(t, candidate.skipped)
     return route + ' · ' + reason
   })
   const head = '候选 ' + String(report.candidates.length) + ' 个 · 命中来源：' +

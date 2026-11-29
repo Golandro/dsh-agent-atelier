@@ -17,6 +17,7 @@ import { hasPromptPreview, previewHandlerOf } from '../../src/client/ui-core/pre
 import { PromptPreviewPanel } from '../../src/client/chunks/registry/prompt-preview.tsx'
 import { INITIAL_PREVIEW_PANEL_STATE } from '../../src/client/chunks/registry/prompt-preview-model.ts'
 import { fullView } from './fixtures.ts'
+import { testT } from '../support/i18n.ts'
 
 import type { PromptPreviewView } from '../../src/dsh/client/chunk-contracts.ts'
 
@@ -126,6 +127,7 @@ describe('主壳注入预览回调（chunk 拿不到 http-client）', () => {
      */
     let calls = 0
     const html = renderToStaticMarkup(h(PromptPreviewPanel, {
+      t: testT,
       state: { ...INITIAL_PREVIEW_PANEL_STATE, agent: 'fast-agent', request: { status: 'idle' } },
       agents: ['fast-agent'],
       wired: true,
@@ -144,6 +146,7 @@ describe('主壳注入预览回调（chunk 拿不到 http-client）', () => {
     const handler = { onClick: () => { calls += 1 } }
     // 直接调用面板交给按钮的 onClick：这就是「用户点了」的全部含义。
     const html = renderToStaticMarkup(h(PromptPreviewPanel, {
+      t: testT,
       state: { ...INITIAL_PREVIEW_PANEL_STATE, agent: 'fast-agent', request: { status: 'idle' } },
       agents: ['fast-agent'],
       wired: true,

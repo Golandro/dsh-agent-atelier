@@ -9,6 +9,7 @@ import { createElement as h } from 'react'
 import type { ReactNode } from 'react'
 import { registryLayerLabel } from './registry-model.ts'
 import type { RegistryRow } from './registry-model.ts'
+import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import {
   aliasTargetLabel,
   relationTagClass,
@@ -22,6 +23,8 @@ import {
 } from './model-links.ts'
 
 export interface ModelRowViewProps {
+  /** 译者座位（票 #100）。 */
+  readonly t: RegistryTranslator
   readonly row: RegistryRow
   readonly selected: boolean
   /** 列表的 roving tab stop：选中行不可见时落在可见首行，保证 Tab 仍能进入列表。 */
@@ -42,7 +45,7 @@ export function ModelRowView(props: ModelRowViewProps): ReactNode {
       type: 'button',
       role: 'option',
       'aria-selected': props.selected,
-      'aria-label': rowAriaLabel(row),
+      'aria-label': rowAriaLabel(props.t, row),
       'data-model-row': row.key,
       tabIndex: props.tabStop ? 0 : -1,
       className: `model-row${props.selected ? ' selected' : ''}`,
@@ -66,7 +69,7 @@ export function ModelRowView(props: ModelRowViewProps): ReactNode {
     h(
       'span',
       { className: 'model-row-sub' },
-      h('span', { className: `tag ${sourceTagClass(row.source)}` }, registryLayerLabel(row.source)),
+      h('span', { className: `tag ${sourceTagClass(row.source)}` }, registryLayerLabel(props.t, row.source)),
       ...tags.map((tag) => h('span', { key: tag.text, className: `tag ${tag.className}` }, tag.text)),
       relationClass === null
         ? null

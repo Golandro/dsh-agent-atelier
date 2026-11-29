@@ -9,7 +9,7 @@
  */
 import { isReadOnlyModelEntry } from '../../../control/index.ts'
 import type { ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
-import type { RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
+import type { RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
 import { declaredAvailableOf, layerSourceOf, registryLayerLabel, routeKey } from './registry-model.ts'
 
 import type { LayerRef, ModelRow, RegistrySource, RegistrySpace } from './registry-model.ts'
@@ -257,7 +257,7 @@ export interface ModelDeleteGate {
   readonly needsConfirm: boolean
 }
 
-export function deleteGateOf(row: ModelRow): ModelDeleteGate {
+export function deleteGateOf(t: RegistryTranslator, row: ModelRow): ModelDeleteGate {
   const refs = row.aliases
   const takeover = row.layer.takeover
   const file = row.effective.path ?? row.path
@@ -280,7 +280,7 @@ export function deleteGateOf(row: ModelRow): ModelDeleteGate {
       ...base,
       allowed: false,
       block: 'covered',
-      reason: '本条声明被 ' + registryLayerLabel(row.effective.source) + ' 接管；删除只能在合并视图对生效声明执行。',
+      reason: '本条声明被 ' + registryLayerLabel(t, row.effective.source) + ' 接管；删除只能在合并视图对生效声明执行。',
       needsConfirm: false,
     }
   }
@@ -355,6 +355,7 @@ export interface AddModelCheck {
 
 /** 当前空间对应的写入层：合并 / 工作区 => 工作区层；用户 => 用户层。 */
 export function addModelTargetOf(
+  t: RegistryTranslator,
   snapshot: ControlSnapshot,
   space: RegistrySpace,
 ): { readonly target?: AddModelTarget; readonly problem?: AddModelProblem } {
@@ -374,7 +375,7 @@ export function addModelTargetOf(
   return {
     target: {
       source,
-      label: registryLayerLabel(source),
+      label: registryLayerLabel(t, source),
       ...(layer?.path === undefined ? {} : { path: layer.path }),
     },
   }
@@ -386,11 +387,12 @@ function layerModelsOf(snapshot: ControlSnapshot, source: AddModelLayerSource) {
 
 /** 表单的即时校验；写回前构造 RegistryEdit 仍以服务端校验为准。 */
 export function addModelCheckOf(
+  t: RegistryTranslator,
   snapshot: ControlSnapshot,
   space: RegistrySpace,
   draft: AddModelDraft,
 ): AddModelCheck {
-  const resolution = addModelTargetOf(snapshot, space)
+  const resolution = addModelTargetOf(t, snapshot, space)
   const problems: AddModelProblem[] = resolution.problem === undefined ? [] : [resolution.problem]
   const target = resolution.target
   const name = draft.name.trim()

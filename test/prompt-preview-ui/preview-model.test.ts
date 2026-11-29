@@ -32,6 +32,7 @@ import {
   toggledPreviewGroup,
 } from '../../src/client/chunks/registry/prompt-preview-model.ts'
 import { INITIAL_PREVIEW_PANEL_STATE } from '../../src/client/chunks/registry/prompt-preview-model.ts'
+import { testT } from '../support/i18n.ts'
 import {
   SOURCE_ORDER,
   chainExhaustedView,
@@ -194,7 +195,7 @@ describe('四档降级各有可见态', () => {
   })
 
   it('② 附链解析报告：候选路线 + 未命中原因，不重算引擎', () => {
-    const lines = previewChainSkipLines(chainExhaustedView().degraded)
+    const lines = previewChainSkipLines(testT, chainExhaustedView().degraded)
     expect(lines[0]).toContain('候选 2 个')
     expect(lines[0]).toContain('无（链耗尽）')
     // 第一条候选没有 route（目标缺失），如实写「目标模型条目缺失」。
@@ -202,7 +203,7 @@ describe('四档降级各有可见态', () => {
     expect(lines[1]).toContain('available:false，解析时跳过')
     expect(lines[2]).toContain('前序目标已命中，未到达')
     // 完整装配没有链报告（没有 degraded）。
-    expect(previewChainSkipLines(undefined)).toEqual([])
+    expect(previewChainSkipLines(testT, undefined)).toEqual([])
   })
 
   it('③ 逐项列 missing（缺什么、为什么）', () => {

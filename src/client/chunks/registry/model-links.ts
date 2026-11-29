@@ -5,7 +5,7 @@
  * buildRegistryRows（不重跑层合并），搜索/排序走同一份 evaluateRegistryQuery；
  * 本模块负责空间可用性、切空间后的选中规则、聚焦目标定位与空态判定。
  */
-import type { PanelFocus } from '../../../dsh/client/chunk-contracts.ts'
+import type { PanelFocus, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type { ControlSnapshot } from '../../../control/index.ts'
 import {
   buildRegistryRows,
@@ -319,9 +319,14 @@ export function rowPathLabel(row: RegistryRow): string {
   return row.kind === 'model' && row.synthesized ? '（合成，无文件）' : '（内置，无文件）'
 }
 
-/** 行按钮的读屏名：名称、类别、目标/路线、计数与层信息一次读完。 */
-export function rowAriaLabel(row: RegistryRow): string {
+/**
+ * 行按钮的读屏名：名称、类别、目标/路线、计数与层信息一次读完。
+ *
+ * 票 #100：读屏名是**输出**，不是数据路径，所以层标签走译者座位；搜索用的
+ * `haystack` 则相反，放层原值（见 registry-model.ts）。
+ */
+export function rowAriaLabel(t: RegistryTranslator, row: RegistryRow): string {
   const target = row.kind === 'alias' ? aliasTargetLabel(row) : rowRoute(row) ?? '未声明路线'
   const relation = row.layer.label === '' ? '' : `，${row.layer.label}`
-  return `${row.name}，${kindNoun(row.kind)}，${target}，${rowRefLabel(row)}，${registryLayerLabel(row.source)}${relation}`
+  return `${row.name}，${kindNoun(row.kind)}，${target}，${rowRefLabel(row)}，${registryLayerLabel(t, row.source)}${relation}`
 }

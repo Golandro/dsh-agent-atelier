@@ -15,6 +15,7 @@
  */
 import { isReadOnlyModelEntry } from '../../../control/index.ts'
 import type { ControlSnapshot } from '../../../control/index.ts'
+import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
 /** 合并快照里的模型条目（结构投影，不依赖 contract 深路径）。 */
 export type RegistryModelDefinition = ControlSnapshot['models'][number]
@@ -221,24 +222,29 @@ export function rowKey(kind: RegistryKind, space: RegistrySpace, name: string): 
   return `${kind}:${space}:${name}`
 }
 
-/** 层标签（展示词与原型 model.ts 一致）。 */
-export function registryLayerLabel(source: RegistrySource): string {
-  if (source === 'project-dsh') return 'project · .dsh'
-  if (source === 'user-dsh') return 'user · ~/.dsh'
-  return 'built-in'
+/**
+ * 层标签（展示词与原型 model.ts 一致）。
+ *
+ * 票 #100：助手收译者座位、返回**译文**，键字面量留在助手内部。返回键再由调用方
+ * `t(helper(x))` 是动态键（提取器看不到值，#87 Q8 明令禁止），所以译者座位走参数。
+ */
+export function registryLayerLabel(t: RegistryTranslator, source: RegistrySource): string {
+  if (source === 'project-dsh') return t('registry.layer.projectDsh')
+  if (source === 'user-dsh') return t('registry.layer.userDsh')
+  return t('registry.layer.builtIn')
 }
 
 /** 健康字段的展示词；缺省固定为「未判定」，不是按 available 猜测。 */
-export function healthLabel(health: RegistryHealth | undefined): string {
+export function healthLabel(t: RegistryTranslator, health: RegistryHealth | undefined): string {
   switch (health) {
     case 'active':
-      return '正常'
+      return t('registry.health.active')
     case 'degraded':
-      return '降级'
+      return t('registry.health.degraded')
     case 'disabled':
-      return '已停用'
+      return t('registry.health.disabled')
     case undefined:
-      return '未判定'
+      return t('registry.health.unknown')
   }
 }
 
@@ -691,7 +697,9 @@ function haystack(row: RegistryRow): string {
       row.target === undefined ? '' : `${row.target.provider}/${row.target.model} ${row.target.modelName}`,
       row.path ?? '',
       row.users.join(' '),
-      registryLayerLabel(row.source),
+      // 搜索面与语言无关：放层原值（机器词），不放译文——切语言后同一关键词
+      // 的命中集合不能变（票 #100）。
+      row.source,
       ...row.fanIn.map((alias) => alias.alias),
     ]
       .join('\n')
@@ -705,7 +713,7 @@ function haystack(row: RegistryRow): string {
     ...row.aliases.map((alias) => alias.alias),
     ...row.fanIn.map((alias) => alias.alias),
     ...row.reach.map((reached) => `${reached.agent} ${reached.via.join(' ')}`),
-    registryLayerLabel(row.source),
+    row.source,
   ]
     .join('\n')
     .toLowerCase()
