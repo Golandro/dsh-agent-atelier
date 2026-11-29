@@ -11,7 +11,6 @@ import {
   PROMPT_SOURCE_ORDER,
   buildPromptSegments,
   promptSegmentParts,
-  promptShadowLabel,
 } from '../../src/assembly/index.ts'
 import {
   ALIAS_FIXTURE,
@@ -110,10 +109,10 @@ describe('buildPromptSegments: 每段的标注', () => {
     const opaqueShadow = segmentIndex(opaque).get('deployment:persona-prefix')?.shadowedBy
     const visibleShadow = segmentIndex(visible).get('deployment:persona-prefix')?.shadowedBy
 
+    // 遮蔽标注只是一条结构化事实（`visibility` + `displaced`）：文案由渲染侧决定，
+    // 服务端那份零消费者的 `promptShadowLabel` 已在票 #99 删掉。
     expect(opaqueShadow).toEqual({ visibility: 'opaque' })
-    expect(opaqueShadow === undefined ? '' : promptShadowLabel(opaqueShadow)).toBe('遮蔽关系不可见')
     expect(visibleShadow).toEqual({ visibility: 'visible', displaced: 'deployment scope' })
-    expect(visibleShadow === undefined ? '' : promptShadowLabel(visibleShadow)).toBe('遮蔽了同名注册（deployment scope）')
     // 没有账本记录就没有遮蔽标注：兼容模式下宿主节的遮蔽关系不可见。
     expect(segmentIndex(opaque).get('harness:identity')?.shadowedBy).toBeUndefined()
   })
@@ -246,7 +245,6 @@ describe('buildPromptSegments: 同名节（②/③）只按账本区分', () => 
     const segment = segmentIndex(view).get('deployment:persona-prefix')
 
     expect(segment?.shadowedBy).toEqual({ visibility: 'opaque' })
-    expect(segment?.shadowedBy === undefined ? '' : promptShadowLabel(segment.shadowedBy)).toBe('遮蔽关系不可见')
     // 不替它编一个「遮蔽者是谁」：opaque 负载里没有这个字段。
     expect(Object.keys(segment?.shadowedBy ?? {})).toEqual(['visibility'])
   })

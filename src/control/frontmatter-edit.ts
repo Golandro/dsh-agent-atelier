@@ -19,12 +19,25 @@ import {
   splitKeyLine,
 } from '../yaml/index.ts'
 
+import type { DiagnosticParams, WriteDiagnosticKey } from '../contract/index.ts'
 import type { FrontmatterField, FrontmatterFieldValue } from './types.ts'
+
+/**
+ * 一条字段拒绝：`reason` 与键、参数**同源**。
+ *
+ * 拒绝只在本模块成形（四条骨架、六个发射点），所以键也在这里给：`writes.ts`
+ * 只负责把三件原样搬到 wire 上，它没有第二次判断骨架的机会，也就没法漂移。
+ */
+export interface FrontmatterFieldRefusal {
+  readonly reason: string
+  readonly messageKey: WriteDiagnosticKey
+  readonly params: DiagnosticParams
+}
 
 /** Result of compiling one field edit: the new text, or the reason it was refused. */
 export type FrontmatterFieldResult =
   | { readonly ok: true; readonly text: string }
-  | { readonly ok: false; readonly reason: string }
+  | ({ readonly ok: false } & FrontmatterFieldRefusal)
 
 /**
  * Apply one field edit to the frontmatter's raw text.
@@ -35,7 +48,7 @@ export type FrontmatterFieldResult =
  */
 export function applyFrontmatterField(frontmatterText: string, field: FrontmatterField, value: FrontmatterFieldValue): FrontmatterFieldResult {
   const checked = checkValue(field, value)
-  if (checked !== undefined) return { ok: false, reason: checked }
+  if (checked !== undefined) return { ok: false, ...checked }
   const scalar = frontmatterFieldKind(field) === 'scalar'
   const empty = value === undefined || (Array.isArray(value) && value.length === 0)
   const line = empty ? undefined : `${field}: ${scalar ? serializeFrontmatterScalar(value as string) : serializeFrontmatterArray(value as readonly string[])}`
@@ -43,17 +56,46 @@ export function applyFrontmatterField(frontmatterText: string, field: Frontmatte
 }
 
 /** Reject a value whose shape does not fit the field, with a user-readable reason. */
-function checkValue(field: FrontmatterField, value: FrontmatterFieldValue): string | undefined {
-  if (!isFrontmatterField(field)) return `unknown frontmatter field: ${field}`
+function checkValue(field: FrontmatterField, value: FrontmatterFieldValue): FrontmatterFieldRefusal | undefined {
+  if (!isFrontmatterField(field)) {
+    return {
+      reason: `unknown frontmatter field: ${field}`,
+      messageKey: 'diagnostic.write.invalidField.unknownField',
+      params: { field },
+    }
+  }
   if (value === undefined) return undefined
   if (SCALAR_FRONTMATTER_FIELDS.has(field)) {
-    if (typeof value !== 'string') return `field "${field}" must be a string`
-    if (field === 'spawn' && value !== 'spawn' && value !== 'fork') return `field "spawn" must be spawn or fork, got: ${value}`
+    if (typeof value !== 'string') {
+      return {
+        reason: `field "${field}" must be a string`,
+        messageKey: 'diagnostic.write.invalidField.mustBeString',
+        params: { field },
+      }
+    }
+    if (field === 'spawn' && value !== 'spawn' && value !== 'fork') {
+      return {
+        reason: `field "spawn" must be spawn or fork, got: ${value}`,
+        messageKey: 'diagnostic.write.invalidField.spawnMustBeSpawnOrFork',
+        params: { value },
+      }
+    }
     return undefined
   }
-  if (!ARRAY_FRONTMATTER_FIELDS.has(field)) return `unknown frontmatter field: ${field}`
-  if (typeof value !== 'object' || !Array.isArray(value)) return `field "${field}" must be an array of strings`
-  if (!value.every((item) => typeof item === 'string')) return `field "${field}" must be an array of strings`
+  if (!ARRAY_FRONTMATTER_FIELDS.has(field)) {
+    return {
+      reason: `unknown frontmatter field: ${field}`,
+      messageKey: 'diagnostic.write.invalidField.unknownField',
+      params: { field },
+    }
+  }
+  if (typeof value !== 'object' || !Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    return {
+      reason: `field "${field}" must be an array of strings`,
+      messageKey: 'diagnostic.write.invalidField.mustBeArrayOfStrings',
+      params: { field },
+    }
+  }
   return undefined
 }
 

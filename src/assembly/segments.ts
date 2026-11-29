@@ -206,6 +206,8 @@ export function buildPromptSegments(
           code: 'alias-mismatch',
           name: segment.name,
           message: `宿主装配名 "${segment.name}" 与本仓规划名 "${segment.planName}" 不一致；以宿主名为准，规划名作别名。`,
+          messageKey: 'diagnostic.segment.aliasMismatch',
+          params: { host: segment.name, plan: segment.planName },
         })
       }
     }
@@ -216,6 +218,8 @@ export function buildPromptSegments(
       code: 'missing-from-assembly',
       name: entry.sectionName,
       message: `账本记了 "${entry.sectionName}"，但这次装配产物里没有它（可能不可执行，或未被注册）。`,
+      messageKey: 'diagnostic.segment.missingFromAssembly',
+      params: { sectionName: entry.sectionName },
     })
   }
 
@@ -329,12 +333,3 @@ export function promptSegmentParts(segment: PromptSegmentBase): PromptSegmentPar
   return { expandable: false, parts: [{ name: segment.name, text: segment.text }] }
 }
 
-/**
- * 遮蔽标注的一行文案。
- *
- * `opaque` 必须如实说「不可见」——兼容模式下宿主节的遮蔽关系没有审计面，
- * 猜一个遮蔽者就是撒谎（ADR-0009 后果第 2 条）。
- */
-export function promptShadowLabel(shadow: PromptShadow): string {
-  return shadow.visibility === 'visible' ? `遮蔽了同名注册（${shadow.displaced}）` : '遮蔽关系不可见'
-}

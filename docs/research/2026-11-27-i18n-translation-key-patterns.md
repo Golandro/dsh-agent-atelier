@@ -290,7 +290,7 @@ t('a.name',  { name: 'x' })            // error TS2345: Property 'count' is miss
 | `src/client` | 655 | 界面文案（含三个 chunk 的源码） | 宿主 `ctx.locale` 字典（浏览器侧） |
 | `src/dsh/client` | 1（`label: '智能体工坊'`，`src/dsh/client/index.ts:48`） | 侧栏行标签 | 改 thunk `label: () => t('panel.title')`（§5.2） |
 | `src/dsh/host` | 15（`src/dsh/host/prompt-preview.ts` 一个文件） | host 诊断 | 错误码 + 参数 |
-| `src/assembly` | 4 | 装配诊断（如 `'遮蔽关系不可见'`，`src/assembly/segments.ts:339`） | 错误码 + 参数 |
+| `src/assembly` | 2 | 装配诊断（两条 `PromptSegmentDiagnostic.message`，`src/assembly/segments.ts:208`；票 #99 删掉零消费者的 `promptShadowLabel` 后从 4 降到 2） | 错误码 + 参数 |
 | `src/contract` | 3 | 契约诊断 | 错误码 |
 | `src/control` / `src/catalog` / `src/resolve` / `src/providers` / `src/yaml` | 0 | — | 已有 `code` 体系（`src/control/types.ts:117`） |
 
