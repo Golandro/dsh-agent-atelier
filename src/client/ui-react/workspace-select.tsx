@@ -13,8 +13,12 @@ import { createElement as h, useEffect, useRef, useState } from 'react'
 
 import { USER_CHOICE, choiceKey } from '../ui-core/workspace-scope.ts'
 
+import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import type { ScopeListStatus, WorkspaceChoice } from '../ui-core/workspace-scope.ts'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+
+/** 本组件的译者座位（票 #101）。 */
+type WorkspaceT = AtelierT<AtelierKey, AtelierDict>
 
 /** 弹层 id（同一面板里只有一个选择器）。 */
 export const WORKSPACE_LIST_ID = 'panel-workspace-list'
@@ -24,9 +28,18 @@ export function workspaceOptionId(index: number): string {
   return `panel-workspace-option-${index}`
 }
 
-/** 触发件上的文案：用户全局，或工作区标题（空标题回退到路径末段）。 */
-export function workspaceChoiceLabel(choice: WorkspaceChoice): string {
-  if (choice.kind === 'user') return '用户全局'
+/**
+ * 触发件上的文案：用户全局，或工作区标题（空标题回退到路径末段）。
+ *
+ * 票 #101：**收座位、返回译文**（与 #100 的三个展示词助手同一形状，`t` 放第一
+ * 个参数）。返回键让调用方 `t(helper(x))` 是动态键，提取器看不到值（#87 Q8 禁止）。
+ *
+ * 这条助手是守卫的已知盲区（交接简报 §11 / 票 #107）：「从输出位往下走值位置」
+ * 遇到函数调用就停，所以它内部的中文字面量在守卫眼里不存在——基线降 1 不等于
+ * 这条已经键化，必须手工改。
+ */
+export function workspaceChoiceLabel(t: WorkspaceT, choice: WorkspaceChoice): string {
+  if (choice.kind === 'user') return t('workspace.choice.user')
   const title = choice.title.trim()
   return title.length > 0 ? title : baseName(choice.path)
 }
@@ -38,6 +51,8 @@ function baseName(path: string): string {
 }
 
 export interface WorkspaceListboxProps {
+  /** 译者座位（票 #101）。 */
+  readonly t: WorkspaceT
   readonly choices: readonly WorkspaceChoice[]
   readonly selectedKey: string
   readonly activeIndex: number
@@ -53,7 +68,7 @@ export function WorkspaceListbox(props: WorkspaceListboxProps): ReactNode {
       className: 'panel-workspace-menu',
       role: 'listbox',
       id: props.listId,
-      'aria-label': '工作空间',
+      'aria-label': props.t('workspace.list.label'),
     },
     props.choices.map((choice, index) => {
       const key = choiceKey(choice)
@@ -70,16 +85,18 @@ export function WorkspaceListbox(props: WorkspaceListboxProps): ReactNode {
           onClick: () => props.onSelect(choice),
         },
         h('span', { className: 'panel-workspace-option-main' },
-          h('span', { className: 'panel-workspace-option-title' }, workspaceChoiceLabel(choice)),
+          h('span', { className: 'panel-workspace-option-title' }, workspaceChoiceLabel(props.t, choice)),
           key === props.selectedKey
             ? h('span', { className: 'panel-workspace-option-check', 'aria-hidden': true }, '✓')
             : null),
         h('span', { className: 'panel-workspace-option-path' },
-          choice.kind === 'workspace' ? choice.path : '只扫用户级与随包根'))
+          choice.kind === 'workspace' ? choice.path : props.t('workspace.scope.userOnly')))
     }))
 }
 
 export interface WorkspaceSelectProps {
+  /** 译者座位（票 #101）。 */
+  readonly t: WorkspaceT
   readonly choice: WorkspaceChoice
   readonly choices: readonly WorkspaceChoice[]
   readonly status: ScopeListStatus
@@ -224,7 +241,7 @@ export function WorkspaceSelect(props: WorkspaceSelectProps): ReactNode {
     }
   }
 
-  const label = workspaceChoiceLabel(props.choice)
+  const label = workspaceChoiceLabel(props.t, props.choice)
   return h('span', { className: 'panel-workspace-anchor', ref: rootRef },
     h('button',
       {
@@ -237,8 +254,10 @@ export function WorkspaceSelect(props: WorkspaceSelectProps): ReactNode {
         // 弹层只在展开时挂载；闭合态给出 id 就是悬空引用（指向不存在的元素）。
         'aria-controls': open ? WORKSPACE_LIST_ID : undefined,
         'aria-activedescendant': open ? workspaceOptionId(active) : undefined,
-        'aria-label': `工作空间：${label}`,
-        title: props.choice.kind === 'workspace' ? `工作空间：${props.choice.path}` : '只扫用户级与随包根',
+        'aria-label': props.t('workspace.trigger.label', { label }),
+        title: props.choice.kind === 'workspace'
+          ? props.t('workspace.trigger.title', { path: props.choice.path })
+          : props.t('workspace.scope.userOnly'),
         onClick: () => {
           if (open) closeMenu(false)
           else openMenu(selectedIndex)
@@ -248,6 +267,7 @@ export function WorkspaceSelect(props: WorkspaceSelectProps): ReactNode {
       h('span', { className: 'panel-workspace-label' }, label),
       h('span', { className: 'panel-workspace-caret', 'aria-hidden': true }, '▾')),
     open && h(WorkspaceListbox, {
+      t: props.t,
       choices,
       selectedKey,
       activeIndex: active,

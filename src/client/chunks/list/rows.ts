@@ -10,6 +10,7 @@
  */
 import { layerRankOf } from '../../../control/index.ts'
 import type { AgentRow, ControlSnapshot } from '../../../control/index.ts'
+import type { ChunkTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
 /** Agent 定义的冻结形状：从 ControlSnapshot 投影出来，不直接依赖 src/contract。 */
 export type AgentDefinition = ControlSnapshot['agents'][number]
@@ -67,19 +68,43 @@ export function layerTag(source: AgentDefinition['source']): LayerTag {
   return source.startsWith('project') ? 'workspace' : 'user'
 }
 
-/** 层的完整展示词（tag 的 title 与行的 aria-label 用）。 */
-export function layerLabel(source: AgentDefinition['source']): string {
+/**
+ * 层的完整展示词（tag 的 title 与行的 aria-label 用）。
+ *
+ * 票 #101：助手**收座位、返回译文**（与 #100 的三个展示词助手同一形状，`t` 放
+ * 第一个参数）。返回键再由调用方 `t(helper(x))` 是动态键，提取器看不到值
+ * （#87 Q8 禁止），所以座位走参数。
+ *
+ * 这条也是守卫的已知盲区（简报 §11 / 票 #107）：调用方把它当 `h()` 子节点用，
+ * 守卫在函数调用处就停了，看不见这里的字面量。
+ */
+export function layerLabel(t: ChunkTranslator, source: AgentDefinition['source']): string {
   switch (source) {
     case 'project-dsh':
-      return 'workspace · .dsh'
+      return t('list.layer.projectDsh')
     case 'project-agents':
-      return 'workspace · .agents'
+      return t('list.layer.projectAgents')
     case 'user-dsh':
-      return 'user · ~/.dsh'
+      return t('list.layer.userDsh')
     case 'user-agents':
-      return 'user · ~/.agents'
+      return t('list.layer.userAgents')
     case 'bundled':
-      return 'bundled'
+      return t('list.layer.bundled')
+  }
+}
+
+/**
+ * 层短标签的展示词（行首 tag 的文本）。CSS 类名仍用 {@link layerTag} 的返回值，
+ * 两者在这里分开：类名是稳定标识，文本随语言变。
+ */
+export function layerTagLabel(t: ChunkTranslator, source: AgentDefinition['source']): string {
+  switch (layerTag(source)) {
+    case 'workspace':
+      return t('list.layerTag.workspace')
+    case 'user':
+      return t('list.layerTag.user')
+    case 'bundled':
+      return t('list.layerTag.bundled')
   }
 }
 

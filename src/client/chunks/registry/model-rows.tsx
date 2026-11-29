@@ -35,7 +35,7 @@ export interface ModelRowViewProps {
 export function ModelRowView(props: ModelRowViewProps): ReactNode {
   const row = props.row
   const route = rowRoute(row)
-  const target = row.kind === 'alias' ? aliasTargetLabel(row) : route ?? '未声明路线'
+  const target = row.kind === 'alias' ? aliasTargetLabel(row) : route ?? props.t('registry.row.route.undeclared')
   const relationClass = relationTagClass(row.layer.kind)
   const tags = rowIssueTags(row)
 

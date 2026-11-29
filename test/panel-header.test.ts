@@ -134,6 +134,8 @@ describe('页签键盘契约', () => {
 describe('工作空间选择器选项', () => {
   it('选项列表带 role=option、勾选态与路径副行', () => {
     const html = renderToStaticMarkup(h(WorkspaceListbox, {
+      // 票 #101：弹层收译者座位（`workspaceChoiceLabel` 是守卫盲区助手，手工键化）。
+      t: testT,
       choices: [USER_CHOICE, ALPHA],
       selectedKey: ALPHA.workspaceId,
       activeIndex: 1,
@@ -150,9 +152,9 @@ describe('工作空间选择器选项', () => {
     expect(html).toContain('只扫用户级与随包根')
   })
 
-  it('标题为空时回退到路径末段', () => {
-    expect(workspaceChoiceLabel({ ...ALPHA, title: '  ' })).toBe('alpha')
-    expect(workspaceChoiceLabel(USER_CHOICE)).toBe('用户全局')
+  it('标题为空时回退到路径末段（座位是第一个参数）', () => {
+    expect(workspaceChoiceLabel(testT, { ...ALPHA, title: '  ' })).toBe('alpha')
+    expect(workspaceChoiceLabel(testT, USER_CHOICE)).toBe('用户全局')
   })
 
   it('键盘契约：关闭时打开、打开时循环 / 首尾 / 选择 / 关闭回焦', () => {

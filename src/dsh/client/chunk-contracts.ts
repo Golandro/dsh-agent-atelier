@@ -49,9 +49,31 @@ export type EditorFraming =
   | { readonly kind: 'plain' }
   | { readonly kind: 'fenced'; readonly opening: string; readonly closing: string }
 
+/**
+ * The translator seat a chunk renders through (ticket #101).
+ *
+ * A chunk cannot reach `ctx.locale` (the module loader's factory only receives
+ * `require`), so the seat is threaded down from the shell as a **prop**: the
+ * main bundle binds the namespace and hands the seat to the mount, the mount
+ * forwards it to the chunk. The key union and dictionary are the client
+ * entry's — a chunk only names the already-composed seat type, it does not own
+ * a second key list.
+ *
+ * The seat's identity changes on every locale revision (the host mints a new
+ * `t` per revision on purpose), which is what makes a chunk re-render on a
+ * language switch: chunks are not slots, so they have no revision subscription.
+ */
+export type ChunkTranslator = AtelierT<AtelierKey, AtelierDict>
+
 /** Creation options for the imperative CodeMirror document editor. */
 export interface DocumentEditorOptions {
   readonly agentName: string
+  /**
+   * Translator seat (ticket #101). The editor chunk is react-free and its
+   * chrome is imperative DOM, so the seat arrives here and is re-read on every
+   * `sync`; a changed seat rebuilds the view (widgets are identity-compared).
+   */
+  readonly t: ChunkTranslator
   readonly framing: EditorFraming
   readonly blocks: readonly EditorBlock[]
   /** Unsaved per-block texts; a block without a draft shows its saved text. */
@@ -101,6 +123,8 @@ export type RegistryDestination = 'models' | 'prompts'
 
 /** Props for the lazy list view (the prototype's `AgentListProps`). */
 export interface AgentListViewProps {
+  /** Translator seat (ticket #101): the list chunk renders through it. */
+  readonly t: ChunkTranslator
   readonly snapshot: ControlSnapshot
   /** Selected agent name; `null` clears the selection. */
   readonly selected: string | null
@@ -182,7 +206,7 @@ export type RegistryChainHandler = (
  * The key union and dictionary are the client entry's — the chunk only names the
  * already-composed seat type, it does not own a second key list.
  */
-export type RegistryTranslator = AtelierT<AtelierKey, AtelierDict>
+export type RegistryTranslator = ChunkTranslator
 
 /**
  * Props the lazy registry views render from (ticket 59). The seam carries

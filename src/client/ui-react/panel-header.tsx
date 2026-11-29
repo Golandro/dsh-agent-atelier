@@ -79,6 +79,7 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
     h('div', { className: 'panel-header-top' },
       h('div', { className: 'panel-header-title' }, t('panel.title')),
       h(WorkspaceSelect, {
+        t: props.t,
         choice: props.scope.choice,
         choices: props.scope.choices,
         status: props.scope.status,
