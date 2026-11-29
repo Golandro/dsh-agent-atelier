@@ -9,19 +9,27 @@ import { useAbortableLoad } from '../ui-react/abortable-load.ts'
 import { AgentsWorkspace } from './page.tsx'
 import * as pageStyles from './styles.css'
 
+import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import type { ScopeSource } from '../ui-core/workspace-scope.ts'
 import type { ReactNode } from 'react'
 
 /** 测试锚点：壳各态共用的 DOM 查询入口。 */
 const PAGE_TEST_ID = 'agent-atelier-page'
 
-/** 页面壳：唯一 client 实例 + 快照状态机（loading / error / 重试），域规则全在页面组件。 */
+/**
+ * 页面壳：唯一 client 实例 + 快照状态机（loading / error / 重试），域规则全在页面组件。
+ *
+ * 票 #95：`t` 由宿主渲染器的 `locale:` 座位注入（`main` 条目的注册声明了
+ * 命名空间），壳把它原样交给工作区；壳自己只用两条引导态文案。
+ */
 export interface AgentControlPageProps {
   /** 工作空间范围的宿主读面（票 37）。 */
   readonly scope: ScopeSource
+  /** 译者座位（票 #95）：引导态文案从这里取。 */
+  readonly t: AtelierT<AtelierKey, AtelierDict>
 }
 
-export function AgentControlPage({ scope }: AgentControlPageProps): ReactNode {
+export function AgentControlPage({ scope, t }: AgentControlPageProps): ReactNode {
   // useState 惰性初始化：整个面板生命周期共用一个 HTTP 客户端实例。
   const [client] = useState(createHttpControlClient)
   // 首帧就要知道范围：先在壳里推导一次，首次快照直接带 cwd，避免先闪一次用户全局。
@@ -45,15 +53,16 @@ export function AgentControlPage({ scope }: AgentControlPageProps): ReactNode {
         initialChoice,
         initialNotice: boot.staleRemembered === undefined ? undefined : STALE_SCOPE_NOTICE,
         scope,
+        t,
       }))
   }
   // 引导态复用 list-chunk-status 的居中样式（加载中 / 失败 + 重试）。
   if (page.status === 'error') {
     return h('div', { className: PAGE_ROOT_CLASS, 'data-testid': PAGE_TEST_ID },
       h('div', { className: 'list-chunk-status', role: 'alert' },
-        h('p', null, `快照加载失败：${page.error}`),
-        h('button', { type: 'button', className: 'btn btn-sm', onClick: page.retry }, '重试')))
+        h('p', null, t('shell.snapshot.failed', { message: page.error })),
+        h('button', { type: 'button', className: 'btn btn-sm', onClick: page.retry }, t('shell.retry'))))
   }
   return h('div', { className: PAGE_ROOT_CLASS, 'data-testid': PAGE_TEST_ID },
-    h('div', { className: 'list-chunk-status' }, h('p', null, '正在加载智能体…')))
+    h('div', { className: 'list-chunk-status' }, h('p', null, t('shell.loading'))))
 }

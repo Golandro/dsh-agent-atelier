@@ -33,5 +33,7 @@
   // this bundle's self-contained structural mirrors (the bundle never imports
   // host packages). Keep them in the runtime test island, outside tsc.
   "include": ["src", "test"],
-  "exclude": ["test/host-*.test.ts", "test/support/host.ts"]
+  // `test/fixtures/i18n/` holds deliberately-broken compile probes: they are
+  // compiled by their own tsconfig from `test/i18n-types.test.ts`, never here.
+  "exclude": ["test/host-*.test.ts", "test/support/host.ts", "test/fixtures"]
 }

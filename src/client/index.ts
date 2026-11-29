@@ -8,3 +8,12 @@ export type {
   WorkspaceListLike,
   WriteOnceStorage,
 } from './ui-core/workspace-scope.ts'
+
+/**
+ * 字典与译者座位（票 #95）。dsh/client 的注册面只准读 client 公共入口，所以
+ * 命名空间常量、注册函数与座位类型必须从这里出去。
+ */
+export { ATELIER_NS, atelierTranslator, registerAtelierLocales } from './locales/index.ts'
+export { en, zh } from './locales/index.ts'
+export type { AtelierDict, AtelierKey, AtelierLocaleFace } from './locales/index.ts'
+export type { AtelierT, Placeholders, PropsLocale } from '../contract/index.ts'

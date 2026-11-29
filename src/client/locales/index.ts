@@ -1,0 +1,62 @@
+/**
+ * Dictionary barrel and the one registration site (spec #94, ticket #95).
+ *
+ * Registration uses the host's **three-argument** `register(namespace, locale,
+ * dict)` once per language: the typed two-argument form needs the namespace
+ * merged into the host's `LocaleNamespaceMap`, which the structural-mirror
+ * route deliberately does not do (#92 甲) — there the namespace parameter
+ * degenerates to `never` (`TS2345`). The zh+en balance is held by `en.ts`'s
+ * `as const satisfies` instead of by the host.
+ */
+import { en } from './en.ts'
+import { zh } from './zh.ts'
+
+import type { AtelierT } from '../../contract/index.ts'
+import type { AtelierDict, AtelierKey } from './zh.ts'
+
+export { en } from './en.ts'
+export { zh } from './zh.ts'
+export type { AtelierDict, AtelierKey } from './zh.ts'
+export type { AtelierT, NoParamKeys, Placeholders, PropsLocale, WithParamKeys } from '../../contract/index.ts'
+
+
+/** The single namespace every atelier dictionary registers under (#87). */
+export const ATELIER_NS = 'agentAtelier'
+
+/**
+ * The slice of the host `ctx.locale` service this bundle uses, structurally
+ * mirrored so no layer imports a host package (import matrix, ADR-0003).
+ *
+ * `bind` is declared with the typed seat: the host returns an untyped
+ * `Translate` that accepts any string key, which structurally satisfies this
+ * narrower seat — the widening lives here, once.
+ */
+export interface AtelierLocaleFace {
+  /** Register one locale's dictionary under a namespace (host three-argument form). */
+  register(namespace: string, locale: string, dict: Readonly<Record<string, string>>): () => void
+  /** Bind a namespace to a translate seat that reads the active locale at call time. */
+  bind(namespace: string): AtelierT<AtelierKey, AtelierDict>
+}
+
+/**
+ * Register both baselines of the atelier namespace.
+ * @param locale - the host locale service.
+ * @returns the disposers of both registrations.
+ */
+export function registerAtelierLocales(locale: AtelierLocaleFace): readonly (() => void)[] {
+  return [
+    locale.register(ATELIER_NS, 'zh', zh),
+    locale.register(ATELIER_NS, 'en', en),
+  ]
+}
+
+/**
+ * The typed seat of this bundle's namespace — used where props cannot carry
+ * `t` (the sidebar row label thunk, which the host re-reads on every locale
+ * change).
+ * @param locale - the host locale service.
+ * @returns the translate seat.
+ */
+export function atelierTranslator(locale: AtelierLocaleFace): AtelierT<AtelierKey, AtelierDict> {
+  return locale.bind(ATELIER_NS)
+}
