@@ -1,0 +1,202 @@
+/**
+ * 票 #95 的端到端验收：同一份组件代码，换个译者座位就换语言。
+ *
+ * 这条路径必须穿透每一层，所以断言不落在「字典里有英文」这种弱事实上，
+ * 而是**渲染整块界面**再读回来：
+ *
+ *   契约层泛型形状 → 字典两份 → 三参注册 → inject 拿 locale → 座位注入 t
+ *   → 组件消费 t → 测试注入 testT
+ *
+ * 「不刷新页面」在静态渲染测试里的等价物是：同一个组件实例、同一份 props，
+ * 只换 `t` 的引用就整块换语言——宿主渲染器正是靠 revision 换 `t` 引用来
+ * 触发重渲染（#90 探针四）。
+ */
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeAll, describe, expect, it } from 'vitest'
+
+import { AgentControlIcon } from '../src/client/ui-react/agent-control-icon.tsx'
+import { PanelHeader } from '../src/client/ui-react/panel-header.tsx'
+import { AgentsWorkspace } from '../src/client/features/page.tsx'
+import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
+import { testT, testTEn } from './support/i18n.ts'
+
+import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
+import type { ControlClient, ControlSnapshot } from '../src/control/index.ts'
+import type { AtelierT } from '../src/contract/index.ts'
+import type { AtelierDict, AtelierKey } from '../src/client/locales/zh.ts'
+
+beforeAll(() => {
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = { innerWidth: 1280, addEventListener: () => {}, removeEventListener: () => {} }
+  g.document = { documentElement: {} }
+  g.getComputedStyle = () => ({ fontSize: '16px' })
+})
+
+const AGENT: AgentDefinition = {
+  agentName: 'fast-agent',
+  name: 'Fast Agent',
+  description: '',
+  body: '',
+  source: 'user-dsh',
+  origin: 'user',
+  providerId: 'fs',
+  extra: {},
+  path: '/home/u/.dsh/agents/fast-agent/fast-agent.agent.md',
+}
+
+const MODEL: ModelDefinition = {
+  modelName: 'fast',
+  provider: 'acme',
+  model: 'chat',
+  available: true,
+  source: 'user-dsh',
+  path: '/home/u/.dsh/agents/registry.yaml',
+}
+
+const ALIAS: AliasDefinition = {
+  alias: 'fast-alias',
+  targets: ['fast'],
+  source: 'user-dsh',
+  path: '/home/u/.dsh/agents/registry.yaml',
+}
+
+const SNAPSHOT: ControlSnapshot = {
+  agents: [AGENT],
+  models: [MODEL],
+  aliases: [ALIAS],
+  registryLayers: [],
+  agentDiagnostics: [],
+  aliasDiagnostics: [],
+  findings: [],
+  assemblies: {},
+  scope: { cwd: null, projectRoot: null },
+}
+
+const unused = async (): Promise<never> => { throw new Error('static render must not call the control client') }
+
+const CLIENT: ControlClient = {
+  snapshot: async () => SNAPSHOT,
+  compose: unused,
+  chainReport: unused,
+  plan: unused,
+  commit: unused,
+  applyRegistryEdit: unused,
+  invalidate: async () => {},
+}
+
+const SCOPE = { readWorkspaces: () => undefined, readSessions: () => undefined }
+
+function renderWorkspace(t: AtelierT<AtelierKey, AtelierDict>): string {
+  return renderToStaticMarkup(h(AgentsWorkspace, {
+    client: CLIENT,
+    initialSnapshot: SNAPSHOT,
+    initialChoice: USER_CHOICE,
+    scope: SCOPE,
+    t,
+  }))
+}
+
+/** 有没有中日韩文字（守卫判据的「有词」那一半）。 */
+function hasCjk(text: string): boolean {
+  return /[\u4e00-\u9fff]/.test(text)
+}
+
+/** 取两个标记之间的片段（含起点标记之后、终点标记之前）。 */
+function sliceBetween(text: string, from: string, to: string): string {
+  const start = text.indexOf(from)
+  expect(start, from + ' 应出现').toBeGreaterThan(-1)
+  const end = text.indexOf(to, start)
+  expect(end, to + ' 应出现在 ' + from + ' 之后').toBeGreaterThan(start)
+  return text.slice(start, end)
+}
+
+function renderHeader(t: AtelierT<AtelierKey, AtelierDict>): string {
+  return renderToStaticMarkup(h(PanelHeader, {
+    tab: 'agents',
+    onTab: () => {},
+    reload: { status: 'idle' },
+    onRefresh: () => {},
+    scope: { choice: USER_CHOICE, choices: [USER_CHOICE], status: 'ready' },
+    onSelectWorkspace: () => {},
+    t,
+  }))
+}
+
+describe('面板标题与侧栏标签随座位换语言', () => {
+  it('中文座位：标题、四个页签名与占位块都是中文', () => {
+    const html = renderWorkspace(testT)
+    expect(html).toContain('智能体工坊')
+    for (const label of ['智能体', '模型关联', '系统提示词', '操作历史']) expect(html).toContain(label)
+    expect(html).toContain('从左侧选择一个智能体开始编辑。')
+    expect(html).toContain('草稿按 agent 保留；关闭编辑器不会丢弃未保存改动。')
+  })
+
+  it('英文座位：同一个组件、同一份 props，本票覆盖的面整块换英文', () => {
+    const html = renderWorkspace(testTEn)
+    expect(html).toContain('Agent Atelier')
+    for (const label of ['Agents', 'Model links', 'System prompts', 'History']) expect(html).toContain(label)
+    expect(html).toContain('Select an agent on the left to start editing.')
+    expect(html).toContain('Drafts are kept per agent')
+    expect(html).toContain('Advisor panel')
+  })
+
+  it('本票覆盖的两个面切过去后没有中文残留（半中半英就是没落干净）', () => {
+    // 范围严格限定在本票的键化面：题头行 + 页签行 + 刷新按钮，以及占位块。
+    // 工作空间选择器、registry chunk 的加载态、操作历史属于后续批次，现在仍是
+    // 中文；这里不假装它们已经键化，所以只切出本票这两块来断言。
+    const header = renderHeader(testTEn)
+    const title = sliceBetween(header, 'panel-header-top', 'panel-workspace-anchor')
+    const tabs = sliceBetween(header, 'panel-header-tabs-row', '</header>')
+    expect(title).toContain('Agent Atelier')
+    expect(hasCjk(title)).toBe(false)
+    expect(hasCjk(tabs)).toBe(false)
+
+    const html = renderWorkspace(testTEn)
+    const placeholder = sliceBetween(html, 'pane-placeholder', '</div>')
+    expect(placeholder).toContain('Select an agent')
+    expect(hasCjk(placeholder)).toBe(false)
+  })
+
+  it('切回中文复原：座位换回 testT，英文文案整块退场', () => {
+    const back = renderWorkspace(testT)
+    expect(back).toContain('智能体工坊')
+    expect(back).not.toContain('Agent Atelier')
+    expect(back).not.toContain('Model links')
+  })
+
+  it('头部的 aria 标签也走字典（不是只翻可见文字）', () => {
+    expect(renderHeader(testT)).toContain('aria-label="智能体工坊视图"')
+    expect(renderHeader(testTEn)).toContain('aria-label="Agent Atelier views"')
+    expect(renderHeader(testTEn)).toContain('aria-label="Refresh registry"')
+    expect(renderHeader(testTEn)).toContain('title="Refresh registry (invalidate)"')
+  })
+
+  it('失败态把 message 作为参数透传，模板来自字典', () => {
+    const html = renderToStaticMarkup(h(PanelHeader, {
+      tab: 'agents',
+      onTab: () => {},
+      reload: { status: 'failed', message: 'boom' },
+      onRefresh: () => {},
+      scope: { choice: USER_CHOICE, choices: [USER_CHOICE], status: 'ready' },
+      onSelectWorkspace: () => {},
+      t: testTEn,
+    }))
+    expect(html).toContain('Refresh failed: boom')
+  })
+
+  it('渲染输出不含未替换的占位符（兜底断言）', () => {
+    // 收紧的正则：朴素版会把 advisor.tsx 里合法渲染的 {{provider}} 误报。
+    for (const t of [testT, testTEn]) {
+      expect(renderWorkspace(t)).not.toMatch(/(?<!\{)\{\w+\}(?!\})/)
+    }
+  })
+})
+
+describe('侧栏图标不受语言影响', () => {
+  it('图标只吃尺寸与选中态（没有可翻译文案）', () => {
+    const html = renderToStaticMarkup(h(AgentControlIcon, { size: 18, active: false }))
+    expect(html).toContain('aria-hidden="true"')
+    expect(html).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+})

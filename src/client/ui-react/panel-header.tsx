@@ -1,8 +1,8 @@
 /**
- * 插件面板头部（票 05；票 37 接入工作空间选择器；票 60 扩为四个页签）。
+ * 插件面板头部（票 05；票 37 接入工作空间选择器；票 60 扩为四个页签；票 #95 键化）。
  *
  * 两行：
- *   题头行 = 标题「智能体工坊」+ 右侧工作空间选择器；
+ *   题头行 = 标题（字典键 `panel.title`）+ 右侧工作空间选择器；
  *   页签行 = 主要页签（智能体 / 模型关联 / 系统提示词 / 操作历史）靠左，状态区
  *   （工作空间提示 / 刷新中的忙碌态 / 失败信息）与刷新目录靠右。
  *
@@ -11,6 +11,9 @@
  *
  * 选择器与状态提示都由页面算好（纯 props）：头部不读服务、不推导范围，
  * 静态渲染测试因此能覆盖三态（就绪 / 已回退 / 列表不可用）。
+ *
+ * 译者座位 `t` 是纯 prop（票 #95）：头部不知道字典从哪来，测试注入中文字典，
+ * 宿主渲染器注入按活动语言绑定的座位——同一份组件代码两边都成立。
  */
 import { createElement as h } from 'react'
 
@@ -18,15 +21,19 @@ import { nsClass } from '../ui-core/class-names.ts'
 import { panelTabKey, panelViewId } from '../ui-core/panel-types.ts'
 import { WorkspaceSelect } from './workspace-select.tsx'
 
+import type { AtelierDict, AtelierKey, AtelierT, NoParamKeys } from '../locales/index.ts'
 import type { KeyboardEvent, ReactNode } from 'react'
 import type { PanelTab, ReloadState } from '../ui-core/panel-types.ts'
 import type { ScopeListStatus, ScopeNotice, WorkspaceChoice } from '../ui-core/workspace-scope.ts'
 
-const TABS: readonly { readonly id: PanelTab; readonly label: string }[] = [
-  { id: 'agents', label: '智能体' },
-  { id: 'models', label: '模型关联' },
-  { id: 'prompts', label: '系统提示词' },
-  { id: 'history', label: '操作历史' },
+/** 页签文案的键：无占位符的那一族（有占位符的键不能当页签名，类型层直接挡掉）。 */
+type TabKey = NoParamKeys<AtelierKey, AtelierDict>
+
+const TABS: readonly { readonly id: PanelTab; readonly key: TabKey }[] = [
+  { id: 'agents', key: 'panel.tab.agents' },
+  { id: 'models', key: 'panel.tab.models' },
+  { id: 'prompts', key: 'panel.tab.prompts' },
+  { id: 'history', key: 'panel.tab.history' },
 ]
 
 /** 头部要呈现的范围面（页面算好，头部只画）。 */
@@ -45,9 +52,12 @@ export interface PanelHeaderProps {
   onRefresh(): void
   readonly scope: PanelHeaderScope
   onSelectWorkspace(choice: WorkspaceChoice): void
+  /** 译者座位（票 #95）：面板标题、页签名与状态区文案都从这里取。 */
+  readonly t: AtelierT<AtelierKey, AtelierDict>
 }
 
 export function PanelHeader(props: PanelHeaderProps): ReactNode {
+  const { t } = props
   const reloading = props.reload.status === 'reloading'
   const notice = props.scope.notice
 
@@ -67,7 +77,7 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
 
   return h('header', { className: nsClass('panel-header') },
     h('div', { className: 'panel-header-top' },
-      h('div', { className: 'panel-header-title' }, '智能体工坊'),
+      h('div', { className: 'panel-header-title' }, t('panel.title')),
       h(WorkspaceSelect, {
         choice: props.scope.choice,
         choices: props.scope.choices,
@@ -80,7 +90,7 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
       h('div', {
         className: 'panel-tabs',
         role: 'tablist',
-        'aria-label': '智能体工坊视图',
+        'aria-label': t('panel.tabs.label'),
         onKeyDown: handleTabsKeyDown,
       },
         TABS.map((tab) => h('button',
@@ -95,7 +105,7 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
             tabIndex: props.tab === tab.id ? 0 : -1,
             onClick: () => props.onTab(tab.id),
           },
-          tab.label))),
+          t(tab.key)))),
 
       h('div', { className: 'panel-header-tools' },
         notice !== undefined && h('span', {
@@ -103,18 +113,18 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
           role: 'status',
           title: notice.text,
         }, notice.text),
-        props.reload.status === 'reloading' && h('span', { className: 'panel-header-status dim', role: 'status' }, '刷新中…'),
+        reloading && h('span', { className: 'panel-header-status dim', role: 'status' }, t('panel.refresh.busy')),
         props.reload.status === 'failed' && h('span', {
           className: 'panel-header-status panel-header-error',
           role: 'alert',
           title: props.reload.message,
-        }, `刷新失败：${props.reload.message}`),
+        }, t('panel.refresh.failed', { message: props.reload.message })),
         h('button',
           {
             type: 'button',
             className: 'btn btn-sm btn-icon panel-refresh',
-            'aria-label': '刷新目录',
-            title: '刷新目录（invalidate）',
+            'aria-label': t('panel.refresh.label'),
+            title: t('panel.refresh.hint'),
             disabled: reloading,
             onClick: props.onRefresh,
           },

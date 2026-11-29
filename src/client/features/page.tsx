@@ -55,6 +55,7 @@ import {
   writeRemembered,
 } from '../ui-core/workspace-scope.ts'
 
+import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import type { ControlClient, ComposedAgentDocument, ControlSnapshot, DocumentEdit, RegistryEdit, WritePlan, WriteReport } from '../../control/index.ts'
 import type { AgentListViewProps, PanelFocus, PromptPreviewHandler, RegistryDestination, RegistryWriteOutcome } from '../../dsh/client/chunk-contracts.ts'
 import type { FocusPending } from '../ui-core/panel-focus.ts'
@@ -76,6 +77,11 @@ export interface AgentsWorkspaceProps {
   readonly scope: ScopeSource
   /** 首帧页签；缺省智能体（壳不传，测试 / 嵌入方可渲染指定页签）。 */
   readonly initialTab?: PanelTab | undefined
+  /**
+   * 译者座位（票 #95）：头部标题 / 页签名与占位块文案都从这里取。壳由
+   * `locale:` 座位从宿主渲染器拿到它，测试注入 `testT`。
+   */
+  readonly t: AtelierT<AtelierKey, AtelierDict>
 }
 
 type DocState = 'idle' | 'loading' | 'ready' | 'error'
@@ -105,7 +111,7 @@ const EMPTY_DRAFTS: Readonly<Record<string, string>> = Object.freeze({})
 const EMPTY_LOCAL_STATE: ScopeLocalState = Object.freeze({ selected: null, drafts: {} })
 
 export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
-  const { client } = props
+  const { client, t } = props
   const containerRef = useRef<HTMLDivElement | null>(null)
 
   /* ── 范围（票 37）：选择器当前值 + 宿主列表 ── */
@@ -498,6 +504,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
       onRefresh: handleInvalidate,
       scope: { choice, choices, status: list.status, notice: scopeNotice },
       onSelectWorkspace: handleSelectWorkspace,
+      t,
     }),
 
     // 测量锚点放在始终可见的 wrapper：切到其它页签时 .agents-page 虽然 hidden，
@@ -612,11 +619,11 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
           h(AdvisorPanel, { snapshot, selectedAgent: selected, workspaceTitle, onSelectAgent: handleSelect }))),
 
       selected === null && h('div', { className: nsClass('pane-placeholder') },
-        h('p', null, '从左侧选择一个智能体开始编辑。'),
-        h('p', { className: 'dim' }, '草稿按 agent 保留；关闭编辑器不会丢弃未保存改动。'),
+        h('p', null, t('panel.placeholder.title')),
+        h('p', { className: 'dim' }, t('panel.placeholder.hint')),
         h('button',
           { type: 'button', className: 'btn btn-sm', 'aria-pressed': advisorOpen, onClick: () => setAdvisorOpen(!advisorOpen) },
-          advisorOpen ? '收起顾问面板' : '顾问面板'),
+          t(advisorOpen ? 'panel.advisor.close' : 'panel.advisor.open')),
         advisorOpen && h('div', { className: nsClass('advisor-panel') },
           h(AdvisorPanel, { snapshot, selectedAgent: selected, workspaceTitle, onSelectAgent: handleSelect })))),
 

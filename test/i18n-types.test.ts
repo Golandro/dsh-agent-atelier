@@ -1,0 +1,167 @@
+/**
+ * 票 #95 的类型层验收：六类错误必须在**编译期**报出，且正向对照不报错。
+ *
+ * 做法是把每个坏输入写成 `test/fixtures/i18n/*.ts` 里的独立模块，用它们自己的
+ * tsconfig 编一遍，断言「该文件恰好报出预期错误码」。这些 fixture 被主
+ * `tsconfig.json` 排除，所以 `tsc --noEmit` 与 `vitest` 都照常绿。
+ *
+ * 为什么不用 `@ts-expect-error`：它只能断言「这里报错了」，断不了**错误码**
+ * 与**报错文件**。本票要区分的恰恰是错误码（错键 `TS2345`、参数名错 `TS2561`、
+ * 英文缺键 `TS1360`、英文多键 `TS2353`、座位缺失 `TS2339`），
+ * 而且要证明「报错位置在调用方」。
+ */
+import { execFileSync } from 'node:child_process'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const TSCONFIG = 'test/fixtures/i18n/tsconfig.json'
+
+interface Diagnostic {
+  readonly file: string
+  readonly code: string
+}
+
+/**
+ * Compile the probe fixtures once and return their diagnostics.
+ *
+ * tsc exits non-zero whenever any probe reports — that is the expected state
+ * here, so the exit code is ignored and only stdout is parsed.
+ */
+function compileProbes(): readonly Diagnostic[] {
+  let output = ''
+  try {
+    output = execFileSync(
+      process.execPath,
+      ['node_modules/typescript/bin/tsc', '-p', TSCONFIG, '--pretty', 'false'],
+      { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' },
+    )
+  } catch (error) {
+    const failure = error as { stdout?: string }
+    output = failure.stdout ?? ''
+  }
+  return output
+    .split('\n')
+    .map((line) => /^(test\/fixtures\/i18n\/[\w-]+\.ts)\(\d+,\d+\): error (TS\d+):/.exec(line))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map((match) => ({ file: match[1] as string, code: match[2] as string }))
+}
+
+/**
+ * Every probe file the program actually compiled.
+ *
+ * Parsed from `--listFiles` rather than inferred from diagnostics: a file with
+ * no errors never appears in the diagnostic stream, so "no error" and "not
+ * compiled" would be indistinguishable — exactly the silent-green failure
+ * this suite exists to prevent.
+ */
+function programFiles(): readonly string[] {
+  let output = ''
+  try {
+    output = execFileSync(
+      process.execPath,
+      ['node_modules/typescript/bin/tsc', '-p', TSCONFIG, '--listFiles', '--pretty', 'false'],
+      { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' },
+    )
+  } catch (error) {
+    const failure = error as { stdout?: string }
+    output = failure.stdout ?? ''
+  }
+  return output
+    .split('\n')
+    .filter((line) => line.includes('test/fixtures/i18n/') && line.endsWith('.ts'))
+    .map((line) => line.slice(line.lastIndexOf('/') + 1))
+}
+
+const diagnostics = compileProbes()
+const compiled = programFiles()
+
+/** 某个探针文件报出的错误码集合（去重排序）。 */
+function codesOf(file: string): readonly string[] {
+  return [...new Set(diagnostics.filter((d) => d.file.endsWith('/' + file)).map((d) => d.code))].sort()
+}
+
+describe('类型层验收：坏输入在编译期报错', () => {
+  it('错键 → TS2345（报错位置在调用方）', () => {
+    expect(codesOf('wrong-key.ts')).toEqual(['TS2345'])
+  })
+
+  it('带占位符的键漏传参数 → TS2345（该键不属于无参族）', () => {
+    expect(codesOf('missing-param.ts')).toEqual(['TS2345'])
+  })
+
+  it('占位符参数名写错（typo）→ TS2561', () => {
+    expect(codesOf('wrong-param-name.ts')).toEqual(['TS2561'])
+  })
+
+  it('占位符参数名写错（毫不相近）→ TS2353', () => {
+    expect(codesOf('wrong-param-name-far.ts')).toEqual(['TS2353'])
+  })
+
+  it('无占位符的键却给了参数 → TS2345', () => {
+    expect(codesOf('no-param-key-with-params.ts')).toEqual(['TS2345'])
+  })
+
+  it('英文缺键 → TS1360', () => {
+    expect(codesOf('en-missing-key.ts')).toEqual(['TS1360'])
+  })
+
+  it('英文多键 → TS2353', () => {
+    expect(codesOf('en-extra-key.ts')).toEqual(['TS2353'])
+  })
+
+  it('不声明 locale 却解构 t → TS2339（座位不在 props 上）', () => {
+    expect(codesOf('seat-without-locale.ts')).toEqual(['TS2339'])
+  })
+
+  it('组件要求 t 但注册没声明 locale → TS2345（注册点报错）', () => {
+    expect(codesOf('seat-component-needs-t.ts')).toEqual(['TS2345'])
+  })
+
+  it('locale 写成未注册的命名空间 → TS2322', () => {
+    expect(codesOf('seat-wrong-namespace.ts')).toEqual(['TS2322'])
+  })
+
+  it('声明了 locale 但键域写错 → TS2345', () => {
+    expect(codesOf('seat-key-domain.ts')).toEqual(['TS2345'])
+  })
+})
+
+describe('类型层验收：变长元组写法被证伪（设计依据）', () => {
+  it('同一句错键，变长元组报 TS2554（参数个数），本仓双重重载报 TS2345（键错）', () => {
+    // 这条断言的作用是钉住选型依据：两种写法对同一句错键给出不同诊断，
+    // 而 TS2554 会把排查引向「参数少了」。它同时是本仓不用变长元组的回归锁。
+    expect(codesOf('variadic-form-misreports.ts')).toEqual(['TS2554'])
+    expect(codesOf('wrong-key.ts')).toEqual(['TS2345'])
+  })
+})
+
+describe('类型层验收：正向对照', () => {
+  it('声明 locale 且键域正确 → 零错误（证明探针本身没坏）', () => {
+    expect(codesOf('seat-ok.ts')).toEqual([])
+  })
+
+  it('宿主真实座位可赋给组件声明的座位类型（宽签名能当 prop 用）', () => {
+    expect(codesOf('host-seat-compat.ts')).toEqual([])
+  })
+
+  it('每个探针文件都在程序里（防止 include 漂移导致的假绿）', () => {
+    const expected = [
+      'en-extra-key.ts', 'en-missing-key.ts', 'host-seat-compat.ts', 'missing-param.ts',
+      'no-param-key-with-params.ts', 'seat-component-needs-t.ts', 'seat-key-domain.ts', 'seat-ok.ts',
+      'seat-without-locale.ts', 'seat-wrong-namespace.ts', 'variadic-form-misreports.ts', 'wrong-key.ts',
+      'wrong-param-name-far.ts', 'wrong-param-name.ts',
+    ]
+    expect([...compiled].sort()).toEqual([...expected].sort())
+    // 负向探针除了「被编译」还要「真的报错」；正向对照反之。
+    const errored = new Set(diagnostics.map((d) => d.file.split('/').pop()))
+    for (const file of expected) {
+      if (file === 'seat-ok.ts' || file === 'host-seat-compat.ts') {
+        expect(errored.has(file), file + ' 不该报错').toBe(false)
+      } else {
+        expect(errored.has(file), file + ' 应报错').toBe(true)
+      }
+    }
+  })
+})

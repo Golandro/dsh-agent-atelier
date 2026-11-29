@@ -148,7 +148,25 @@ export function analyzeUiCopy(fileName, text) {
    */
   const constants = new Map()
   const localFunctions = new Map()
+  /** `.map((tab) => …)` 的回调参数 → 被遍历的常量数组，给 `t(tab.key)` 这类实参解值。 */
+  const mapBindings = new Map()
   const indexDeclarations = (node) => {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'map') {
+      const [callback] = node.arguments
+      const receiver = node.expression.expression
+      if (
+        callback !== undefined
+        && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))
+        && ts.isIdentifier(receiver)
+      ) {
+        const [parameter] = callback.parameters
+        const parameterName = parameter === undefined ? undefined : nameText(parameter.name)
+        const source = constants.get(receiver.text)
+        if (parameterName !== undefined && source !== undefined && ts.isArrayLiteralExpression(source) && !mapBindings.has(parameterName)) {
+          mapBindings.set(parameterName, source)
+        }
+      }
+    }
     if (ts.isFunctionDeclaration(node) && node.name !== undefined) {
       if (!localFunctions.has(node.name.text)) {
         localFunctions.set(node.name.text, { parameters: node.parameters.map((parameter) => nameText(parameter.name)) })
@@ -224,7 +242,13 @@ export function analyzeUiCopy(fileName, text) {
     // 与迁移链赖以验收的数字对不上。要跟进就先改裁决与基线，不要偷偷改判据。
   }
 
-  /** 常量表盲区：`SORT_LABEL[k]`、`copy.title` 这类经变量才上屏的文案。 */
+  /**
+   * 常量表盲区：`SORT_LABEL[k]`、`copy.title` 这类经变量才上屏的文案。
+   * 另外解两种**键**位置的合法写法（裁决 #87 允许、类型层也允许）：
+   *   - 三元两支都是字面量键：`t(open ? 'a.b' : 'a.c')`；
+   *   - 表格遍历：`TABS.map((tab) => t(tab.key))`（表是同文件 `const` 数组）。
+   * 解不出值的仍是动态键。
+   */
   const collectConstant = (node, reason) => {
     if (ts.isIdentifier(node)) {
       const init = constants.get(node.text)
@@ -282,6 +306,37 @@ export function analyzeUiCopy(fileName, text) {
     }
   }
 
+  /**
+   * 把一个 translator 实参解成键清单。
+   * 解得出 → 全部键都进 `keys`（提取器看得到值）；解不出 → 记一条动态键。
+   */
+  const resolveKeys = (argument) => {
+    if (argument === undefined) return []
+    const literal = literalText(argument)
+    if (literal !== undefined) return [literal]
+    if (ts.isConditionalExpression(argument)) {
+      const branches = [argument.whenTrue, argument.whenFalse].map((branch) => literalText(branch))
+      if (branches.every((branch) => branch !== undefined)) return branches
+      return undefined
+    }
+    // `tab.key`：回调参数绑到同文件的常量数组，逐元素取同名属性。
+    if (ts.isPropertyAccessExpression(argument) && ts.isIdentifier(argument.expression)) {
+      const source = mapBindings.get(argument.expression.text)
+      if (source === undefined) return undefined
+      const values = []
+      for (const element of source.elements) {
+        if (!ts.isObjectLiteralExpression(element)) return undefined
+        const property = element.properties.find((item) => ts.isPropertyAssignment(item) && nameText(item.name) === argument.name.text)
+        if (property === undefined || !ts.isPropertyAssignment(property)) return undefined
+        const value = literalText(property.initializer)
+        if (value === undefined) return undefined
+        values.push(value)
+      }
+      return values.length > 0 ? values : undefined
+    }
+    return undefined
+  }
+
   /** 元素工厂的 props 对象：texty 属性是输出位（类 2），其余不算。 */
   const collectProps = (node, reason) => {
     if (!ts.isObjectLiteralExpression(node)) return
@@ -306,9 +361,12 @@ export function analyzeUiCopy(fileName, text) {
       translators += 1
       const [argument] = node.arguments
       const { line } = positionOf(node)
-      const key = argument === undefined ? undefined : literalText(argument)
-      if (key !== undefined) keys.push({ line: line + 1, key })
-      else dynamicKeys.push({ line: line + 1, text: argument === undefined ? '(no argument)' : argument.getText(sourceFile).replace(/\s+/g, ' ').slice(0, 60) })
+      const resolved = resolveKeys(argument)
+      if (resolved !== undefined) {
+        for (const key of resolved) keys.push({ line: line + 1, key })
+      } else {
+        dynamicKeys.push({ line: line + 1, text: argument === undefined ? '(no argument)' : argument.getText(sourceFile).replace(/\s+/g, ' ').slice(0, 60) })
+      }
       return
     }
     if (isElementFactory(node)) {

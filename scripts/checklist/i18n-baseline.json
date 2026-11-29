@@ -1,8 +1,8 @@
 {
   "scope": "all",
-  "total": 570,
+  "total": 552,
   "wings": {
-    "ui": 483,
+    "ui": 465,
     "server": 87
   },
   "files": {
@@ -26,18 +26,15 @@
     "src/client/chunks/registry/prompts.tsx": 15,
     "src/client/chunks/registry/registry-model.ts": 3,
     "src/client/features/advisor.tsx": 84,
-    "src/client/features/agent-control-page.tsx": 3,
     "src/client/features/operation-history.tsx": 8,
-    "src/client/features/page.tsx": 28,
+    "src/client/features/page.tsx": 24,
     "src/client/ui-core/scope-bootstrap.ts": 1,
     "src/client/ui-core/workspace-scope.ts": 3,
     "src/client/ui-react/editor-mount.tsx": 3,
-    "src/client/ui-react/panel-header.tsx": 10,
     "src/client/ui-react/registry-mount.tsx": 3,
     "src/client/ui-react/workspace-select.tsx": 3,
     "src/control/registry-edit.ts": 14,
     "src/control/writes.ts": 5,
-    "src/dsh/client/index.ts": 1,
     "src/dsh/host/summon.ts": 17,
     "src/dsh/host/ui-host.ts": 4,
     "src/dsh/host/wire.ts": 29

@@ -208,6 +208,15 @@ function selfTest() {
       const extracted = extractKeys([{ file: 'memory.tsx', text: "h('span', null, t('panel.registry.title'))\nt('panel.registry.title')\n" }])
       check('提取器抽出键并去重合并', extracted.keys.length === 1 && extracted.keys[0][0] === 'panel.registry.title' && extracted.keys[0][1].length === 2)
       check('提取器把非字面量实参记为动态键', extractKeys([{ file: 'memory.tsx', text: 't(KEY)\n' }]).dynamic.length === 1)
+      // 两条合法但非字面的写法（合并 #95 时真仓同时出现）：三元两支与表格遍历。
+      const conditionalKeys = extractKeys([{ file: 'memory.tsx', text: "t(open ? 'panel.a.x' : 'panel.a.y')\n" }])
+      check('提取器解开三元两支的键', conditionalKeys.keys.length === 2 && conditionalKeys.dynamic.length === 0)
+      const tableKeys = extractKeys([{
+        file: 'memory.tsx',
+        text: "const TABS = [{ id: 'a', key: 'panel.tab.a' }, { id: 'b', key: 'panel.tab.b' }]\nTABS.map((tab) => t(tab.key))\n",
+      }])
+      check('提取器解开表格遍历的键', tableKeys.keys.length === 2 && tableKeys.keys.every(([key]) => key.startsWith('panel.tab.')))
+      check('提取器解不开的表格属性仍记动态键', extractKeys([{ file: 'memory.tsx', text: 'TABS.map((tab) => t(tab.other))\n' }]).dynamic.length === 1)
       check('提取器与守卫共用判据（已键化处守卫不出条）', clean("h('span', null, t('panel.registry.title'))\n"))
 
       // 闸门：基线外新文件必须 0、基线内只许降、发现面空转必须报错。
