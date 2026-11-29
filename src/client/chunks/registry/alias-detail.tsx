@@ -9,7 +9,7 @@ import type { ChangeEvent, ReactNode } from 'react'
 import type { PanelFocus, RegistryDestination } from '../../../dsh/client/chunk-contracts.ts'
 import type { ControlSnapshot } from '../../../control/index.ts'
 import type { AliasRow, RegistrySpace } from './registry-model.ts'
-import { healthLabel, registryLayerLabel } from './registry-model.ts'
+import { healthLabel, layerRelationLabel, registryLayerLabel } from './registry-model.ts'
 import {
   activeRemapOption,
   aliasCandidatesOf,
@@ -71,7 +71,7 @@ export function AliasDetailBody(props: AliasDetailProps): ReactNode {
       h(Fact, { label: '空间' }, spaceLabelOf(props.space) + ' · ' + registryLayerLabel(props.t, row.source)),
       h(Fact, { label: '文件' }, h('code', null, row.path ?? '（内置，无文件）')),
       h(Fact, { label: '目标' }, h(AliasTargetFact, { row, onRequestFocus: props.onRequestFocus })),
-      h(Fact, { label: '层关系' }, row.layer.label === '' ? '无同名冲突' : row.layer.label),
+      h(Fact, { label: '层关系' }, row.layer.kind === 'none' ? props.t('registry.relation.none') : layerRelationLabel(props.t, row.layer)),
     ),
     h(AliasPoolSection, { t: props.t, row, candidates }),
     h(ChainSection, { t: props.t, row, chain, candidates, onRetryChain: props.onRetryChain }),

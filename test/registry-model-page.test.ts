@@ -12,7 +12,7 @@ import {
   INITIAL_MODELS_PAGE_STATE,
   ModelsPageView,
 } from '../src/client/chunks/registry/model-links.tsx'
-import type { ModelsPageState } from '../src/client/chunks/registry/model-links.tsx'
+import type { ModelsPageState, ModelsPageViewProps } from '../src/client/chunks/registry/model-links.tsx'
 import {
   effectiveSelection,
   emptyReasonOf,
@@ -24,7 +24,7 @@ import {
   stepSelection,
 } from '../src/client/chunks/registry/model-links.ts'
 import { buildRegistryRows, evaluateRegistryQuery } from '../src/client/chunks/registry/registry-model.ts'
-import { testT } from './support/i18n.ts'
+import { testT, testTEn } from './support/i18n.ts'
 
 import type {
   AgentDefinition,
@@ -160,14 +160,22 @@ function state(patch: Partial<ModelsPageState> = {}): ModelsPageState {
   return { ...INITIAL_MODELS_PAGE_STATE, ...patch }
 }
 
-function render(snapshot: ControlSnapshot, pageState: ModelsPageState): string {
+function render(snapshot: ControlSnapshot, pageState: ModelsPageState, t: ModelsPageViewProps['t'] = testT): string {
   return renderToStaticMarkup(h(ModelsPageView, {
-    t: testT,
+    t,
     snapshot,
     state: pageState,
     onState: () => {},
     onSelect: () => {},
   }))
+}
+
+/**
+ * 英文座位再渲染一次（票 #103）：中文断「逐字不变」，英文断「真的键化了」。
+ * 只断中文的话，一条还硬编码着的文案照样全绿。
+ */
+function renderEn(snapshot: ControlSnapshot, pageState: ModelsPageState): string {
+  return render(snapshot, pageState, testTEn)
 }
 
 function optionCount(html: string): number {
@@ -300,8 +308,11 @@ describe('行展示词', () => {
   })
 
   it('悬空与停用各有一条可见状态词', () => {
-    expect(rowIssueTags(broken as never).map((tag) => tag.text)).toContain('悬空')
-    expect(rowIssueTags(idle as never).map((tag) => tag.text)).toContain('停用')
+    expect(rowIssueTags(testT, broken as never).map((tag) => tag.text)).toContain('悬空')
+    expect(rowIssueTags(testT, idle as never).map((tag) => tag.text)).toContain('停用')
+    // 票 #103：状态词也是渲染结果，英文座位要给出英文。
+    expect(rowIssueTags(testTEn, broken as never).map((tag) => tag.text)).toContain('Dangling')
+    expect(rowIssueTags(testTEn, idle as never).map((tag) => tag.text)).toContain('Disabled')
   })
 })
 
@@ -325,6 +336,16 @@ describe('模型关联页静态输出', () => {
     expect(html).toContain('内置 · 只读')
     expect(html).toContain('（内置，无文件）')
     expect(html).toContain('关闭详情')
+
+    const en = renderEn(snapshot, state())
+    expect(en).toContain('Shadows 1')
+    expect(en).toContain('Dangling')
+    expect(en).toContain('Built-in · read-only')
+    expect(en).toContain('(built-in, no file)')
+    expect(en).toContain('Close the details')
+    expect(en).toContain('Alias list')
+    expect(en).not.toContain('遮蔽 1')
+    expect(en).not.toContain('关闭详情')
   })
 
   it('工作区空间只列本层行并显示「覆盖」', () => {
@@ -333,6 +354,7 @@ describe('模型关联页静态输出', () => {
     expect(html).toContain('覆盖 1')
     expect(html).toContain('twin')
     expect(html).not.toContain('legacy')
+    expect(renderEn(snapshot, state({ space: 'project' }))).toContain('Covers 1')
   })
 
   it('用户空间显示「被覆盖」，且不出现工作区专属行', () => {
@@ -341,6 +363,7 @@ describe('模型关联页静态输出', () => {
     expect(html).toContain('被覆盖')
     expect(html).toContain('legacy')
     expect(html).not.toContain('broken')
+    expect(renderEn(snapshot, state({ space: 'user' }))).toContain('Overridden')
   })
 
   it('模型条目类别列出路线与指向别名计数', () => {
@@ -349,6 +372,10 @@ describe('模型关联页静态输出', () => {
     expect(html).toContain('acme/idle')
     expect(html).toContain('别名 ×2')
     expect(html).toContain('停用')
+    const en = renderEn(snapshot, state({ kind: 'model' }))
+    expect(en).toContain('Aliases ×2')
+    expect(en).toContain('Disabled')
+    expect(en).toContain('Model entry list')
   })
 
   it('用户全局禁用工作区并给出一句说明', () => {
@@ -357,6 +384,7 @@ describe('模型关联页静态输出', () => {
     expect(html).toMatch(/disabled[^>]*>工作区<\/button>/)
     expect(html).toContain('当前为用户全局（无项目根）：工作区层不可用。')
     expect(html).toContain('id="models-space-note"')
+    expect(renderEn(global, state())).toContain('Scope is user-global (no project root): the workspace layer is unavailable.')
   })
 
   it('筛选无命中显示清除按钮，计数归零', () => {
@@ -364,6 +392,9 @@ describe('模型关联页静态输出', () => {
     expect(html).toContain('0/5')
     expect(html).toContain('没有匹配的别名')
     expect(html).toContain('清除筛选')
+    const en = renderEn(snapshot, state({ text: 'zzz' }))
+    expect(en).toContain('No matching Alias')
+    expect(en).toContain('Clear the filters')
   })
 
   it('选中行被筛选掉时，可见首行仍是可 Tab 的 roving stop', () => {
@@ -379,11 +410,14 @@ describe('模型关联页静态输出', () => {
   it('层缺失 / 层为空 / 全局为空各有自己的空态', () => {
     const missing = snapshotOf({ projectRoot: '/work', layers: [layer('user-dsh', [rawModel('slow', 'acme', 'slow')])], models: [modelDefinition('slow', 'acme', 'slow', { source: 'user-dsh' })] })
     expect(render(missing, state({ space: 'project' }))).toContain('当前空间没有 registry 层')
+    expect(renderEn(missing, state({ space: 'project' }))).toContain('This space has no registry layer')
 
     const emptyLayer = snapshotOf({ projectRoot: '/work', layers: [layer('project-dsh'), layer('user-dsh', [rawModel('slow', 'acme', 'slow')], [rawAlias('legacy', ['slow'])])], models: [modelDefinition('slow', 'acme', 'slow', { source: 'user-dsh' })], aliases: [aliasDefinition('legacy', ['slow'], { source: 'user-dsh' })] })
     expect(render(emptyLayer, state({ space: 'project' }))).toContain('该层还没有声明别名')
+    expect(renderEn(emptyLayer, state({ space: 'project' }))).toContain('This layer declares no Alias yet')
 
     expect(render(snapshotOf({}), state())).toContain('还没有任何别名')
+    expect(renderEn(snapshotOf({}), state())).toContain('No Alias at all yet')
   })
 
   it('关闭详情后列表占满，且不渲染分隔条与详情壳', () => {
@@ -400,5 +434,13 @@ describe('模型关联页静态输出', () => {
     expect(detail).toContain('合并 · project · .dsh')
     expect(detail).toContain('目标')
     expect(detail).toContain('acme/chat')
+    // 英文只断批次三负责的「详情壳」：别名正文（目标池 / 链诊断）归批次四 #104，
+    // 现在还是中文，断它会把下一批的活算到这批头上。
+    const enHtml = renderEn(snapshot, state({ selected: { kind: 'alias', name: 'smart' } }))
+    const enHead = enHtml.slice(enHtml.indexOf('class="model-detail"'), enHtml.indexOf('class="model-detail-body"'))
+    expect(enHead).toContain('aria-label="Entry details"')
+    expect(enHead).toContain('Copy the alias smart')
+    expect(enHead).toContain('Close the details')
+    expect(enHead).not.toContain('条目详情')
   })
 })

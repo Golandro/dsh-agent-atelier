@@ -31,7 +31,7 @@ import {
 } from './model-detail.ts'
 import { ModelRowView } from './model-rows.tsx'
 import { PaneSplitter, usePaneLayout } from './pane.tsx'
-import { registryLayerLabel } from './registry-model.ts'
+import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'
 import {
   emptyReasonOf,
   kindNoun,
@@ -43,6 +43,7 @@ import {
   selectionOfRow,
   sourceTagClass,
   spaceLabel,
+  spaceTitle,
   stepSelection,
 } from './model-links.ts'
 
@@ -63,14 +64,27 @@ import type {
 /** 列表排序轴：与 RegistryListQuery 的 sort 词表一一对应。 */
 export type RegistrySortKey = NonNullable<RegistryListQuery['sort']>
 
-const SORT_LABEL: Readonly<Record<RegistrySortKey, string>> = { name: '名称', refs: '引用数', layer: '层级' }
 const SORT_KEYS: readonly RegistrySortKey[] = ['name', 'refs', 'layer']
 
-const SPACES: readonly { readonly id: RegistrySpace; readonly label: string; readonly title: string }[] = [
-  { id: 'merged', label: '合并', title: '合并视图：按层解析后的生效条目' },
-  { id: 'project', label: '工作区', title: '工作区层 · .dsh/agents/registry.yaml（同名条目压过用户层）' },
-  { id: 'user', label: '用户', title: '用户层 · ~/.dsh/agents/registry.yaml（低优先级）' },
-]
+/**
+ * 排序轴的展示词（票 #103）。
+ *
+ * 原来是一张 `Record<RegistrySortKey, string>` 常量表，文案直接躺在表里，换语言
+ * 改不动。这里改成 switch + 字面量键：**闭集也走 switch**，因为提取器要求键是
+ * 字面量（`t(TABLE[k])` 是动态键，#102 已经踩过）。
+ */
+function sortLabel(t: RegistryTranslator, key: RegistrySortKey): string {
+  switch (key) {
+    case 'name':
+      return t('registry.sort.field.name')
+    case 'refs':
+      return t('registry.sort.field.refs')
+    case 'layer':
+      return t('registry.sort.field.layer')
+  }
+}
+
+const SPACES: readonly RegistrySpace[] = ['merged', 'project', 'user']
 
 /** 页面状态；selected 由 onSelect 单独写，其余字段走 onState 补丁。 */
 export interface ModelsPageState {
@@ -200,7 +214,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
       ref: pageRef,
       className: `models-page${state.detailOpen ? '' : ' detail-closed'}`,
       'data-registry-view': 'models',
-      'aria-label': '模型关联',
+      'aria-label': props.t('registry.page.models'),
     },
     h(
       'div',
@@ -211,26 +225,26 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
       h(ListPane, {
         listRef,
         className: 'models-list',
-        title: '模型关联',
+        title: props.t('registry.page.models'),
         count: `${rows.length}/${allRows.length}`,
         headAction: h(
           'div',
-          { className: 'seg-switch', role: 'group', 'aria-label': 'registry 空间' },
+          { className: 'seg-switch', role: 'group', 'aria-label': props.t('registry.space.group') },
           SPACES.map((option) => {
-            const disabled = option.id === 'project' && !projectAvailable
+            const disabled = option === 'project' && !projectAvailable
             return h(
               'button',
               {
-                key: option.id,
+                key: option,
                 type: 'button',
-                className: space === option.id ? 'active' : '',
-                'aria-pressed': space === option.id,
+                className: space === option ? 'active' : '',
+                'aria-pressed': space === option,
                 disabled,
-                title: option.title,
+                title: spaceTitle(props.t, option),
                 ...(disabled ? { 'aria-describedby': 'models-space-note' } : {}),
-                onClick: () => props.onState({ space: option.id }),
+                onClick: () => props.onState({ space: option }),
               },
-              option.label,
+              spaceLabel(props.t, option),
             )
           }),
         ),
@@ -241,8 +255,8 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
             className: 'input list-search',
             type: 'search',
             value: state.text,
-            placeholder: state.kind === 'alias' ? '搜索别名 / 目标 / 使用方' : '搜索模型 / provider / 别名 / agent',
-            'aria-label': state.kind === 'alias' ? '搜索别名' : '搜索模型条目',
+            placeholder: state.kind === 'alias' ? props.t('registry.search.placeholder.alias') : props.t('registry.search.placeholder.model'),
+            'aria-label': state.kind === 'alias' ? props.t('registry.search.label.alias') : props.t('registry.search.label.model'),
             onChange: (event: ChangeEvent<HTMLInputElement>) => props.onState({ text: event.target.value }),
           }),
           h(
@@ -250,7 +264,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
             { className: 'list-filter-row' },
             h(
               'div',
-              { className: 'seg-switch', role: 'group', 'aria-label': '条目类别' },
+              { className: 'seg-switch', role: 'group', 'aria-label': props.t('registry.kind.group') },
               h(
                 'button',
                 {
@@ -259,7 +273,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
                   'aria-pressed': state.kind === 'alias',
                   onClick: () => props.onState({ kind: 'alias' }),
                 },
-                '别名',
+                kindNoun(props.t, 'alias'),
               ),
               h(
                 'button',
@@ -269,7 +283,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
                   'aria-pressed': state.kind === 'model',
                   onClick: () => props.onState({ kind: 'model' }),
                 },
-                '模型条目',
+                kindNoun(props.t, 'model'),
               ),
             ),
             h(
@@ -277,18 +291,18 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
               {
                 className: 'select list-filter',
                 value: state.sort,
-                'aria-label': '排序字段',
+                'aria-label': props.t('registry.sort.label'),
                 onChange: (event: ChangeEvent<HTMLSelectElement>) => props.onState({ sort: event.target.value as RegistrySortKey }),
               },
-              SORT_KEYS.map((key) => h('option', { key, value: key }, `按${SORT_LABEL[key]}`)),
+              SORT_KEYS.map((key) => h('option', { key, value: key }, props.t('registry.sort.option', { field: sortLabel(props.t, key) }))),
             ),
             h(
               'button',
               {
                 type: 'button',
                 className: 'btn-icon list-sort-dir',
-                title: state.direction === 'asc' ? '升序（点击切降序）' : '降序（点击切升序）',
-                'aria-label': state.direction === 'asc' ? '升序' : '降序',
+                title: state.direction === 'asc' ? props.t('registry.sort.ascTitle') : props.t('registry.sort.descTitle'),
+                'aria-label': state.direction === 'asc' ? props.t('registry.sort.asc') : props.t('registry.sort.desc'),
                 onClick: () => props.onState({ direction: state.direction === 'asc' ? 'desc' : 'asc' }),
               },
               state.direction === 'asc' ? '↑' : '↓',
@@ -301,7 +315,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
                 'aria-pressed': state.onlyIssues,
                 onClick: () => props.onState({ onlyIssues: !state.onlyIssues }),
               },
-              '仅异常',
+              props.t('registry.filter.issues.only'),
             ),
             state.kind === 'model' && props.onAddModel !== undefined
               ? h(
@@ -314,7 +328,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
                     disabled: props.writeBusy === true,
                     onClick: () => props.onState({ addOpen: !state.addOpen }),
                   },
-                  state.addOpen ? '取消新增' : '新增模型条目',
+                  state.addOpen ? props.t('registry.add.cancel') : props.t('registry.add.title'),
                 )
               : null,
           ),
@@ -322,8 +336,8 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
             ? h(
                 'div',
                 { className: 'registry-space-note', id: 'models-space-note' },
-                '当前为用户全局（无项目根）：工作区层不可用。',
-                space === 'merged' && state.space === 'project' ? '已显示合并视图。' : null,
+                props.t('registry.space.userOnlyNote'),
+                space === 'merged' && state.space === 'project' ? props.t('registry.space.mergedFallback') : null,
               )
             : null,
         ),
@@ -334,6 +348,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
           emptyReason === null
             ? null
             : h(EmptyState, {
+                t: props.t,
                 reason: emptyReason,
                 kind: state.kind,
                 onClear: () => props.onState({ text: '', onlyIssues: false }),
@@ -342,7 +357,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
             ? null
             : h(
                 'div',
-                { className: 'model-rows', role: 'listbox', 'aria-label': `${kindNoun(state.kind)}列表` },
+                { className: 'model-rows', role: 'listbox', 'aria-label': props.t('registry.list.label', { kind: kindNoun(props.t, state.kind) }) },
                 rows.map((row) => h(ModelRowView, {
                   key: row.key,
                   t: props.t,
@@ -356,7 +371,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
       }),
       state.detailOpen
         ? h(PaneSplitter, {
-            label: '调整列表宽度（列表最小 20rem，详情最小 40rem）',
+            label: props.t('registry.pane.splitter', { listMin: '20', contentMin: '40' }),
             value: pane.listWidth,
             min: pane.minList,
             max: pane.maxListWidth,
@@ -396,6 +411,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
 }
 
 interface EmptyStateProps {
+  readonly t: RegistryTranslator
   readonly reason: NonNullable<ReturnType<typeof emptyReasonOf>>
   readonly kind: RegistryKind
   readonly onClear: () => void
@@ -403,31 +419,40 @@ interface EmptyStateProps {
 
 /** 列表空态：筛选无命中 / 工作区不可用 / 层缺失 / 该层为空 / 全局没有条目。 */
 function EmptyState(props: EmptyStateProps): ReactNode {
-  const noun = kindNoun(props.kind)
-  const copy = emptyCopy(props.reason, noun)
+  const copy = emptyCopy(props.t, props.reason, kindNoun(props.t, props.kind))
   return h(
     'div',
     { className: 'list-empty' },
     h('div', { className: 'model-empty-title' }, copy.title),
     h('div', { className: 'dim' }, copy.body),
     props.reason === 'filtered'
-      ? h('button', { type: 'button', className: 'btn btn-sm', onClick: props.onClear }, '清除筛选')
+      ? h('button', { type: 'button', className: 'btn btn-sm', onClick: props.onClear }, props.t('registry.empty.clear'))
       : null,
   )
 }
 
-function emptyCopy(reason: EmptyStateProps['reason'], noun: string): { readonly title: string; readonly body: string } {
+/**
+ * 空态文案（票 #103）：reason 是闭集，`noun` 是已经翻好的类别词。
+ *
+ * 标题与正文分成两个键，而不是拼一句话：中文「没有匹配的别名」在英文里是
+ * 「No matching alias」，语序与空格位置都不同，只有整句成键两种语言才都自然。
+ */
+function emptyCopy(
+  t: RegistryTranslator,
+  reason: EmptyStateProps['reason'],
+  noun: string,
+): { readonly title: string; readonly body: string } {
   switch (reason) {
     case 'filtered':
-      return { title: `没有匹配的${noun}`, body: '换关键词，或清除当前筛选。' }
+      return { title: t('registry.empty.filtered.title', { kind: noun }), body: t('registry.empty.filtered.body') }
     case 'space-unavailable':
-      return { title: '工作区层不可用', body: '当前范围为用户全局（没有项目根）；在面板顶部选择工作空间后可用。' }
+      return { title: t('registry.empty.spaceUnavailable.title'), body: t('registry.empty.spaceUnavailable.body') }
     case 'layer-missing':
-      return { title: '当前空间没有 registry 层', body: '工作区层是 .dsh/agents/registry.yaml；用户层是 ~/.dsh/agents/registry.yaml。' }
+      return { title: t('registry.empty.layerMissing.title'), body: t('registry.empty.layerMissing.body') }
     case 'layer-empty':
-      return { title: `该层还没有声明${noun}`, body: '在当前层新增条目后，这里会显示。' }
+      return { title: t('registry.empty.layerEmpty.title', { kind: noun }), body: t('registry.empty.layerEmpty.body') }
     case 'registry-empty':
-      return { title: `还没有任何${noun}`, body: '条目来自 registry.yaml 的 models: 与 aliases: 段。' }
+      return { title: t('registry.empty.registryEmpty.title', { kind: noun }), body: t('registry.empty.registryEmpty.body') }
   }
 }
 
@@ -459,11 +484,16 @@ interface ModelDetailPaneProps {
 
 const IDLE_CHAIN: AliasChainState = { status: 'idle' }
 
-/** 复制按钮的反馈文案。 */
-function copyLabel(status: AliasCopyStatus): string {
-  if (status === 'copied') return '已复制'
-  if (status === 'failed') return '复制失败'
-  return '复制名称'
+/** 复制按钮的反馈文案（票 #103：收译者座位）。 */
+function copyLabel(t: RegistryTranslator, status: AliasCopyStatus): string {
+  switch (status) {
+    case 'copied':
+      return t('registry.copy.copied')
+    case 'failed':
+      return t('registry.copy.failed')
+    case 'idle':
+      return t('registry.copy.idle')
+  }
 }
 
 /**
@@ -472,10 +502,12 @@ function copyLabel(status: AliasCopyStatus): string {
  */
 function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
   const row = props.selectedRow
+  // 「不可用」是嵌套在外层占位符里的兜底词；嵌套 t() 提取器看不到，先取出来。
+  const countsUnavailable = props.t('registry.detail.countsUnavailable')
   const relationClass = row === null ? null : relationTagClass(row.layer.kind)
   return h(
     'section',
-    { className: 'model-detail', 'aria-label': '条目详情' },
+    { className: 'model-detail', 'aria-label': props.t('registry.detail.label') },
     h(
       'div',
       { className: 'model-detail-head' },
@@ -483,19 +515,19 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
         ? h(
             Fragment,
             null,
-            h('span', { className: 'tag tag-scope' }, '新增'),
-            h('span', { className: 'model-detail-name' }, '新增模型条目'),
-            h('span', { className: 'tag tag-dim' }, spaceLabel(props.space)),
+            h('span', { className: 'tag tag-scope' }, props.t('registry.add.tag')),
+            h('span', { className: 'model-detail-name' }, props.t('registry.add.title')),
+            h('span', { className: 'tag tag-dim' }, spaceLabel(props.t, props.space)),
           )
         : row === null
-          ? h('span', { className: 'model-detail-name dim' }, '未选择条目')
+          ? h('span', { className: 'model-detail-name dim' }, props.t('registry.detail.unselected'))
           : h(
               Fragment,
               null,
-              h('span', { className: 'tag tag-scope' }, kindNoun(row.kind)),
+              h('span', { className: 'tag tag-scope' }, kindNoun(props.t, row.kind)),
               h('span', { className: 'model-detail-name', title: row.name }, row.name),
               h('span', { className: 'tag ' + sourceTagClass(row.source) }, registryLayerLabel(props.t, row.source)),
-              relationClass === null ? null : h('span', { className: 'tag ' + relationClass }, row.layer.label),
+              relationClass === null ? null : h('span', { className: 'tag ' + relationClass }, layerRelationLabel(props.t, row.layer)),
               row.kind === 'alias'
                 ? h(
                     'button',
@@ -503,10 +535,10 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
                       type: 'button',
                       className: 'btn btn-sm model-detail-copy',
                       'data-copy': 'alias',
-                      'aria-label': '复制别名 ' + row.name,
+                      'aria-label': props.t('registry.detail.copyAria', { name: row.name }),
                       onClick: props.onCopyName,
                     },
-                    copyLabel(props.copied),
+                    copyLabel(props.t, props.copied),
                   )
                 : null,
             ),
@@ -516,8 +548,8 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
         {
           type: 'button',
           className: 'btn-icon model-detail-close',
-          title: '关闭详情',
-          'aria-label': '关闭详情',
+          title: props.t('registry.detail.close'),
+          'aria-label': props.t('registry.detail.close'),
           onClick: props.onClose,
         },
         '×',
@@ -528,7 +560,8 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
       { className: 'model-detail-body' },
       props.addOpen
         ? h(AddModelForm, {
-            spaceName: spaceLabel(props.space),
+            t: props.t,
+            spaceName: spaceLabel(props.t, props.space),
             draft: props.addDraft,
             check: addModelCheckOf(props.t, props.snapshot, props.space, props.addDraft),
             write: props.write,
@@ -541,8 +574,8 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
           ? h(
               'div',
               { className: 'model-detail-empty' },
-              h('div', { className: 'model-empty-title' }, '未选择条目'),
-              h('p', { className: 'dim' }, '在左侧选择别名或模型条目，查看层与关联摘要。'),
+              h('div', { className: 'model-empty-title' }, props.t('registry.detail.unselected')),
+              h('p', { className: 'dim' }, props.t('registry.detail.unselectedHint')),
             )
           : row.kind === 'alias'
             ? h(AliasDetailBody, {
@@ -561,7 +594,7 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
                 snapshot: props.snapshot,
                 row,
                 space: props.space,
-                spaceName: spaceLabel(props.space),
+                spaceName: spaceLabel(props.t, props.space),
                 write: props.write,
                 writeBusy: props.writeBusy,
                 deleteConfirm: props.deleteConfirm,
@@ -585,9 +618,14 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
         ? h(
             'div',
             { className: 'model-empty-summary' },
-            '合并后 ' + props.counts.mergedModels + ' 个模型 / ' + props.counts.mergedAliases + ' 个别名 · ',
-            '工作区 ' + (props.counts.projectAvailable ? props.counts.projectModels + ' / ' + props.counts.projectAliases : '不可用') + ' · ',
-            '用户 ' + props.counts.userModels + ' / ' + props.counts.userAliases,
+            props.t('registry.detail.counts', {
+              models: String(props.counts.mergedModels),
+              aliases: String(props.counts.mergedAliases),
+              project: props.counts.projectAvailable
+                ? props.counts.projectModels + ' / ' + props.counts.projectAliases
+                : countsUnavailable,
+              users: props.counts.userModels + ' / ' + props.counts.userAliases,
+            }),
           )
         : null,
     ),
@@ -709,11 +747,11 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
   }
 
   const toggleAvailable = (row: ModelRow, available: boolean): void => {
-    runWrite([setAvailableEditOf(row, available)], '更新 ' + row.name + ' 的 available')
+    runWrite([setAvailableEditOf(row, available)], props.t('registry.write.label.update', { name: row.name }))
   }
 
   const deleteModel = (row: ModelRow): void => {
-    runWrite([deleteModelEditOf(row)], '删除 ' + row.name, () => {
+    runWrite([deleteModelEditOf(row)], props.t('registry.write.label.delete', { name: row.name }), () => {
       setState((previous) => ({ ...previous, deleteConfirm: false, selected: null }))
     })
   }
@@ -724,7 +762,7 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
     const name = draft.name.trim()
     // 写后回读会让新行进入快照；选中先指向它，回读完成后详情自动接上。
     setState((previous) => ({ ...previous, selected: { kind: 'model', name } }))
-    runWrite([buildAddModelEdit(check.target, draft)], '新增 ' + name, () => {
+    runWrite([buildAddModelEdit(check.target, draft)], props.t('registry.write.label.add', { name }), () => {
       setState((previous) => ({
         ...previous,
         addOpen: false,
@@ -739,12 +777,14 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
   // 决定写什么。被拦下的计划没有编辑，直接报原因，不发请求。
   const toggleGroup = (row: ModelRow, action: ModelGroupAction): void => {
     const group = modelGroupFactsOf(props.snapshot, page.space, row)
-    const plan = groupTogglePlanOf(group, action)
+    const plan = groupTogglePlanOf(props.t, group, action)
     if (plan.blocked !== undefined) {
       setWrite({ status: 'error', message: plan.blocked })
       return
     }
-    runWrite(plan.edits, '整组' + (action === 'open' ? '开启 ' : '关闭 ') + group.name + '（' + String(plan.edits.length) + ' 笔）')
+    runWrite(plan.edits, action === 'open'
+      ? props.t('registry.write.label.groupOpen', { name: group.name, count: String(plan.edits.length) })
+      : props.t('registry.write.label.groupClose', { name: group.name, count: String(plan.edits.length) }))
   }
 
   // 跨页聚焦：目标在当前空间找不到时切合并空间（票 60 的裁决），找到才消费；
