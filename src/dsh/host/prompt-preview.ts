@@ -38,6 +38,7 @@ import { PROMPT_LEDGER_SERVICE } from './assembly.ts'
 import { AGENT_LIVE_AGENTS_SERVICE } from './live-agents.ts'
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { DiagnosticParams, PreviewMissingKey } from '../../contract/index.ts'
 import type {
   AssemblyPlan,
   AssemblySession,
@@ -132,7 +133,12 @@ async function previewOnce(ctx: Context, request: PromptPreviewRequest): Promise
     | { composeSession(name: string, options?: { readonly cwd?: string | null | undefined }): Promise<ComposedAgentSession> }
     | undefined
   if (control === undefined) {
-    return staticFallback(ctx, request, undefined, missing('session', `${AGENT_CONTROL_SERVICE} 不可用：读面拿不到会话参数，也就没有本仓规划`))
+    return staticFallback(ctx, request, undefined, keyedMissing(
+      'session',
+      'diagnostic.preview.missing.noControlService',
+      { service: AGENT_CONTROL_SERVICE },
+      `${AGENT_CONTROL_SERVICE} 不可用：读面拿不到会话参数，也就没有本仓规划`,
+    ))
   }
 
   let session: ComposedAgentSession
@@ -152,27 +158,52 @@ async function previewOnce(ctx: Context, request: PromptPreviewRequest): Promise
   const live = ctx.get(AGENT_LIVE_AGENTS_SERVICE) as LiveAgents | undefined
   const agent = live?.get(request.agentName)
   if (agent === undefined) {
-    return staticFallback(ctx, request, plan, missing('live-agent', `"${request.agentName}" 当前没有活跃会话：只有 summon_agent 建出来的 Agent 才有名字可查`))
+    return staticFallback(ctx, request, plan, keyedMissing(
+      'live-agent',
+      'diagnostic.preview.missing.noLiveSession',
+      { agentName: request.agentName },
+      `"${request.agentName}" 当前没有活跃会话：只有 summon_agent 建出来的 Agent 才有名字可查`,
+    ))
   }
 
   const agentCtx = contextOf(agent)
   if (agentCtx === undefined) {
-    return staticFallback(ctx, request, plan, missing('live-agent', '这个 Agent 没有可读的 scoped context，取不到它自己的服务'))
+    return staticFallback(ctx, request, plan, keyedMissing(
+      'live-agent',
+      'diagnostic.preview.missing.noScopedContext',
+      { agentName: request.agentName },
+      '这个 Agent 没有可读的 scoped context，取不到它自己的服务',
+    ))
   }
 
   const selection = modelSelectionOf(agent)
   if (selection === undefined) {
-    return staticFallback(ctx, request, plan, missing('model-selection', '宿主没有给出模型选择（agent.model.current() 为空），不替它编一个'))
+    return staticFallback(ctx, request, plan, keyedMissing(
+      'model-selection',
+      'diagnostic.preview.missing.noModelSelection',
+      { agentName: request.agentName },
+      '宿主没有给出模型选择（agent.model.current() 为空），不替它编一个',
+    ))
   }
 
   const tools = serviceOf<HostTools>(agentCtx, 'tools')
   if (tools === undefined) {
-    return staticFallback(ctx, request, plan, missing('tool-resolution', '这个 Agent 的 scope 上没有 tools 服务，工具可见集无从解析'))
+    return staticFallback(ctx, request, plan, keyedMissing(
+      'tool-resolution',
+      'diagnostic.preview.missing.noToolsService',
+      { agentName: request.agentName },
+      '这个 Agent 的 scope 上没有 tools 服务，工具可见集无从解析',
+    ))
   }
 
   const systemPrompt = serviceOf<HostSystemPrompt>(agentCtx, 'systemPrompt')
   if (systemPrompt === undefined) {
-    return staticFallback(ctx, request, plan, missing('host-assembly', '这个 Agent 的 scope 上没有 systemPrompt 服务，装配无从发生'))
+    return staticFallback(ctx, request, plan, keyedMissing(
+      'host-assembly',
+      'diagnostic.preview.missing.noSystemPromptService',
+      { agentName: request.agentName },
+      '这个 Agent 的 scope 上没有 systemPrompt 服务，装配无从发生',
+    ))
   }
 
   let toolSet: { dispose(): void }
@@ -232,7 +263,12 @@ function chainExhausted(request: PromptPreviewRequest, error: ChainExhaustedErro
     tier: 'chain-exhausted',
     reason: error.message,
     report: error.report as ChainResolutionReport,
-    missing: [missing('session', '链耗尽：没有选中的路由，就没有可装配的会话')],
+    missing: [keyedMissing(
+      'session',
+      'diagnostic.preview.missing.chainExhausted',
+      { agentName: request.agentName },
+      '链耗尽：没有选中的路由，就没有可装配的会话',
+    )],
   }
   return {
     cwd: request.cwd,
@@ -258,7 +294,12 @@ function emptyState(request: PromptPreviewRequest, error: unknown): PromptPrevie
     degraded: {
       tier: 'empty',
       reason: errorMessage(error),
-      missing: [missing('session', 'registry 读不到：连 agent 文档与模型链都取不到，没有可预览的对象')],
+      missing: [keyedMissing(
+        'session',
+        'diagnostic.preview.missing.registryUnreadable',
+        { agentName: request.agentName },
+        'registry 读不到：连 agent 文档与模型链都取不到，没有可预览的对象',
+      )],
     },
     sideEffects: PROMPT_PREVIEW_SIDE_EFFECTS,
     notes: [freshnessNote(), '档位 ④：空态。错误原文在 degraded.reason，未改写。'],
@@ -281,7 +322,12 @@ function staticFallback(
   const missingItems: PromptPreviewMissing[] = [first]
   const staticConfig = readStaticConfig(ctx)
   if (staticConfig === undefined) {
-    missingItems.push(missing('host-config', '拿不到有效 config：loader 上没有 system-prompt 行，或那一行的 fiber 还没激活（未求值的 options.config 不算生效值）'))
+    missingItems.push(keyedMissing(
+      'host-config',
+      'diagnostic.preview.missing.noEffectiveConfig',
+      {},
+      '拿不到有效 config：loader 上没有 system-prompt 行，或那一行的 fiber 还没激活（未求值的 options.config 不算生效值）',
+    ))
   }
   return {
     cwd: request.cwd,
@@ -294,6 +340,10 @@ function staticFallback(
     degraded: {
       tier: 'static',
       reason: first.reason,
+      // 档位 ③ 的 `reason` 就是第一条缺口的原文，所以键与参数也随它走：渲染侧
+      // 拿到的是同一条事实的两个面，不是两次独立判断。
+      ...(first.messageKey === undefined ? {} : { messageKey: first.messageKey }),
+      ...(first.params === undefined ? {} : { params: first.params }),
       missing: missingItems,
     },
     sideEffects: PROMPT_PREVIEW_SIDE_EFFECTS,
@@ -414,8 +464,30 @@ function serviceOf<T>(ctx: Context, name: string): T | undefined {
   return candidate as T
 }
 
+/**
+ * 一条缺口，**没有**键：`reason` 是任意错误串（`errorMessage(error)`），
+ * 没有稳定骨架可表达，闭集里也没有对应槽位。
+ *
+ * 文案参数叫 `reason` 而不是 `message`：守卫按本地函数的参数名判输出位，
+ * 叫 `message` 会让每个调用点都进计数（凭空抬高基线）。
+ */
 function missing(item: PromptPreviewMissingItem, reason: string): PromptPreviewMissing {
   return { item, reason }
+}
+
+/**
+ * 一条缺口，带键：文案、键、参数在这里一次成形。
+ *
+ * 九条有稳定骨架的缺口走这里，两条 `errorMessage(error)` 走 {@link missing}。
+ * 两者都保留 `reason`，所以渲染侧在键缺失时永远能退回原文（ADR-0010 第 2 条）。
+ */
+function keyedMissing(
+  item: PromptPreviewMissingItem,
+  messageKey: PreviewMissingKey,
+  params: DiagnosticParams,
+  reason: string,
+): PromptPreviewMissing {
+  return { item, reason, messageKey, params }
 }
 
 /** 新鲜度口径：只有装配时刻与 scanId，没有 mtime。 */

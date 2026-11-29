@@ -402,6 +402,11 @@ export async function planDirtyEdits(
     try {
       doc = await core.compose(agentName, options)
     } catch (error) {
+      // Not keyified, on purpose: the code is `unknown-agent` but the text is
+      // whatever the compose step threw — `unknown agent: "x"` or
+      // `agent document is unreadable: <path>`. Two skeletons plus an arbitrary
+      // path is not one key, and the closed set has no slot for "could not even
+      // compose". The per-edit mismatch below (`writes.ts`) is the keyable one.
       rejections.push({
         code: 'unknown-agent',
         message: errorMessage(error),

@@ -17,7 +17,7 @@
 import { aliasRegistryLayers, DEFAULT_ALIAS_NAME, readRegistryLayer } from '../catalog/index.ts'
 import { blockEnd, indentOf, KEY_NAME_RE, splitKeyLine } from '../yaml/index.ts'
 
-import type { AliasRegistry } from '../contract/index.ts'
+import type { AliasRegistry, DiagnosticParams, WriteDiagnosticKey } from '../contract/index.ts'
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import { errorMessage } from './client-errors.ts'
 import { isReadOnlyModelEntry } from './model-entry.ts'
@@ -61,7 +61,9 @@ export async function applyRegistryEdit(edit: RegistryEdit, context: RegistryEdi
 
   const { lines, suffix } = toEditableLines(current)
   const spliced = spliceEdit(lines, suffix, edit, before.data, file)
-  if (spliced.ok === false) return refusal(context, file, 'invalid-edit', spliced.message)
+  if (spliced.ok === false) {
+    return refusal(context, file, 'invalid-edit', spliced.message, { messageKey: spliced.messageKey, params: spliced.params })
+  }
 
   const after = readRegistryLayer(spliced.text)
   if (!after.ok) {
@@ -72,10 +74,28 @@ export async function applyRegistryEdit(edit: RegistryEdit, context: RegistryEdi
   return { results: [written] }
 }
 
+/**
+ * 一条诊断的可选键化载荷。
+ *
+ * 三个字段同源：文案在调用点成形，键与参数就在那里一起给，中途没有第二处
+ * 判断骨架的机会。`invalid-content` 不传它——那一支是「整层解析不了」的拼接，
+ * 闭集里是 `never`。
+ */
+interface RefusalWire {
+  readonly messageKey: WriteDiagnosticKey
+  readonly params: DiagnosticParams
+}
+
 /** A refusal that also logs — the only diagnostic sink a registry edit has. */
-function refusal(context: RegistryEditContext, file: string, code: 'invalid-content' | 'invalid-edit', message: string): WriteReport {
+function refusal(
+  context: RegistryEditContext,
+  file: string,
+  code: 'invalid-content' | 'invalid-edit',
+  message: string,
+  wire?: RefusalWire,
+): WriteReport {
   context.warn?.(`registry edit refused (${code}) at ${file}: ${message}`)
-  const result: WriteResult = { ok: false, file, code, message }
+  const result: WriteResult = { ok: false, file, code, message, ...wire }
   return { results: [result] }
 }
 
@@ -96,16 +116,41 @@ async function resolveEditFile(
 ): Promise<{ readonly ok: true; readonly file: string } | { readonly ok: false; readonly result: WriteResult }> {
   if (edit.kind === 'addAlias' || edit.kind === 'addModel') {
     const nameProblem = checkEntryName(edit.kind === 'addAlias' ? edit.alias : edit.modelName)
-    if (nameProblem !== undefined) return refusalResult('invalid-edit', nameProblem)
+    if (nameProblem !== undefined) {
+      return refusalResult('invalid-edit', nameProblem.messageKey, nameProblem.params, nameProblem.phrase)
+    }
     if (edit.kind === 'addAlias') {
-      if (edit.target === '') return refusalResult('invalid-edit', 'alias target must not be empty')
+      if (edit.target === '') {
+        return refusalResult('invalid-edit', 'diagnostic.write.invalidEdit.aliasTargetEmpty', {}, 'alias target must not be empty')
+      }
       const target = await context.aliasRegistry.getModel(edit.target, { cwd: projectRoot })
-      if (target === undefined) return refusalResult('invalid-edit', `alias target "${edit.target}" is not a model the registry has`)
+      if (target === undefined) {
+        return refusalResult(
+          'invalid-edit',
+          'diagnostic.write.invalidEdit.aliasTargetUnknown',
+          { target: edit.target },
+          `alias target "${edit.target}" is not a model the registry has`,
+        )
+      }
     } else {
-      if (edit.provider === '' || edit.model === '') return refusalResult('invalid-edit', 'a model entry requires a non-empty provider and model')
+      if (edit.provider === '' || edit.model === '') {
+        return refusalResult(
+          'invalid-edit',
+          'diagnostic.write.invalidEdit.modelRequiresProviderAndModel',
+          {},
+          'a model entry requires a non-empty provider and model',
+        )
+      }
     }
     const layer = aliasRegistryLayers(projectRoot, context.dshHome).find((candidate) => candidate.source === edit.source)
-    if (layer === undefined) return refusalResult('invalid-edit', `no ${edit.source} layer is available: the workspace has no project root`)
+    if (layer === undefined) {
+      return refusalResult(
+        'invalid-edit',
+        'diagnostic.write.invalidEdit.layerUnavailable',
+        { source: edit.source },
+        `no ${edit.source} layer is available: the workspace has no project root`,
+      )
+    }
     return { ok: true, file: layer.path }
   }
   const isAliasEdit = edit.kind === 'remapAlias' || edit.kind === 'deleteAlias'
@@ -114,25 +159,61 @@ async function resolveEditFile(
     : await context.aliasRegistry.getModel(edit.modelName, { cwd: projectRoot })
   if (lookup === undefined) {
     const name = isAliasEdit ? edit.alias : edit.modelName
-    return refusalResult('not-found', `registry has no entry named "${name}"`)
+    return refusalResult('not-found', 'diagnostic.write.notFound.entryMissing', { name }, `registry has no entry named "${name}"`)
   }
   // 只读判定与 UI 同源（isReadOnlyModelEntry）；path 的收窄在这里显式补一次，
   // 因为谓词是函数调用，TS 不再从它的返回值推出 lookup.path 存在。
   const file = lookup.path
   if (isReadOnlyModelEntry(lookup) || file === undefined) {
-    return refusalResult('read-only', `"${lookup.source}" entries are not user-editable`)
+    return refusalResult(
+      'read-only',
+      'diagnostic.write.readOnly.notUserEditable',
+      { source: lookup.source },
+      `"${lookup.source}" entries are not user-editable`,
+    )
   }
   return { ok: true, file }
 }
 
-function refusalResult(code: 'invalid-edit' | 'not-found' | 'read-only', message: string): { readonly ok: false; readonly result: WriteResult } {
-  return { ok: false, result: { ok: false, file: undefined, code, message } }
+function refusalResult(
+  code: 'invalid-edit' | 'not-found' | 'read-only',
+  messageKey: WriteDiagnosticKey,
+  params: DiagnosticParams,
+  message: string,
+): { readonly ok: false; readonly result: WriteResult } {
+  return { ok: false, result: { ok: false, file: undefined, code, message, messageKey, params } }
+}
+
+/**
+ * A name the type system cannot judge: reserved, or not a legal registry key.
+ *
+ * The text field is called `phrase` rather than `message`: the ui-copy guard
+ * counts an object literal's `message` property as a new output position, so
+ * naming it `message` here would raise the ratchet by two entries for text that
+ * was already counted at the call site.
+ */
+interface NameProblem {
+  readonly phrase: string
+  readonly messageKey: WriteDiagnosticKey
+  readonly params: DiagnosticParams
 }
 
 /** Reject a reserved or malformed entry name before any file is touched. */
-function checkEntryName(name: string): string | undefined {
-  if (name === DEFAULT_ALIAS_NAME) return `"${name}" is reserved for the built-in alias`
-  if (!KEY_NAME_RE.test(name)) return `"${name}" is not a valid registry entry name (expected ${KEY_NAME_RE.source})`
+function checkEntryName(name: string): NameProblem | undefined {
+  if (name === DEFAULT_ALIAS_NAME) {
+    return {
+      phrase: `"${name}" is reserved for the built-in alias`,
+      messageKey: 'diagnostic.write.invalidEdit.aliasReservedName',
+      params: { name },
+    }
+  }
+  if (!KEY_NAME_RE.test(name)) {
+    return {
+      phrase: `"${name}" is not a valid registry entry name (expected ${KEY_NAME_RE.source})`,
+      messageKey: 'diagnostic.write.invalidEdit.invalidEntryName',
+      params: { name, pattern: KEY_NAME_RE.source },
+    }
+  }
   return undefined
 }
 
@@ -144,7 +225,9 @@ interface Section {
 }
 
 /** Outcome of the line splice: the new layer text, or why the edit cannot land. */
-type SpliceOutcome = { readonly ok: true; readonly text: string } | { readonly ok: false; readonly message: string }
+type SpliceOutcome =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly message: string; readonly messageKey: WriteDiagnosticKey; readonly params: DiagnosticParams }
 
 /** The layer declarations an edit checks for duplicate names before splicing. */
 interface LayerDeclarations {
@@ -182,9 +265,13 @@ function spliceEdit(lines: string[], suffix: string, edit: RegistryEdit, before:
     }
     case 'remapAlias': {
       const section = findSection(lines, 'aliases')
-      if (section === undefined) return { ok: false, message: `aliases section is missing in ${file}` }
+      if (section === undefined) {
+        return { ok: false, message: `aliases section is missing in ${file}`, messageKey: 'diagnostic.write.invalidEdit.aliasesSectionMissing', params: { file } }
+      }
       const entryIndex = findEntryLine(lines, section, edit.alias)
-      if (entryIndex < 0) return { ok: false, message: `alias "${edit.alias}" is not in ${file}` }
+      if (entryIndex < 0) {
+        return { ok: false, message: `alias "${edit.alias}" is not in ${file}`, messageKey: 'diagnostic.write.invalidEdit.aliasNotInFile', params: { alias: edit.alias, file } }
+      }
       // A block-sequence alias (`- item` lines under the entry) is the long
       // form of the same value: remapping replaces the whole entry, or the
       // stale target lines would survive as a dangling block.
@@ -197,23 +284,31 @@ function spliceEdit(lines: string[], suffix: string, edit: RegistryEdit, before:
     }
     case 'deleteAlias': {
       const section = findSection(lines, 'aliases')
-      if (section === undefined) return { ok: false, message: `aliases section is missing in ${file}` }
+      if (section === undefined) {
+        return { ok: false, message: `aliases section is missing in ${file}`, messageKey: 'diagnostic.write.invalidEdit.aliasesSectionMissing', params: { file } }
+      }
       const entryIndex = findEntryLine(lines, section, edit.alias)
-      if (entryIndex < 0) return { ok: false, message: `alias "${edit.alias}" is not in ${file}` }
+      if (entryIndex < 0) {
+        return { ok: false, message: `alias "${edit.alias}" is not in ${file}`, messageKey: 'diagnostic.write.invalidEdit.aliasNotInFile', params: { alias: edit.alias, file } }
+      }
       lines.splice(entryIndex, blockEnd(lines, entryIndex, section.entryIndent) - entryIndex)
       break
     }
     case 'deleteModel': {
       const section = findSection(lines, 'models')
-      if (section === undefined) return { ok: false, message: `models section is missing in ${file}` }
+      if (section === undefined) {
+        return { ok: false, message: `models section is missing in ${file}`, messageKey: 'diagnostic.write.invalidEdit.modelsSectionMissing', params: { file } }
+      }
       const entryIndex = findEntryLine(lines, section, edit.modelName)
-      if (entryIndex < 0) return { ok: false, message: `model "${edit.modelName}" is not in ${file}` }
+      if (entryIndex < 0) {
+        return { ok: false, message: `model "${edit.modelName}" is not in ${file}`, messageKey: 'diagnostic.write.invalidEdit.modelNotInFile', params: { modelName: edit.modelName, file } }
+      }
       lines.splice(entryIndex, blockEnd(lines, entryIndex, section.entryIndent) - entryIndex)
       break
     }
     case 'addAlias': {
       if (before.aliases.some((entry) => entry.alias === edit.alias)) {
-        return { ok: false, message: `alias "${edit.alias}" already exists in ${file}` }
+        return { ok: false, message: `alias "${edit.alias}" already exists in ${file}`, messageKey: 'diagnostic.write.invalidEdit.aliasAlreadyExists', params: { alias: edit.alias, file } }
       }
       const section = ensureSection(lines, 'aliases')
       const pad = ' '.repeat(section.entryIndent >= 0 ? section.entryIndent : 2)
@@ -222,7 +317,7 @@ function spliceEdit(lines: string[], suffix: string, edit: RegistryEdit, before:
     }
     case 'addModel': {
       if (before.models.some((entry) => entry.modelName === edit.modelName)) {
-        return { ok: false, message: `model "${edit.modelName}" already exists in ${file}` }
+        return { ok: false, message: `model "${edit.modelName}" already exists in ${file}`, messageKey: 'diagnostic.write.invalidEdit.modelAlreadyExists', params: { modelName: edit.modelName, file } }
       }
       const section = ensureSection(lines, 'models')
       const indent = section.entryIndent >= 0 ? section.entryIndent : 2
@@ -248,11 +343,15 @@ function findModelEntry(
   lines: readonly string[],
   modelName: string,
   file: string,
-): { readonly ok: true; readonly entryIndex: number; readonly section: Section } | { readonly ok: false; readonly message: string } {
+): { readonly ok: true; readonly entryIndex: number; readonly section: Section } | Extract<SpliceOutcome, { readonly ok: false }> {
   const section = findSection(lines, 'models')
-  if (section === undefined) return { ok: false, message: `models section is missing in ${file}` }
+  if (section === undefined) {
+    return { ok: false, message: `models section is missing in ${file}`, messageKey: 'diagnostic.write.invalidEdit.modelsSectionMissing', params: { file } }
+  }
   const entryIndex = findEntryLine(lines, section, modelName)
-  if (entryIndex < 0) return { ok: false, message: `model "${modelName}" is not in ${file}` }
+  if (entryIndex < 0) {
+    return { ok: false, message: `model "${modelName}" is not in ${file}`, messageKey: 'diagnostic.write.invalidEdit.modelNotInFile', params: { modelName, file } }
+  }
   return { ok: true, entryIndex, section }
 }
 

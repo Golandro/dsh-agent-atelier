@@ -174,7 +174,16 @@ describe('control core over the in-memory adapter', () => {
     core.files.set(DOC_ALPHA, 'changed on disk\n')
     const plan = core.plan(doc, [{ kind: 'setFrontmatterField', agentName: 'alpha', field: 'description', value: 'second' }])
     const report = await core.commit(plan)
-    expect(report.results).toEqual([{ ok: false, file: DOC_ALPHA, code: 'conflict', message: expect.any(String) }])
+    expect(report.results).toEqual([
+      {
+        ok: false,
+        file: DOC_ALPHA,
+        code: 'conflict',
+        message: expect.any(String),
+        messageKey: 'diagnostic.write.conflict.changedOnDisk',
+        params: { file: DOC_ALPHA },
+      },
+    ])
     expect(core.files.get(DOC_ALPHA)).toBe('changed on disk\n')
   })
 
@@ -194,12 +203,28 @@ describe('control core over the in-memory adapter', () => {
     const beta = await core.compose('beta', { cwd: PROJECT })
     const plan = core.plan(beta, [{ kind: 'setBlockText', agentName: 'beta', blockId: 'frontmatter', text: 'name: x\n' }])
     expect(plan.entries).toEqual([])
-    expect(plan.rejections).toEqual([{ code: 'unknown-block', message: expect.any(String), editIndex: 0 }])
+    expect(plan.rejections).toEqual([
+      {
+        code: 'unknown-block',
+        message: expect.any(String),
+        messageKey: 'diagnostic.write.unknownBlock.noFrontmatterBlock',
+        params: { agentName: 'beta' },
+        editIndex: 0,
+      },
+    ])
 
     const alpha = await core.compose('alpha', { cwd: PROJECT })
     const rolled = core.plan(alpha, [{ kind: 'setFrontmatterField', agentName: 'alpha', field: 'spawn', value: 'sometimes' }])
     expect(rolled.entries).toEqual([])
-    expect(rolled.rejections).toEqual([{ code: 'invalid-field', message: expect.any(String), editIndex: 0 }])
+    expect(rolled.rejections).toEqual([
+      {
+        code: 'invalid-field',
+        message: expect.any(String),
+        messageKey: 'diagnostic.write.invalidField.spawnMustBeSpawnOrFork',
+        params: { value: 'sometimes' },
+        editIndex: 0,
+      },
+    ])
   })
 
   it('a plain document gains a synthesized fence through a field edit', async () => {

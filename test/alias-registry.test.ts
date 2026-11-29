@@ -481,6 +481,9 @@ describe('cross-layer inspection (pure, ticket 03 consumes it)', () => {
         agentName: 'plan',
         alias: 'ghost',
         message: 'agent "plan" modelOrder names alias "ghost", which the registry does not have',
+        // 票 #99：`message` 原样保留，键与参数并行带上（渲染侧才翻译）。
+        messageKey: 'diagnostic.finding.unknownAlias.notInRegistry',
+        params: { agentName: 'plan', alias: 'ghost' },
       },
     ])
   })

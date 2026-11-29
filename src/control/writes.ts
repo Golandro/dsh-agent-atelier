@@ -18,6 +18,7 @@ import type { ControlFileSystem } from '../catalog/ports.ts'
 import { errorMessage } from './client-errors.ts'
 import { assembleAgentDocument } from './compose.ts'
 import { applyFrontmatterField } from './frontmatter-edit.ts'
+import type { DiagnosticParams, WriteDiagnosticKey } from '../contract/index.ts'
 import type {
   BlockId,
   ComposedAgentDocument,
@@ -47,11 +48,24 @@ export function planDocumentEdits(doc: ComposedAgentDocument, edits: readonly Do
   for (let index = 0; index < edits.length; index += 1) {
     const edit = edits[index]
     if (edit === undefined) break
-    const reject = (code: WriteRejectionCode, message: string): void => {
-      rejections.push({ code, message, editIndex: index })
+    /**
+     * 一条拒绝：文案 + 键 + 参数三件同源。
+     *
+     * 文案参数**仍然叫 `message`**：守卫按本地函数的参数名判输出位，改名会让这
+     * 三个调用点从基线里消失——而 ADR-0010 说 `message` 是**永久保留**的，把
+     * 它藏出守卫视野等于让后续新增文案也不进闸门。服务端翼的计数因此不因本票
+     * 下降，这是设计，不是漏做。
+     */
+    const reject = (code: WriteRejectionCode, messageKey: WriteDiagnosticKey, params: DiagnosticParams, message: string): void => {
+      rejections.push({ code, message, messageKey, params, editIndex: index })
     }
     if (edit.agentName !== doc.agentName) {
-      reject('unknown-agent', `edit names agent "${edit.agentName}" but the document is "${doc.agentName}"`)
+      reject(
+        'unknown-agent',
+        'diagnostic.write.unknownAgent.agentMismatch',
+        { editAgent: edit.agentName, documentAgent: doc.agentName },
+        `edit names agent "${edit.agentName}" but the document is "${doc.agentName}"`,
+      )
       continue
     }
     const previousFrontmatter = frontmatterText
@@ -59,7 +73,12 @@ export function planDocumentEdits(doc: ComposedAgentDocument, edits: readonly Do
     if (edit.kind === 'setBlockText') {
       if (edit.blockId === 'frontmatter') {
         if (doc.framing.kind === 'plain') {
-          reject('unknown-block', `document "${doc.agentName}" has no frontmatter block to set`)
+          reject(
+            'unknown-block',
+            'diagnostic.write.unknownBlock.noFrontmatterBlock',
+            { agentName: doc.agentName },
+            `document "${doc.agentName}" has no frontmatter block to set`,
+          )
           continue
         }
         // Keep the fenced invariant: non-empty frontmatter text ends with its newline.
@@ -71,7 +90,16 @@ export function planDocumentEdits(doc: ComposedAgentDocument, edits: readonly Do
     } else {
       const applied = applyFrontmatterField(frontmatterText, edit.field, edit.value)
       if (!applied.ok) {
-        reject('invalid-field', applied.reason)
+        // The field compiler owns the skeleton and its params; this layer only
+        // carries them onto the wire, so the two can never describe different
+        // failures.
+        rejections.push({
+          code: 'invalid-field',
+          message: applied.reason,
+          ...(applied.messageKey === undefined ? {} : { messageKey: applied.messageKey }),
+          ...(applied.params === undefined ? {} : { params: applied.params }),
+          editIndex: index,
+        })
         continue
       }
       if (applied.text !== frontmatterText) frontmatterText = applied.text
@@ -81,7 +109,8 @@ export function planDocumentEdits(doc: ComposedAgentDocument, edits: readonly Do
     if (problems.length > 0) {
       frontmatterText = previousFrontmatter
       bodyText = previousBody
-      reject('unparseable-frontmatter', problems.join('; '))
+      // 不键化：`problems.join('; ')` 是文档原文的拼接（闭集里是 `never`）。
+      rejections.push({ code: 'unparseable-frontmatter', message: problems.join('; '), editIndex: index })
       continue
     }
     dirty = true
@@ -120,10 +149,24 @@ async function commitEntry(entry: WritePlanEntry, fileSystem: ControlFileSystem)
   try {
     const diskText = await fileSystem.readTextFile(entry.file)
     if (diskText === undefined) {
-      return { ok: false, file: entry.file, code: 'not-found', message: `file disappeared since it was composed: ${entry.file}` }
+      return {
+        ok: false,
+        file: entry.file,
+        code: 'not-found',
+        message: `file disappeared since it was composed: ${entry.file}`,
+        messageKey: 'diagnostic.write.notFound.fileDisappeared',
+        params: { file: entry.file },
+      }
     }
     if (diskText !== entry.baseText && diskText !== entry.content) {
-      return { ok: false, file: entry.file, code: 'conflict', message: `file changed on disk since it was composed: ${entry.file}` }
+      return {
+        ok: false,
+        file: entry.file,
+        code: 'conflict',
+        message: `file changed on disk since it was composed: ${entry.file}`,
+        messageKey: 'diagnostic.write.conflict.changedOnDisk',
+        params: { file: entry.file },
+      }
     }
   } catch (error) {
     return { ok: false, file: entry.file, code: 'io-error', message: errorMessage(error) }

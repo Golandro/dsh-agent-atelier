@@ -1,16 +1,18 @@
 /**
- * 两份实现的逐例对拍（票 85）：UI 侧的两个小函数与装配侧的原版必须同结果。
+ * UI 侧两个小函数的逐例口径（票 85，票 #99 改口径）。
  *
- * 为什么会有两份：`promptSegmentParts` / `promptShadowLabel` 住在
- * `src/assembly/segments.ts`，而发布 chunk 按 import 矩阵 `CHUNK_ENTRIES` 只能读
- * `control` 与 `chunk-contracts`——chunk 读不到装配层。所以 UI 侧只能自带一份
- * 判定，这里用真函数逐例对拍，把「注释说同步」换成「测试保证同步」。
+ * 为什么 UI 侧自带一份：`promptSegmentParts` 住在 `src/assembly/segments.ts`，而
+ * 发布 chunk 按 import 矩阵 `CHUNK_ENTRIES` 只能读 `control` 与 `chunk-contracts`
+ * ——chunk 读不到装配层。所以 UI 侧只能自带一份判定。
  *
- * 测试文件不在 `src/` 下，不受矩阵扫描约束，可以直接 import 装配层。
+ * 段内块判定仍然与装配侧**真函数**对拍（`promptSegmentParts` 在两边都活着）。
+ * 遮蔽文案不一样了：`promptShadowLabel` 是零消费者的服务端副本，票 #99 删掉了它
+ * （它那 2 条中文正是裁决 #91 里「删掉即 568」的那 2 条），只剩 chunk 里这份。
+ * 所以这里改成**字面量口径**——断言的仍是「opaque 不猜遮蔽者、visible 原样点名」。
  */
 import { describe, expect, it } from 'vitest'
 
-import { promptSegmentParts, promptShadowLabel } from '../../src/assembly/index.ts'
+import { promptSegmentParts } from '../../src/assembly/index.ts'
 import { previewPartsOf, previewShadowText } from '../../src/client/chunks/registry/prompt-preview-model.ts'
 
 import type { PromptSegmentBase, PromptShadow } from '../../src/contract/index.ts'
@@ -58,11 +60,13 @@ describe('段内块判定与装配侧同结果', () => {
   })
 })
 
-describe('遮蔽文案与装配侧同结果', () => {
-  it('opaque 与 visible 的每一例都逐字一致', () => {
-    for (const shadow of SHADOWS) {
-      expect(previewShadowText(shadow)).toBe(promptShadowLabel(shadow))
-    }
+describe('遮蔽文案（字面量口径，服务端副本已删）', () => {
+  it('三例各说各的：opaque 不猜，visible 原样点名（含空串）', () => {
+    expect(SHADOWS.map((shadow) => previewShadowText(shadow))).toEqual([
+      '遮蔽关系不可见',
+      '遮蔽了同名注册（preset scope）',
+      '遮蔽了同名注册（）',
+    ])
   })
 
   it('opaque 永远只说「遮蔽关系不可见」', () => {
