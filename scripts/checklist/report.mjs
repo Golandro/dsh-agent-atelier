@@ -12,6 +12,7 @@ export const HINTS = {
   bundle: '把 `@deepseek-ai/*` 从 `dependencies` 移到 `peerDependencies` + `devDependencies`（ADR-0001）。',
   deps: '安装缺失的 devDependency：`pnpm install --store-dir "$PWD/.pnpm-store"`（沙箱内，见 docs/agents/harness-facts.md）。',
   matrix: '跨层 import 只走公共入口；client 主壳位于 `src/client/`，只 external React，并读 contract、control 与 dsh/client 的 chunk-contracts / chunk-loader / observable 窄入口；三个 chunk 子层各自封口，只读 control 与 chunk-contracts，不得回流主壳、互相引用或引入宿主包 / node:*。',
+  'ui-copy': '输出位的文案必须走翻译键（`t(…)`），不许写死中英文。新文件必须 0 条；基线内文件只许降不许升。迁移批次改完文案后跑 `node scripts/check.mjs --write-ui-copy-baseline` 把基线改小。',
   anchors: '修正票面/文档里的 `path:line` 或裸 `src/...` 路径，或先跑 `pnpm run check:static` 看解析详情。',
 }
 

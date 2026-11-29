@@ -9,6 +9,7 @@
  *   bundle     → checklist/bundle.mjs      运行时依赖不得含 `@deepseek-ai/*`
  *   deps       → checklist/deps.mjs        声明的 devDependency 必须已安装
  *   matrix     → checklist/matrix.mjs      import 矩阵（AST，ticket 16/17）
+ *   ui-copy    → checklist/ui-copy.mjs     输出位硬编码文案的计数棘轮（票 96）
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
  *
  * 本脚本只读 `src/` 源码，不要求 `lib/` 存在，也不触发构建：静态判定全部走
@@ -20,8 +21,11 @@
  *   node scripts/check.mjs --hook      pre-commit 模式：附带分支/暂存文件与修复建议
  *   node scripts/check.mjs --verbose   打印每层扫描统计与逐条违规（默认只报数量）
  *   node scripts/check.mjs --no-color  关闭 ANSI 颜色
+ *   node scripts/check.mjs --keys      只跑键提取器，打印键清单（迁移与字典核对用）
+ *   node scripts/check.mjs --write-ui-copy-baseline  用实测值重写 ui-copy 基线（迁移批次改小它）
  */
-import { resolve } from 'node:path'
+import { writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { runAnchors } from './checklist/anchors.mjs'
@@ -32,6 +36,7 @@ import { DSH_SOURCE, ROOT } from './checklist/paths.mjs'
 import { gitContext, reportHookContext, reportHookFailure } from './checklist/report.mjs'
 import { runScratch } from './checklist/scratch.mjs'
 import { runSelfTest } from './checklist/self-test.mjs'
+import { BASELINE_PATH, buildBaseline, collectUiCopy, formatKeys, runUiCopy } from './checklist/ui-copy.mjs'
 import { bold, cyan, dim, green, red, reportStep } from './checklist/ui.mjs'
 
 const ARGS = new Set(process.argv.slice(2))
@@ -41,12 +46,23 @@ const STEPS = [
   { label: 'bundle', run: runBundle },
   { label: 'deps', run: runDeps },
   { label: 'import 矩阵', run: runMatrix },
+  { label: 'ui-copy', run: runUiCopy },
   { label: 'anchors', run: runAnchors },
 ]
 
 function main() {
   const hook = ARGS.has('--hook')
   const verbose = ARGS.has('--verbose')
+  if (ARGS.has('--keys')) {
+    console.log(formatKeys({ root: ROOT }))
+    return 0
+  }
+  if (ARGS.has('--write-ui-copy-baseline')) {
+    const baseline = buildBaseline(collectUiCopy(ROOT))
+    writeFileSync(join(ROOT, BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
+    console.log(`${bold('check:')} ui-copy 基线已重写（${baseline.total} 条 · 界面翼 ${baseline.wings.ui} · 服务端翼 ${baseline.wings.server} · ${Object.keys(baseline.files).length} 文件）→ ${BASELINE_PATH}`)
+    return 0
+  }
   const problems = []
   const started = performance.now()
   const hookContext = hook ? gitContext(ROOT) : null

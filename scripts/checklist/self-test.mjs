@@ -4,13 +4,16 @@
  * 用合成坏输入断言其它检查模块的每条判定都能报错；守卫本身失灵时，
  * 后续任何“通过”都不可信。
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { analyzeBarePaths, parseAnchors, parseBarePaths, resolveAnchor } from './anchors.mjs'
 import { hostRuntimeDeps } from './bundle.mjs'
+import { analyzeUiCopy, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
 import { checkImportMatrix, scanImports } from './matrix.mjs'
+import { parseSourceFile } from './parse-cache.mjs'
 import { findScratchDirs } from './scratch.mjs'
+import { buildBaseline, judgeUiCopy } from './ui-copy.mjs'
 import { red } from './ui.mjs'
 
 function selfTest() {
@@ -156,7 +159,90 @@ function selfTest() {
     } finally {
       rmSync(mtmp, { recursive: true, force: true })
     }
-  } finally {
+
+    // ui-copy 守卫（票 96）：输出位的字面量必须键化，中英文一视同仁；
+    // 判据与键提取器共用一次遍历，闸门是计数棘轮，发现面空转必须报错。
+    const utmp = mkdtempSync(join(tmpdir(), 'check-ui-copy-'))
+    try {
+      const uput = (file, content) => {
+        mkdirSync(dirname(join(utmp, file)), { recursive: true })
+        writeFileSync(join(utmp, file), content)
+      }
+      const ui = (text) => analyzeUiCopy('memory.tsx', text)
+      const clean = (text) => ui(text).occurrences.length === 0
+      const TEMPLATE_COUNT = 'h(\'span\', null, `共 ${n} 条`)\n'
+
+      check('ui-copy 属性表恰好 20 条（裁决 #91 口径）', TEXTY_ATTRIBUTES.size === 20)
+      // 三条必须有的牙：英文 UI 文案、中文 UI 文案、键化后放行。
+      check('ui-copy 英文 UI 文案必须被抓', ui("h('button', null, 'Save')\n").occurrences.some((o) => o.text === 'Save'))
+      check('ui-copy 中文 UI 文案必须被抓', ui("h('span', null, '保存')\n").occurrences.some((o) => o.text === '保存'))
+      check('ui-copy 已键化的调用放行', clean("h('span', null, t('panel.registry.title'))\n"))
+      check('ui-copy 模板串整串计一条', ui(TEMPLATE_COUNT).occurrences.length === 1)
+      check('ui-copy 模板串里的一个汉字也算有词', ui(TEMPLATE_COUNT).occurrences[0]?.text.includes('条') === true)
+      // 五类输出位各来一发。
+      check('ui-copy h() 第 3 参起是输出位', ui("h('div', null, '保存', '取消')\n").occurrences.length === 2)
+      check('ui-copy h() props 的 texty 属性是输出位', ui("h('input', { placeholder: '搜索' })\n").occurrences.some((o) => o.text === '搜索'))
+      check('ui-copy 任意位置对象的 texty 属性是输出位', ui("const x = { title: '模型关联' }\n").occurrences.some((o) => o.text === '模型关联'))
+      check('ui-copy textContent 赋值是输出位', ui("node.textContent = '未保存'\n").occurrences.some((o) => o.text === '未保存'))
+      check('ui-copy setAttribute 是输出位', ui("node.setAttribute('aria-label', '保存')\n").occurrences.some((o) => o.text === '保存'))
+      // 不误报：类名、对象键名、import 说明符、注释、比较操作数。
+      check('ui-copy className 不误报', clean("h('div', { className: 'agent-row selected' })\n"))
+      check('ui-copy 对象键名不误报', clean("const x = { 'data-agent': agent.agentName }\n"))
+      check('ui-copy import 说明符不误报', clean("import { evaluateAgentQuery } from '../../../control/index.ts'\n"))
+      check('ui-copy 注释不误报', clean('// 保存状态：未保存时追加保存/回退按钮\nexport const a = 1\n'))
+      check('ui-copy 比较操作数不误报', clean("const isAsc = direction === 'asc'\n"))
+      // 三元判别式不误判：只有两个分支算文案。
+      check('ui-copy 三元只抓两个分支、不抓判别式', ui("h('span', null, direction === 'asc' ? '升序' : '降序')\n").occurrences.length === 2)
+      check('ui-copy 三元判别式本身不算文案', clean("h('span', null, direction === 'asc' ? a : b)\n"))
+      // 常量表盲区：经变量才上屏的文案。
+      check('ui-copy 常量表属性取值被抓（对象）', ui("const SORT_LABEL = { name: '名称' }\nh('div', null, SORT_LABEL.name)\n").occurrences.some((o) => o.text === '名称'))
+      check('ui-copy 常量表下标取值被抓（记录）', ui("const SORT_LABEL = { name: '名称' }\nh('div', null, SORT_LABEL[sort])\n").occurrences.some((o) => o.text === '名称'))
+      check('ui-copy 常量表下标取值被抓（数组元素）', ui("const SPACES = [{ label: '合并' }]\nh('div', null, SPACES[0].label)\n").occurrences.some((o) => o.text === '合并'))
+      check('ui-copy 常量表没上屏就不算（不当死代码告警）', clean("const SORT_LABEL = { name: '名称' }\n"))
+      check('ui-copy 常量表经函数返回再上屏被抓', ui("function emptyCopy() { return { title: '工作区层不可用' } }\nh('div', null, emptyCopy().title)\n").occurrences.some((o) => o.text === '工作区层不可用'))
+      // 协议面按函数形状豁免（不按文件路径）。
+      check('ui-copy fail() 第 3 参按形状豁免', clean("function fail(status, code, message) { return { status, code, message } }\nfail(400, 'invalid-request', 'request body is required')\n"))
+      check('ui-copy 形状不同（texty 参数换位）就照常拦', ui("function emit(message, status) { return 1 }\nemit('保存', 400)\n").occurrences.some((o) => o.text === '保存'))
+      check('ui-copy 同名函数但参数名不是 message 不豁免', ui("function fail(status, code, detail) { return 1 }\nfail(400, 'x', '请求体缺失')\n").occurrences.some((o) => o.text === '请求体缺失'))
+      // 提取器与守卫同一份遍历：键清单与「已键化」判据同一个函数。
+      const extracted = extractKeys([{ file: 'memory.tsx', text: "h('span', null, t('panel.registry.title'))\nt('panel.registry.title')\n" }])
+      check('提取器抽出键并去重合并', extracted.keys.length === 1 && extracted.keys[0][0] === 'panel.registry.title' && extracted.keys[0][1].length === 2)
+      check('提取器把非字面量实参记为动态键', extractKeys([{ file: 'memory.tsx', text: 't(KEY)\n' }]).dynamic.length === 1)
+      check('提取器与守卫共用判据（已键化处守卫不出条）', clean("h('span', null, t('panel.registry.title'))\n"))
+
+      // 闸门：基线外新文件必须 0、基线内只许降、发现面空转必须报错。
+      uput('src/client/a.tsx', "export const a = h('span', null, '保存')\n")
+      const scanOne = () => {
+        const files = ['src/client/a.tsx']
+        const occurrences = []
+        const entries = new Map()
+        for (const file of files) {
+          const result = analyzeUiCopy(file, readFileSync(join(utmp, file), 'utf8'))
+          for (const occurrence of result.occurrences) occurrences.push({ file, ...occurrence })
+          entries.set(file, [...new Set(result.occurrences.map((occurrence) => occurrence.text))])
+        }
+        return { files: files.length, occurrences, entries, keys: [], dynamicKeys: [], translators: 0 }
+      }
+      const one = scanOne()
+      check('ui-copy 基线外新文件必须报错', judgeUiCopy(one, { scope: 'all', total: 1, files: {} }, { minimumFiles: 1 }).problems.some((problem) => problem.text.includes('基线外新文件')))
+      check('ui-copy 基线内不许升', judgeUiCopy(one, { scope: 'all', total: 1, files: { 'src/client/a.tsx': 0 } }, { minimumFiles: 1 }).problems.some((problem) => problem.text.includes('基线回退')))
+      check('ui-copy 基线内不升就放行', judgeUiCopy(one, { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).problems.length === 0)
+      check('ui-copy 总数回退要报错', judgeUiCopy(one, { scope: 'all', total: 0, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).problems.some((problem) => problem.text.includes('基线总数回退')))
+      check('ui-copy 发现面空转必须报错（文件数低于下限）', judgeUiCopy(one, { scope: 'all', total: 1, files: {} }, { minimumFiles: 99 }).problems.some((problem) => problem.text.includes('发现面空转')))
+      check('ui-copy 动态键要报错', judgeUiCopy({ ...one, dynamicKeys: ['memory.tsx:1 t(KEY)'] }, { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).problems.some((problem) => problem.text.includes('动态键')))
+      check('ui-copy 界面翼范围只算 UI 翼', judgeUiCopy(one, { scope: 'ui', total: 1, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).wings.server === 0)
+      const built = buildBaseline(one, { scope: 'ui' })
+      check('ui-copy 基线生成器按条目去重', built.total === 1 && built.files['src/client/a.tsx'] === 1 && built.wings.ui === 1)
+
+      // 共享 AST 缓存（矩阵与 ui-copy 共用）：同名文件换了文本必须重新解析，不能串味。
+      const cachedFirst = parseSourceFile('cache-probe.ts', "export const a = h('span', null, '保存')\n")
+      const cachedAgain = parseSourceFile('cache-probe.ts', "export const a = h('span', null, '保存')\n")
+      const cachedChanged = parseSourceFile('cache-probe.ts', "export const a = h('span', null, '取消')\n")
+      check('parse-cache 同文本命中同一个 AST', cachedFirst === cachedAgain)
+      check('parse-cache 换文本必须重新解析', cachedChanged !== cachedFirst && cachedChanged.text.includes('取消'))
+    } finally {
+      rmSync(utmp, { recursive: true, force: true })
+    }  } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
   return { failures, total }
