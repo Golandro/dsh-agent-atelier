@@ -4,9 +4,15 @@
  * 判据来自裁决 #91，本模块只负责「接线 + 棘轮」；判定本身在
  * `checklist/i18n-ast.mjs` 的共用遍历里（守卫与键提取器同一份，不各写一遍）。
  *
- * 计数单位是**条目**：同一文件内同一段文本只计一次（`'可用'` 在一个文件里出现
- * 五次是一条文案，不是五条）。这个口径与裁决 #91 的 570/568 对得上：
- * 今天 570 条，删掉 `promptShadowLabel`（2 条）后 568。
+ * 计数单位是**处**：同一文件里同一段文本出现几次就算几处。
+ *
+ * 为什么不是「条目」（按文本去重）：去重会让**复制粘贴无声**——往基线文件里再抄
+ * 一遍已有文案，数字一动不动，而复制粘贴恰恰是硬编码扩散最常见的形态。票 #107
+ * 复现过：`advisor.tsx` 里把 `'sysPrompt'` 写两遍，守卫 98/98 全绿。
+ *
+ * 换口径后 `#107` 之前的实测是 **105 处**（原口径记 98 条，折掉 7 处：
+ * `registry-edit.ts` 4 / `summon.ts` 1 / `ui-host.ts` 1 / `wire.ts` 1）。
+ * 「基线只许降」的语义不变，只是计量单位从「种说法」变成「处」。
  *
  * 闸门是**计数基线棘轮**（`i18n-baseline.json`）：
  *   - 基线外的文件出现任何一条 → 报错（新代码不许再写死文案）；
@@ -54,7 +60,8 @@ export function sourceFiles(root = ROOT) {
 }
 
 /**
- * 扫全仓：输出位文案（逐条）＋ 每文件的去重条目 ＋ 键清单（同一次遍历）。
+ * 扫全仓：输出位文案（逐处）＋ 每文件的处数清单 ＋ 键清单（同一次遍历）。
+ * `entries` 的值**保留重复**（同一个文件里同一句写两遍就是两项）——棘轮按处数比。
  * @returns {{files: number, occurrences: {file: string, line: number, column: number, text: string, reason: string}[], entries: Map<string, string[]>, keys: [string, string[]][], dynamicKeys: string[], translators: number}}
  */
 export function collectUiCopy(root = ROOT, files = sourceFiles(root)) {
@@ -71,12 +78,10 @@ export function collectUiCopy(root = ROOT, files = sourceFiles(root)) {
       ? analyzeUiCopy(file, text)
       : { occurrences: [], keys: [], dynamicKeys: [], translators: 0 }
     translators += result.translators
-    const seen = new Set()
-    for (const occurrence of result.occurrences) {
-      occurrences.push({ file, ...occurrence })
-      seen.add(occurrence.text)
-    }
-    entries.set(file, [...seen])
+    // 按**处**计数：不去重。同一句文案在同一个文件里写两遍就是两处，
+    // 第二遍必须让棘轮动（见文件头的理由）。
+    for (const occurrence of result.occurrences) occurrences.push({ file, ...occurrence })
+    entries.set(file, result.occurrences.map((occurrence) => occurrence.text))
     for (const entry of result.keys) {
       const bucket = keyIndex.get(entry.key) ?? []
       bucket.push(`${file}:${entry.line}`)
@@ -121,7 +126,8 @@ export function judgeUiCopy(scan, baseline, { minimumFiles = MINIMUM_FILES } = {
     wings[wingOf(file)] += texts.length
     const allowed = baseline.files[file]
     if (allowed === undefined) {
-      const where = scan.occurrences.filter((occurrence) => occurrence.file === file && texts.includes(occurrence.text)).slice(0, 3)
+      // 按处计数后同一段文本可能出现多次，这里直接取该文件的前几处，不再按文本匹配。
+      const where = scan.occurrences.filter((occurrence) => occurrence.file === file).slice(0, 3)
       problems.push({
         kind: 'ui-copy',
         text: `基线外新文件：${file} 有 ${texts.length} 条输出位硬编码文案（基线里没有这个文件，必须为 0）：` +
@@ -130,10 +136,10 @@ export function judgeUiCopy(scan, baseline, { minimumFiles = MINIMUM_FILES } = {
       continue
     }
     if (texts.length > allowed) {
-      // 基线只存条数，存不下文本，所以这里只报差额；具体是哪一条靠 --verbose 列该文件全部条目。
+      // 基线只存处数，存不下文本，所以这里只报差额；具体是哪一处靠 --verbose 列该文件全部条目。
       problems.push({
         kind: 'ui-copy',
-        text: `基线回退：${file} 从 ${allowed} 条升到 ${texts.length} 条（只许降不许升；多出 ${texts.length - allowed} 条）。` +
+        text: `基线回退：${file} 从 ${allowed} 处升到 ${texts.length} 处（只许降不许升；多出 ${texts.length - allowed} 处）。` +
           '用 `node scripts/check.mjs --verbose` 看该文件的全部条目',
       })
     }
@@ -142,7 +148,7 @@ export function judgeUiCopy(scan, baseline, { minimumFiles = MINIMUM_FILES } = {
   if (total > baseline.total) {
     problems.push({
       kind: 'ui-copy',
-      text: `基线总数回退：${baseline.total} → ${total}（只许降不许升；迁移批次改完文案后把 ${BASELINE_PATH} 的数字改小）`,
+      text: `基线总数回退：${baseline.total} → ${total} 处（只许降不许升；迁移批次改完文案后把 ${BASELINE_PATH} 的数字改小）`,
     })
   }
 
@@ -171,6 +177,7 @@ export function judgeUiCopy(scan, baseline, { minimumFiles = MINIMUM_FILES } = {
  * 从实测结果生成基线（迁移批次改完文案后跑
  * `node scripts/check.mjs --write-ui-copy-baseline`）。
  * 只写范围内文件；基线外文件保持「不存在」——那正是「新文件必须为 0」的判据。
+ * `files[file]` 是该文件的**处数**（不去重），与判定用的口径一致。
  */
 export function buildBaseline(scan, { scope = 'all' } = {}) {
   const inScope = (file) => scope === 'all' || wingOf(file) === 'ui'
@@ -200,7 +207,7 @@ export function runUiCopy({ root = ROOT, verbose = false, baseline } = {}) {
   const wings = Object.entries(verdict.wings).map(([wing, count]) => `${wing} ${count}`).join(' · ')
   const notes = []
   if (verbose) {
-    notes.push(dim(`扫描 ${scan.files} 文件 · ${verdict.total} 条输出位文案（${wings}）· 基线 ${loaded.total} · 键 ${scan.keys.length} 条 · translator 调用 ${scan.translators} 次`))
+    notes.push(dim(`扫描 ${scan.files} 文件 · ${verdict.total} 处输出位文案（${wings}）· 基线 ${loaded.total} · 键 ${scan.keys.length} 条 · translator 调用 ${scan.translators} 次`))
     for (const problem of verdict.problems) notes.push(`${red('✗')} ${problem.text}`)
     // 回退时把涉事文件的全部条目列出来：基线只存条数，差额要人来定位。
     const flagged = new Set(verdict.problems
@@ -217,8 +224,8 @@ export function runUiCopy({ root = ROOT, verbose = false, baseline } = {}) {
     kind: 'ui-copy',
     status: ok ? 'ok' : 'fail',
     detail: ok
-      ? `输出位零新增（${scope} ${verdict.total}/${loaded.total} 条 · ${scan.files} 文件 · 键 ${scan.keys.length} 条）`
-      : `${verdict.problems.length} 处输出位文案问题（${scope} ${verdict.total}/${loaded.total} 条）`,
+      ? `输出位零新增（${scope} ${verdict.total}/${loaded.total} 处 · ${scan.files} 文件 · 键 ${scan.keys.length} 条）`
+      : `${verdict.problems.length} 处输出位文案问题（${scope} ${verdict.total}/${loaded.total} 处）`,
     problems: verdict.problems,
     notes,
     errors: ok ? [] : verdict.problems.map((problem) => `${red('✗')} ${problem.text}`),

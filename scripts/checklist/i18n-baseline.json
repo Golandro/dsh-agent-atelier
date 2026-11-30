@@ -1,23 +1,22 @@
 {
   "scope": "all",
-  "total": 98,
+  "total": 75,
   "wings": {
     "ui": 11,
-    "server": 87
+    "server": 64
   },
   "files": {
     "src/assembly/planner.ts": 3,
-    "src/assembly/segments.ts": 2,
-    "src/catalog/alias-registry.ts": 7,
-    "src/catalog/discovery.ts": 6,
     "src/client/chunks/registry/model-detail.tsx": 3,
     "src/client/features/advisor.tsx": 4,
     "src/client/ui-core/scope-bootstrap.ts": 1,
     "src/client/ui-core/workspace-scope.ts": 3,
-    "src/control/registry-edit.ts": 14,
-    "src/control/writes.ts": 5,
-    "src/dsh/host/summon.ts": 17,
-    "src/dsh/host/ui-host.ts": 4,
-    "src/dsh/host/wire.ts": 29
+    "src/control/registry-edit.ts": 2,
+    "src/control/writes.ts": 1,
+    "src/dsh/host/prompt-preview.ts": 4,
+    "src/dsh/host/summon.ts": 18,
+    "src/dsh/host/ui-host.ts": 5,
+    "src/dsh/host/wire.ts": 30,
+    "src/resolve/model-chain.ts": 1
   }
 }
