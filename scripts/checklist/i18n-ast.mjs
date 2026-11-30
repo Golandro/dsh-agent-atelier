@@ -221,13 +221,24 @@ function objectCarriesKey(node) {
  * `'a.b' | 'a.c'`，两个分支都能读，与 `t(cond ? 'a' : 'b')` 是同一类写法
  * （键提取器也这么解）。真正要挡住的是**读不到值的键**：
  * `''`（空串 = 键的缺席）、`k`（变量）、`pick()`（调用结果）。
+ *
+ * **类型断言要穿透**：`'a.b' as const` / `'a.b' satisfies X` 的值仍然是那个字面量，
+ * 只是包了一层表达式。不穿透的后果是「写得越严谨，豁免越失效」——#109 实测过：
+ * 两处条件展开里加了 `as const` 之后豁免不生效，基线多出 2 处，改成带类型标注的
+ * 模块常量才回到预期。那 2 处不是漏判，是**判据看错了节点**。
  */
 function isNonEmptyStringLiteral(node) {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text.length > 0
   if (ts.isConditionalExpression(node)) {
     return isNonEmptyStringLiteral(node.whenTrue) && isNonEmptyStringLiteral(node.whenFalse)
   }
-  if (ts.isParenthesizedExpression(node)) return isNonEmptyStringLiteral(node.expression)
+  if (
+    ts.isParenthesizedExpression(node)
+    || ts.isAsExpression(node)
+    || ts.isSatisfiesExpression(node)
+    || ts.isNonNullExpression(node)
+    || ts.isTypeAssertionExpression(node)
+  ) return isNonEmptyStringLiteral(node.expression)
   return false
 }
 

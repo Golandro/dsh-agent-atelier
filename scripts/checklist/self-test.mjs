@@ -217,6 +217,13 @@ function selfTest() {
       check('ui-copy 变量键读不到值，照常计数', ui("const k = 'a.b'\nconst x = { message: '工作区列表不可用', messageKey: k }\n").occurrences.some((o) => o.text === '工作区列表不可用'))
       check('ui-copy 调用结果键读不到值，照常计数', ui("const x = { message: '工作区列表不可用', messageKey: pick() }\n").occurrences.some((o) => o.text === '工作区列表不可用'))
       check('ui-copy 三元两支都是字面量的键可读，豁免', clean("const x = { message: '工作区列表不可用', messageKey: c ? 'a.b' : 'a.c' }\n"))
+      // 类型断言要穿透（#109 实测的边界）：`'a.b' as const` 的值仍然是那个字面量。
+      // 不穿透的后果是「写得越严谨，豁免越失效」——#109 的两处条件展开加 as const
+      // 之后基线多出 2 处，改成模块常量才回到预期。
+      check('ui-copy as const 键仍可读，豁免', clean("const x = { message: '工作区列表不可用', messageKey: 'a.b' as const }\n"))
+      check('ui-copy satisfies 键仍可读，豁免', clean("const x = { message: '工作区列表不可用', messageKey: 'a.b' as const satisfies string }\n"))
+      check('ui-copy as const 包住空串仍等于没有键，照常计数', ui("const x = { message: '工作区列表不可用', messageKey: '' as const }\n").occurrences.some((o) => o.text === '工作区列表不可用'))
+      check('ui-copy as const 包住变量仍读不到值，照常计数', ui("const x = { message: '工作区列表不可用', messageKey: k as const }\n").occurrences.some((o) => o.text === '工作区列表不可用'))
       // 伴生键豁免要抬到**函数参数**层：`reject(code, messageKey, params, message)`
       // 的参数在体内被塞进带键的对象，调用点那处也是已键化的兜底。
       check(
