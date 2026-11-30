@@ -419,13 +419,13 @@ describe('别名池原因：按 state 从词表取词，不读数据层文案', 
 
   it('中文座位：四条原因都是中文词表里的说法', () => {
     expect(entries.map((entry) => poolReasonLabel(testT, entry)))
-      .toEqual(['本次命中', 'available:false，解析时跳过', '目标模型条目不存在', '前序目标已命中，未到达'])
+      .toEqual(['命中', 'available:false · 解析时跳过', '目标模型条目不存在', '前序目标已命中，未到达'])
   })
 
   it('英文座位：四条原因都是英文（数据层的中文原句一个字都不露）', () => {
     const labels = entries.map((entry) => poolReasonLabel(testTEn, entry))
     expect(labels).toEqual([
-      'Matched this time',
+      'Matched',
       'available:false, skipped during resolution',
       'Target model entry does not exist',
       'Not reached: an earlier target already matched',

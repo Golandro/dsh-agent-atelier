@@ -181,13 +181,13 @@ export function chainSkipLabel(t: RegistryTranslator, skip: AliasChainSkip): str
 export function poolReasonLabel(t: RegistryTranslator, entry: AliasPoolEntry): string {
   switch (entry.state) {
     case 'selected':
-      return t('registry.chainSkip.hit')
+      return t('registry.alias.poolReason.selected')
     case 'not-reached':
-      return t('registry.chainSkip.notReached')
+      return t('registry.alias.poolReason.notReached')
     case 'unknown-model':
-      return t('registry.chainSkip.unknownModel')
+      return t('registry.alias.poolReason.unknownModel')
     case 'disabled':
-      return t('registry.chainSkip.unavailable')
+      return t('registry.alias.poolReason.disabled')
   }
 }
 
