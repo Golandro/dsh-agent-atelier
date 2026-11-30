@@ -100,8 +100,6 @@ export interface AliasPoolEntry {
   readonly index: number
   readonly name: string
   readonly state: AliasPoolState
-  /** 一句给 detail 判色的原因，不替代 state。 */
-  readonly reason: string
   readonly model?: RegistryModelDefinition | undefined
   readonly route?: string | undefined
   readonly available?: boolean | undefined
@@ -502,25 +500,21 @@ function evaluatePool(
   targets.forEach((name, index) => {
     const model = context.modelsByName.get(name)
     if (model === undefined) {
-      pool.push({ index, name, state: 'unknown-model', reason: '目标模型条目不存在' })
+      pool.push({ index, name, state: 'unknown-model' })
       return
     }
     const route = routeKey(model)
     const health = healthOf(context, route)
     let state: AliasPoolState
-    let reason: string
     if (!model.available) {
       state = 'disabled'
-      reason = 'available:false · 解析时跳过'
     } else if (!selected) {
       state = 'selected'
-      reason = '命中'
       selected = true
     } else {
       state = 'not-reached'
-      reason = '前序目标已命中，未到达'
     }
-    pool.push({ index, name, state, reason, model, route, available: model.available, health })
+    pool.push({ index, name, state, model, route, available: model.available, health })
   })
   return pool
 }

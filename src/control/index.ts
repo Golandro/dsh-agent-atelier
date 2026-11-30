@@ -53,6 +53,7 @@ export {
   throwIfAborted,
   UnknownAgentError,
 } from './client-errors.ts'
+export { diagnosticText } from './diagnostic-text.ts'
 export { evaluateAgentQuery, layerRankOf } from './query.ts'
 export type {
   AgentListQuery,

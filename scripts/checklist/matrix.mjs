@@ -25,6 +25,7 @@ export const PUBLIC_ENTRIES = [
   'src/assembly/index.ts',
   'src/control/index.ts',
   'src/control/client-errors.ts',
+  'src/control/diagnostic-text.ts',
   'src/control/http-client.ts',
   'src/dsh/host/index.ts',
 ]
@@ -34,6 +35,7 @@ export const CLIENT_ENTRIES = [
   'src/contract/index.ts',
   'src/control/index.ts',
   'src/control/client-errors.ts',
+  'src/control/diagnostic-text.ts',
   'src/control/http-client.ts',
   'src/dsh/client/chunk-contracts.ts',
   'src/dsh/client/chunk-loader.ts',

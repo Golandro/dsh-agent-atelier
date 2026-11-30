@@ -31,6 +31,7 @@
  */
 import { createElement as h, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ControlClientError, abortError, errorMessage, isAbortError } from '../../control/client-errors.ts'
+import { diagnosticText } from '../../control/diagnostic-text.ts'
 import { useAbortableLoad } from '../ui-react/abortable-load.ts'
 import { nsClass } from '../ui-core/class-names.ts'
 import { loadListChunk } from '../../dsh/client/chunk-loader.ts'
@@ -716,7 +717,7 @@ export function PlanPreview(props: PlanPreviewProps): ReactNode {
       save.plan.rejections.map((rejection, i) => h('div', { key: i, className: 'plan-reject-row' },
         h('span', { className: 'tag tag-err' }, rejection.code),
         h('span', { className: 'dim' }, t('panel.editor.editIndex', { index: String(rejection.editIndex) })),
-        h('span', null, rejection.message))))
+        h('span', null, diagnosticText(t, rejection, rejection.message)))))
   }
   const entries = save.plan.entries
   return h('div', { className: 'plan-preview' },

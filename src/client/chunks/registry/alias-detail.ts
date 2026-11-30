@@ -171,6 +171,26 @@ export function chainSkipLabel(t: RegistryTranslator, skip: AliasChainSkip): str
   }
 }
 
+/**
+ * 池条目那句原因（detail 判色的辅助文案）。
+ *
+ * 数据层 `AliasPoolEntry.reason` 是构建器写下的中文原句，直接上屏会在英文座位
+ * 下露中文（#105）。这里按 `state` 重新取词——键字面量留在 switch 里，提取器
+ * 读得到；`state` 是闭集，所以不存在「翻不出来」的分支。
+ */
+export function poolReasonLabel(t: RegistryTranslator, entry: AliasPoolEntry): string {
+  switch (entry.state) {
+    case 'selected':
+      return t('registry.chainSkip.hit')
+    case 'not-reached':
+      return t('registry.chainSkip.notReached')
+    case 'unknown-model':
+      return t('registry.chainSkip.unknownModel')
+    case 'disabled':
+      return t('registry.chainSkip.unavailable')
+  }
+}
+
 /** 候选结论：命中或未命中的原因。 */
 export function candidateSkipText(t: RegistryTranslator, candidate: AliasChainCandidate): string {
   return candidate.skipped === undefined ? t('registry.chainSkip.hit') : chainSkipLabel(t, candidate.skipped)
