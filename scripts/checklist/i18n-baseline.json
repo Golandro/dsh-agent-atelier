@@ -1,9 +1,9 @@
 {
   "scope": "all",
-  "total": 71,
+  "total": 67,
   "wings": {
     "ui": 7,
-    "server": 64
+    "server": 60
   },
   "files": {
     "src/assembly/planner.ts": 3,
@@ -11,7 +11,6 @@
     "src/client/features/advisor.tsx": 4,
     "src/control/registry-edit.ts": 2,
     "src/control/writes.ts": 1,
-    "src/dsh/host/prompt-preview.ts": 4,
     "src/dsh/host/summon.ts": 18,
     "src/dsh/host/ui-host.ts": 5,
     "src/dsh/host/wire.ts": 30,
