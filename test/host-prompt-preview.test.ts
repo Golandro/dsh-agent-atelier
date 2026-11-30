@@ -250,8 +250,8 @@ describe('prompt-preview ①：宿主面可用 + agent 可解析', () => {
 
     const response = await preview(mounted)
 
-    expect(response.sideEffects.join(' ')).toMatch(/waterfall/)
-    expect(response.sideEffects.join(' ')).toMatch(/handler/)
+    expect(response.sideEffects.map((note) => note.message).join(' ')).toMatch(/waterfall/)
+    expect(response.sideEffects.map((note) => note.message).join(' ')).toMatch(/handler/)
   })
 })
 
@@ -406,7 +406,7 @@ describe('prompt-preview 在真 agent 上跑通一次（票 83 验收）', () =>
     // 账本与产物对得上：注册侧记的正是产物里那一节。
     expect(response.ledger.map((entry: PromptSectionLedgerEntry) => entry.sectionName)).toContain('atelier:model-sys')
     expect(response.plan?.sections.length).toBeGreaterThan(0)
-    expect(response.sideEffects.join(' ')).toMatch(/waterfall/)
+    expect(response.sideEffects.map((note) => note.message).join(' ')).toMatch(/waterfall/)
   })
 })
 

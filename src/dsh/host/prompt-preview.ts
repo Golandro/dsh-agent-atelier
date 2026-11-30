@@ -38,6 +38,7 @@ import { PROMPT_LEDGER_SERVICE } from './assembly.ts'
 import { AGENT_LIVE_AGENTS_SERVICE } from './live-agents.ts'
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { PromptPreviewNote } from '../../contract/index.ts'
 import type { DiagnosticParams, PreviewMissingKey } from '../../contract/index.ts'
 import type {
   AssemblyPlan,
@@ -250,9 +251,7 @@ async function previewOnce(ctx: Context, request: PromptPreviewRequest): Promise
     notes: [
       freshnessNote(),
       // ADR-0009：账本只有自带账本的注册方写，所以空表不等于「这次没有节」。
-      ...ledger.length === 0
-        ? ['本次装配的 scope 上没有本仓注册的节：产物里的节来自别的插件，它们不写本仓账本，因此不归因。']
-        : [],
+      ...ledger.length === 0 ? [NO_ATELIER_SECTIONS_NOTE] : [],
     ],
   }
 }
@@ -279,7 +278,10 @@ function chainExhausted(request: PromptPreviewRequest, error: ChainExhaustedErro
     segments: emptyPromptSegments(),
     degraded: degradation,
     sideEffects: PROMPT_PREVIEW_SIDE_EFFECTS,
-    notes: [freshnessNote(), '档位 ②：装配没有发生，因此没有 assembly；report 是链解析引擎的原样输出。'],
+    notes: [freshnessNote(), {
+      message: '档位 ②：装配没有发生，因此没有 assembly；report 是链解析引擎的原样输出。',
+      messageKey: 'diagnostic.preview.notes.tierChainExhausted',
+    }],
   }
 }
 
@@ -302,7 +304,10 @@ function emptyState(request: PromptPreviewRequest, error: unknown): PromptPrevie
       )],
     },
     sideEffects: PROMPT_PREVIEW_SIDE_EFFECTS,
-    notes: [freshnessNote(), '档位 ④：空态。错误原文在 degraded.reason，未改写。'],
+    notes: [freshnessNote(), {
+      message: '档位 ④：空态。错误原文在 degraded.reason，未改写。',
+      messageKey: 'diagnostic.preview.notes.tierEmpty',
+    }],
   }
 }
 
@@ -349,8 +354,11 @@ function staticFallback(
     sideEffects: PROMPT_PREVIEW_SIDE_EFFECTS,
     notes: [
       freshnessNote(),
-      '档位 ③：这不是宿主装配结果——没有跑 assemble()，没有 waterfall，也没有工具声明。',
-      ...staticConfig === undefined ? [] : ['staticConfig 来自宿主 loader 的 fiber.effectiveConfig（补丁合成后、!!js 已求值）。'],
+      {
+        message: '档位 ③：这不是宿主装配结果——没有跑 assemble()，没有 waterfall，也没有工具声明。',
+        messageKey: 'diagnostic.preview.notes.tierStatic',
+      },
+      ...staticConfig === undefined ? [] : [STATIC_CONFIG_SOURCE_NOTE],
     ],
   }
 }
@@ -490,7 +498,29 @@ function keyedMissing(
   return { item, reason, messageKey, params }
 }
 
+/**
+ * 账本为空时那条说明。
+ *
+ * 抽成模块常量而不是内联在条件展开里：`as const` 会让 `messageKey` 的值变成
+ * `AsExpression`，而守卫的「伴生键豁免」只认非空**字符串字面量**——加了
+ * `as const` 反而不被豁免（#109 rebase 实测）。带类型标注的常量两全：
+ * 类型对得上，字面量还在。
+ */
+const NO_ATELIER_SECTIONS_NOTE: PromptPreviewNote = {
+  message: '本次装配的 scope 上没有本仓注册的节：产物里的节来自别的插件，它们不写本仓账本，因此不归因。',
+  messageKey: 'diagnostic.preview.notes.noAtelierSections',
+}
+
+/** 档位 ③ 能读到生效 config 时那条来源说明；理由同 {@link NO_ATELIER_SECTIONS_NOTE}。 */
+const STATIC_CONFIG_SOURCE_NOTE: PromptPreviewNote = {
+  message: 'staticConfig 来自宿主 loader 的 fiber.effectiveConfig（补丁合成后、!!js 已求值）。',
+  messageKey: 'diagnostic.preview.notes.staticConfigSource',
+}
+
 /** 新鲜度口径：只有装配时刻与 scanId，没有 mtime。 */
-function freshnessNote(): string {
-  return '新鲜度：只带装配时刻（assembledAt）与本次请求的 scanId；本仓没有文档 mtime 的数据源，因此不提供 mtime，也不假装文档是新的。'
+function freshnessNote(): PromptPreviewNote {
+  return {
+    message: '新鲜度：只带装配时刻（assembledAt）与本次请求的 scanId；本仓没有文档 mtime 的数据源，因此不提供 mtime，也不假装文档是新的。',
+    messageKey: 'diagnostic.preview.notes.freshness',
+  }
 }

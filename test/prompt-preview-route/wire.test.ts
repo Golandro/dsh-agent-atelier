@@ -89,7 +89,7 @@ describe('prompt-preview 线上 DTO 与装配侧镜像', () => {
   })
 
   it('副作用声明同时点名 waterfall 与 handler：只读不等于无副作用', () => {
-    const text = PROMPT_PREVIEW_SIDE_EFFECTS.join('\n')
+    const text = PROMPT_PREVIEW_SIDE_EFFECTS.map((note) => note.message).join('\n')
 
     expect(text).toMatch(/waterfall/)
     expect(text).toMatch(/handler/)
