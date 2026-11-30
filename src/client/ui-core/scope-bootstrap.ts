@@ -13,10 +13,16 @@ import type {
   ScopeSource,
 } from './workspace-scope.ts'
 
-/** 记住的工作空间已不存在：本次范围是被迫重选的，头部说明一次。 */
+/**
+ * 记住的工作空间已不存在：本次范围是被迫重选的，头部说明一次。
+ *
+ * 票 #108：模块级 `Object.freeze` 常量也要能键化——它在本模块加载期就算出来了，
+ * 那时没有任何座位。所以这里只带 `textKey`，翻译留到渲染点（`panel-header`）。
+ */
 export const STALE_SCOPE_NOTICE: ScopeNotice = Object.freeze({
   severity: 'info',
   text: '上次的工作空间已不存在，已重新选择',
+  textKey: 'scopeNotice.staleRemembered',
 })
 
 /** 首帧的范围推导：记忆的选择 → 当前会话 → 最近活跃 → 用户全局。 */

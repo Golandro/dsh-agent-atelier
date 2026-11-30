@@ -22,7 +22,7 @@
  * 契约层不能 import 装配层，所以这里自带一份，由 `test/host-prompt-preview.test.ts`
  * 钉住两者可互相赋值。
  */
-import type { DiagnosticWire, PreviewMissingKey } from './diagnostics.ts'
+import type { DiagnosticParams, DiagnosticWire, PreviewMissingKey, PreviewNotesKey, PreviewSideEffectKey } from './diagnostics.ts'
 import type { ChainResolutionReport } from './types.ts'
 import type { AssemblyPlan } from './assembly.ts'
 import type { PromptPart, PromptSegmentsView, PromptShadow, PromptSourceId } from './prompt-preview.ts'
@@ -197,16 +197,49 @@ export interface PromptPreviewResponse {
   /** 降级说明；档位 ① 缺席。 */
   readonly degraded?: PromptPreviewDegradation | undefined
   /** 这条路由的副作用声明；每次回答都带，UI 直接展示。 */
-  readonly sideEffects: readonly string[]
+  readonly sideEffects: readonly PromptPreviewNote[]
   /** 其余事实：新鲜度口径等。 */
-  readonly notes: readonly string[]
+  readonly notes: readonly PromptPreviewNote[]
+}
+
+/**
+ * 预览里的一条说明文字（`notes` / `sideEffects` 的元素）。
+ *
+ * 与 {@link DiagnosticWire} 同构，理由与 ADR-0010 第 2、3 条相同：
+ * - `message` **永久保留**——日志面、测试面、键缺失兜底都靠它，它也是「日志面
+ *   仍读得到可读串」这条验收的唯一载体；
+ * - `messageKey` + `params` 并行给渲染点翻译用；
+ * - **永不把键名上屏**：键缺席或不在闭集里，渲染点退回 `message`。
+ *
+ * 为什么不用机器码闭集（票 #109 裁决）：`notes` 的内容是宿主装配的说明文字，
+ * 会随宿主演进。机器码闭集一旦落后于宿主，就只能显示键名或空——那是比中文更差的
+ * 失败形态。`message` 在场时，落后只表现为「这句还没翻译」，不会退化成空白。
+ *
+ * @typeParam K - 该条文案所属族的键域（`notes.*` 或 `sideEffects.*`）。
+ */
+export interface PromptPreviewNote<K extends PreviewNotesKey | PreviewSideEffectKey = PreviewNotesKey | PreviewSideEffectKey> {
+  /** 原文；永久保留，渲染点退路与日志面都读它。 */
+  readonly message: string
+  /** 文案键；缺席 = 这条还没键化，渲染点退回 {@link message}。 */
+  readonly messageKey?: K | undefined
+  /** 键模板里的 `{name}` 参数，原样透传。 */
+  readonly params?: DiagnosticParams | undefined
 }
 
 /** 副作用的固定说法：契约层持有唯一一份，路由与 UI 都读它。 */
-export const PROMPT_PREVIEW_SIDE_EFFECTS: readonly string[] = [
-  '本接口会真实执行 system-prompt/assemble waterfall 的每个 handler：任何插件注册的 handler 都会被调用，它自己的副作用（IO、缓存、日志）照常发生。',
-  '只读指的是不改 agent 文档、不改 registry、不写会话；不是「无副作用」。',
-  '装配产物是「此刻这一次调用」的结果，不等于任何真实回合：handler 可以按自己的状态返回不同文本，工具声明也只是本次解析的可见集。',
+export const PROMPT_PREVIEW_SIDE_EFFECTS: readonly PromptPreviewNote[] = [
+  {
+    message: '本接口会真实执行 system-prompt/assemble waterfall 的每个 handler：任何插件注册的 handler 都会被调用，它自己的副作用（IO、缓存、日志）照常发生。',
+    messageKey: 'diagnostic.preview.sideEffects.executesWaterfall',
+  },
+  {
+    message: '只读指的是不改 agent 文档、不改 registry、不写会话；不是「无副作用」。',
+    messageKey: 'diagnostic.preview.sideEffects.notSideEffectFree',
+  },
+  {
+    message: '装配产物是「此刻这一次调用」的结果，不等于任何真实回合：handler 可以按自己的状态返回不同文本，工具声明也只是本次解析的可见集。',
+    messageKey: 'diagnostic.preview.sideEffects.pointInTime',
+  },
 ]
 /**
  * 渲染信封：客户端拿到的那一份回答（票 82 / 85）。
@@ -252,9 +285,9 @@ export interface PromptPreviewView {
    */
   readonly staticConfig?: readonly PromptPreviewStaticRow[] | undefined
   /** 读面自己的副作用声明；UI 必须展示，因为预览不是免费的。 */
-  readonly sideEffects: readonly string[]
+  readonly sideEffects: readonly PromptPreviewNote[]
   /** 其余事实（新鲜度口径、账本注意事项）。 */
-  readonly notes: readonly string[]
+  readonly notes: readonly PromptPreviewNote[]
 }
 
 /**

@@ -310,7 +310,7 @@ export const zh = {
   'diagnostic.preview.missing.chainExhausted': '「{agentName}」链耗尽：没有选中的路由，就没有可装配的会话',
   'diagnostic.preview.missing.registryUnreadable': '「{agentName}」的 registry 读不到：连 agent 文档与模型链都取不到，没有可预览的对象',
   'diagnostic.preview.missing.noEffectiveConfig': '拿不到有效 config：loader 上没有 system-prompt 行，或那一行的 fiber 还没激活（未求值的 options.config 不算生效值）',
-  'diagnostic.preview.notes.freshness': '新鲜度：只带装配时刻与本次请求的 scanId；本仓没有文档 mtime 的数据源，因此不提供 mtime。',
+  'diagnostic.preview.notes.freshness': '新鲜度：只带装配时刻（assembledAt）与本次请求的 scanId；本仓没有文档 mtime 的数据源，因此不提供 mtime，也不假装文档是新的。',
   'diagnostic.preview.notes.noAtelierSections':
     '本次装配的 scope 上没有本仓注册的节：产物里的节来自别的插件，它们不写本仓账本，因此不归因。',
   'diagnostic.preview.notes.tierChainExhausted': '档位 ②：装配没有发生，因此没有 assembly；report 是链解析引擎的原样输出。',
@@ -665,6 +665,13 @@ export const zh = {
   'registry.prompts.noWriteChannel': '当前没有接入写通道，提示词只读。',
   'registry.prompts.saveLabel': '保存 {name} 的 sysPrompt',
   'registry.prompts.revertLabel': '回退 {name} 的 sysPrompt',
+  // 界面状态提示（票 #108）：ui-core 自己算出来的四条，键形 scopeNotice.<camelCode>。
+  // 与 diagnostic.* 并列但**不是诊断**（没有 wire code）；共用渲染点的闭集翻译器。
+  // 中文值必须与迁移前逐字一致。
+  'scopeNotice.listUnavailable': '工作区列表不可用',
+  'scopeNotice.fellBackToUser': '该工作空间不可用，已回退到用户全局',
+  'scopeNotice.projectRoot.path': '项目根：{path}',
+  'scopeNotice.staleRemembered': '上次的工作空间已不存在，已重新选择',
 } as const
 
 /** Every UI key the atelier ships (derived, never hand-maintained). */

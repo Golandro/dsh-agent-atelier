@@ -295,7 +295,7 @@ export const en = {
   'diagnostic.preview.missing.chainExhausted': 'the chain of "{agentName}" is exhausted: with no selected route there is no session to assemble',
   'diagnostic.preview.missing.registryUnreadable': 'the registry of "{agentName}" is unreadable: neither agent documents nor model chains can be read, so there is nothing to preview',
   'diagnostic.preview.missing.noEffectiveConfig': 'no effective config: the loader has no system-prompt entry, or that entry\'s fiber is not active yet (an unevaluated options.config is not an effective value)',
-  'diagnostic.preview.notes.freshness': 'Freshness: only the assembly instant and this request\'s scanId; this repo has no document mtime source, so no mtime is offered.',
+  'diagnostic.preview.notes.freshness': 'Freshness: only the assembly instant (assembledAt) and this request\'s scanId; this repo has no document mtime source, so no mtime is offered, and the document is never presented as fresh.',
   'diagnostic.preview.notes.noAtelierSections':
     'No section registered by this repo lives on this assembly\'s scope: the sections in the output come from other plugins, which do not write this repo\'s ledger, so they are not attributed.',
   'diagnostic.preview.notes.tierChainExhausted': 'Tier 2: assembly never happened, so there is no assembly; report is the chain-resolution engine\'s own output.',
@@ -646,4 +646,8 @@ export const en = {
   'registry.prompts.noWriteChannel': 'No write channel is wired up, so prompts are read-only.',
   'registry.prompts.saveLabel': 'Save the sysPrompt for {name}',
   'registry.prompts.revertLabel': 'Revert the sysPrompt for {name}',
+  'scopeNotice.listUnavailable': 'Workspace list unavailable',
+  'scopeNotice.fellBackToUser': 'That workspace is unavailable; fell back to user-global',
+  'scopeNotice.projectRoot.path': 'Project root: {path}',
+  'scopeNotice.staleRemembered': 'The remembered workspace no longer exists; the scope was re-selected',
 } as const satisfies Record<AtelierKey, string>

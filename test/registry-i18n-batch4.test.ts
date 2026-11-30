@@ -162,8 +162,8 @@ function segmentsView(degraded?: unknown): any {
 const FULL_VIEW: any = {
   agent: 'reviewer', assembledAt: 'now', scanId: 7, cwd: '/work',
   segments: segmentsView(),
-  sideEffects: ['执行了一次 assemble()'],
-  notes: ['读面给的注记'],
+  sideEffects: [{ message: '执行了一次 assemble()' }],
+  notes: [{ message: '读面给的注记' }],
   missing: [],
 }
 // degraded 挂在 **view 顶层**（previewTierOf 读 view.degraded），不是 segments 里。

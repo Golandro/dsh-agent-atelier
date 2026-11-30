@@ -13,7 +13,7 @@ import { analyzeUiCopy, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
 import { checkImportMatrix, scanImports } from './matrix.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
 import { findScratchDirs } from './scratch.mjs'
-import { buildBaseline, judgeUiCopy } from './ui-copy.mjs'
+import { buildBaseline, collectUiCopy, judgeUiCopy } from './ui-copy.mjs'
 import { red } from './ui.mjs'
 
 function selfTest() {
@@ -172,7 +172,12 @@ function selfTest() {
       const clean = (text) => ui(text).occurrences.length === 0
       const TEMPLATE_COUNT = 'h(\'span\', null, `共 ${n} 条`)\n'
 
-      check('ui-copy 属性表恰好 20 条（裁决 #91 口径）', TEXTY_ATTRIBUTES.size === 20)
+      // 裁决 #91 的 20 条是**实测起点，不是永远 20**：#107 按实测补了
+      // notes（PromptPreviewResponse.notes 的内联数组）与 reason（拒绝语散文）。
+      // sideEffects 故意不收——本仓只有一处跨文件 const 引用，同文件数据流看不见。
+      check('ui-copy 属性表 22 条（#107 在 #91 的 20 条上补 notes / reason）', TEXTY_ATTRIBUTES.size === 22)
+      check('ui-copy 属性表收 notes 与 reason', TEXTY_ATTRIBUTES.has('notes') && TEXTY_ATTRIBUTES.has('reason'))
+      check('ui-copy 属性表故意不收 sideEffects（跨文件引用，同文件数据流看不见）', !TEXTY_ATTRIBUTES.has('sideEffects'))
       // 三条必须有的牙：英文 UI 文案、中文 UI 文案、键化后放行。
       check('ui-copy 英文 UI 文案必须被抓', ui("h('button', null, 'Save')\n").occurrences.some((o) => o.text === 'Save'))
       check('ui-copy 中文 UI 文案必须被抓', ui("h('span', null, '保存')\n").occurrences.some((o) => o.text === '保存'))
@@ -204,6 +209,68 @@ function selfTest() {
       check('ui-copy fail() 第 3 参按形状豁免', clean("function fail(status, code, message) { return { status, code, message } }\nfail(400, 'invalid-request', 'request body is required')\n"))
       check('ui-copy 形状不同（texty 参数换位）就照常拦', ui("function emit(message, status) { return 1 }\nemit('保存', 400)\n").occurrences.some((o) => o.text === '保存'))
       check('ui-copy 同名函数但参数名不是 message 不豁免', ui("function fail(status, code, detail) { return 1 }\nfail(400, 'x', '请求体缺失')\n").occurrences.some((o) => o.text === '请求体缺失'))
+      // 伴生键豁免（#107）：对象里带**可读**的 messageKey / textKey 时，
+      // message / reason / text 是「已键化且按 ADR-0010 必须留着的兜底」，不计入。
+      check('ui-copy 带 messageKey 字面量的兜底原文不计数', clean("const x = { message: '工作区列表不可用', messageKey: 'scope.notice.listUnavailable' }\n"))
+      check('ui-copy 带 textKey 字面量的兜底原文不计数（#108 的 ScopeNotice 形状）', clean("const x = { text: '工作区列表不可用', textKey: 'scope.notice.listUnavailable' }\n"))
+      check('ui-copy 空串键等于没有键，照常计数', ui("const x = { message: '工作区列表不可用', messageKey: '' }\n").occurrences.some((o) => o.text === '工作区列表不可用'))
+      check('ui-copy 变量键读不到值，照常计数', ui("const k = 'a.b'\nconst x = { message: '工作区列表不可用', messageKey: k }\n").occurrences.some((o) => o.text === '工作区列表不可用'))
+      check('ui-copy 调用结果键读不到值，照常计数', ui("const x = { message: '工作区列表不可用', messageKey: pick() }\n").occurrences.some((o) => o.text === '工作区列表不可用'))
+      check('ui-copy 三元两支都是字面量的键可读，豁免', clean("const x = { message: '工作区列表不可用', messageKey: c ? 'a.b' : 'a.c' }\n"))
+      // 伴生键豁免要抬到**函数参数**层：`reject(code, messageKey, params, message)`
+      // 的参数在体内被塞进带键的对象，调用点那处也是已键化的兜底。
+      check(
+        'ui-copy 参数流进带键对象时，调用点字面量豁免',
+        clean("function reject(code, messageKey, params, message) { return { code, message, messageKey, params } }\nreject('x', 'diagnostic.write.a.b', {}, 'edit names agent \"\" but the document is \"\"')\n"),
+      )
+      check(
+        'ui-copy 同上但调用点传变量键，照常计数',
+        ui("function reject(code, messageKey, params, message) { return { code, message, messageKey, params } }\nconst K = 'diagnostic.write.a.b'\nreject('x', K, {}, 'edit names agent \"\" but the document is \"\"')\n").occurrences.length === 1,
+      )
+      check(
+        'ui-copy 可选键参数没传时不豁免（没有键可读）',
+        ui("function refusal(code, message, wire) { return { code, message, ...wire } }\nrefusal('invalid-content', 'layer file does not parse, refusing to edit it')\n").occurrences.some((o) => o.text.startsWith('layer file does not parse')),
+      )
+      // 纯助手返回通道（#107(a)）：`h('span', null, helper(x))` 里 helper 的 return 字面量。
+      check(
+        'ui-copy 纯助手 return 的字面量被计入',
+        ui("function kindNoun(kind) { return kind === 'alias' ? '别名' : '模型条目' }\nh('span', null, kindNoun(row.kind))\n").occurrences.length === 2,
+      )
+      check(
+        'ui-copy texty 属性值是纯助手调用时也计入',
+        ui("function promptPathLabel(card) { return '提示词路径' }\nh('div', { title: promptPathLabel(card) }, 'x')\n").occurrences.some((o) => o.text === '提示词路径'),
+      )
+      check(
+        'ui-copy 助手调助手（两层）仍能解析',
+        ui("function inner() { return '内层文案' }\nfunction outer() { return inner() }\nh('span', null, outer())\n").occurrences.some((o) => o.text === '内层文案'),
+      )
+      check(
+        'ui-copy 助手自调不会无限递归（环保护）',
+        (() => {
+          const result = analyzeUiCopy('memory.ts', "function loop() { return loop() }\nh('span', null, loop())\n")
+          return result.occurrences.length === 0
+        })(),
+      )
+      check(
+        'ui-copy 组件不算纯助手（函数体含 h()，不展开 return）',
+        (() => {
+          // 组件里 `h()` 的子节点本来就由 h() 分支计入；若把组件当助手展开它的
+          // return，子树会被再数一遍。这里用「组件里有一处早退字面量」来观察：
+          // 组件被正确排除时它不出条，被误当助手时会出现 `Widget() return`。
+          const result = analyzeUiCopy('memory.tsx', "function Widget(p) { if (p.x) return '组件早退文案'; return h('div') }\nfunction helper() { return '助手文案' }\nh('div', null, Widget(p), helper())\n")
+          const returnReasons = result.occurrences.filter((o) => o.reason.endsWith('() return')).map((o) => o.reason)
+          return returnReasons.length === 1 && returnReasons[0] === 'helper() return'
+        })(),
+      )
+      check(
+        'ui-copy 机器值（reason 的单小写标识符）不计数',
+        clean("const x = { kind: 'missing', path: '/a', reason: 'absent' }\n"),
+      )
+      check(
+        'ui-copy reason 是散文时照常计数',
+        ui("const x = { kind: 'refusal', reason: 'field \"spawn\" must be spawn or fork, got: x' }\n").occurrences.some((o) => o.reason === 'reason property'),
+      )
+
       // 提取器与守卫同一份遍历：键清单与「已键化」判据同一个函数。
       const extracted = extractKeys([{ file: 'memory.tsx', text: "h('span', null, t('panel.registry.title'))\nt('panel.registry.title')\n" }])
       check('提取器抽出键并去重合并', extracted.keys.length === 1 && extracted.keys[0][0] === 'panel.registry.title' && extracted.keys[0][1].length === 2)
@@ -243,7 +310,19 @@ function selfTest() {
       check('ui-copy 合规键不报错', judgeUiCopy({ ...one, keys: [['panel.registry.title', ['memory.tsx:1']]] }, { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).problems.length === 0)
       check('ui-copy 界面翼范围只算 UI 翼', judgeUiCopy(one, { scope: 'ui', total: 1, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 }).wings.server === 0)
       const built = buildBaseline(one, { scope: 'ui' })
-      check('ui-copy 基线生成器按条目去重', built.total === 1 && built.files['src/client/a.tsx'] === 1 && built.wings.ui === 1)
+      check('ui-copy 基线生成器按文件计处数', built.total === 1 && built.files['src/client/a.tsx'] === 1 && built.wings.ui === 1)
+
+      // #107(c)：计数单位是**处**，不是「不同文案」。同一句写三遍必须记三处——
+      // 按文本去重会让复制粘贴完全无声，那正是这条要关掉的失败。
+      uput('src/client/b.tsx', "export const b = h('span', null, '可用')\nexport const c = h('span', null, '可用')\nexport const d = h('span', null, '可用')\n")
+      const scanRepeated = collectUiCopy(utmp, ['src/client/b.tsx'])
+      check('ui-copy 同一句写三遍计三处（不再按文本去重）', scanRepeated.occurrences.length === 3 && scanRepeated.entries.get('src/client/b.tsx').length === 3)
+      check('ui-copy 基线按处数写，重复不折', buildBaseline(scanRepeated, { scope: 'ui' }).files['src/client/b.tsx'] === 3)
+      check(
+        'ui-copy 复制一份已有文案会顶破基线（复制粘贴必须被抓）',
+        judgeUiCopy(scanRepeated, { scope: 'all', total: 1, files: { 'src/client/b.tsx': 1 } }, { minimumFiles: 1 })
+          .problems.some((problem) => problem.text.includes('从 1 处升到 3 处')),
+      )
 
       // 共享 AST 缓存（矩阵与 ui-copy 共用）：同名文件换了文本必须重新解析，不能串味。
       const cachedFirst = parseSourceFile('cache-probe.ts', "export const a = h('span', null, '保存')\n")

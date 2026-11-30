@@ -48,7 +48,7 @@ function fullResponse(): PromptPreviewResponse {
       diagnostics: [],
     },
     sideEffects: PROMPT_PREVIEW_SIDE_EFFECTS,
-    notes: ['新鲜度：只带装配时刻。'],
+    notes: [{ message: '新鲜度：只带装配时刻。' }],
   }
 }
 

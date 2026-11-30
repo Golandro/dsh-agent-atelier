@@ -15,7 +15,7 @@ import { PanelHeader } from '../src/client/ui-react/panel-header.tsx'
 import { panelTabKey, panelViewId } from '../src/client/ui-core/panel-types.ts'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { WORKSPACE_LIST_ID, WorkspaceListbox, workspaceChoiceLabel, workspaceOptionId, workspaceSelectKey } from '../src/client/ui-react/workspace-select.tsx'
-import { testT } from './support/i18n.ts'
+import { testT, testTEn } from './support/i18n.ts'
 
 import type { WritePlan } from '../src/control/index.ts'
 import type { HistoryEntry } from '../src/client/features/operation-history.tsx'
@@ -31,7 +31,7 @@ function defaultScope(overrides: Partial<PanelHeaderScope> = {}): PanelHeaderSco
   return { choice: USER_CHOICE, choices: [USER_CHOICE], status: 'ready', ...overrides }
 }
 
-function renderHeader(tab: PanelTab, scope: PanelHeaderScope = defaultScope()): string {
+function renderHeader(tab: PanelTab, scope: PanelHeaderScope = defaultScope(), t: typeof testT = testT): string {
   return renderToStaticMarkup(h(PanelHeader, {
     tab,
     onTab: noop,
@@ -39,7 +39,7 @@ function renderHeader(tab: PanelTab, scope: PanelHeaderScope = defaultScope()): 
     onRefresh: noop,
     scope,
     onSelectWorkspace: noop,
-    t: testT,
+    t,
   }))
 }
 
@@ -213,5 +213,63 @@ describe('操作历史视图', () => {
     const html = renderToStaticMarkup(h(OperationHistory, { t: testT, plan, reports: [] }))
     expect(html).toContain('待写入预览')
     expect(html).toContain('/tmp/default.agent.md')
+  })
+})
+
+describe('状态提示在渲染点翻（票 #108）', () => {
+  /**
+   * 这四条的形状与 #98 的 DiagnosticWire 同构：数据层只带 textKey + params，
+   * 翻译发生在渲染点。所以「守卫绿」证明不了任何事——必须真的在英文座位下渲染。
+   */
+  const NOTICES = [
+    { severity: 'warn' as const, text: '工作区列表不可用', textKey: 'scopeNotice.listUnavailable' as const },
+    { severity: 'warn' as const, text: '该工作空间不可用，已回退到用户全局', textKey: 'scopeNotice.fellBackToUser' as const },
+    { severity: 'info' as const, text: '项目根：/work', textKey: 'scopeNotice.projectRoot.path' as const, params: { path: '/work' } },
+    { severity: 'info' as const, text: '上次的工作空间已不存在，已重新选择', textKey: 'scopeNotice.staleRemembered' as const },
+  ]
+
+  const EN: Record<string, string> = {
+    'scopeNotice.listUnavailable': 'Workspace list unavailable',
+    'scopeNotice.fellBackToUser': 'That workspace is unavailable; fell back to user-global',
+    'scopeNotice.projectRoot.path': 'Project root: /work',
+    'scopeNotice.staleRemembered': 'The remembered workspace no longer exists; the scope was re-selected',
+  }
+
+  it('中文座位：四条逐字不变（title 与文本节点同源）', () => {
+    for (const notice of NOTICES) {
+      const html = renderHeader('agents', defaultScope({ notice }))
+      expect(html, notice.textKey).toContain(notice.text)
+      // title 与文本节点必须说同一句话，所以各出现一次以上。
+      expect(html.split(notice.text).length - 1, notice.textKey).toBeGreaterThanOrEqual(2)
+    }
+  })
+
+  it('英文座位：四条全部变英文（这条是验收主体）', () => {
+    for (const notice of NOTICES) {
+      const html = renderHeader('agents', defaultScope({ notice }), testTEn)
+      expect(html, notice.textKey).toContain(EN[notice.textKey] as string)
+      // 中文原文整块退场（title 与文本节点都不许残留）。
+      expect(html, notice.textKey).not.toContain(notice.text)
+    }
+  })
+
+  it('参数原样透传：路径进 params，不进键', () => {
+    const html = renderHeader('agents', defaultScope({ notice: NOTICES[2] }), testTEn)
+    expect(html).toContain('Project root: /work')
+    expect(html).not.toContain('{path}')
+  })
+
+  it('textKey 缺席时退回原文（中间态与第三方构造的 notice）', () => {
+    const legacy = { severity: 'warn' as const, text: '旧格式提示' }
+    expect(renderHeader('agents', defaultScope({ notice: legacy }))).toContain('旧格式提示')
+    // 没有键就没有翻译——英文座位下它仍是原文，这是 ADR-0010 的兜底语义。
+    expect(renderHeader('agents', defaultScope({ notice: legacy }), testTEn)).toContain('旧格式提示')
+  })
+
+  it('键不在闭集里也退回原文，绝不把键名漏上屏', () => {
+    const bogus = { severity: 'warn' as const, text: '兜底', textKey: 'scopeNotice.notAKey' as never }
+    const html = renderHeader('agents', defaultScope({ notice: bogus }), testTEn)
+    expect(html).toContain('兜底')
+    expect(html).not.toContain('scopeNotice.notAKey')
   })
 })

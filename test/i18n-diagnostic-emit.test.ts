@@ -25,7 +25,7 @@ import { en } from '../src/client/locales/en.ts'
 import { zh } from '../src/client/locales/zh.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 
-import type { DiagnosticKey } from '../src/contract/index.ts'
+import type { DiagnosticKey, ScopeNoticeKey } from '../src/contract/index.ts'
 import type { AtelierKey } from '../src/client/locales/zh.ts'
 
 /**
@@ -36,6 +36,14 @@ import type { AtelierKey } from '../src/client/locales/zh.ts'
  */
 type MissingFromDict = Exclude<DiagnosticKey, AtelierKey>
 const subsetComplete: [MissingFromDict] extends [never] ? true : false = true
+
+/**
+ * 界面状态提示键（票 #108）同理：`ScopeNoticeKey` 也必须是字典的子集。
+ * 与诊断闭集分开断言——两者的失效原因不同（诊断漏键 = wire 上有键没译文，
+ * 提示漏键 = 界面上退回中文原文），混在一条里会分不清是哪边漏了。
+ */
+type MissingScopeNotice = Exclude<ScopeNoticeKey, AtelierKey>
+const scopeSubsetComplete: [MissingScopeNotice] extends [never] ? true : false = true
 
 /** 字典里的诊断键（前缀即族名，键形规则见 docs/reference/i18n.md）。 */
 const diagnosticKeys = Object.keys(zh).filter((key) => key.startsWith('diagnostic.'))
@@ -315,5 +323,28 @@ describe('写面：拒绝与失败带键，文案不变', () => {
     expect(notFound.messageKey).toBe('diagnostic.write.notFound.fileDisappeared')
     expect(notFound.params).toEqual({ file: notFound.file })
     expect(notFound.message).toBe(`file disappeared since it was composed: ${notFound.file}`)
+  })
+})
+
+describe('界面状态提示键（票 #108）', () => {
+  /** 字典里的提示键（前缀 `scopeNotice.`，不是诊断族）。 */
+  const scopeKeys = Object.keys(zh).filter((key) => key.startsWith('scopeNotice.'))
+
+  it('闭集 ⊆ 字典：漏一个键就是编译错误（此处是运行期回声）', () => {
+    expect(scopeSubsetComplete).toBe(true)
+  })
+
+  it('字典恰好四条，英文一份同样齐且不与中文逐字相同', () => {
+    // 四条 = listUnavailable + fellBackToUser + projectRoot.path + staleRemembered。
+    expect(scopeKeys).toHaveLength(4)
+    for (const key of scopeKeys) {
+      expect(Object.hasOwn(en, key), key).toBe(true)
+      expect((en as Record<string, string>)[key], key).not.toBe((zh as Record<string, string>)[key])
+    }
+  })
+
+  it('四条都是键形合法的（宿主 LOCALE_KEY 是外部仲裁者）', () => {
+    const LOCALE_KEY = /^[a-z][a-zA-Z0-9]*(?:[._-][a-zA-Z0-9]+)+$/
+    for (const key of scopeKeys) expect(LOCALE_KEY.test(key), key).toBe(true)
   })
 })

@@ -18,6 +18,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { AgentControlIcon } from '../src/client/ui-react/agent-control-icon.tsx'
 import { PanelHeader } from '../src/client/ui-react/panel-header.tsx'
 import { AgentsWorkspace, DocStatus, EditorToolbar, PlanPreview } from '../src/client/features/page.tsx'
+import { STALE_SCOPE_NOTICE, bootstrapScopeChoice } from '../src/client/ui-core/scope-bootstrap.ts'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
@@ -321,5 +322,114 @@ describe('编辑器外壳三块接缝（#102）', () => {
     expect(failed).toContain('Document failed to load: ENOENT')
     expect(failed).toContain('Retry')
     expect(renderToStaticMarkup(h(DocStatus, { t: testT, state: 'ready', error: '', onRetry: noop }))).toBe('')
+  })
+})
+
+describe('端到端：英文座位下整块面板零中文（票 #108）', () => {
+  /**
+   * captain 的 #108 验收补充：**整块面板**英文座位渲染，`/\u4e00-\u9fff/` 零匹配。
+   * 只断言这四条不够——scope-bootstrap 那条走的是不同分支（staleRemembered），
+   * 空快照渲染碰不到它，所以这里额外用 initialNotice 把那条也带进来。
+   */
+  const STALE = {
+    severity: 'info' as const,
+    text: '上次的工作空间已不存在，已重新选择',
+    textKey: 'scopeNotice.staleRemembered' as const,
+  }
+  const LIST_UNAVAILABLE = {
+    severity: 'warn' as const,
+    text: '工作区列表不可用',
+    textKey: 'scopeNotice.listUnavailable' as const,
+  }
+
+  const TABS = ['agents', 'models', 'prompts', 'history'] as const
+
+  function renderTab(tab: typeof TABS[number], t: AtelierT<AtelierKey, AtelierDict>, initialNotice?: unknown): string {
+    return renderToStaticMarkup(h(AgentsWorkspace, {
+      client: CLIENT,
+      initialSnapshot: SNAPSHOT,
+      initialChoice: USER_CHOICE,
+      scope: SCOPE,
+      initialTab: tab,
+      initialNotice: initialNotice as never,
+      t,
+    }))
+  }
+
+  it('四个页签、两种提示下都零中文（空快照 + 列表不可用 + 记住的工作区失效）', () => {
+    const cases: { name: string; notice?: unknown }[] = [
+      { name: '无提示' },
+      { name: '列表不可用', notice: LIST_UNAVAILABLE },
+      { name: '记住的工作区失效', notice: STALE },
+    ]
+    for (const tab of TABS) {
+      for (const item of cases) {
+        const html = renderTab(tab, testTEn, item.notice)
+        const cjk = html.match(/[\u4e00-\u9fff]+/g) ?? []
+        expect(cjk, `${tab} / ${item.name} 仍有中文：${JSON.stringify(cjk)}`).toEqual([])
+      }
+    }
+  })
+
+  it('同一组用例在中文座位下保留原文（证明上面的零中文不是「什么都没渲染」）', () => {
+    for (const tab of TABS) {
+      expect(renderTab(tab, testT, LIST_UNAVAILABLE), tab).toContain('工作区列表不可用')
+    }
+  })
+
+  /**
+   * `STALE_SCOPE_NOTICE` 由**首帧推导**产生（`bootstrapScopeChoice`），只在「记住的
+   * 工作区已不存在」时出现；而 `scopeNoticeOf(...) ?? bootNotice` 意味着列表一不可用
+   * 它就被盖掉。所以这条要走「列表就绪 + 记住的行已消失」的 scope 才到得了。
+   */
+  const STALE_SCOPE = {
+    storage: (() => {
+      const store = new Map<string, string>([['dsh-agent-atelier/workspace-scope/v1', 'ws-deleted']])
+      return {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => { store.set(key, value) },
+      }
+    })(),
+    readWorkspaces: () => ({
+      getSnapshot: () => ({
+        items: [{
+          workspaceId: 'ws-alive',
+          title: 'Alive',
+          path: '/work/alive',
+          sessionIds: [],
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        }],
+        phase: 'ready' as const,
+      }),
+      subscribe: () => () => {},
+    }),
+    readSessions: () => undefined,
+  }
+
+  it('记住的工作区已消失：首帧推导出的提示也走座位（英文座位读到英文）', () => {
+    // AgentsWorkspace 只吃 initialNotice，不自己重推：这里直接喂 bootstrap 的结果，
+    // 与 agent-control-page 的真实接线一致（它在壳里推导一次再传下来）。
+    const boot = bootstrapScopeChoice(STALE_SCOPE)
+    expect(boot.staleRemembered).toBe('ws-deleted')
+    expect(boot.choice.kind).toBe('workspace')
+
+    // 快照必须**属于所选范围**，否则 `scopeNoticeOf` 会先给出「已回退」把 bootNotice
+    // 盖掉（那是真实行为，不是测试瑕疵）。所以这里让快照的 projectRoot 与选择一致。
+    const settled = { ...SNAPSHOT, scope: { cwd: '/work/alive', projectRoot: '/work/alive' } }
+    const renderWith = (t: AtelierT<AtelierKey, AtelierDict>): string => renderToStaticMarkup(h(AgentsWorkspace, {
+      client: CLIENT,
+      initialSnapshot: settled,
+      initialChoice: boot.choice,
+      initialNotice: STALE_SCOPE_NOTICE,
+      scope: STALE_SCOPE,
+      t,
+    }))
+
+    const en = renderWith(testTEn)
+    expect(en).toContain('The remembered workspace no longer exists')
+    expect(en).not.toContain('上次的工作空间已不存在')
+    // 中文座位保留原文（证明上面不是「什么都没渲染」）。
+    expect(renderWith(testT)).toContain('上次的工作空间已不存在，已重新选择')
   })
 })

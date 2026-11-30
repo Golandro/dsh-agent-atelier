@@ -171,7 +171,7 @@ function freshnessBar(t: RegistryTranslator, view: PromptPreviewView | undefined
 
 /** 副作用：面板常驻一句 + 读面声明逐条（每次回答都带）。 */
 function sideEffectBlock(t: RegistryTranslator, view: PromptPreviewView | undefined): ReactNode {
-  // sideEffects 是读面自己声明的原文，逐条原样透传（UI 不改写）。
+  // sideEffects 每条带 messageKey（#109）：键在场就翻，缺席退回 message 原文。
   const declared = view === undefined ? [] : view.sideEffects
   return h(
     'div',
@@ -181,7 +181,7 @@ function sideEffectBlock(t: RegistryTranslator, view: PromptPreviewView | undefi
     declared.length === 0
       ? null
       : h('ul', { className: 'preview-side-effect-list' },
-          declared.map((line, index) => h('li', { key: index }, line))),
+          declared.map((line, index) => h('li', { key: index }, diagnosticText(t, line, line.message)))),
   )
 }
 
@@ -217,7 +217,7 @@ function previewBody(props: PromptPreviewPanelProps, view: PromptPreviewView | u
     showGroups ? sourceGroups(props, view.segments) : null,
     unattributedBlock(props.t, view),
     diagnosticsBlock(props.t, view),
-    notesBlock(view),
+    notesBlock(props.t, view),
   )
 }
 
@@ -409,11 +409,12 @@ function diagnosticsBlock(t: RegistryTranslator, view: PromptPreviewView): React
   )
 }
 
-function notesBlock(view: PromptPreviewView): ReactNode {
+function notesBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
   if (view.notes.length === 0) return null
   return h(
     'ul',
     { className: 'preview-notes' },
-    view.notes.map((note, index) => h('li', { key: index, className: 'dim' }, note)),
+    // 每条带 messageKey（#109）：键在场就翻，缺席退回 message 原文。
+    view.notes.map((note, index) => h('li', { key: index, className: 'dim' }, diagnosticText(t, note, note.message))),
   )
 }

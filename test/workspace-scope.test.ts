@@ -194,7 +194,12 @@ describe('工作空间范围：头部提示', () => {
       choice: alpha,
       listStatus: 'ready',
       scope: { cwd: '/work/alpha', projectRoot: null },
-    })).toEqual({ severity: 'warn', text: '该工作空间不可用，已回退到用户全局' })
+    })).toEqual({
+      severity: 'warn',
+      // 票 #108：原文永久保留（ADR-0010 第 2 条），键与参数是可选的增量。
+      text: '该工作空间不可用，已回退到用户全局',
+      textKey: 'scopeNotice.fellBackToUser',
+    })
   })
 
   it('项目根与所选目录不同时给信息提示', () => {
@@ -202,7 +207,13 @@ describe('工作空间范围：头部提示', () => {
       choice: alpha,
       listStatus: 'ready',
       scope: { cwd: '/work/alpha', projectRoot: '/work' },
-    })).toEqual({ severity: 'info', text: '项目根：/work' })
+    })).toEqual({
+      severity: 'info',
+      text: '项目根：/work',
+      textKey: 'scopeNotice.projectRoot.path',
+      // 参数原样透传（渲染点才翻），路径不进键。
+      params: { path: '/work' },
+    })
   })
 
   it('用户全局与正常解析都不提示', () => {
@@ -231,7 +242,7 @@ describe('工作空间范围：头部提示', () => {
       listStatus: 'unavailable',
       scope: undefined,
       scopeSettled: false,
-    })).toEqual({ severity: 'warn', text: '工作区列表不可用' })
+    })).toEqual({ severity: 'warn', text: '工作区列表不可用', textKey: 'scopeNotice.listUnavailable' })
   })
 })
 
