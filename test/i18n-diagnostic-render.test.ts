@@ -23,6 +23,7 @@ import { INITIAL_PREVIEW_PANEL_STATE } from '../src/client/chunks/registry/promp
 import { diagnosticText } from '../src/control/diagnostic-text.ts'
 import { poolReasonLabel } from '../src/client/chunks/registry/alias-detail.ts'
 import { writeLinesOf } from '../src/client/chunks/registry/model-detail.ts'
+import { zh } from '../src/client/locales/zh.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
 import type { ControlSnapshot } from '../src/control/index.ts'
@@ -433,6 +434,26 @@ describe('别名池原因：按 state 从词表取词，不读数据层文案', 
     for (const label of labels) expect(label).not.toMatch(CJK)
   })
 
+  /**
+   * 池原因有**专用**词表，不许复用 chainSkip.*。
+   *
+   * 第一版复用了 chainSkip.*，两条措辞因此漂移（`命中` → `本次命中`、
+   * `available:false · 解析时跳过` → `available:false，解析时跳过`），被 `f1bac54`
+   * 判为回归还原。根因是 chainSkip.hit / chainSkip.unavailable 还被
+   * candidateSkipText 与 prompt-preview-model.ts 共用——改共用键会连带改动另外两个面。
+   *
+   * 这条断言钉的是「池原因取自专用命名空间」，与措辞无关：只要有人把
+   * poolReasonLabel 改回复用 chainSkip.*，它就变红。
+   */
+  it('池原因走 registry.alias.poolReason.* 专用键，不复用 chainSkip.*', () => {
+    for (const entry of entries) {
+      const label = poolReasonLabel(testT, entry)
+      const fromPoolReason = Object.entries(zh)
+        .filter(([key]) => key.startsWith('registry.alias.poolReason.'))
+        .map(([, value]) => value)
+      expect(fromPoolReason, 'poolReason 词表里应能取到这一条：' + entry.state).toContain(label)
+    }
+  })
 })
 
 describe('写反馈：写结果行的 message 按渲染点翻译', () => {
