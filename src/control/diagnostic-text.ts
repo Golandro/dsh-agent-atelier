@@ -213,40 +213,33 @@ export function diagnosticText(
 
 /* ── 界面状态提示（票 #108）───────────────────────────────────────────
  *
- * `ScopeNotice` 的键字段叫 `textKey`，与 `DiagnosticWire` 的 `messageKey` 不同名。
- * 两种接法：
+ * `ScopeNotice` 不是诊断：它没有 wire、没有 `code`，是界面自己算出来的状态提示。
+ * 但它照抄了 `DiagnosticWire` 的形状（`{text, textKey?, params?}`），所以翻译
+ * 与诊断走同一条路——**渲染点翻**，数据层只带键与参数。
  *
- *   甲、放宽 `diagnosticText` 的签名，让它接受 `{messageKey}` 或 `{textKey}`；
- *   乙、加一个薄适配器，把 `ScopeNotice` 映射成 `DiagnosticWire` 再调 `diagnosticText`。
- *
- * 选**乙**。理由：
- *
- * 1. `diagnosticText` 的第三个参数是 `fallback`（原文），它对 `message` 与 `text`
- *    一视同仁——签名里根本没有出现字段名。放宽签名只会让「字段叫什么都行」变成
- *    公开契约，后来的人无法从类型上看出「只有这两种载荷」；
- * 2. 适配器只有一行，且**把映射写在需要它的地方**：读 `panel-header` 的人能同时
- *    看到 `notice.textKey → messageKey` 与 `notice.text → fallback`，不必跳到控制层
- *    去猜哪个字段是键；
- * 3. 控制层的 `diagnosticText` 保持「只认 wire 形状」——它是两翼共用的窄入口，
- *    每加一种载荷形状都扩大它的职责面。
- *
- * 键本身走**同一个 switch**：`ScopeNoticeKey` 的四个键在那里各有一条 `case`，
- * 所以「不出现 `t(变量)`」与「键不认识退回原文」两条判据由同一处代码保证。
+ * 为什么数据层不带座位：`STALE_SCOPE_NOTICE` 是模块级 `Object.freeze` 字面量，
+ * 在模块加载期就算出来了，那时没有 `t`；而且 `ui-core` 是纯函数层（只 import
+ * 一个类型），给它塞座位等于让纯函数层依赖 UI 层的字典，方向反了。
  */
 
 /**
  * 一条界面状态提示在渲染点的文案。
  *
- * **自己一个 switch，不转调 `diagnosticText`。** 理由：`diagnosticText` 的键域是
- * `DiagnosticKey`（wire 上的诊断闭集），而这里的键域是 `ScopeNoticeKey`（界面自己
- * 产生的四条）。把两个闭集塞进同一个 `switch` 需要把入参类型放宽成并集，那会让
- * `diagnosticText` 的签名不再能回答「哪些键是 wire 可能出现的」——那条不变式是
- * #98 的全部价值所在。
+ * **⚠️ 别把下面这个 switch 合并进 `diagnosticText`（#108 的裁定，captain 已复核）。**
+ *
+ * 两个函数看起来几乎一样，但守的是**两个不同的闭集**：`diagnosticText` 守
+ * `DiagnosticKey`（wire 上的诊断键），这里守 `ScopeNoticeKey`（界面自己产生的
+ * 四条）。合并必须把入参类型放宽成 `DiagnosticKey | ScopeNoticeKey`，那样
+ * `diagnosticText` 就不再能回答「哪些键是 wire 可能出现的」——**那条不变式是
+ * #98 的全部价值**（`ScopeNoticeKey ⊆ AtelierKey` 的子集断言也依赖它）。
+ *
+ * 同样的理由让 `ScopeNoticeKey` 独立成表，没有塞进 `DiagnosticKeyTable`：那张表
+ * 每行对应一个 wire 上的 `code`，这四条没有 code。
  *
  * 与 `diagnosticText` 相同的两条性质仍然成立，且由同一处代码保证：
  *
  * 1. **不出现 `t(变量)`**：每条键一个 `case`，提取器看得见字面量；
- * 2. **键不认识就退回原文**：`default` 返回 `fallback`，键名永不上屏。
+ * 2. **键不认识就退回原文**：`default` 返回 `notice.text`，键名永不上屏。
  *
  * @param seat - props 里的译者座位（`t`）。
  * @param notice - `{text, textKey?, params?}` 的提示载荷。
