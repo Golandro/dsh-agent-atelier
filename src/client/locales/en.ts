@@ -646,4 +646,8 @@ export const en = {
   'registry.prompts.noWriteChannel': 'No write channel is wired up, so prompts are read-only.',
   'registry.prompts.saveLabel': 'Save the sysPrompt for {name}',
   'registry.prompts.revertLabel': 'Revert the sysPrompt for {name}',
+  'scopeNotice.listUnavailable': 'Workspace list unavailable',
+  'scopeNotice.fellBackToUser': 'That workspace is unavailable; fell back to user-global',
+  'scopeNotice.projectRoot.path': 'Project root: {path}',
+  'scopeNotice.staleRemembered': 'The remembered workspace no longer exists; the scope was re-selected',
 } as const satisfies Record<AtelierKey, string>

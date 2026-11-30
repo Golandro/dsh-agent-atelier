@@ -17,6 +17,7 @@
  */
 import { createElement as h } from 'react'
 
+import { scopeNoticeText } from '../../control/diagnostic-text.ts'
 import { nsClass } from '../ui-core/class-names.ts'
 import { panelTabKey, panelViewId } from '../ui-core/panel-types.ts'
 import { WorkspaceSelect } from './workspace-select.tsx'
@@ -60,6 +61,8 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
   const { t } = props
   const reloading = props.reload.status === 'reloading'
   const notice = props.scope.notice
+  // 提示的译文只算一次：`title` 与文本节点必须说同一句话。
+  const noticeText = notice === undefined ? undefined : scopeNoticeText(t, notice)
 
   const handleTabsKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     // 不抢浏览器 / 操作系统的修饰键组合。
@@ -109,11 +112,14 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
           t(tab.key)))),
 
       h('div', { className: 'panel-header-tools' },
+        // 票 #108：提示的文案在**渲染点**翻（数据层只带 textKey + params）。
+        // 走 scopeNoticeText 的闭集 switch——直接写 `t(notice.textKey)` 的实参是
+        // 变量，键提取器会判动态键。`title` 与文本节点用同一份译文。
         notice !== undefined && h('span', {
           className: `panel-header-status${notice.severity === 'warn' ? ' panel-header-error' : ' dim'}`,
           role: 'status',
-          title: notice.text,
-        }, notice.text),
+          title: noticeText,
+        }, noticeText),
         reloading && h('span', { className: 'panel-header-status dim', role: 'status' }, t('panel.refresh.busy')),
         props.reload.status === 'failed' && h('span', {
           className: 'panel-header-status panel-header-error',

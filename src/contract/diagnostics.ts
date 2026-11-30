@@ -261,6 +261,52 @@ export type PreviewSideEffectKey = Extract<PreviewDiagnosticKey, `diagnostic.pre
  *
  * @typeParam K - 该消息类型所属族的键域。
  */
+/* ── 界面自己的提示文案（票 #108）─────────────────────────────────────
+ *
+ * 上面的七族是**诊断**（服务端在 wire 上发 code + message）。这一族不是诊断：
+ * 它是界面自己算出来的状态提示（工作区列表不可用、已回退、项目根不同…），
+ * 从来没有 code，也没有 wire。放进同一份闭集的理由是**渲染点只该有一套翻译器**：
+ * 形状同构（`{message, messageKey?, params?}` ↔ `{text, textKey?, params?}`），
+ * 复用 `diagnosticText` 的 switch，不发明第二份「键 → 译文」的映射表。
+ *
+ * 键形仍是 `diagnostic.<family>.<camelCode>` 的兄弟形态 `scopeNotice.<camelCode>`。
+ * 与诊断族的关键差别：这些键的**取值域是闭的、由界面自己产生**，所以不存在
+ * 「宿主比本包新、键不认识」的情况——但渲染点仍保留退回原文的分支，因为
+ * `textKey` 缺席是合法状态（中间态与第三方构造的 notice）。
+ */
+
+/**
+ * 界面状态提示的键（票 #108）。
+ *
+ * 独立成表而不是塞进 {@link DiagnosticKeyTable}：那张表的每行都对应一个
+ * **wire 上的 `code`**，而这里的四条没有 code。混进去会让「闭集 ↔ code 1:1/1:N」
+ * 这条不变式失真（`DiagnosticKeysOf` 是按键名机械推导的，塞一行进去就会凭空
+ * 长出一族没有 code 的诊断键，让 `DiagnosticKey` 不再等于「wire 可能出现的键」）。
+ *
+ * 键的**运行期真相**仍是 `zh.ts`；这里只声明闭集，两者的子集关系由测试钉住。
+ */
+export interface ScopeNoticeKeyTable {
+  /** 列表服务读不到（`scopeNoticeOf` 的第一个分支）。 */
+  readonly listUnavailable: null
+  /** 服务端把范围回退到了用户全局。 */
+  readonly fellBackToUser: null
+  /** 项目根与所选目录不同：带一个 `{path}` 参数。 */
+  readonly projectRoot: 'path'
+  /** 记住的工作空间已不存在，本次是被迫重选（模块级常量也要能键化）。 */
+  readonly staleRemembered: null
+}
+
+/** 把表里一行折成键：`null` 不带 slot、其余按槽位展开。 */
+type ScopeSlottedKey<C extends string, S> = [S] extends [never]
+  ? never
+  : [S] extends [null]
+    ? `scopeNotice.${C}`
+    : `scopeNotice.${C}.${S & string}`
+
+/** 界面状态提示键的闭集（四条）。 */
+export type ScopeNoticeKey = {
+  [C in keyof ScopeNoticeKeyTable & string]: ScopeSlottedKey<C, ScopeNoticeKeyTable[C]>
+}[keyof ScopeNoticeKeyTable & string]
 export interface DiagnosticWire<K extends DiagnosticKey = DiagnosticKey> {
   /**
    * 文案键；缺席 = 这条诊断还没键化，UI 退回读 `message` / `reason`。

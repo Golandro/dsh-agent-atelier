@@ -20,6 +20,11 @@
  * `t(DIAGNOSTIC_KEYS[key])` 会让守卫读不到键值。逐条 `case` 既满足提取器，
  * 又顺手给出**闭集成员判定**——不在 71 条 `DiagnosticKey` 里的值落进 `default`
  * 退回原文，所以键名永远不会上屏。
+ *
+ * 本模块有**两个**这样的 switch，各守一个闭集：{@link diagnosticText} 管 wire 上的
+ * 诊断键（`DiagnosticKey`），{@link scopeNoticeText} 管界面自己产生的状态提示键
+ * （`ScopeNoticeKey`，票 #108）。两个闭集不合并——合并需要把入参类型放宽成并集，
+ * 那会让 `diagnosticText` 无法回答「哪些键是 wire 可能出现的」。
  */
 import type { DiagnosticParams, DiagnosticWire } from '../contract/index.ts'
 
@@ -203,5 +208,72 @@ export function diagnosticText(
     default:
       // 宿主比本包新：键不认识。上屏原文，绝不把键名漏出去。
       return fallback
+  }
+}
+
+/* ── 界面状态提示（票 #108）───────────────────────────────────────────
+ *
+ * `ScopeNotice` 的键字段叫 `textKey`，与 `DiagnosticWire` 的 `messageKey` 不同名。
+ * 两种接法：
+ *
+ *   甲、放宽 `diagnosticText` 的签名，让它接受 `{messageKey}` 或 `{textKey}`；
+ *   乙、加一个薄适配器，把 `ScopeNotice` 映射成 `DiagnosticWire` 再调 `diagnosticText`。
+ *
+ * 选**乙**。理由：
+ *
+ * 1. `diagnosticText` 的第三个参数是 `fallback`（原文），它对 `message` 与 `text`
+ *    一视同仁——签名里根本没有出现字段名。放宽签名只会让「字段叫什么都行」变成
+ *    公开契约，后来的人无法从类型上看出「只有这两种载荷」；
+ * 2. 适配器只有一行，且**把映射写在需要它的地方**：读 `panel-header` 的人能同时
+ *    看到 `notice.textKey → messageKey` 与 `notice.text → fallback`，不必跳到控制层
+ *    去猜哪个字段是键；
+ * 3. 控制层的 `diagnosticText` 保持「只认 wire 形状」——它是两翼共用的窄入口，
+ *    每加一种载荷形状都扩大它的职责面。
+ *
+ * 键本身走**同一个 switch**：`ScopeNoticeKey` 的四个键在那里各有一条 `case`，
+ * 所以「不出现 `t(变量)`」与「键不认识退回原文」两条判据由同一处代码保证。
+ */
+
+/**
+ * 一条界面状态提示在渲染点的文案。
+ *
+ * **自己一个 switch，不转调 `diagnosticText`。** 理由：`diagnosticText` 的键域是
+ * `DiagnosticKey`（wire 上的诊断闭集），而这里的键域是 `ScopeNoticeKey`（界面自己
+ * 产生的四条）。把两个闭集塞进同一个 `switch` 需要把入参类型放宽成并集，那会让
+ * `diagnosticText` 的签名不再能回答「哪些键是 wire 可能出现的」——那条不变式是
+ * #98 的全部价值所在。
+ *
+ * 与 `diagnosticText` 相同的两条性质仍然成立，且由同一处代码保证：
+ *
+ * 1. **不出现 `t(变量)`**：每条键一个 `case`，提取器看得见字面量；
+ * 2. **键不认识就退回原文**：`default` 返回 `fallback`，键名永不上屏。
+ *
+ * @param seat - props 里的译者座位（`t`）。
+ * @param notice - `{text, textKey?, params?}` 的提示载荷。
+ * @returns 译文；`textKey` 缺席或不在闭集里时退回 `notice.text`。
+ */
+export function scopeNoticeText(
+  seat: (key: never, params?: never) => string,
+  notice: {
+    readonly text: string
+    readonly textKey?: string | undefined
+    readonly params?: DiagnosticParams | undefined
+  },
+): string {
+  const key = notice.textKey
+  if (key === undefined) return notice.text
+  const t = seat as unknown as DiagnosticSeat
+  switch (key) {
+    case 'scopeNotice.listUnavailable':
+      return t('scopeNotice.listUnavailable', notice.params)
+    case 'scopeNotice.fellBackToUser':
+      return t('scopeNotice.fellBackToUser', notice.params)
+    case 'scopeNotice.projectRoot.path':
+      return t('scopeNotice.projectRoot.path', notice.params)
+    case 'scopeNotice.staleRemembered':
+      return t('scopeNotice.staleRemembered', notice.params)
+    default:
+      // 键不在闭集里（第三方构造的 notice）：上屏原文，绝不把键名漏出去。
+      return notice.text
   }
 }
