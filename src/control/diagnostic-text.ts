@@ -20,6 +20,11 @@
  * `t(DIAGNOSTIC_KEYS[key])` 会让守卫读不到键值。逐条 `case` 既满足提取器，
  * 又顺手给出**闭集成员判定**——不在 71 条 `DiagnosticKey` 里的值落进 `default`
  * 退回原文，所以键名永远不会上屏。
+ *
+ * 本模块有**两个**这样的 switch，各守一个闭集：{@link diagnosticText} 管 wire 上的
+ * 诊断键（`DiagnosticKey`），{@link scopeNoticeText} 管界面自己产生的状态提示键
+ * （`ScopeNoticeKey`，票 #108）。两个闭集不合并——合并需要把入参类型放宽成并集，
+ * 那会让 `diagnosticText` 无法回答「哪些键是 wire 可能出现的」。
  */
 import type { DiagnosticParams, DiagnosticWire } from '../contract/index.ts'
 
@@ -203,5 +208,65 @@ export function diagnosticText(
     default:
       // 宿主比本包新：键不认识。上屏原文，绝不把键名漏出去。
       return fallback
+  }
+}
+
+/* ── 界面状态提示（票 #108）───────────────────────────────────────────
+ *
+ * `ScopeNotice` 不是诊断：它没有 wire、没有 `code`，是界面自己算出来的状态提示。
+ * 但它照抄了 `DiagnosticWire` 的形状（`{text, textKey?, params?}`），所以翻译
+ * 与诊断走同一条路——**渲染点翻**，数据层只带键与参数。
+ *
+ * 为什么数据层不带座位：`STALE_SCOPE_NOTICE` 是模块级 `Object.freeze` 字面量，
+ * 在模块加载期就算出来了，那时没有 `t`；而且 `ui-core` 是纯函数层（只 import
+ * 一个类型），给它塞座位等于让纯函数层依赖 UI 层的字典，方向反了。
+ */
+
+/**
+ * 一条界面状态提示在渲染点的文案。
+ *
+ * **⚠️ 别把下面这个 switch 合并进 `diagnosticText`（#108 的裁定，captain 已复核）。**
+ *
+ * 两个函数看起来几乎一样，但守的是**两个不同的闭集**：`diagnosticText` 守
+ * `DiagnosticKey`（wire 上的诊断键），这里守 `ScopeNoticeKey`（界面自己产生的
+ * 四条）。合并必须把入参类型放宽成 `DiagnosticKey | ScopeNoticeKey`，那样
+ * `diagnosticText` 就不再能回答「哪些键是 wire 可能出现的」——**那条不变式是
+ * #98 的全部价值**（`ScopeNoticeKey ⊆ AtelierKey` 的子集断言也依赖它）。
+ *
+ * 同样的理由让 `ScopeNoticeKey` 独立成表，没有塞进 `DiagnosticKeyTable`：那张表
+ * 每行对应一个 wire 上的 `code`，这四条没有 code。
+ *
+ * 与 `diagnosticText` 相同的两条性质仍然成立，且由同一处代码保证：
+ *
+ * 1. **不出现 `t(变量)`**：每条键一个 `case`，提取器看得见字面量；
+ * 2. **键不认识就退回原文**：`default` 返回 `notice.text`，键名永不上屏。
+ *
+ * @param seat - props 里的译者座位（`t`）。
+ * @param notice - `{text, textKey?, params?}` 的提示载荷。
+ * @returns 译文；`textKey` 缺席或不在闭集里时退回 `notice.text`。
+ */
+export function scopeNoticeText(
+  seat: (key: never, params?: never) => string,
+  notice: {
+    readonly text: string
+    readonly textKey?: string | undefined
+    readonly params?: DiagnosticParams | undefined
+  },
+): string {
+  const key = notice.textKey
+  if (key === undefined) return notice.text
+  const t = seat as unknown as DiagnosticSeat
+  switch (key) {
+    case 'scopeNotice.listUnavailable':
+      return t('scopeNotice.listUnavailable', notice.params)
+    case 'scopeNotice.fellBackToUser':
+      return t('scopeNotice.fellBackToUser', notice.params)
+    case 'scopeNotice.projectRoot.path':
+      return t('scopeNotice.projectRoot.path', notice.params)
+    case 'scopeNotice.staleRemembered':
+      return t('scopeNotice.staleRemembered', notice.params)
+    default:
+      // 键不在闭集里（第三方构造的 notice）：上屏原文，绝不把键名漏出去。
+      return notice.text
   }
 }

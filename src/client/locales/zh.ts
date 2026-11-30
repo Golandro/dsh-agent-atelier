@@ -665,6 +665,13 @@ export const zh = {
   'registry.prompts.noWriteChannel': '当前没有接入写通道，提示词只读。',
   'registry.prompts.saveLabel': '保存 {name} 的 sysPrompt',
   'registry.prompts.revertLabel': '回退 {name} 的 sysPrompt',
+  // 界面状态提示（票 #108）：ui-core 自己算出来的四条，键形 scopeNotice.<camelCode>。
+  // 与 diagnostic.* 并列但**不是诊断**（没有 wire code）；共用渲染点的闭集翻译器。
+  // 中文值必须与迁移前逐字一致。
+  'scopeNotice.listUnavailable': '工作区列表不可用',
+  'scopeNotice.fellBackToUser': '该工作空间不可用，已回退到用户全局',
+  'scopeNotice.projectRoot.path': '项目根：{path}',
+  'scopeNotice.staleRemembered': '上次的工作空间已不存在，已重新选择',
 } as const
 
 /** Every UI key the atelier ships (derived, never hand-maintained). */
