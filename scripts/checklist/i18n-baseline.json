@@ -1,16 +1,14 @@
 {
   "scope": "all",
-  "total": 75,
+  "total": 71,
   "wings": {
-    "ui": 11,
+    "ui": 7,
     "server": 64
   },
   "files": {
     "src/assembly/planner.ts": 3,
     "src/client/chunks/registry/model-detail.tsx": 3,
     "src/client/features/advisor.tsx": 4,
-    "src/client/ui-core/scope-bootstrap.ts": 1,
-    "src/client/ui-core/workspace-scope.ts": 3,
     "src/control/registry-edit.ts": 2,
     "src/control/writes.ts": 1,
     "src/dsh/host/prompt-preview.ts": 4,
