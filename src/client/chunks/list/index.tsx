@@ -8,6 +8,7 @@
  * 过滤排序——同一份查询口径只有一个解释者。chunk 自包含，唯一外部依赖是
  * 平台注入的 `react`；样式由主 bundle 注入，这里只挂 CSS 类名。
  */
+/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import {

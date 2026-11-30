@@ -11,6 +11,7 @@
  * - 样式归属：页面样式仍由主 bundle 的 data-plugin 标记注入；挂载器与 chunk
  *   都不建 style 元素，宿主 claimStyles/removeOwnedStyles 不会摘掉页面样式。
  */
+/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h } from 'react'
 import { useAbortableLoad } from './abortable-load.ts'
 import { loadRegistryChunk } from '../../dsh/client/chunk-loader.ts'

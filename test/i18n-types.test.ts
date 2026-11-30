@@ -21,6 +21,7 @@ const TSCONFIG = 'test/fixtures/i18n/tsconfig.json'
 interface Diagnostic {
   readonly file: string
   readonly code: string
+  readonly message: string
 }
 
 /**
@@ -43,9 +44,9 @@ function compileProbes(): readonly Diagnostic[] {
   }
   return output
     .split('\n')
-    .map((line) => /^(test\/fixtures\/i18n\/[\w-]+\.ts)\(\d+,\d+\): error (TS\d+):/.exec(line))
+    .map((line) => /^(test\/fixtures\/i18n\/[\w-]+\.ts)\(\d+,\d+\): error (TS\d+): (.*)$/.exec(line))
     .filter((match): match is RegExpExecArray => match !== null)
-    .map((match) => ({ file: match[1] as string, code: match[2] as string }))
+    .map((match) => ({ file: match[1] as string, code: match[2] as string, message: match[3] as string }))
 }
 
 /**
@@ -177,6 +178,7 @@ describe('类型层验收：正向对照', () => {
       'seat-without-locale.ts', 'seat-wrong-namespace.ts', 'variadic-form-misreports.ts', 'wrong-key.ts',
       'wrong-param-name-far.ts', 'wrong-param-name.ts',
       'diag-ok.ts', 'diag-unknown-key.ts', 'diag-missing-slot.ts', 'diag-never-key.ts',
+      'trans-text-bad-key.ts',
     ]
     expect([...compiled].sort()).toEqual([...expected].sort())
     // 负向探针除了「被编译」还要「真的报错」；正向对照反之。
@@ -188,5 +190,16 @@ describe('类型层验收：正向对照', () => {
         expect(errored.has(file), file + ' 应报错').toBe(true)
       }
     }
+  })
+})
+
+describe('类型层验收：TransText 键诊断', () => {
+  it('未注册键 → TS2820，保留建议且不展开全部成员', () => {
+    const bad = diagnostics.filter((diagnostic) => diagnostic.file.endsWith('/trans-text-bad-key.ts'))
+    expect(bad.map((diagnostic) => diagnostic.code)).toEqual(['TS2820'])
+    expect(bad[0]?.message).toContain('AtelierKeyUnion')
+    expect(bad[0]?.message).toContain('Did you mean')
+    expect(bad[0]?.message).toContain('panel.editor.planning')
+    expect(bad[0]?.message).not.toContain('more ...')
   })
 })

@@ -1,4 +1,5 @@
 /** 面板壳：唯一 HTTP client 与快照状态机；工作区业务流程在 page.tsx。 */
+/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, useEffect, useState } from 'react'
 
 import { createHttpControlClient } from '../../control/http-client.ts'

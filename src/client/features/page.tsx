@@ -29,6 +29,7 @@
  *   → commit(edits, {cwd}) → WriteReport 进操作历史 → 成功后重新 compose 并清掉已提交块草稿。
  *   块级保存 / 回退走同一条管线（仅该块 edit / 仅清该块草稿）。
  */
+/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ControlClientError, abortError, errorMessage, isAbortError } from '../../control/client-errors.ts'
 import { diagnosticText } from '../../control/diagnostic-text.ts'
@@ -47,6 +48,7 @@ import { PanelHeader } from '../ui-react/panel-header.tsx'
 import { PaneSplitter, PANE_CONTENT_MIN_REM, PANE_LIST_MIN_REM, usePaneLayout } from '../ui-react/pane.tsx'
 import { useWorkspaceList } from '../ui-react/use-workspace-list.ts'
 import { workspaceChoiceLabel } from '../ui-react/workspace-select.tsx'
+import { createTransText } from '../ui-react/trans-text.tsx'
 import {
   USER_CHOICE,
   choiceKey,
@@ -678,26 +680,44 @@ export interface EditorToolbarProps {
 
 export function EditorToolbar(props: EditorToolbarProps): ReactNode {
   const { t, save, dirtyCount } = props
-  return h('div', { className: 'editor-toolbar' },
-    h('span', { className: 'editor-status' },
-      dirtyCount === 0
-        ? h('span', { className: 'dim' }, t('panel.editor.noDirty'))
-        : h('span', { className: 'editor-dirty-chip' },
-            h('span', { className: 'lbl-full' }, t('panel.editor.dirtyCount', { count: String(dirtyCount) })),
-            h('span', { className: 'lbl-tiny' }, t('panel.editor.dirtyCountCompact', { count: String(dirtyCount) })))),
-    h('span', { className: 'editor-tool-sep', 'aria-hidden': true }, '·'),
-    save.status === 'planning' && h('span', { className: 'dim' }, t('panel.editor.planning')),
-    save.status === 'committing' && h('span', { className: 'dim' }, t('panel.editor.committing')),
-    save.status === 'failed' && h('span', { className: 'save-failed', role: 'alert' }, t('panel.editor.saveFailed', { message: save.message })),
-    h('span', { className: 'editor-spacer' }),
-    h('button',
-      { type: 'button', className: 'btn btn-sm', disabled: dirtyCount === 0 || props.busy, onClick: props.onRevertAll },
-      h('span', { className: 'lbl-full' }, t('panel.editor.revertAll')),
-      h('span', { className: 'lbl-compact' }, t('panel.editor.revertAllCompact'))),
-    h('button',
-      { type: 'button', className: 'btn btn-sm btn-primary', disabled: dirtyCount === 0 || props.busy, onClick: props.onSaveAll },
-      h('span', { className: 'lbl-full' }, t('panel.editor.saveAll')),
-      h('span', { className: 'lbl-compact' }, t('panel.editor.saveAllCompact'))))
+  const T = createTransText(t)
+  return (
+    <div className="editor-toolbar">
+      <span className="editor-status">
+        {dirtyCount === 0
+          ? <T k="panel.editor.noDirty" className="dim" />
+          : (
+            <span className="editor-dirty-chip">
+              <T k="panel.editor.dirtyCount" params={{ count: String(dirtyCount) }} className="lbl-full" />
+              <T k="panel.editor.dirtyCountCompact" params={{ count: String(dirtyCount) }} className="lbl-tiny" />
+            </span>
+            )}
+      </span>
+      <span className="editor-tool-sep" aria-hidden="true">·</span>
+      {save.status === 'planning' && <T k="panel.editor.planning" className="dim" />}
+      {save.status === 'committing' && <T k="panel.editor.committing" className="dim" />}
+      {save.status === 'failed' && <T k="panel.editor.saveFailed" params={{ message: save.message }} className="save-failed" role="alert" />}
+      <span className="editor-spacer" />
+      <button
+        type="button"
+        className="btn btn-sm"
+        disabled={dirtyCount === 0 || props.busy}
+        onClick={props.onRevertAll}
+      >
+        <T k="panel.editor.revertAll" className="lbl-full" />
+        <T k="panel.editor.revertAllCompact" className="lbl-compact" />
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-primary"
+        disabled={dirtyCount === 0 || props.busy}
+        onClick={props.onSaveAll}
+      >
+        <T k="panel.editor.saveAll" className="lbl-full" />
+        <T k="panel.editor.saveAllCompact" className="lbl-compact" />
+      </button>
+    </div>
+  )
 }
 
 /** 计划预览：拒绝清单（逐条 code + 序号）或待写入确认。 */

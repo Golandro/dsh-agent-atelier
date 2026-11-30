@@ -15,6 +15,7 @@
  * 译者座位 `t` 是纯 prop（票 #95）：头部不知道字典从哪来，测试注入中文字典，
  * 宿主渲染器注入按活动语言绑定的座位——同一份组件代码两边都成立。
  */
+/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h } from 'react'
 
 import { scopeNoticeText } from '../../control/diagnostic-text.ts'

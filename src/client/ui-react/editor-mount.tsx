@@ -11,6 +11,7 @@
  * 变化不会触发 sync；只有外部状态真正变化（回退块 / 保存后重组 / 结构切换 /
  * 只读切换）才调一次 `sync`，避免每次击键都打扰 CodeMirror。
  */
+/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, useEffect, useRef } from 'react'
 import { useAbortableLoad } from './abortable-load.ts'
 import { loadEditorChunk } from '../../dsh/client/chunk-loader.ts'
