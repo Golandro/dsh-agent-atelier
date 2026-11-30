@@ -39,6 +39,8 @@ import {
   previewTierOf,
 } from './prompt-preview-model.ts'
 
+import { diagnosticText } from '../../../control/index.ts'
+
 import type {
   PromptPreviewView,
   PromptSegmentsView,
@@ -228,7 +230,9 @@ function tierBanner(t: RegistryTranslator, tier: ReturnType<typeof previewTierOf
     h('span', { className: 'preview-tier-text' }, previewTierBanner(t, tier)),
     view.degraded === undefined
       ? null
-      : h('span', { className: 'dim preview-tier-reason' }, t('registry.preview.reason', { reason: view.degraded.reason })),
+      : h('span', { className: 'dim preview-tier-reason' }, t('registry.preview.reason', {
+          reason: diagnosticText(t, view.degraded, view.degraded.reason),
+        })),
     tier === 'static' ? h('span', { className: 'tag tag-warn' }, previewStaticNotice(t)) : null,
     missingBlock(t, view),
     chainBlock(t, view),

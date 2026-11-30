@@ -1,0 +1,207 @@
+/**
+ * 诊断文案的渲染点翻译（票 #105）。
+ *
+ * 服务端在 wire 上并行给 `messageKey` + `params`，`message` 原样保留（ADR-0010）。
+ * 本模块是**两翼共用的那一份翻译**：拿得到键就翻，拿不到（或键不在这份闭集里）
+ * 就退回调用方给的原文。翻译必须发生在渲染点——进 store 前拿不到 `ctx`，切语言
+ * 也不重取快照；而在错误通道里统一翻译会被 import 矩阵挡住。
+ *
+ * ## 为什么住在控制层
+ *
+ * 两个界面翼（`src/client/features/` 主壳与 `src/client/chunks/registry/` 发布
+ * chunk）**没有任何别的共同运行期入口**：chunk 只准引 `src/control/index.ts` 与
+ * `chunk-contracts.ts`，主壳又引不到 chunk。所以这份纯函数（零 I/O、只依赖
+ * contract 的形状）落在控制层，作为一条窄公共子入口被两翼共用——与
+ * `client-errors.ts` 已有的做法同构。
+ *
+ * ## 为什么是 `switch` + 字面量键
+ *
+ * 键提取器只认字面量实参（`docs/reference/i18n.md` 的动态键禁令）：写成
+ * `t(DIAGNOSTIC_KEYS[key])` 会让守卫读不到键值。逐条 `case` 既满足提取器，
+ * 又顺手给出**闭集成员判定**——不在 71 条 `DiagnosticKey` 里的值落进 `default`
+ * 退回原文，所以键名永远不会上屏。
+ */
+import type { DiagnosticParams, DiagnosticWire } from '../contract/index.ts'
+
+/** 渲染点拿到的译者座位：两翼的 `t` 都满足这个形状。 */
+type DiagnosticSeat = (key: string, params?: DiagnosticParams) => string
+
+/**
+ * 一条诊断在渲染点的文案。
+ *
+ * @param seat - props 里的译者座位（`t`）；内部按 `(key, params) => string` 读。
+ * @param wire - 带可选 `messageKey` / `params` 的 wire 载荷。
+ * @param fallback - 键缺席、或键不在这份闭集里时上屏的原文（`message` / `reason`）。
+ * @returns 译文；永不返回键名。
+ */
+export function diagnosticText(
+  seat: (key: never, params?: never) => string,
+  wire: DiagnosticWire,
+  fallback: string,
+): string {
+  const key = wire.messageKey
+  if (key === undefined) return fallback
+  const t = seat as unknown as DiagnosticSeat
+  switch (key) {
+    // agent
+    case 'diagnostic.agent.invalidAgentName':
+      return t('diagnostic.agent.invalidAgentName', wire.params)
+    case 'diagnostic.agent.reservedId':
+      return t('diagnostic.agent.reservedId', wire.params)
+    case 'diagnostic.agent.missingDocument':
+      return t('diagnostic.agent.missingDocument', wire.params)
+    case 'diagnostic.agent.misplacedFile':
+      return t('diagnostic.agent.misplacedFile', wire.params)
+    case 'diagnostic.agent.unexpectedId':
+      return t('diagnostic.agent.unexpectedId', wire.params)
+    case 'diagnostic.agent.noModelOrder':
+      return t('diagnostic.agent.noModelOrder', wire.params)
+
+    // alias
+    case 'diagnostic.alias.invalidRegistry.unknownKey':
+      return t('diagnostic.alias.invalidRegistry.unknownKey', wire.params)
+    case 'diagnostic.alias.invalidRegistry.keyDeclaredTwice':
+      return t('diagnostic.alias.invalidRegistry.keyDeclaredTwice', wire.params)
+    case 'diagnostic.alias.invalidRegistry.notAMapping':
+      return t('diagnostic.alias.invalidRegistry.notAMapping', wire.params)
+    case 'diagnostic.alias.invalidRegistry.modelDeclaredTwice':
+      return t('diagnostic.alias.invalidRegistry.modelDeclaredTwice', wire.params)
+    case 'diagnostic.alias.invalidRegistry.modelNameReserved':
+      return t('diagnostic.alias.invalidRegistry.modelNameReserved', wire.params)
+    case 'diagnostic.alias.invalidRegistry.modelMustBeMapping':
+      return t('diagnostic.alias.invalidRegistry.modelMustBeMapping', wire.params)
+    case 'diagnostic.alias.invalidRegistry.modelUnknownField':
+      return t('diagnostic.alias.invalidRegistry.modelUnknownField', wire.params)
+    case 'diagnostic.alias.invalidRegistry.modelRequiresProvider':
+      return t('diagnostic.alias.invalidRegistry.modelRequiresProvider', wire.params)
+    case 'diagnostic.alias.invalidRegistry.modelRequiresModel':
+      return t('diagnostic.alias.invalidRegistry.modelRequiresModel', wire.params)
+    case 'diagnostic.alias.invalidRegistry.aliasDeclaredTwice':
+      return t('diagnostic.alias.invalidRegistry.aliasDeclaredTwice', wire.params)
+    case 'diagnostic.alias.invalidRegistry.aliasNameReserved':
+      return t('diagnostic.alias.invalidRegistry.aliasNameReserved', wire.params)
+    case 'diagnostic.alias.invalidRegistry.aliasMustBeList':
+      return t('diagnostic.alias.invalidRegistry.aliasMustBeList', wire.params)
+    case 'diagnostic.alias.invalidRegistry.aliasMustNameOneModel':
+      return t('diagnostic.alias.invalidRegistry.aliasMustNameOneModel', wire.params)
+    case 'diagnostic.alias.invalidRegistry.aliasDuplicateTarget':
+      return t('diagnostic.alias.invalidRegistry.aliasDuplicateTarget', wire.params)
+    case 'diagnostic.alias.invalidRegistry.modelAvailableMustBeBoolean':
+      return t('diagnostic.alias.invalidRegistry.modelAvailableMustBeBoolean', wire.params)
+
+    // finding
+    case 'diagnostic.finding.unknownAlias.builtInAliasNeedsDefaultPair':
+      return t('diagnostic.finding.unknownAlias.builtInAliasNeedsDefaultPair', wire.params)
+    case 'diagnostic.finding.unknownAlias.notInRegistry':
+      return t('diagnostic.finding.unknownAlias.notInRegistry', wire.params)
+    case 'diagnostic.finding.unknownModelTarget':
+      return t('diagnostic.finding.unknownModelTarget', wire.params)
+    case 'diagnostic.finding.rawModelEscape':
+      return t('diagnostic.finding.rawModelEscape', wire.params)
+    case 'diagnostic.finding.aliasFanIn':
+      return t('diagnostic.finding.aliasFanIn', wire.params)
+    case 'diagnostic.finding.poolMixedModels':
+      return t('diagnostic.finding.poolMixedModels', wire.params)
+    case 'diagnostic.finding.poolMixedGroups':
+      return t('diagnostic.finding.poolMixedGroups', wire.params)
+
+    // write
+    case 'diagnostic.write.unknownAgent.agentMismatch':
+      return t('diagnostic.write.unknownAgent.agentMismatch', wire.params)
+    case 'diagnostic.write.unknownBlock.noFrontmatterBlock':
+      return t('diagnostic.write.unknownBlock.noFrontmatterBlock', wire.params)
+    case 'diagnostic.write.invalidField.unknownField':
+      return t('diagnostic.write.invalidField.unknownField', wire.params)
+    case 'diagnostic.write.invalidField.mustBeString':
+      return t('diagnostic.write.invalidField.mustBeString', wire.params)
+    case 'diagnostic.write.invalidField.spawnMustBeSpawnOrFork':
+      return t('diagnostic.write.invalidField.spawnMustBeSpawnOrFork', wire.params)
+    case 'diagnostic.write.invalidField.mustBeArrayOfStrings':
+      return t('diagnostic.write.invalidField.mustBeArrayOfStrings', wire.params)
+    case 'diagnostic.write.invalidEdit.aliasTargetEmpty':
+      return t('diagnostic.write.invalidEdit.aliasTargetEmpty', wire.params)
+    case 'diagnostic.write.invalidEdit.aliasTargetUnknown':
+      return t('diagnostic.write.invalidEdit.aliasTargetUnknown', wire.params)
+    case 'diagnostic.write.invalidEdit.modelRequiresProviderAndModel':
+      return t('diagnostic.write.invalidEdit.modelRequiresProviderAndModel', wire.params)
+    case 'diagnostic.write.invalidEdit.layerUnavailable':
+      return t('diagnostic.write.invalidEdit.layerUnavailable', wire.params)
+    case 'diagnostic.write.invalidEdit.aliasReservedName':
+      return t('diagnostic.write.invalidEdit.aliasReservedName', wire.params)
+    case 'diagnostic.write.invalidEdit.invalidEntryName':
+      return t('diagnostic.write.invalidEdit.invalidEntryName', wire.params)
+    case 'diagnostic.write.invalidEdit.aliasesSectionMissing':
+      return t('diagnostic.write.invalidEdit.aliasesSectionMissing', wire.params)
+    case 'diagnostic.write.invalidEdit.aliasNotInFile':
+      return t('diagnostic.write.invalidEdit.aliasNotInFile', wire.params)
+    case 'diagnostic.write.invalidEdit.modelsSectionMissing':
+      return t('diagnostic.write.invalidEdit.modelsSectionMissing', wire.params)
+    case 'diagnostic.write.invalidEdit.modelNotInFile':
+      return t('diagnostic.write.invalidEdit.modelNotInFile', wire.params)
+    case 'diagnostic.write.invalidEdit.aliasAlreadyExists':
+      return t('diagnostic.write.invalidEdit.aliasAlreadyExists', wire.params)
+    case 'diagnostic.write.invalidEdit.modelAlreadyExists':
+      return t('diagnostic.write.invalidEdit.modelAlreadyExists', wire.params)
+    case 'diagnostic.write.conflict.changedOnDisk':
+      return t('diagnostic.write.conflict.changedOnDisk', wire.params)
+    case 'diagnostic.write.notFound.fileDisappeared':
+      return t('diagnostic.write.notFound.fileDisappeared', wire.params)
+    case 'diagnostic.write.notFound.entryMissing':
+      return t('diagnostic.write.notFound.entryMissing', wire.params)
+    case 'diagnostic.write.readOnly.notUserEditable':
+      return t('diagnostic.write.readOnly.notUserEditable', wire.params)
+
+    // segment
+    case 'diagnostic.segment.aliasMismatch':
+      return t('diagnostic.segment.aliasMismatch', wire.params)
+    case 'diagnostic.segment.missingFromAssembly':
+      return t('diagnostic.segment.missingFromAssembly', wire.params)
+
+    // lint
+    case 'diagnostic.lint.volatileBeforeStable':
+      return t('diagnostic.lint.volatileBeforeStable', wire.params)
+
+    // preview
+    case 'diagnostic.preview.missing.noControlService':
+      return t('diagnostic.preview.missing.noControlService', wire.params)
+    case 'diagnostic.preview.missing.noLiveSession':
+      return t('diagnostic.preview.missing.noLiveSession', wire.params)
+    case 'diagnostic.preview.missing.noScopedContext':
+      return t('diagnostic.preview.missing.noScopedContext', wire.params)
+    case 'diagnostic.preview.missing.noModelSelection':
+      return t('diagnostic.preview.missing.noModelSelection', wire.params)
+    case 'diagnostic.preview.missing.noToolsService':
+      return t('diagnostic.preview.missing.noToolsService', wire.params)
+    case 'diagnostic.preview.missing.noSystemPromptService':
+      return t('diagnostic.preview.missing.noSystemPromptService', wire.params)
+    case 'diagnostic.preview.missing.chainExhausted':
+      return t('diagnostic.preview.missing.chainExhausted', wire.params)
+    case 'diagnostic.preview.missing.registryUnreadable':
+      return t('diagnostic.preview.missing.registryUnreadable', wire.params)
+    case 'diagnostic.preview.missing.noEffectiveConfig':
+      return t('diagnostic.preview.missing.noEffectiveConfig', wire.params)
+    case 'diagnostic.preview.notes.freshness':
+      return t('diagnostic.preview.notes.freshness', wire.params)
+    case 'diagnostic.preview.notes.noAtelierSections':
+      return t('diagnostic.preview.notes.noAtelierSections', wire.params)
+    case 'diagnostic.preview.notes.tierChainExhausted':
+      return t('diagnostic.preview.notes.tierChainExhausted', wire.params)
+    case 'diagnostic.preview.notes.tierEmpty':
+      return t('diagnostic.preview.notes.tierEmpty', wire.params)
+    case 'diagnostic.preview.notes.tierStatic':
+      return t('diagnostic.preview.notes.tierStatic', wire.params)
+    case 'diagnostic.preview.notes.staticConfigSource':
+      return t('diagnostic.preview.notes.staticConfigSource', wire.params)
+    case 'diagnostic.preview.sideEffects.executesWaterfall':
+      return t('diagnostic.preview.sideEffects.executesWaterfall', wire.params)
+    case 'diagnostic.preview.sideEffects.notSideEffectFree':
+      return t('diagnostic.preview.sideEffects.notSideEffectFree', wire.params)
+    case 'diagnostic.preview.sideEffects.pointInTime':
+      return t('diagnostic.preview.sideEffects.pointInTime', wire.params)
+
+
+    default:
+      // 宿主比本包新：键不认识。上屏原文，绝不把键名漏出去。
+      return fallback
+  }
+}

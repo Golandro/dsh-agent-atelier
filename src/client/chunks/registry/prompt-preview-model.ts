@@ -18,6 +18,7 @@
  *
  * 无 React、无 IO、无计时器：视图层只消费这里的行与词表。
  */
+import { diagnosticText } from '../../../control/index.ts'
 import { errorMessage, isAbortError } from '../../../control/index.ts'
 import { chainSkipLabel } from './alias-detail.ts'
 import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
@@ -296,8 +297,11 @@ export function previewMissingLines(
   degraded: PromptPreviewDegradation | undefined,
 ): readonly string[] {
   if (degraded === undefined) return []
-  // item / reason 是宿主给的原文，原样透传；只有分隔格式是我们的。
-  return degraded.missing.map((item) => t('registry.preview.missingLine', { item: item.item, reason: item.reason }))
+  // item 是宿主给的闭集值、原样透传；reason 是这条缺口的文案，键在场就翻（#105）。
+  return degraded.missing.map((item) => t('registry.preview.missingLine', {
+    item: item.item,
+    reason: diagnosticText(t, item, item.reason),
+  }))
 }
 
 /**
@@ -457,11 +461,11 @@ export function previewDiagnosticLines(
   t: RegistryTranslator,
   diagnostics: readonly PromptSegmentDiagnostic[],
 ): readonly string[] {
-  // code / name / message 都是宿主原文，原样透传；只有分隔格式是我们的。
+  // code / name 是宿主原文，原样透传；message 键在场就翻（#105），否则读原文。
   return diagnostics.map((diagnostic) => t('registry.preview.diagnosticLine', {
     code: diagnostic.code,
     name: diagnostic.name,
-    message: diagnostic.message,
+    message: diagnosticText(t, diagnostic, diagnostic.message),
   }))
 }
 

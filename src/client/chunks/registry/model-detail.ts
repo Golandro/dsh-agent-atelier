@@ -7,6 +7,7 @@
  * （#35），本模块不再判一遍可用性。删除 / 新增只产出 RegistryEdit，真正落盘
  * 仍走页面的单一写通道（票 62）。
  */
+import { diagnosticText } from '../../../control/index.ts'
 import { isReadOnlyModelEntry } from '../../../control/index.ts'
 import type { ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
 import type { RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
@@ -472,7 +473,7 @@ export function writeLinesOf(t: RegistryTranslator, outcome: RegistryWriteOutcom
   for (const row of outcome.rows) {
     if (row.ok) lines.push({ tone: 'ok', text: t('registry.write.rowOk', { file: row.file ?? noFile }) })
     else {
-      lines.push({ tone: 'err', text: t('registry.write.rowFailed', { code: row.code, message: row.message }) })
+      lines.push({ tone: 'err', text: t('registry.write.rowFailed', { code: row.code, message: diagnosticText(t, row, row.message) }) })
     }
   }
   if (outcome.status === 'busy') {

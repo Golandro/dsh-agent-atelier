@@ -13,6 +13,7 @@
 import { createElement as h, useState } from 'react'
 import type { ChangeEvent as ReactChangeEvent, ReactNode } from 'react'
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
+import { diagnosticText } from '../../control/diagnostic-text.ts'
 import type { ControlFinding, ControlSnapshot } from '../../control/index.ts'
 
 /** 本组件的译者座位（票 #102）。 */
@@ -172,7 +173,7 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
         `${item.finding.code}-${i}`,
         item.finding.code,
         item.finding.severity,
-        item.finding.message,
+        diagnosticText(t, item.finding, item.finding.message),
         item.finding.agentName,
         props.onSelectAgent,
       ))),
@@ -185,7 +186,7 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
         `agent-scan-${i}`,
         item.diagnostic.code,
         undefined,
-        item.diagnostic.message,
+        diagnosticText(t, item.diagnostic, item.diagnostic.message),
         item.diagnostic.agentName,
         props.onSelectAgent,
       ))),
@@ -198,7 +199,7 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
         `registry-layer-${i}`,
         item.diagnostic.code,
         undefined,
-        item.diagnostic.message,
+        diagnosticText(t, item.diagnostic, item.diagnostic.message),
         undefined,
         props.onSelectAgent,
       ))),

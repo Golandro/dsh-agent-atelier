@@ -21,6 +21,7 @@ import {
   effortSourceLabel,
   healthTagClass,
   poolHealthOf,
+  poolReasonLabel,
   poolStateLabel,
   poolStateTagClass,
   remapOptionsOf,
@@ -148,7 +149,7 @@ function AliasPoolSection(props: AliasPoolSectionProps): ReactNode {
             { className: 'tag ' + healthTagClass(health), title: props.t('registry.alias.healthTitle') },
             healthLabel(props.t, health),
           ),
-          h('span', { className: 'alias-pool-reason' }, entry.reason),
+          h('span', { className: 'alias-pool-reason' }, poolReasonLabel(props.t, entry)),
           entry.route === undefined ? null : h('code', { className: 'alias-pool-route' }, entry.route),
         )
       }),

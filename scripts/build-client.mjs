@@ -114,6 +114,7 @@ const modules = CLIENT_DIRS.flatMap(({ dir, prefix }) => collectClientModules(di
 // Runtime control-layer imports stay limited to the two public sub-entries the
 // import matrix allows; everything else (types) is erased by the transpile.
 modules.push({ path: 'src/control/client-errors.ts', id: 'client-errors' })
+modules.push({ path: 'src/control/diagnostic-text.ts', id: 'diagnostic-text' })
 modules.push({ path: 'src/control/http-client.ts', id: 'http-client' })
 // Ticket 85: the preview port + wire-to-envelope mapping is a runtime module the
 // HTTP adapter needs (types alone would be erased).

@@ -11,6 +11,7 @@ import { createElement as h } from 'react'
 import { nsClass } from '../ui-core/class-names.ts'
 import { panelViewId } from '../ui-core/panel-types.ts'
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
+import { diagnosticText } from '../../control/diagnostic-text.ts'
 import type { WritePlan, WriteReport } from '../../control/index.ts'
 import type { ReactNode } from 'react'
 
@@ -80,6 +81,6 @@ function renderReport(t: HistoryT, entry: HistoryEntry, index: number): ReactNod
       return h('div', { key: i, className: 'write-row' },
         h('span', { className: `tag ${result.ok ? 'tag-ok' : 'tag-err'}` }, result.ok ? t('history.written') : t('history.failed')),
         h('code', { className: 'fs-path' }, file),
-        !result.ok && h('span', { className: 'dim' }, `${result.code} · ${result.message}`))
+        !result.ok && h('span', { className: 'dim' }, `${result.code} · ${diagnosticText(t, result, result.message)}`))
     }))
 }
