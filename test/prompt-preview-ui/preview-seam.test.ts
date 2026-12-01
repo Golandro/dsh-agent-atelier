@@ -101,15 +101,17 @@ describe('主壳注入预览回调（chunk 拿不到 http-client）', () => {
 
   it('page.tsx 把回调传给 prompts 的 RegistryMount（模型关联页不传）', () => {
     const page = sourceOf('src/client/features/page.tsx')
-    const promptsMount = page.slice(page.indexOf("view: 'prompts'"))
-    expect(promptsMount.slice(0, promptsMount.indexOf('}))'))).toContain('onPreviewRequest: handlePreviewRequest')
-    const modelsMount = page.slice(page.indexOf("view: 'models'"))
-    expect(modelsMount.slice(0, modelsMount.indexOf('}))'))).not.toContain('onPreviewRequest')
+    // 判据是「prompts 的挂载点传了、models 的没传」；切片边界按 TSX 自闭合标签收。
+    const promptsMount = page.slice(page.indexOf('view="prompts"'))
+    expect(promptsMount.slice(0, promptsMount.indexOf('/>'))).toContain('onPreviewRequest={handlePreviewRequest}')
+    const modelsMount = page.slice(page.indexOf('view="models"'))
+    expect(modelsMount.slice(0, modelsMount.indexOf('/>'))).not.toContain('onPreviewRequest')
   })
 
   it('挂载器把回调原样透传（chunk 只收纯数据 + on* 回调）', () => {
     const mount = sourceOf('src/client/ui-react/registry-mount.tsx')
-    expect(mount).toContain('onPreviewRequest: props.onPreviewRequest')
+    // 源码形状断言：挂载器写成 h() 对象字面量或 TSX 属性都算「原样透传」。
+    expect(mount).toMatch(/onPreviewRequest[:=]\s*\{?\s*props\.onPreviewRequest/)
     // 挂载器不 import client / http-client（只递 props）。
     for (const specifier of specifiersOf(mount)) {
       expect(specifier).not.toContain('http-client')

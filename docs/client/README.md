@@ -10,6 +10,13 @@
 
 JSX 口径（票 #110）：全仓统一 **automatic runtime**——`tsconfig.json` 是 `jsx: "react-jsx"`，`scripts/build-client.mjs` 用 `ts.JsxEmit.ReactJSX`，`scripts/build-chunks.mjs` 用 `scripts/jsx-runtime.mjs` 里的 esbuild 选项与 external 集合。TSX 是一等源语法，不需要逐文件 `@jsxRuntime` 编译指示；产物里的 `require("react/jsx-runtime")` 由宿主模块加载器解析（宿主 platform seed 提供该模块）。
 
+写法口径：界面翼组件**全部是 TSX**，`h()` / `createElement()` 保留可用但非推荐。
+转换判据（逐形状对照表、四个会咬人的坑、怎样证明渲染没变）见
+`docs/reference/tsx.md`。**2026-12-01 起 `src/client/` 的 `h()` 调用为 0**：
+列表与 registry 两个 CJS chunk 现在真的 `require("react/jsx-runtime")` 了，
+不再靠合成探针钉形状（`test/client-build.test.ts` 的 `expectedExternals` 按源码
+JSX 节点数自动判定，这条期望自己翻了面）。
+
 ## 目录与公共入口
 
 - `src/client/ui-core/`：纯逻辑、类型与写管线，包括首帧范围推导、页签 / 聚焦模型、registry 写通道与命名空间类。

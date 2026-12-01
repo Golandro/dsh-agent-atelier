@@ -504,7 +504,8 @@ describe('样式体系复用（不新建平行框架）', () => {
 
   it('复用既有 chunk 挂载方式：prompts 页由 RegistryMount 挂载，预览不是新 chunk', () => {
     const mount = readFileSync(new URL('../../src/client/ui-react/registry-mount.tsx', import.meta.url), 'utf8')
-    expect(mount).toContain('onPreviewRequest: props.onPreviewRequest')
+    // 源码形状断言：挂载器写成 h() 对象字面量或 TSX 属性都算「原样透传」。
+    expect(mount).toMatch(/onPreviewRequest[:=]\s*\{?\s*props\.onPreviewRequest/)
     const chunkIndex = readFileSync(new URL('../../src/client/chunks/registry/index.tsx', import.meta.url), 'utf8')
     // chunk 入口仍只有两个视图导出（预览不是第三个发布视图）。
     expect((chunkIndex.match(/^export \{/gm) ?? []).length).toBe(2)
