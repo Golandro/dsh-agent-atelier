@@ -381,13 +381,46 @@ function selfTest() {
       check('JSX className 不误报', clean('<div className="agent-row selected" />\n'))
       check('JSX texty 属性的表达式容器也走判据', ui("<span title={cond ? '模型关联' : '系统提示词'} />\n").occurrences.length === 2)
       check('JSX 属性里的 t() 也算 translator 调用', ui("<span onClick={() => t('panel.refresh.label')}>x</span>\n").keys.length === 1)
+      const placeholderProbe = probePair("<input placeholder={'搜索'} />", "h('input', { placeholder: '搜索' })")
+      check('JSX texty 属性的 {表达式} 容器（placeholder）是输出位，与 h() 同判据', placeholderProbe.same && placeholderProbe.a.occurrences.length === 1)
       // 键提取器：`k` 是键化原语的座位名，`key` 是 React 的列表身份，两者不能混。
       const jsxKeyScan = analyzeUiCopy('probe.tsx', 'const a = <T k="panel.editor.noDirty" />\nconst b = <T k={\'panel.editor.saveAll\'} />\nconst c = <li key="not-a-key" />\n')
       check('提取器认得 <T k="…" /> 的键', jsxKeyScan.keys.some((entry) => entry.key === 'panel.editor.noDirty'))
       check('提取器认得 k={"…"} 的键', jsxKeyScan.keys.some((entry) => entry.key === 'panel.editor.saveAll'))
       check('React 的 key 属性不进键清单（key ≠ k）', !jsxKeyScan.keys.some((entry) => entry.key === 'not-a-key'))
-      check('k={变量} 记动态键', analyzeUiCopy('probe.tsx', '<T k={key} />\n').dynamicKeys.length === 1)
+      check('k={非参数变量} 记动态键', analyzeUiCopy('probe.tsx', '<T k={key} />\n').dynamicKeys.length === 1)
+      // 参数形式走的是**转发通道**（键值在调用点），不是动态键——文档口径以实测为准。
+      const jsxKeyForwarded = analyzeUiCopy('probe.tsx', 'function view(t, k) { return <T k={k} /> }\n')
+      check('k={最内层函数参数} 记转发键、不记动态键', jsxKeyForwarded.forwardedKeys.length === 1 && jsxKeyForwarded.dynamicKeys.length === 0)
       check('k 的值不再被当成硬编码文案', analyzeUiCopy('probe.tsx', 'const a = <T k="panel.editor.noDirty" />\n').occurrences.length === 0)
+
+      // ── 复查缺陷 1 / 2（#110 / #111 复查）：属性容器判据与 h() 同、伴生键豁免 ──
+      // 属性位置与子节点位置判据不同：属性位置只有 TEXTY_ATTRIBUTES 是输出位。
+      const classNamePair = probePair(
+        "<div className={c ? 'agent-row' : 'agent-row selected'} />",
+        "h('div', { className: c ? 'agent-row' : 'agent-row selected' })",
+      )
+      check('JSX 非 texty 属性（className 三元）不是输出位，且与 h() 同判据（各 0 处）', classNamePair.same && classNamePair.a.occurrences.length === 0 && classNamePair.b.occurrences.length === 0)
+      const onClickLiteral = probePair(
+        "<button onClick={c ? 'agent-row' : 'x'} />",
+        "h('button', { onClick: c ? 'agent-row' : 'x' })",
+      )
+      check('JSX onClick 表达式容器不是输出位，与 h() 同判据（各 0 处）', onClickLiteral.same && onClickLiteral.a.occurrences.length === 0)
+      // 子节点位置的表达式容器照旧拦：不能为了修属性判据把这条一起改掉。
+      check('JSX 子节点表达式容器仍拦（修属性判据不放松子节点）', ui("<span>{p.x ? '模型关联' : '系统提示词'}</span>\n").occurrences.length === 2)
+      // 伴生键豁免在 JSX 侧同样生效：兄弟属性看同一张 JsxAttributes。
+      const jsxCompanion = probePair("<X message='编辑被拒' messageKey='a.b' />", "h(X, { message: '编辑被拒', messageKey: 'a.b' })")
+      check('JSX 带 messageKey 兄弟属性的兜底原文不计数（与 h() 同判据）', jsxCompanion.same && jsxCompanion.a.occurrences.length === 0 && jsxCompanion.b.occurrences.length === 0)
+      check('JSX 空串键等于没有键，照常计数', ui("<X message='编辑被拒' messageKey='' />\n").occurrences.length === 1)
+      check('JSX 变量键读不到值，照常计数', ui("<X message='编辑被拒' messageKey={k} />\n").occurrences.length === 1)
+      check('JSX as const 键仍可读，豁免', clean("<X message='编辑被拒' messageKey={'a.b' as const} />\n"))
+      check('JSX 兄弟属性名不是键时照常计数', ui("<X message='编辑被拒' other='a.b' />\n").occurrences.length === 1)
+      check('JSX 机器值（reason 的单小写标识符）不计数', clean('<X reason="absent" />\n'))
+      check('JSX 与 h() 的机器值判据一致', probePair('<X reason="absent" />', "h(X, { reason: 'absent' })").a.occurrences.length === 0)
+      check('JSX 属性值里的 t() 仍放行且进键清单', (() => {
+        const scan = analyzeUiCopy('probe.tsx', "<button onClick={() => t('panel.editor.saveAll')} />\n")
+        return scan.occurrences.length === 0 && scan.keys.length === 1
+      })())
 
       // ── 键转发通道（票 #111）──────────────────────────────────────────
       // 一边放行：参数转发（函数把它没有自造的键转出去）。

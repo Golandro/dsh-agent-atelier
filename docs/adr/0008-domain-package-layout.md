@@ -33,7 +33,7 @@
 
 - 泛 UI 按职责归入 `src/client/ui-core/`、`src/client/ui-react/` 与 `src/client/features/`；三个根 chunk 目录收进 `src/client/chunks/`。
 - 新增 `src/client/index.ts` 公共入口；`src/dsh/client/` 只保留 slots、chunk 契约 / 加载、observable 与 scope 宿主读取面，并 re-export 既有页面符号。
-- 矩阵新增 client 层与三个 client/chunk 子层，收敛为 `src/` 单扫描根；主壳只 external React，chunk 子层各自封口。构建产物名、`package.json` exports、`cordis.patch.yml` 与包根导出面不变。
+- 矩阵新增 client 层与三个 client/chunk 子层，收敛为 `src/` 单扫描根；主壳只 external React 运行时面，chunk 子层各自封口。**修订（票 #110）**：平台 external 面是 `react` 加 automatic JSX 转换合成的 `react/jsx-runtime`（唯一来源 `scripts/jsx-runtime.mjs` 的 `REACT_EXTERNALS`，矩阵直接 import 它），不再是单一个 `react`。构建产物名、`package.json` exports、`cordis.patch.yml` 与包根导出面不变。
 - registry 层轴保留视图常量，以 snapshot 层表同序断言守门，不改变查询求值器签名。
 
 ## 本票已落地（包抽象 3，2026-11-15）

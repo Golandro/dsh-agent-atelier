@@ -5,8 +5,8 @@
  * 「automatic runtime 下 jsx-runtime 留在 external、没有被内联」。
  *
  * 单独成一个脚本（而不是让测试 import vite）：构建跑在子进程里，vite 的加载
- * 开销与日志都不进测试进程；产物目录由调用方给（`lib/` 下，随构建产物一起被
- * .gitignore 忽略）。
+ * 开销与日志都不进测试进程；**产物目录必须由调用方给**（`lib/` 下，随构建产物
+ * 一起被 .gitignore 忽略）——脚本不替调用方猜落点，缺参直接报错退出。
  *
  * 用法：node scripts/build-jsx-probe.mjs <outDir>
  */
@@ -17,7 +17,12 @@ import { buildChunk } from './chunk-build.mjs'
 import { REACT_EXTERNALS } from './jsx-runtime.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const outDir = resolve(ROOT, process.argv[2] ?? 'lib/.jsx-probe')
+const outDirArg = process.argv[2]
+if (outDirArg === undefined || outDirArg === '') {
+  console.error('用法：node scripts/build-jsx-probe.mjs <outDir>（产物目录必须由调用方给）')
+  process.exit(2)
+}
+const outDir = resolve(ROOT, outDirArg)
 
 await buildChunk({
   root: ROOT,

@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import ts from 'typescript'
+import { REACT_EXTERNALS } from '../jsx-runtime.mjs'
 import { listFiles } from './files.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
 import { ROOT } from './paths.mjs'
@@ -46,8 +47,12 @@ export const CLIENT_ENTRIES = [
  * 平台注入的运行时模块白名单（client 与 dsh/client 两层共用）：`react` 本体，
  * 以及 automatic JSX 转换合成的 `react/jsx-runtime`。后者不出现在源码 AST 里
  * （转译期才合成），所以必须写进白名单，否则它是一条未被守卫覆盖的运行时依赖。
+ *
+ * **单一真相**（票 #110）：直接取构建链的 `REACT_EXTERNALS`，不在这里抄第二份。
+ * 「矩阵放行哪些 external」与「构建把哪些标成 external」是同一个决定，抄两份就会
+ * 漂移成「守卫说允许、产物却没这个 external」或反过来。
  */
-export const PLATFORM_RUNTIME = ['react', 'react/jsx-runtime']
+export const PLATFORM_RUNTIME = REACT_EXTERNALS
 
 /** 三个发布 chunk 仍各自封口：只读 control 公共入口与 chunk-contracts。 */
 export const CHUNK_ENTRIES = [

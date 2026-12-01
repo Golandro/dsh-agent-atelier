@@ -5,8 +5,9 @@
  * 单点列表求值器 `evaluateAgentQuery`。UI 状态（搜索词 / 层筛选 / 排序 /
  * 视图模式）组装成 11 冻结词表的 `AgentListQuery` 交给求值器，表实例只做
  * 状态容器（manualSorting / manualFiltering，行模型管线直通），不做第二次
- * 过滤排序——同一份查询口径只有一个解释者。chunk 自包含，唯一外部依赖是
- * 平台注入的 `react`；样式由主 bundle 注入，这里只挂 CSS 类名。
+ * 过滤排序——同一份查询口径只有一个解释者。chunk 自包含，平台注入的外部依赖
+ * 只有 React 运行时面（`react`；源码若用 JSX，automatic 转换还会合成
+ * `react/jsx-runtime`，同一份平台面）；样式由主 bundle 注入，这里只挂 CSS 类名。
  */
 import { createElement as h, Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'

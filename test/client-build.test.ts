@@ -86,11 +86,18 @@ function inlinesJsxRuntime(code: string): boolean {
  * 用**发布构建同一份实现**（`scripts/chunk-build.mjs` + `scripts/jsx-runtime.mjs`）
  * 打包一个含 JSX 的探针条目，返回产物文本。真实三个 chunk 今天都不含 JSX，
  * 所以「含 JSX 的 chunk 长什么样」只能这样观察；配置只有一份，不会与发布路径漂移。
+ *
+ * **懒加载缓存**：三个用例读的是同一份产物，构建只跑一次（起一个 vite 子进程）。
+ * 缓存的是「已经构建好的产物文本」，不是「跳过的断言」——每个用例仍各自断言。
  */
+let jsxProbeCode: string | undefined
+
 function buildJsxProbe(): string {
+  if (jsxProbeCode !== undefined) return jsxProbeCode
   const outDir = join(ROOT, 'lib/.jsx-probe')
   execFileSync(process.execPath, [join(ROOT, 'scripts/build-jsx-probe.mjs'), outDir], { cwd: ROOT, stdio: 'pipe' })
-  return readFileSync(join(outDir, 'chunk.cjs.js'), 'utf8')
+  jsxProbeCode = readFileSync(join(outDir, 'chunk.cjs.js'), 'utf8')
+  return jsxProbeCode
 }
 
 /**
