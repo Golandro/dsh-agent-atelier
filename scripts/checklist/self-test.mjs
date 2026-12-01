@@ -488,6 +488,18 @@ function selfTest() {
         const withJsx = analyzeUiCopy('probe.tsx', "<div>{t('panel.title')}</div>\n")
         return withH.elementFactories === 1 && withJsx.elementFactories === 0
       })())
+      // 原生 DOM 的 createElement 不是 React 元素工厂。误判的后果不只是统计虚高：
+      // containsElementFactory 用它判「组件还是纯助手」，误判会让纯助手丢掉
+      // 助手返回通道（票 #107），那条链上的文案从此不可见。
+      check('元素工厂：document.createElement 不算（原生 DOM）', (() => {
+        const dom = analyzeUiCopy('probe.ts', "const b = document.createElement('button')\n")
+        const stub = analyzeUiCopy('probe.ts', "const b = documentStub.createElement('button')\n")
+        return dom.elementFactories === 0 && stub.elementFactories === 0
+      })())
+      check('元素工厂：React.createElement 算（带接收者）', (() => {
+        const named = analyzeUiCopy('probe.tsx', "import * as React from 'react'\nconst b = React.createElement('div', null)\n")
+        return named.elementFactories === 1
+      })())
 
       // 共享 AST 缓存（矩阵与 ui-copy 共用）：同名文件换了文本必须重新解析，不能串味。
       const cachedFirst = parseSourceFile('cache-probe.ts', "export const a = h('span', null, '保存')\n")

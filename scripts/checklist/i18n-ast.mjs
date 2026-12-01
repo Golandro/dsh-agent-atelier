@@ -176,12 +176,34 @@ export function isTranslatorCall(node) {
   return false
 }
 
-/** 这个调用是不是元素工厂（`h(…)` / `createElement(…)`）。 */
+/**
+ * 带接收者的 `createElement` 属于谁。**只有 React 命名空间算元素工厂**。
+ *
+ * 原生 DOM 的 `document.createElement('button')` 长得一模一样，但它是命令式
+ * 建节点，不是 React 元素：`chunks/editor/chrome.ts` 整个文件都是这种写法
+ * （编辑器 chunk 是 react-free 的，走 CodeMirror widget）。把它算进
+ * `elementFactories` 有两个后果，第二个是实质的：
+ *   1. `--verbose` 的统计数字虚高，读的人会以为「还有 h() 没迁完」；
+ *   2. `containsElementFactory` 用它判「这是组件还是纯助手」——一个只是建了
+ *      个 DOM 节点的纯助手会被误判成组件，于是丢掉守卫的助手返回通道
+ *      （票 #107），那条链上的文案从此不可见。
+ *
+ * 判据按接收者名认：`React` / `react` / `ReactDOM` 之类的命名空间导入。
+ * 不认其它名字——真要出现别的别名，那是新的写法，应该显式加进这张表，
+ * 而不是让 `document` 混进来。
+ */
+const REACT_NAMESPACES = new Set(['React', 'react', 'ReactDOM'])
+
+/** 这个调用是不是元素工厂（`h(…)` / `React.createElement(…)`）。 */
 function isElementFactory(node) {
   if (!ts.isCallExpression(node)) return false
   const callee = node.expression
   if (ts.isIdentifier(callee)) return callee.text === 'h' || callee.text === 'createElement'
-  if (ts.isPropertyAccessExpression(callee)) return callee.name.text === 'createElement'
+  // `document.createElement` / `documentStub.createElement`：原生 DOM，不算。
+  if (ts.isPropertyAccessExpression(callee)) {
+    if (callee.name.text !== 'createElement') return false
+    return ts.isIdentifier(callee.expression) && REACT_NAMESPACES.has(callee.expression.text)
+  }
   return false
 }
 
