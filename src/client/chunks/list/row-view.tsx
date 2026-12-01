@@ -7,7 +7,6 @@
  * 视图切换统一控制。字段全部来自冻结 AgentDefinition——原型 AgentDoc 的
  * `disabled` 演示扩展没有 schema 对应字段（Q1 裁决：v1 不做启停），不移植。
  */
-import { createElement as h } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { displayName, layerLabel, layerTag, layerTagLabel } from './rows.ts'
 import type { AgentDefinition } from './rows.ts'
@@ -49,62 +48,56 @@ export function AgentRow(props: AgentRowProps): ReactNode {
   const desc = agent.description.trim() || t('list.row.noDescription')
   const statusTitle = t('list.row.statusTitle', { errors: String(props.errors), hints: String(props.hints) })
 
-  return h(
-    'div',
-    {
-      className: `agent-row${props.selected ? ' selected' : ''}${props.expanded ? ' expanded' : ' collapsed'}`,
-      'data-agent': agent.agentName,
-      role: 'option',
-      'aria-selected': props.selected,
-      'aria-label': t('list.row.ariaLabel', {
+  return (
+    <div
+      className={`agent-row${props.selected ? ' selected' : ''}${props.expanded ? ' expanded' : ' collapsed'}`}
+      data-agent={agent.agentName}
+      role="option"
+      aria-selected={props.selected}
+      aria-label={t('list.row.ariaLabel', {
         name: displayName(agent),
         layer: layerLabel(t, agent.source),
         errors: String(props.errors),
         hints: String(props.hints),
-      }),
-      tabIndex: 0,
-      onClick: props.onSelect,
-      onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+      })}
+      tabIndex={0}
+      onClick={props.onSelect}
+      onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
           props.onSelect()
         }
-      },
-    },
-    h(
-      'div',
-      { className: 'agent-row-primary' },
-      h('span', { className: `agent-source-tag ${tag}`, title: layerLabel(t, agent.source) }, layerTagLabel(t, agent.source)),
-      h('span', { className: 'agent-row-name', title: `${displayName(agent)} · ${agent.agentName}` }, displayName(agent)),
-      h('span', { className: 'agent-row-flex' }),
-      h('span', { className: 'agent-row-path', title: agent.path }, agent.path),
-      h(
-        'span',
-        { className: 'agent-row-status', title: statusTitle },
-        hasIssues
-          ? h(
-              'span',
-              { className: `agent-badge ${props.errors > 0 ? 'err' : 'warn'}` },
-              `${props.errors > 0 ? `${props.errors}E` : ''}${props.hints > 0 ? `${props.hints}H` : ''}`,
+      }}
+    >
+      <div className="agent-row-primary">
+        <span className={`agent-source-tag ${tag}`} title={layerLabel(t, agent.source)}>{layerTagLabel(t, agent.source)}</span>
+        <span className="agent-row-name" title={`${displayName(agent)} · ${agent.agentName}`}>{displayName(agent)}</span>
+        <span className="agent-row-flex" />
+        <span className="agent-row-path" title={agent.path}>{agent.path}</span>
+        <span className="agent-row-status" title={statusTitle}>
+          {hasIssues
+            ? (
+              <span className={`agent-badge ${props.errors > 0 ? 'err' : 'warn'}`}>
+                {`${props.errors > 0 ? `${props.errors}E` : ''}${props.hints > 0 ? `${props.hints}H` : ''}`}
+              </span>
             )
-          : h('span', { className: 'agent-status-dot ok', 'aria-label': t('list.row.noDiagnostics') }),
-      ),
-    ),
-    props.expanded
-      ? h(
-          'div',
-          { className: 'agent-row-secondary' },
-          h(
-            'span',
-            {
-              className: `agent-row-desc${agent.description.trim() ? '' : ' empty'}`,
-              title: agent.description === '' ? undefined : agent.description,
-            },
-            desc,
-          ),
-          attrs === '' ? null : h('span', { className: 'agent-row-attrs', title: attrs }, attrs),
+            : <span className="agent-status-dot ok" aria-label={t('list.row.noDiagnostics')} />}
+        </span>
+      </div>
+      {props.expanded
+        ? (
+          <div className="agent-row-secondary">
+            <span
+              className={`agent-row-desc${agent.description.trim() ? '' : ' empty'}`}
+              title={agent.description === '' ? undefined : agent.description}
+            >
+              {desc}
+            </span>
+            {attrs === '' ? null : <span className="agent-row-attrs" title={attrs}>{attrs}</span>}
+          </div>
         )
-      : null,
+        : null}
+    </div>
   )
 }
 
@@ -120,10 +113,10 @@ export interface AgentDetailProps {
 
 /** 内容视图：两行全显态。展开/紧凑由列表头的视图切换决定，行内无切换按钮。 */
 export function AgentDetail(props: AgentDetailProps): ReactNode {
-  return h(AgentRow, { ...props, expanded: true })
+  return <AgentRow {...props} expanded />
 }
 
 /** 紧凑视图：内容行的折叠态（只保留第 1 行），不套卡片外壳。 */
 export function AgentCard(props: AgentDetailProps): ReactNode {
-  return h(AgentRow, { ...props, expanded: false })
+  return <AgentRow {...props} expanded={false} />
 }

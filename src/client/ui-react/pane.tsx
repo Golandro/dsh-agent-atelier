@@ -14,7 +14,7 @@
  * `.agent-atelier-page` 根元素上，让「拖拽时全局禁选」的样式留在插件作用域内，
  * 不污染宿主壳。
  */
-import { createElement as h, useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { PAGE_ROOT_CLASS, nsClass } from '../ui-core/class-names.ts'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react'
 
@@ -139,25 +139,27 @@ export function PaneSplitter(props: PaneSplitterProps): ReactNode {
     window.addEventListener('pointercancel', stop)
   }
 
-  return h('div', {
-    className: nsClass('pane-splitter'),
-    role: 'separator',
-    'aria-orientation': 'vertical',
-    'aria-label': props.label,
-    'aria-valuemin': Math.round(min),
-    'aria-valuemax': Math.round(max),
-    'aria-valuenow': Math.round(props.value),
-    tabIndex: 0,
-    onPointerDown: startResize,
-    onDoubleClick: props.onReset,
-    onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        props.onResize(Math.max(min, props.value - KEYBOARD_STEP_PX))
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault()
-        props.onResize(Math.min(max, props.value + KEYBOARD_STEP_PX))
-      }
-    },
-  })
+  return (
+    <div
+      className={nsClass('pane-splitter')}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={props.label}
+      aria-valuemin={Math.round(min)}
+      aria-valuemax={Math.round(max)}
+      aria-valuenow={Math.round(props.value)}
+      tabIndex={0}
+      onPointerDown={startResize}
+      onDoubleClick={props.onReset}
+      onKeyDown={(e: ReactKeyboardEvent<HTMLDivElement>) => {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault()
+          props.onResize(Math.max(min, props.value - KEYBOARD_STEP_PX))
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault()
+          props.onResize(Math.min(max, props.value + KEYBOARD_STEP_PX))
+        }
+      }}
+    />
+  )
 }

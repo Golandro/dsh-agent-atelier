@@ -11,8 +11,9 @@
  * 变化不会触发 sync；只有外部状态真正变化（回退块 / 保存后重组 / 结构切换 /
  * 只读切换）才调一次 `sync`，避免每次击键都打扰 CodeMirror。
  */
-import { createElement as h, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useAbortableLoad } from './abortable-load.ts'
+import { createTransText } from './trans-text.tsx'
 import { loadEditorChunk } from '../../dsh/client/chunk-loader.ts'
 
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
@@ -42,6 +43,7 @@ export interface EditorMountProps {
 export function EditorMount(props: EditorMountProps): ReactNode {
   // chunk 懒加载与失败重试走共享状态机（票 26 / 簇 G）。
   const chunk = useAbortableLoad(loadEditorChunk)
+  const T = createTransText(props.t)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const handleRef = useRef<DocumentEditorHandle | null>(null)
   // latest-props：挂载 / sync 时取当下回调，避免把陈旧闭包传进命令式句柄。
@@ -91,18 +93,18 @@ export function EditorMount(props: EditorMountProps): ReactNode {
   })
 
   if (chunk.status === 'loading') {
-    return h('div', { className: 'doc-editor-status' }, props.t('editor.mount.loading'))
+    return <T k="editor.mount.loading" as="div" className="doc-editor-status" />
   }
   if (chunk.status === 'error') {
-    return h(
-      'div',
-      { className: 'doc-editor-status doc-editor-status-error', role: 'alert' },
-      h('p', null, props.t('editor.mount.failed', { message: chunk.error })),
-      h('button', { type: 'button', className: 'btn btn-sm', onClick: chunk.retry }, props.t('shell.retry')),
+    return (
+      <div className="doc-editor-status doc-editor-status-error" role="alert">
+        <T k="editor.mount.failed" as="p" params={{ message: chunk.error }} />
+        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{props.t('shell.retry')}</button>
+      </div>
     )
   }
   // 编辑器命令式挂载点：cm-* 样式以 .doc-editor 为容器。
-  return h('div', { className: props.readonly ? 'doc-editor readonly' : 'doc-editor', ref: containerRef })
+  return <div className={props.readonly ? 'doc-editor readonly' : 'doc-editor'} ref={containerRef} />
 }
 
 /** 组装 create/sync 共用的选项；回调一律走 latest-props。appliedDrafts 由调用方传 ref 进来记账。 */

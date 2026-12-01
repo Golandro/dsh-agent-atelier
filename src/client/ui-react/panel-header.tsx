@@ -15,11 +15,10 @@
  * 译者座位 `t` 是纯 prop（票 #95）：头部不知道字典从哪来，测试注入中文字典，
  * 宿主渲染器注入按活动语言绑定的座位——同一份组件代码两边都成立。
  */
-import { createElement as h } from 'react'
-
 import { scopeNoticeText } from '../../control/diagnostic-text.ts'
 import { nsClass } from '../ui-core/class-names.ts'
 import { panelTabKey, panelViewId } from '../ui-core/panel-types.ts'
+import { createTransText } from './trans-text.tsx'
 import { WorkspaceSelect } from './workspace-select.tsx'
 
 import type { AtelierDict, AtelierKey, AtelierT, NoParamKeys } from '../locales/index.ts'
@@ -78,63 +77,81 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
     event.currentTarget.ownerDocument.getElementById(`panel-tab-${next.id}`)?.focus()
   }
 
-  return h('header', { className: nsClass('panel-header') },
-    h('div', { className: 'panel-header-top' },
-      h('div', { className: 'panel-header-title' }, t('panel.title')),
-      h(WorkspaceSelect, {
-        t: props.t,
-        choice: props.scope.choice,
-        choices: props.scope.choices,
-        status: props.scope.status,
-        warn: notice?.severity === 'warn',
-        onSelect: props.onSelectWorkspace,
-      })),
+  const T = createTransText(t)
 
-    h('div', { className: 'panel-header-tabs-row' },
-      h('div', {
-        className: 'panel-tabs',
-        role: 'tablist',
-        'aria-label': t('panel.tabs.label'),
-        onKeyDown: handleTabsKeyDown,
-      },
-        TABS.map((tab) => h('button',
-          {
-            key: tab.id,
-            type: 'button',
-            role: 'tab',
-            id: `panel-tab-${tab.id}`,
-            className: `panel-tab${props.tab === tab.id ? ' active' : ''}`,
-            'aria-selected': props.tab === tab.id,
-            'aria-controls': panelViewId(tab.id),
-            tabIndex: props.tab === tab.id ? 0 : -1,
-            onClick: () => props.onTab(tab.id),
-          },
-          t(tab.key)))),
+  return (
+    <header className={nsClass('panel-header')}>
+      <div className="panel-header-top">
+        <T k="panel.title" as="div" className="panel-header-title" />
+        <WorkspaceSelect
+          t={props.t}
+          choice={props.scope.choice}
+          choices={props.scope.choices}
+          status={props.scope.status}
+          warn={notice?.severity === 'warn'}
+          onSelect={props.onSelectWorkspace}
+        />
+      </div>
 
-      h('div', { className: 'panel-header-tools' },
-        // 票 #108：提示的文案在**渲染点**翻（数据层只带 textKey + params）。
-        // 走 scopeNoticeText 的闭集 switch——直接写 `t(notice.textKey)` 的实参是
-        // 变量，键提取器会判动态键。`title` 与文本节点用同一份译文。
-        notice !== undefined && h('span', {
-          className: `panel-header-status${notice.severity === 'warn' ? ' panel-header-error' : ' dim'}`,
-          role: 'status',
-          title: noticeText,
-        }, noticeText),
-        reloading && h('span', { className: 'panel-header-status dim', role: 'status' }, t('panel.refresh.busy')),
-        props.reload.status === 'failed' && h('span', {
-          className: 'panel-header-status panel-header-error',
-          role: 'alert',
-          title: props.reload.message,
-        }, t('panel.refresh.failed', { message: props.reload.message })),
-        h('button',
-          {
-            type: 'button',
-            className: 'btn btn-sm btn-icon panel-refresh',
-            'aria-label': t('panel.refresh.label'),
-            title: t('panel.refresh.hint'),
-            disabled: reloading,
-            onClick: props.onRefresh,
-          },
-          '↻'))),
+      <div className="panel-header-tabs-row">
+        <div
+          className="panel-tabs"
+          role="tablist"
+          aria-label={t('panel.tabs.label')}
+          onKeyDown={handleTabsKeyDown}
+        >
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`panel-tab-${tab.id}`}
+              className={`panel-tab${props.tab === tab.id ? ' active' : ''}`}
+              aria-selected={props.tab === tab.id}
+              aria-controls={panelViewId(tab.id)}
+              tabIndex={props.tab === tab.id ? 0 : -1}
+              onClick={() => props.onTab(tab.id)}
+            >
+              {t(tab.key)}
+            </button>
+          ))}
+        </div>
+
+        <div className="panel-header-tools">
+          {/* 票 #108：提示的文案在**渲染点**翻（数据层只带 textKey + params）。
+              走 scopeNoticeText 的闭集 switch——直接写 `t(notice.textKey)` 的实参是
+              变量，键提取器会判动态键。`title` 与文本节点用同一份译文。 */}
+          {notice !== undefined && (
+            <span
+              className={`panel-header-status${notice.severity === 'warn' ? ' panel-header-error' : ' dim'}`}
+              role="status"
+              title={noticeText}
+            >
+              {noticeText}
+            </span>
+          )}
+          {reloading && <T k="panel.refresh.busy" className="panel-header-status dim" role="status" />}
+          {props.reload.status === 'failed' && (
+            <span
+              className="panel-header-status panel-header-error"
+              role="alert"
+              title={props.reload.message}
+            >
+              {t('panel.refresh.failed', { message: props.reload.message })}
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm btn-icon panel-refresh"
+            aria-label={t('panel.refresh.label')}
+            title={t('panel.refresh.hint')}
+            disabled={reloading}
+            onClick={props.onRefresh}
+          >
+            ↻
+          </button>
+        </div>
+      </div>
+    </header>
   )
 }

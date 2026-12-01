@@ -10,9 +10,10 @@
  * 诊断非阻挡：发现是解读与建议，不是门禁。这里只做「对快照数据的视图级派生」，
  * 不重新实现 compose/resolve/写路径（别名→条目的命中直接取合并快照的首次出现条目）。
  */
-import { createElement as h, useState } from 'react'
+import { useState } from 'react'
 import type { ChangeEvent as ReactChangeEvent, ReactNode } from 'react'
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
+import { createTransText } from '../ui-react/trans-text.tsx'
 import { diagnosticText } from '../../control/diagnostic-text.ts'
 import type { ControlFinding, ControlSnapshot } from '../../control/index.ts'
 
@@ -110,7 +111,7 @@ function breakpointDimensions(plan: SnapshotPlan): ReadonlyMap<string, readonly 
  * 一行里展示的变维度；没有则说明它是天然尾巴。
  *
  * 票 #102：**收座位、返回译文**（与 #100 / #101 的盲区助手同一形状，`t` 放第一
- * 个参数）。返回值当 `h()` 子节点用，守卫在调用处就停，看不见这里原来的字面量
+ * 个参数）。返回值当元素子节点用，守卫在调用处就停，看不见这里原来的字面量
  * （简报 §12）——所以这条必须手工清点，基线降多少都证明不了它已键化。
  */
 function sectionDependencies(t: AdvisorT, section: SnapshotSection): string {
@@ -119,6 +120,7 @@ function sectionDependencies(t: AdvisorT, section: SnapshotSection): string {
 
 export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
   const { snapshot, t } = props
+  const T = createTransText(t)
   const [switchKind, setSwitchKind] = useState<'agent' | 'model'>('agent')
   const [aliasDraft, setAliasDraft] = useState('')
   const [targetDraft, setTargetDraft] = useState('')
@@ -157,167 +159,275 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
     (a) => (a.requiredTools?.length ?? 0) > 0 || (a.skills?.length ?? 0) > 0,
   )
 
-  return h('div', { className: 'advisor' },
-    h('h3', { className: 'advisor-title' }, t('advisor.title'), ' ', h('span', { className: 'dim' }, t('advisor.subtitle'))),
-    props.workspaceTitle !== undefined && h('div', { className: 'advisor-scope dim' }, t('advisor.scope', { title: props.workspaceTitle })),
+  return (
+    <div className="advisor">
+      <h3 className="advisor-title">
+        {t('advisor.title')}
+        {' '}
+        <T k="advisor.subtitle" className="dim" />
+      </h3>
+      {props.workspaceTitle !== undefined && (
+        <T k="advisor.scope" params={{ title: props.workspaceTitle }} className="advisor-scope dim" as="div" />
+      )}
 
-    /* ① 校验发现：三个家族各自成组，分组映射写死 */
-    h('section', { className: 'advisor-sec' },
-      h('h4', null,
-        t('advisor.crossLayer.title'), ' ',
-        h('span', { className: 'dim' }, t('advisor.crossLayer.count', { errors: String(crossErrors), hints: String(crossHints) })),
-        h('span', { className: 'dim' }, t('advisor.crossLayer.codes'))),
-      crossLayer.length === 0 && h('div', { className: 'dim' }, t('advisor.noFindings')),
-      crossLayer.map((item, i) => renderFindingRow(
-        t,
-        `${item.finding.code}-${i}`,
-        item.finding.code,
-        item.finding.severity,
-        diagnosticText(t, item.finding, item.finding.message),
-        item.finding.agentName,
-        props.onSelectAgent,
-      ))),
+      {/* ① 校验发现：三个家族各自成组，分组映射写死 */}
+      <section className="advisor-sec">
+        <h4>
+          {t('advisor.crossLayer.title')}
+          {' '}
+          <T
+            k="advisor.crossLayer.count"
+            params={{ errors: String(crossErrors), hints: String(crossHints) }}
+            className="dim"
+          />
+          <T k="advisor.crossLayer.codes" className="dim" />
+        </h4>
+        {crossLayer.length === 0 && <T k="advisor.noFindings" className="dim" as="div" />}
+        {crossLayer.map((item, i) => renderFindingRow(
+          t,
+          `${item.finding.code}-${i}`,
+          item.finding.code,
+          item.finding.severity,
+          diagnosticText(t, item.finding, item.finding.message),
+          item.finding.agentName,
+          props.onSelectAgent,
+        ))}
+      </section>
 
-    h('section', { className: 'advisor-sec' },
-      h('h4', null, t('advisor.agentScan.title'), ' ', h('span', { className: 'dim' }, t('advisor.count', { count: String(agentScan.length) }))),
-      agentScan.length === 0 && h('div', { className: 'dim' }, t('advisor.noFindings')),
-      agentScan.map((item, i) => renderFindingRow(
-        t,
-        `agent-scan-${i}`,
-        item.diagnostic.code,
-        undefined,
-        diagnosticText(t, item.diagnostic, item.diagnostic.message),
-        item.diagnostic.agentName,
-        props.onSelectAgent,
-      ))),
+      <section className="advisor-sec">
+        <h4>
+          {t('advisor.agentScan.title')}
+          {' '}
+          <T k="advisor.count" params={{ count: String(agentScan.length) }} className="dim" />
+        </h4>
+        {agentScan.length === 0 && <T k="advisor.noFindings" className="dim" as="div" />}
+        {agentScan.map((item, i) => renderFindingRow(
+          t,
+          `agent-scan-${i}`,
+          item.diagnostic.code,
+          undefined,
+          diagnosticText(t, item.diagnostic, item.diagnostic.message),
+          item.diagnostic.agentName,
+          props.onSelectAgent,
+        ))}
+      </section>
 
-    h('section', { className: 'advisor-sec' },
-      h('h4', null, t('advisor.registryLayer.title'), ' ', h('span', { className: 'dim' }, t('advisor.count', { count: String(registryLayer.length) }))),
-      registryLayer.length === 0 && h('div', { className: 'dim' }, t('advisor.noFindings')),
-      registryLayer.map((item, i) => renderFindingRow(
-        t,
-        `registry-layer-${i}`,
-        item.diagnostic.code,
-        undefined,
-        diagnosticText(t, item.diagnostic, item.diagnostic.message),
-        undefined,
-        props.onSelectAgent,
-      ))),
+      <section className="advisor-sec">
+        <h4>
+          {t('advisor.registryLayer.title')}
+          {' '}
+          <T k="advisor.count" params={{ count: String(registryLayer.length) }} className="dim" />
+        </h4>
+        {registryLayer.length === 0 && <T k="advisor.noFindings" className="dim" as="div" />}
+        {registryLayer.map((item, i) => renderFindingRow(
+          t,
+          `registry-layer-${i}`,
+          item.diagnostic.code,
+          undefined,
+          diagnosticText(t, item.diagnostic, item.diagnostic.message),
+          undefined,
+          props.onSelectAgent,
+        ))}
+      </section>
 
-    /* ② 组装规划 + 断点推演（票 04：服务端计划是唯一来源） */
-    h('section', { className: 'advisor-sec' },
-      h('h4', null, t('advisor.plan.title'), ' ', h('span', { className: 'dim' }, t('advisor.plan.subtitle'))),
-      h('div', { className: 'bp-controls' },
-        h('span', { className: 'dim' }, t('advisor.plan.current')),
-        h('select',
-          {
-            className: 'select',
-            value: props.selectedAgent ?? '',
-            onChange: (e: ReactChangeEvent<HTMLSelectElement>) => props.onSelectAgent(e.target.value),
-          },
-          props.selectedAgent === null && h('option', { value: '' }, t('advisor.plan.unselected')),
-          snapshot.agents.map((a) => h('option', { key: a.agentName, value: a.agentName }, a.agentName))),
-        h('span', { className: 'editor-spacer' }),
-        h('button',
-          { type: 'button', className: `btn btn-sm${switchKind === 'agent' ? ' btn-primary' : ''}`, onClick: () => setSwitchKind('agent') },
-          t('advisor.plan.switchAgent')),
-        h('button',
-          { type: 'button', className: `btn btn-sm${switchKind === 'model' ? ' btn-primary' : ''}`, onClick: () => setSwitchKind('model') },
-          t('advisor.plan.switchModel'))),
-      plan === undefined
-        ? h('div', { className: 'dim' }, t('advisor.plan.unavailable'))
-        : renderAssemblyPlan(t, plan, switchKind),
-      h('p', { className: 'dim advisor-note' }, t('advisor.plan.aliasOrderNote'))),
+      {/* ② 组装规划 + 断点推演（票 04：服务端计划是唯一来源） */}
+      <section className="advisor-sec">
+        <h4>
+          {t('advisor.plan.title')}
+          {' '}
+          <T k="advisor.plan.subtitle" className="dim" />
+        </h4>
+        <div className="bp-controls">
+          <T k="advisor.plan.current" className="dim" />
+          <select
+            className="select"
+            value={props.selectedAgent ?? ''}
+            onChange={(e: ReactChangeEvent<HTMLSelectElement>) => props.onSelectAgent(e.target.value)}
+          >
+            {props.selectedAgent === null && <option value="">{t('advisor.plan.unselected')}</option>}
+            {snapshot.agents.map((a) => <option key={a.agentName} value={a.agentName}>{a.agentName}</option>)}
+          </select>
+          <span className="editor-spacer" />
+          <button
+            type="button"
+            className={`btn btn-sm${switchKind === 'agent' ? ' btn-primary' : ''}`}
+            onClick={() => setSwitchKind('agent')}
+          >
+            {t('advisor.plan.switchAgent')}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm${switchKind === 'model' ? ' btn-primary' : ''}`}
+            onClick={() => setSwitchKind('model')}
+          >
+            {t('advisor.plan.switchModel')}
+          </button>
+        </div>
+        {plan === undefined
+          ? <T k="advisor.plan.unavailable" className="dim" as="div" />
+          : renderAssemblyPlan(t, plan, switchKind)}
+        <T k="advisor.plan.aliasOrderNote" className="dim advisor-note" as="p" />
+      </section>
 
-    /* ③ S5 别名重映射 · 即时影响预览（纯预览，无写操作——注册表写属票 14） */
-    h('section', { className: 'advisor-sec' },
-      h('h4', null, t('advisor.alias.title')),
-      h('div', { className: 'bp-controls' },
-        h('select',
-          {
-            className: 'select',
-            value: aliasName,
-            onChange: (e: ReactChangeEvent<HTMLSelectElement>) => {
+      {/* ③ S5 别名重映射 · 即时影响预览（纯预览，无写操作——注册表写属票 14） */}
+      <section className="advisor-sec">
+        <T k="advisor.alias.title" as="h4" />
+        <div className="bp-controls">
+          <select
+            className="select"
+            value={aliasName}
+            onChange={(e: ReactChangeEvent<HTMLSelectElement>) => {
               setAliasDraft(e.target.value)
               const next = userAliases.find((a) => a.alias === e.target.value)
               setTargetDraft(next?.targets[0] ?? '')
-            },
-          },
-          userAliases.length === 0 && h('option', { value: '' }, t('advisor.alias.noAliases')),
-          userAliases.map((a) => h('option', { key: a.alias, value: a.alias }, a.alias))),
-        h('span', { className: 'dim' }, '→'),
-        h('select',
-          {
-            className: 'select',
-            value: targetName,
-            onChange: (e: ReactChangeEvent<HTMLSelectElement>) => setTargetDraft(e.target.value),
-          },
-          modelOptions.map((m) => h('option', { key: m.modelName, value: m.modelName }, m.modelName)))),
-      impactVisible && h('div', { className: 'card impact-card' },
-        h('div', null, t('advisor.alias.injectedName'), ' ', h('code', null, aliasName), ' ', h('b', null, t('advisor.alias.unchanged')), t('advisor.alias.injectedNameNote')),
-        h('div', null,
-          t('advisor.alias.hit'),
-          before !== undefined ? `${before.provider}/${before.model}` : t('advisor.alias.noHit'),
-          ' → ',
-          h('b', null, after !== undefined ? `${after.provider}/${after.model}` : '?'),
-          after !== undefined && !after.available && h('span', { className: 'dim' }, t('advisor.alias.unavailable'))),
-        h('div', null,
-          t('advisor.alias.affected'),
-          affectedAgents.length > 0
-            ? affectedAgents.map((name) => h('button',
-                { key: name, type: 'button', className: 'btn btn-sm', onClick: () => props.onSelectAgent(name) }, name))
-            : h('span', { className: 'dim' }, t('advisor.alias.none'))),
-        h('div', { className: 'dim' }, t('advisor.alias.previewNote')))),
+            }}
+          >
+            {userAliases.length === 0 && <option value="">{t('advisor.alias.noAliases')}</option>}
+            {userAliases.map((a) => <option key={a.alias} value={a.alias}>{a.alias}</option>)}
+          </select>
+          <span className="dim">→</span>
+          <select
+            className="select"
+            value={targetName}
+            onChange={(e: ReactChangeEvent<HTMLSelectElement>) => setTargetDraft(e.target.value)}
+          >
+            {modelOptions.map((m) => <option key={m.modelName} value={m.modelName}>{m.modelName}</option>)}
+          </select>
+        </div>
+        {impactVisible && (
+          <div className="card impact-card">
+            <div>
+              {t('advisor.alias.injectedName')}
+              {' '}
+              <code>{aliasName}</code>
+              {' '}
+              <T k="advisor.alias.unchanged" as="b" />
+              {t('advisor.alias.injectedNameNote')}
+            </div>
+            <div>
+              {t('advisor.alias.hit')}
+              {before !== undefined ? `${before.provider}/${before.model}` : t('advisor.alias.noHit')}
+              {' → '}
+              <b>{after !== undefined ? `${after.provider}/${after.model}` : '?'}</b>
+              {after !== undefined && !after.available && <T k="advisor.alias.unavailable" className="dim" />}
+            </div>
+            <div>
+              {t('advisor.alias.affected')}
+              {affectedAgents.length > 0
+                ? affectedAgents.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => props.onSelectAgent(name)}
+                  >
+                    {name}
+                  </button>
+                ))
+                : <T k="advisor.alias.none" className="dim" />}
+            </div>
+            <T k="advisor.alias.previewNote" className="dim" as="div" />
+          </div>
+        )}
+      </section>
 
-    /* ④ fork 断点知识库（静态条目） */
-    h('section', { className: 'advisor-sec' },
-      h('h4', null, t('advisor.kb.title'), ' ', h('span', { className: 'dim' }, t('advisor.kb.subtitle'))),
-      h('div', { className: 'card kb-card' },
-        h('p', null,
-          h('b', null, t('advisor.kb.forkTitle')),
-          t('advisor.kb.forkInherits'),
-          h('b', null, t('advisor.kb.prefixHistory')),
-          t('advisor.kb.forkReplay'),
-          h('b', null, t('advisor.kb.regenerated')),
-          t('advisor.kb.forkBreak')),
-        h('p', null, t('advisor.kb.forkNote'))),
+      {/* ④ fork 断点知识库（静态条目） */}
+      <section className="advisor-sec">
+        <h4>
+          {t('advisor.kb.title')}
+          {' '}
+          <T k="advisor.kb.subtitle" className="dim" />
+        </h4>
+        <div className="card kb-card">
+          <p>
+            <T k="advisor.kb.forkTitle" as="b" />
+            {t('advisor.kb.forkInherits')}
+            <T k="advisor.kb.prefixHistory" as="b" />
+            {t('advisor.kb.forkReplay')}
+            <T k="advisor.kb.regenerated" as="b" />
+            {t('advisor.kb.forkBreak')}
+          </p>
+          <T k="advisor.kb.forkNote" as="p" />
+        </div>
 
-      h('h4', null, t('advisor.kb.antiPattern'), ' ', h('span', { className: 'dim' }, t('advisor.kb.antiPatternSubtitle'))),
-      h('div', { className: 'card kb-card' },
-        h('p', null, h('span', { className: 'tag tag-err' }, t('advisor.kb.antiTag')), ' ', t('advisor.kb.antiExample')),
-        h('p', null, h('span', { className: 'tag tag-ok' }, t('advisor.kb.recommendedTag')), ' ', t('advisor.kb.recommended')),
-        // 下面四个 <code> 里的是**字面语法**（字段名与模板占位符语法），不键化：
-        // 把 `sysPrompt` 或 `{{provider}}` 译成别的词就是错的。它们仍留在守卫基线里，
-        // 是「有意不译」而非漏译（票 #102 的落地评论有记录）。
-        h('p', null,
-          h('b', null, t('advisor.kb.interpolation')),
-          t('advisor.kb.modelEntry'), ' ',
-          h('code', null, 'sysPrompt'), ' ',
-          t('advisor.kb.substitutes'), ' ',
-          h('code', null, '{{provider}}'), ' / ', h('code', null, '{{model}}'),
-          t('advisor.kb.others'), ' ',
-          h('code', null, '{{...}}'), ' ',
-          t('advisor.kb.with'), ' ',
-          h('code', null, 'interpolate: false'),
-          t('advisor.kb.literalTail'))),
+        <h4>
+          {t('advisor.kb.antiPattern')}
+          {' '}
+          <T k="advisor.kb.antiPatternSubtitle" className="dim" />
+        </h4>
+        <div className="card kb-card">
+          <p>
+            <T k="advisor.kb.antiTag" className="tag tag-err" />
+            {' '}
+            {t('advisor.kb.antiExample')}
+          </p>
+          <p>
+            <T k="advisor.kb.recommendedTag" className="tag tag-ok" />
+            {' '}
+            {t('advisor.kb.recommended')}
+          </p>
+          {/* 下面四个 <code> 里的是**字面语法**（字段名与模板占位符语法），不键化：
+              把 `sysPrompt` 或 `{{provider}}` 译成别的词就是错的。它们仍留在守卫基线里，
+              是「有意不译」而非漏译（票 #102 的落地评论有记录）。 */}
+          <p>
+            <T k="advisor.kb.interpolation" as="b" />
+            {t('advisor.kb.modelEntry')}
+            {' '}
+            <code>sysPrompt</code>
+            {' '}
+            {t('advisor.kb.substitutes')}
+            {' '}
+            <code>{'{{provider}}'}</code>
+            {' / '}
+            <code>{'{{model}}'}</code>
+            {t('advisor.kb.others')}
+            {' '}
+            <code>{'{{...}}'}</code>
+            {' '}
+            {t('advisor.kb.with')}
+            {' '}
+            <code>{'interpolate: false'}</code>
+            {t('advisor.kb.literalTail')}
+          </p>
+        </div>
 
-      h('h4', null, t('advisor.kb.nativeTitle'), ' ', h('span', { className: 'dim' }, t('advisor.kb.nativeSubtitle'))),
-      h('div', { className: 'card kb-card' },
-        h('p', null, t('advisor.kb.nativeNote')))),
+        <h4>
+          {t('advisor.kb.nativeTitle')}
+          {' '}
+          <T k="advisor.kb.nativeSubtitle" className="dim" />
+        </h4>
+        <div className="card kb-card">
+          <T k="advisor.kb.nativeNote" as="p" />
+        </div>
+      </section>
 
-    /* ⑤ requiredTools/skills 声明清单（不核验——06 接入后核验） */
-    h('section', { className: 'advisor-sec' },
-      h('h4', null, t('advisor.declare.title')),
-      declaringAgents.length === 0 && h('div', { className: 'dim' }, t('advisor.declare.none')),
-      declaringAgents.map((agent) => h('div', { key: agent.agentName, className: 'card kb-card declare-card' },
-        h('p', null, h('b', null, agent.name === '' ? agent.agentName : agent.name), h('span', { className: 'dim' }, `（${agent.agentName}）`)),
-        (agent.requiredTools?.length ?? 0) > 0 && h('p', null,
-          h('span', { className: 'dim' }, t('advisor.declare.tools')),
-          agent.requiredTools?.map((tool) => h('code', { key: tool, className: 'declare-item' }, tool))),
-        (agent.skills?.length ?? 0) > 0 && h('p', null,
-          h('span', { className: 'dim' }, t('advisor.declare.skills')),
-          agent.skills?.map((skill) => h('code', { key: skill, className: 'declare-item' }, skill))))),
-      h('p', { className: 'dim advisor-note' }, t('advisor.declare.note'))),
+      {/* ⑤ requiredTools/skills 声明清单（不核验——06 接入后核验） */}
+      <section className="advisor-sec">
+        <T k="advisor.declare.title" as="h4" />
+        {declaringAgents.length === 0 && <T k="advisor.declare.none" className="dim" as="div" />}
+        {declaringAgents.map((agent) => (
+          <div key={agent.agentName} className="card kb-card declare-card">
+            <p>
+              <b>{agent.name === '' ? agent.agentName : agent.name}</b>
+              <span className="dim">{`（${agent.agentName}）`}</span>
+            </p>
+            {(agent.requiredTools?.length ?? 0) > 0 && (
+              <p>
+                <T k="advisor.declare.tools" className="dim" />
+                {agent.requiredTools?.map((tool) => <code key={tool} className="declare-item">{tool}</code>)}
+              </p>
+            )}
+            {(agent.skills?.length ?? 0) > 0 && (
+              <p>
+                <T k="advisor.declare.skills" className="dim" />
+                {agent.skills?.map((skill) => <code key={skill} className="declare-item">{skill}</code>)}
+              </p>
+            )}
+          </div>
+        ))}
+        <T k="advisor.declare.note" className="dim advisor-note" as="p" />
+      </section>
+    </div>
   )
 }
 
@@ -330,49 +440,79 @@ function renderAssemblyPlan(
   plan: SnapshotPlan,
   switchKind: 'agent' | 'model',
 ): ReactNode {
+  const T = createTransText(t)
   const breakpointsBySection = breakpointDimensions(plan)
   const switchBreakpoint = plan.breakpoints.find((breakpoint) => breakpoint.dimension === switchKind)
   const switchName = switchLabel(t, switchKind)
-  return h('div', null,
-    h('table', { className: 'channel-table' },
-      h('thead', null, h('tr', null,
-        h('th', null, t('advisor.table.content')),
-        h('th', null, t('advisor.table.channel')),
-        h('th', null, t('advisor.table.placement')),
-        h('th', null, t('advisor.table.dimension')),
-        h('th', null, t('advisor.table.breakpoint')))),
-      h('tbody', null,
-        plan.sections.map((section, index) => {
-          const broken = switchBreakpoint?.section === section.name && switchBreakpoint.channel === section.channel
-          const breakpoints = breakpointsBySection?.get(section.name) ?? []
-          return h('tr', { key: `${section.channel}-${section.name}-${index}`, className: broken ? 'bp' : undefined },
-            h('td', null,
-              sectionLabel(t, section.name),
-              h('span', { className: 'dim' }, ` ${section.name}`),
-              broken && h('span', { className: 'bp-mark', title: dimensionLabel(t, switchKind) }, '⚡')),
-            h('td', { className: 'dim' }, section.channel),
-            h('td', { className: 'dim' }, section.channel === 'system'
-              ? t('advisor.plan.placementOrder', {
-                  // 嵌套 t() 提到外面：提取器在外层 t() 处就返回，嵌在实参里的
-                  // t() 看不见，键会变成「字典里有、提取器没抽出」的孤儿。
-                  placement: placementLabel(t, section.executable),
-                  order: String(section.order),
-                })
-              : t('advisor.plan.planArray')),
-            h('td', { className: 'dim' }, sectionDependencies(t, section)),
-            h('td', { className: 'dim' }, breakpoints.length === 0
-              ? '—'
-              : breakpoints.map((dimension) => dimensionLabel(t, dimension)).join(' / ')))
-        }))),
-    switchBreakpoint === undefined
-      && h('p', { className: 'dim advisor-note' }, t('advisor.plan.noBreakpoint', { label: switchName })),
-    h('h4', null, t('advisor.lint.title'), ' ', h('span', { className: 'dim' }, t('advisor.count', { count: String(plan.lints.length) }))),
-    plan.lints.length === 0
-      ? h('div', { className: 'dim' }, t('advisor.lint.none'))
-      : plan.lints.map((lint, index) => h('div', { key: `${lint.code}-${index}`, className: 'finding hint' },
-          h('span', { className: 'tag tag-warn' }, lint.code),
-          h('span', { className: 'finding-msg' }, lint.message))),
-    h('p', { className: 'dim advisor-note' }, t('advisor.lint.orderNote')))
+  return (
+    <div>
+      <table className="channel-table">
+        <thead>
+          <tr>
+            <T k="advisor.table.content" as="th" />
+            <T k="advisor.table.channel" as="th" />
+            <T k="advisor.table.placement" as="th" />
+            <T k="advisor.table.dimension" as="th" />
+            <T k="advisor.table.breakpoint" as="th" />
+          </tr>
+        </thead>
+        <tbody>
+          {plan.sections.map((section, index) => {
+            const broken = switchBreakpoint?.section === section.name && switchBreakpoint.channel === section.channel
+            const breakpoints = breakpointsBySection?.get(section.name) ?? []
+            return (
+              <tr key={`${section.channel}-${section.name}-${index}`} className={broken ? 'bp' : undefined}>
+                <td>
+                  {sectionLabel(t, section.name)}
+                  <span className="dim">{` ${section.name}`}</span>
+                  {broken && <span className="bp-mark" title={dimensionLabel(t, switchKind)}>⚡</span>}
+                </td>
+                <td className="dim">{section.channel}</td>
+                <td className="dim">
+                  {section.channel === 'system'
+                    ? t('advisor.plan.placementOrder', {
+                        // 嵌套 t() 提到外面：提取器在外层 t() 处就返回，嵌在实参里的
+                        // t() 看不见，键会变成「字典里有、提取器没抽出」的孤儿。
+                        placement: placementLabel(t, section.executable),
+                        order: String(section.order),
+                      })
+                    : t('advisor.plan.planArray')}
+                </td>
+                <td className="dim">{sectionDependencies(t, section)}</td>
+                <td className="dim">
+                  {breakpoints.length === 0
+                    ? '—'
+                    : breakpoints.map((dimension) => dimensionLabel(t, dimension)).join(' / ')}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {switchBreakpoint === undefined && (
+        <T
+          k="advisor.plan.noBreakpoint"
+          params={{ label: switchName }}
+          className="dim advisor-note"
+          as="p"
+        />
+      )}
+      <h4>
+        {t('advisor.lint.title')}
+        {' '}
+        <T k="advisor.count" params={{ count: String(plan.lints.length) }} className="dim" />
+      </h4>
+      {plan.lints.length === 0
+        ? <T k="advisor.lint.none" className="dim" as="div" />
+        : plan.lints.map((lint, index) => (
+          <div key={`${lint.code}-${index}`} className="finding hint">
+            <span className="tag tag-warn">{lint.code}</span>
+            <span className="finding-msg">{lint.message}</span>
+          </div>
+        ))}
+      <T k="advisor.lint.orderNote" className="dim advisor-note" as="p" />
+    </div>
+  )
 }
 
 /**
@@ -390,9 +530,16 @@ function renderFindingRow(
   onSelectAgent: (agentName: string) => void,
 ): ReactNode {
   const tagClass = severity === 'error' ? 'tag tag-err' : severity === 'hint' ? 'tag tag-warn' : 'tag'
-  return h('div', { key, className: `finding ${severity ?? 'info'}` },
-    h('span', { className: tagClass }, code),
-    h('span', { className: 'finding-msg' }, message),
-    agentName !== undefined && agentName !== ''
-      && h('button', { type: 'button', className: 'btn btn-sm', onClick: () => onSelectAgent(agentName) }, t('advisor.finding.open')))
+  return (
+    <div key={key} className={`finding ${severity ?? 'info'}`}>
+      <span className={tagClass}>{code}</span>
+      <span className="finding-msg">{message}</span>
+      {agentName !== undefined && agentName !== ''
+        && (
+          <button type="button" className="btn btn-sm" onClick={() => onSelectAgent(agentName)}>
+            {t('advisor.finding.open')}
+          </button>
+        )}
+    </div>
+  )
 }

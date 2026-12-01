@@ -1,11 +1,12 @@
 /** 面板壳：唯一 HTTP client 与快照状态机；工作区业务流程在 page.tsx。 */
-import { createElement as h, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { createHttpControlClient } from '../../control/http-client.ts'
 import { PAGE_ROOT_CLASS } from '../ui-core/class-names.ts'
 import { STALE_SCOPE_NOTICE, bootstrapScopeChoice } from '../ui-core/scope-bootstrap.ts'
 import { cwdOf } from '../ui-core/workspace-scope.ts'
 import { useAbortableLoad } from '../ui-react/abortable-load.ts'
+import { createTransText } from '../ui-react/trans-text.tsx'
 import { AgentsWorkspace } from './page.tsx'
 import * as pageStyles from './styles.css'
 
@@ -44,25 +45,37 @@ export function AgentControlPage({ scope, t }: AgentControlPageProps): ReactNode
     [client, initialChoice],
   )
 
+  const T = createTransText(t)
+
   // 就绪后整个舞台交给工作区：作用域根仍由壳持有（token / 前缀样式 / 拖拽 closest）。
   if (page.status === 'ready') {
-    return h('div', { className: PAGE_ROOT_CLASS, 'data-testid': PAGE_TEST_ID },
-      h(AgentsWorkspace, {
-        client,
-        initialSnapshot: page.value,
-        initialChoice,
-        initialNotice: boot.staleRemembered === undefined ? undefined : STALE_SCOPE_NOTICE,
-        scope,
-        t,
-      }))
+    return (
+      <div className={PAGE_ROOT_CLASS} data-testid={PAGE_TEST_ID}>
+        <AgentsWorkspace
+          client={client}
+          initialSnapshot={page.value}
+          initialChoice={initialChoice}
+          initialNotice={boot.staleRemembered === undefined ? undefined : STALE_SCOPE_NOTICE}
+          scope={scope}
+          t={t}
+        />
+      </div>
+    )
   }
   // 引导态复用 list-chunk-status 的居中样式（加载中 / 失败 + 重试）。
   if (page.status === 'error') {
-    return h('div', { className: PAGE_ROOT_CLASS, 'data-testid': PAGE_TEST_ID },
-      h('div', { className: 'list-chunk-status', role: 'alert' },
-        h('p', null, t('shell.snapshot.failed', { message: page.error })),
-        h('button', { type: 'button', className: 'btn btn-sm', onClick: page.retry }, t('shell.retry'))))
+    return (
+      <div className={PAGE_ROOT_CLASS} data-testid={PAGE_TEST_ID}>
+        <div className="list-chunk-status" role="alert">
+          <T k="shell.snapshot.failed" as="p" params={{ message: page.error }} />
+          <button type="button" className="btn btn-sm" onClick={page.retry}>{t('shell.retry')}</button>
+        </div>
+      </div>
+    )
   }
-  return h('div', { className: PAGE_ROOT_CLASS, 'data-testid': PAGE_TEST_ID },
-    h('div', { className: 'list-chunk-status' }, h('p', null, t('shell.loading'))))
+  return (
+    <div className={PAGE_ROOT_CLASS} data-testid={PAGE_TEST_ID}>
+      <div className="list-chunk-status"><T k="shell.loading" as="p" /></div>
+    </div>
+  )
 }

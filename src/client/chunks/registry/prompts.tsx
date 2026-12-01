@@ -17,7 +17,7 @@
  * 写反馈是页面级一次（票 79）：卡片只报告自己的写状态，`role=alert` 不该随卡片
  * 数量翻倍；回读失败时草稿保留，等下一次回读把新值带进快照再清。
  */
-import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import type { PromptPreviewView, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
 import type { RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
@@ -105,67 +105,72 @@ export function PromptsPageView(props: PromptsPageViewProps): ReactNode {
     findCardElement(bodyRef.current, name)?.scrollIntoView({ block: 'center' })
   }, [props.state.highlighted, cards])
 
-  return h(
-    'section',
-    { className: 'prompts-page', 'data-registry-view': 'prompts', 'aria-label': props.t('registry.prompts.page.label') },
-    h(
-      ListPane,
-      {
-        listRef: bodyRef,
-        className: 'prompts-list',
-        title: props.t('registry.prompts.page.label'),
-        count: dirty === 0
+  return (
+    <section
+      className="prompts-page"
+      data-registry-view="prompts"
+      aria-label={props.t('registry.prompts.page.label')}
+    >
+      <ListPane
+        listRef={bodyRef}
+        className="prompts-list"
+        title={props.t('registry.prompts.page.label')}
+        count={dirty === 0
           ? props.t('registry.prompts.count', { count: String(cards.length) })
-          : props.t('registry.prompts.countDirty', { count: String(cards.length), dirty: String(dirty) }),
-        headAction: null,
-        children: promptsBody(props, cards),
-      },
-    ),
+          : props.t('registry.prompts.countDirty', { count: String(cards.length), dirty: String(dirty) })}
+        headAction={null}
+        children={promptsBody(props, cards)}
+      />
+    </section>
   )
 }
 
 function promptsBody(props: PromptsPageViewProps, cards: readonly PromptCard[]): ReactNode {
-  return h(
-    'div',
-    { className: 'prompts-body' },
-    // 预览在页首（票 85）：它是只读的宿主装配产物，与下面的 sysPrompt 调优（写面）
-    // 互不依赖，所以空模型条目时也照常可见——预览读的是 agent，不是模型条目。
-    props.preview === undefined
-      ? null
-      : h(PromptPreviewPanel, {
-          t: props.t,
-          state: props.preview,
-          agents: props.previewAgents ?? [],
-          wired: props.previewWired === true,
-          onAgent: props.onPreviewAgent,
-          onRequest: props.onPreviewRequest,
-          onToggleGroup: props.onPreviewToggle,
-        }),
-    // 写反馈页面级一次：一批写入只有一份结果，逐卡复制只会造出 N 条 role=alert。
-    props.write === undefined ? null : h(WriteFeedback, { t: props.t, write: props.write }),
-    promptsEmptyOf(props.snapshot)
-      ? h(
-          'div',
-          { className: 'list-empty' },
-          h('div', { className: 'model-empty-title' }, props.t('registry.prompts.empty.title')),
-          h('div', { className: 'dim' }, props.t('registry.prompts.empty.body')),
+  return (
+    <div className="prompts-body">
+      {/* 预览在页首（票 85）：它是只读的宿主装配产物，与下面的 sysPrompt 调优（写面）
+          互不依赖，所以空模型条目时也照常可见——预览读的是 agent，不是模型条目。 */}
+      {props.preview === undefined
+        ? null
+        : (
+          <PromptPreviewPanel
+            t={props.t}
+            state={props.preview}
+            agents={props.previewAgents ?? []}
+            wired={props.previewWired === true}
+            onAgent={props.onPreviewAgent}
+            onRequest={props.onPreviewRequest}
+            onToggleGroup={props.onPreviewToggle}
+          />
+        )}
+      {/* 写反馈页面级一次：一批写入只有一份结果，逐卡复制只会造出 N 条 role=alert。 */}
+      {props.write === undefined ? null : <WriteFeedback t={props.t} write={props.write} />}
+      {promptsEmptyOf(props.snapshot)
+        ? (
+          <div className="list-empty">
+            <div className="model-empty-title">{props.t('registry.prompts.empty.title')}</div>
+            <div className="dim">{props.t('registry.prompts.empty.body')}</div>
+          </div>
         )
-      : h(
-          'div',
-          { className: 'prompts-grid' },
-          cards.map((card) => h(PromptCardView, {
-            key: card.name,
-            t: props.t,
-            card,
-            draft: promptTextOf(card, props.state.drafts),
-            dirty: isPromptDirty(card, props.state.drafts),
-            highlighted: props.state.highlighted === card.name,
-            writeBusy: props.writeBusy === true,
-            onDraft: props.onDraft,
-            onSave: props.onSave,
-            onRevert: props.onRevert,
-          })),
-        ),
+        : (
+          <div className="prompts-grid">
+            {cards.map((card) => (
+              <PromptCardView
+                key={card.name}
+                t={props.t}
+                card={card}
+                draft={promptTextOf(card, props.state.drafts)}
+                dirty={isPromptDirty(card, props.state.drafts)}
+                highlighted={props.state.highlighted === card.name}
+                writeBusy={props.writeBusy === true}
+                onDraft={props.onDraft}
+                onSave={props.onSave}
+                onRevert={props.onRevert}
+              />
+            ))}
+          </div>
+        )}
+    </div>
   )
 }
 
@@ -186,76 +191,66 @@ function PromptCardView(props: PromptCardViewProps): ReactNode {
   const editable = canEditPrompt(card)
   // 只读条目、没有写通道、写通道在途：都不能保存。回退只清本地草稿，仍然可用。
   const canSave = editable && props.onSave !== undefined && !props.writeBusy && props.dirty
-  return h(
-    'article',
-    {
-      className: 'prompt-card' + (props.highlighted ? ' focus' : '') + (card.available ? '' : ' off'),
-      'data-prompt-card': card.name,
-      'aria-label': props.t('registry.prompts.card.label', { name: card.name }),
-    },
-    h(
-      'div',
-      { className: 'prompt-card-head' },
-      h('span', { className: 'prompt-card-name', title: card.name }, card.name),
-      h('span', { className: 'tag ' + sourceTagClass(card.source) }, registryLayerLabel(props.t, card.source)),
-      card.available ? null : h('span', { className: 'tag tag-warn' }, props.t('registry.prompts.card.disabled')),
-      card.readOnly ? h('span', { className: 'tag tag-bundled' }, props.t('registry.group.readOnly')) : null,
-      h('span', { className: 'prompt-card-fill' }),
-      props.dirty ? h('span', { className: 'tag tag-warn' }, props.t('registry.prompts.card.dirty')) : null,
-    ),
-    h('div', { className: 'prompt-card-route' }, h('code', null, card.route)),
-    // 只读条目用 readOnly 而不是 disabled：disabled 的 textarea 不能选中文本，
-    // 而「看一眼 / 复制现成提示词」正是只读卡片唯一的用途。
-    h('textarea', {
-      className: 'input prompt-area',
-      rows: 3,
-      value: props.draft,
-      readOnly: !editable || props.onDraft === undefined,
-      placeholder: props.t('registry.prompts.card.placeholder'),
-      'aria-label': props.t('registry.prompts.card.areaLabel', { name: card.name }),
-      'data-prompt-area': card.name,
-      onChange: (event: ChangeEvent<HTMLTextAreaElement>) => props.onDraft?.(card, event.target.value),
-    }),
-    h(
-      'div',
-      { className: 'prompt-card-foot' },
-      h(
-        'span',
-        { className: 'prompt-card-meta' },
-        h('span', { className: 'dim prompt-card-path', title: promptPathLabel(props.t, card) }, promptPathLabel(props.t, card)),
-        h('span', { className: 'dim' }, card.aliases.length === 0
-          ? props.t('registry.prompts.card.noAliases')
-          : props.t('registry.prompts.card.aliasCount', { count: String(card.aliases.length) })),
-      ),
-      h(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn-sm',
-          'data-prompt-revert': card.name,
-          'aria-label': promptActionLabel(props.t, 'revert', card.name),
-          disabled: !props.dirty || props.onRevert === undefined,
-          onClick: () => props.onRevert?.(card),
-        },
-        props.t('registry.prompts.revert'),
-      ),
-      h(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn-sm btn-primary',
-          'data-prompt-save': card.name,
-          'aria-label': promptActionLabel(props.t, 'save', card.name),
-          disabled: !canSave,
-          onClick: () => props.onSave?.(card),
-        },
-        props.t('registry.prompts.save'),
-      ),
-    ),
-    editable ? null : h('p', { className: 'dim prompt-card-note' }, props.t('registry.prompts.readOnlyNote')),
-    props.onSave === undefined
-      ? h('p', { className: 'dim prompt-card-note' }, props.t('registry.prompts.noWriteChannel'))
-      : null,
+  return (
+    <article
+      className={'prompt-card' + (props.highlighted ? ' focus' : '') + (card.available ? '' : ' off')}
+      data-prompt-card={card.name}
+      aria-label={props.t('registry.prompts.card.label', { name: card.name })}
+    >
+      <div className="prompt-card-head">
+        <span className="prompt-card-name" title={card.name}>{card.name}</span>
+        <span className={'tag ' + sourceTagClass(card.source)}>{registryLayerLabel(props.t, card.source)}</span>
+        {card.available ? null : <span className="tag tag-warn">{props.t('registry.prompts.card.disabled')}</span>}
+        {card.readOnly ? <span className="tag tag-bundled">{props.t('registry.group.readOnly')}</span> : null}
+        <span className="prompt-card-fill" />
+        {props.dirty ? <span className="tag tag-warn">{props.t('registry.prompts.card.dirty')}</span> : null}
+      </div>
+      <div className="prompt-card-route"><code>{card.route}</code></div>
+      {/* 只读条目用 readOnly 而不是 disabled：disabled 的 textarea 不能选中文本，
+          而「看一眼 / 复制现成提示词」正是只读卡片唯一的用途。 */}
+      <textarea
+        className="input prompt-area"
+        rows={3}
+        value={props.draft}
+        readOnly={!editable || props.onDraft === undefined}
+        placeholder={props.t('registry.prompts.card.placeholder')}
+        aria-label={props.t('registry.prompts.card.areaLabel', { name: card.name })}
+        data-prompt-area={card.name}
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => props.onDraft?.(card, event.target.value)}
+      />
+      <div className="prompt-card-foot">
+        <span className="prompt-card-meta">
+          <span className="dim prompt-card-path" title={promptPathLabel(props.t, card)}>{promptPathLabel(props.t, card)}</span>
+          <span className="dim">{card.aliases.length === 0
+            ? props.t('registry.prompts.card.noAliases')
+            : props.t('registry.prompts.card.aliasCount', { count: String(card.aliases.length) })}</span>
+        </span>
+        <button
+          type="button"
+          className="btn btn-sm"
+          data-prompt-revert={card.name}
+          aria-label={promptActionLabel(props.t, 'revert', card.name)}
+          disabled={!props.dirty || props.onRevert === undefined}
+          onClick={() => props.onRevert?.(card)}
+        >
+          {props.t('registry.prompts.revert')}
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          data-prompt-save={card.name}
+          aria-label={promptActionLabel(props.t, 'save', card.name)}
+          disabled={!canSave}
+          onClick={() => props.onSave?.(card)}
+        >
+          {props.t('registry.prompts.save')}
+        </button>
+      </div>
+      {editable ? null : <p className="dim prompt-card-note">{props.t('registry.prompts.readOnlyNote')}</p>}
+      {props.onSave === undefined
+        ? <p className="dim prompt-card-note">{props.t('registry.prompts.noWriteChannel')}</p>
+        : null}
+    </article>
   )
 }
 
@@ -367,25 +362,27 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
     props.onFocusConsumed?.()
   }, [props.focus, props.snapshot, props.onFocusConsumed])
 
-  return h(PromptsPageView, {
-    t: props.t,
-    snapshot: props.snapshot,
-    state,
-    write,
-    writeBusy: props.registryWriteBusy === true || write.status === 'writing',
-    onDraft: props.onRegistryWrite === undefined ? undefined : changeDraft,
-    onSave: props.onRegistryWrite === undefined ? undefined : save,
-    onRevert: revertDraft,
-    preview,
-    previewAgents,
-    previewWired,
-    onPreviewAgent: (agent: string) => {
-      previewAbort.current?.abort()
-      setPreview((previous) => previewStateWithAgent(previous, agent))
-    },
-    onPreviewRequest: runPreview,
-    onPreviewToggle: (source: PromptSourceId) => {
-      setPreview((previous) => ({ ...previous, collapsed: toggledPreviewGroup(previous.collapsed, source) }))
-    },
-  })
+  return (
+    <PromptsPageView
+      t={props.t}
+      snapshot={props.snapshot}
+      state={state}
+      write={write}
+      writeBusy={props.registryWriteBusy === true || write.status === 'writing'}
+      onDraft={props.onRegistryWrite === undefined ? undefined : changeDraft}
+      onSave={props.onRegistryWrite === undefined ? undefined : save}
+      onRevert={revertDraft}
+      preview={preview}
+      previewAgents={previewAgents}
+      previewWired={previewWired}
+      onPreviewAgent={(agent: string) => {
+        previewAbort.current?.abort()
+        setPreview((previous) => previewStateWithAgent(previous, agent))
+      }}
+      onPreviewRequest={runPreview}
+      onPreviewToggle={(source: PromptSourceId) => {
+        setPreview((previous) => ({ ...previous, collapsed: toggledPreviewGroup(previous.collapsed, source) }))
+      }}
+    />
+  )
 }

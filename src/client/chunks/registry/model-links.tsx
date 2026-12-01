@@ -12,7 +12,7 @@
  * 在目标空间仍存在就保留选中，否则跟到第一条，空间为空才清空——规则写在
  * model-links.ts 并由测试固定。
  */
-import { createElement as h, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import type { PanelFocus, RegistryDestination, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
 import { errorMessage, isAbortError } from '../../../control/index.ts'
@@ -208,205 +208,196 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
 
   const closeDetail = (): void => props.onState({ detailOpen: false })
 
-  return h(
-    'section',
-    {
-      ref: pageRef,
-      className: `models-page${state.detailOpen ? '' : ' detail-closed'}`,
-      'data-registry-view': 'models',
-      'aria-label': props.t('registry.page.models'),
-    },
-    h(
-      'div',
-      {
-        className: 'models-body',
-        style: { '--models-list-w': `${Math.round(pane.listWidth)}px` } as CSSProperties,
-      },
-      h(ListPane, {
-        listRef,
-        className: 'models-list',
-        title: props.t('registry.page.models'),
-        count: `${rows.length}/${allRows.length}`,
-        headAction: h(
-          'div',
-          { className: 'seg-switch', role: 'group', 'aria-label': props.t('registry.space.group') },
-          SPACES.map((option) => {
-            const disabled = option === 'project' && !projectAvailable
-            return h(
-              'button',
-              {
-                key: option,
-                type: 'button',
-                className: space === option ? 'active' : '',
-                'aria-pressed': space === option,
-                disabled,
-                title: spaceTitle(props.t, option),
-                ...(disabled ? { 'aria-describedby': 'models-space-note' } : {}),
-                onClick: () => props.onState({ space: option }),
-              },
-              spaceLabel(props.t, option),
-            )
-          }),
-        ),
-        tools: h(
-          Fragment,
-          null,
-          h('input', {
-            className: 'input list-search',
-            type: 'search',
-            value: state.text,
-            placeholder: state.kind === 'alias' ? props.t('registry.search.placeholder.alias') : props.t('registry.search.placeholder.model'),
-            'aria-label': state.kind === 'alias' ? props.t('registry.search.label.alias') : props.t('registry.search.label.model'),
-            onChange: (event: ChangeEvent<HTMLInputElement>) => props.onState({ text: event.target.value }),
-          }),
-          h(
-            'div',
-            { className: 'list-filter-row' },
-            h(
-              'div',
-              { className: 'seg-switch', role: 'group', 'aria-label': props.t('registry.kind.group') },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: state.kind === 'alias' ? 'active' : '',
-                  'aria-pressed': state.kind === 'alias',
-                  onClick: () => props.onState({ kind: 'alias' }),
-                },
-                kindNoun(props.t, 'alias'),
-              ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: state.kind === 'model' ? 'active' : '',
-                  'aria-pressed': state.kind === 'model',
-                  onClick: () => props.onState({ kind: 'model' }),
-                },
-                kindNoun(props.t, 'model'),
-              ),
-            ),
-            h(
-              'select',
-              {
-                className: 'select list-filter',
-                value: state.sort,
-                'aria-label': props.t('registry.sort.label'),
-                onChange: (event: ChangeEvent<HTMLSelectElement>) => props.onState({ sort: event.target.value as RegistrySortKey }),
-              },
-              SORT_KEYS.map((key) => h('option', { key, value: key }, props.t('registry.sort.option', { field: sortLabel(props.t, key) }))),
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'btn-icon list-sort-dir',
-                title: state.direction === 'asc' ? props.t('registry.sort.ascTitle') : props.t('registry.sort.descTitle'),
-                'aria-label': state.direction === 'asc' ? props.t('registry.sort.asc') : props.t('registry.sort.desc'),
-                onClick: () => props.onState({ direction: state.direction === 'asc' ? 'desc' : 'asc' }),
-              },
-              state.direction === 'asc' ? '↑' : '↓',
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: state.onlyIssues ? 'btn btn-sm btn-primary' : 'btn btn-sm',
-                'aria-pressed': state.onlyIssues,
-                onClick: () => props.onState({ onlyIssues: !state.onlyIssues }),
-              },
-              props.t('registry.filter.issues.only'),
-            ),
-            state.kind === 'model' && props.onAddModel !== undefined
-              ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: state.addOpen ? 'btn btn-sm btn-primary' : 'btn btn-sm',
-                    'data-add-model': '1',
-                    'aria-expanded': state.addOpen,
-                    disabled: props.writeBusy === true,
-                    onClick: () => props.onState({ addOpen: !state.addOpen }),
-                  },
-                  state.addOpen ? props.t('registry.add.cancel') : props.t('registry.add.title'),
+  return (
+    <section
+      ref={pageRef}
+      className={`models-page${state.detailOpen ? '' : ' detail-closed'}`}
+      data-registry-view="models"
+      aria-label={props.t('registry.page.models')}
+    >
+      <div
+        className="models-body"
+        style={{ '--models-list-w': `${Math.round(pane.listWidth)}px` } as CSSProperties}
+      >
+        <ListPane
+          listRef={listRef}
+          className="models-list"
+          title={props.t('registry.page.models')}
+          count={`${rows.length}/${allRows.length}`}
+          headAction={
+            <div className="seg-switch" role="group" aria-label={props.t('registry.space.group')}>
+              {SPACES.map((option) => {
+                const disabled = option === 'project' && !projectAvailable
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    className={space === option ? 'active' : ''}
+                    aria-pressed={space === option}
+                    disabled={disabled}
+                    title={spaceTitle(props.t, option)}
+                    {...(disabled ? { 'aria-describedby': 'models-space-note' } : {})}
+                    onClick={() => props.onState({ space: option })}
+                  >
+                    {spaceLabel(props.t, option)}
+                  </button>
                 )
-              : null,
-          ),
-          !projectAvailable
-            ? h(
-                'div',
-                { className: 'registry-space-note', id: 'models-space-note' },
-                props.t('registry.space.userOnlyNote'),
-                space === 'merged' && state.space === 'project' ? props.t('registry.space.mergedFallback') : null,
-              )
-            : null,
-        ),
-        onBodyKeyDown: handleBodyKeyDown,
-        children: h(
-          Fragment,
-          null,
-          emptyReason === null
-            ? null
-            : h(EmptyState, {
-                t: props.t,
-                reason: emptyReason,
-                kind: state.kind,
-                onClear: () => props.onState({ text: '', onlyIssues: false }),
-              }),
-          rows.length === 0
-            ? null
-            : h(
-                'div',
-                { className: 'model-rows', role: 'listbox', 'aria-label': props.t('registry.list.label', { kind: kindNoun(props.t, state.kind) }) },
-                rows.map((row) => h(ModelRowView, {
-                  key: row.key,
-                  t: props.t,
-                  row,
-                  selected: row.key === selectedKey,
-                  tabStop: row.key === tabStopKey,
-                  onSelect: () => props.onSelect(selectionOfRow(row)),
-                })),
-              ),
-        ),
-      }),
-      state.detailOpen
-        ? h(PaneSplitter, {
-            label: props.t('registry.pane.splitter', { listMin: '20', contentMin: '40' }),
-            value: pane.listWidth,
-            min: pane.minList,
-            max: pane.maxListWidth,
-            onResize: pane.setListWidth,
-            onReset: pane.resetListWidth,
-          })
-        : null,
-      state.detailOpen
-        ? h(ModelDetailPane, {
-            t: props.t,
-            snapshot,
-            space,
-            selectedRow,
-            counts,
-            chain: props.chain,
-            copied: props.copied ?? 'idle',
-            remapTarget: state.remapTarget,
-            addOpen: state.addOpen,
-            addDraft: state.addDraft,
-            deleteConfirm: state.deleteConfirm,
-            write: props.write,
-            writeBusy: props.writeBusy === true,
-            onState: props.onState,
-            onCopyName: props.onCopyName,
-            onRetryChain: props.onRetryChain,
-            onRemapTarget: (name: string) => props.onState({ remapTarget: name }),
-            onToggleAvailable: props.onToggleAvailable,
-            onToggleGroup: props.onToggleGroup,
-            onDeleteModel: props.onDeleteModel,
-            onAddModel: props.onAddModel,
-            onRequestFocus: props.onRequestFocus,
-            onClose: closeDetail,
-          })
-        : null,
-    ),
+              })}
+            </div>
+          }
+          tools={
+            <>
+              <input
+                className="input list-search"
+                type="search"
+                value={state.text}
+                placeholder={state.kind === 'alias' ? props.t('registry.search.placeholder.alias') : props.t('registry.search.placeholder.model')}
+                aria-label={state.kind === 'alias' ? props.t('registry.search.label.alias') : props.t('registry.search.label.model')}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => props.onState({ text: event.target.value })}
+              />
+              <div className="list-filter-row">
+                <div className="seg-switch" role="group" aria-label={props.t('registry.kind.group')}>
+                  <button
+                    type="button"
+                    className={state.kind === 'alias' ? 'active' : ''}
+                    aria-pressed={state.kind === 'alias'}
+                    onClick={() => props.onState({ kind: 'alias' })}
+                  >
+                    {kindNoun(props.t, 'alias')}
+                  </button>
+                  <button
+                    type="button"
+                    className={state.kind === 'model' ? 'active' : ''}
+                    aria-pressed={state.kind === 'model'}
+                    onClick={() => props.onState({ kind: 'model' })}
+                  >
+                    {kindNoun(props.t, 'model')}
+                  </button>
+                </div>
+                <select
+                  className="select list-filter"
+                  value={state.sort}
+                  aria-label={props.t('registry.sort.label')}
+                  onChange={(event: ChangeEvent<HTMLSelectElement>) => props.onState({ sort: event.target.value as RegistrySortKey })}
+                >
+                  {SORT_KEYS.map((key) => <option key={key} value={key}>{props.t('registry.sort.option', { field: sortLabel(props.t, key) })}</option>)}
+                </select>
+                <button
+                  type="button"
+                  className="btn-icon list-sort-dir"
+                  title={state.direction === 'asc' ? props.t('registry.sort.ascTitle') : props.t('registry.sort.descTitle')}
+                  aria-label={state.direction === 'asc' ? props.t('registry.sort.asc') : props.t('registry.sort.desc')}
+                  onClick={() => props.onState({ direction: state.direction === 'asc' ? 'desc' : 'asc' })}
+                >
+                  {state.direction === 'asc' ? '↑' : '↓'}
+                </button>
+                <button
+                  type="button"
+                  className={state.onlyIssues ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+                  aria-pressed={state.onlyIssues}
+                  onClick={() => props.onState({ onlyIssues: !state.onlyIssues })}
+                >
+                  {props.t('registry.filter.issues.only')}
+                </button>
+                {state.kind === 'model' && props.onAddModel !== undefined
+                  ? (
+                    <button
+                      type="button"
+                      className={state.addOpen ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+                      data-add-model="1"
+                      aria-expanded={state.addOpen}
+                      disabled={props.writeBusy === true}
+                      onClick={() => props.onState({ addOpen: !state.addOpen })}
+                    >
+                      {state.addOpen ? props.t('registry.add.cancel') : props.t('registry.add.title')}
+                    </button>
+                  )
+                  : null}
+              </div>
+              {!projectAvailable
+                ? (
+                  <div className="registry-space-note" id="models-space-note">
+                    {props.t('registry.space.userOnlyNote')}
+                    {space === 'merged' && state.space === 'project' ? props.t('registry.space.mergedFallback') : null}
+                  </div>
+                )
+                : null}
+            </>
+          }
+          onBodyKeyDown={handleBodyKeyDown}
+        >
+          <>
+            {emptyReason === null
+              ? null
+              : (
+                <EmptyState
+                  t={props.t}
+                  reason={emptyReason}
+                  kind={state.kind}
+                  onClear={() => props.onState({ text: '', onlyIssues: false })}
+                />
+              )}
+            {rows.length === 0
+              ? null
+              : (
+                <div className="model-rows" role="listbox" aria-label={props.t('registry.list.label', { kind: kindNoun(props.t, state.kind) })}>
+                  {rows.map((row) => (
+                    <ModelRowView
+                      key={row.key}
+                      t={props.t}
+                      row={row}
+                      selected={row.key === selectedKey}
+                      tabStop={row.key === tabStopKey}
+                      onSelect={() => props.onSelect(selectionOfRow(row))}
+                    />
+                  ))}
+                </div>
+              )}
+          </>
+        </ListPane>
+        {state.detailOpen
+          ? (
+            <PaneSplitter
+              label={props.t('registry.pane.splitter', { listMin: '20', contentMin: '40' })}
+              value={pane.listWidth}
+              min={pane.minList}
+              max={pane.maxListWidth}
+              onResize={pane.setListWidth}
+              onReset={pane.resetListWidth}
+            />
+          )
+          : null}
+        {state.detailOpen
+          ? (
+            <ModelDetailPane
+              t={props.t}
+              snapshot={snapshot}
+              space={space}
+              selectedRow={selectedRow}
+              counts={counts}
+              chain={props.chain}
+              copied={props.copied ?? 'idle'}
+              remapTarget={state.remapTarget}
+              addOpen={state.addOpen}
+              addDraft={state.addDraft}
+              deleteConfirm={state.deleteConfirm}
+              write={props.write}
+              writeBusy={props.writeBusy === true}
+              onState={props.onState}
+              onCopyName={props.onCopyName}
+              onRetryChain={props.onRetryChain}
+              onRemapTarget={(name: string) => props.onState({ remapTarget: name })}
+              onToggleAvailable={props.onToggleAvailable}
+              onToggleGroup={props.onToggleGroup}
+              onDeleteModel={props.onDeleteModel}
+              onAddModel={props.onAddModel}
+              onRequestFocus={props.onRequestFocus}
+              onClose={closeDetail}
+            />
+          )
+          : null}
+      </div>
+    </section>
   )
 }
 
@@ -420,14 +411,14 @@ interface EmptyStateProps {
 /** 列表空态：筛选无命中 / 工作区不可用 / 层缺失 / 该层为空 / 全局没有条目。 */
 function EmptyState(props: EmptyStateProps): ReactNode {
   const copy = emptyCopy(props.t, props.reason, kindNoun(props.t, props.kind))
-  return h(
-    'div',
-    { className: 'list-empty' },
-    h('div', { className: 'model-empty-title' }, copy.title),
-    h('div', { className: 'dim' }, copy.body),
-    props.reason === 'filtered'
-      ? h('button', { type: 'button', className: 'btn btn-sm', onClick: props.onClear }, props.t('registry.empty.clear'))
-      : null,
+  return (
+    <div className="list-empty">
+      <div className="model-empty-title">{copy.title}</div>
+      <div className="dim">{copy.body}</div>
+      {props.reason === 'filtered'
+        ? <button type="button" className="btn btn-sm" onClick={props.onClear}>{props.t('registry.empty.clear')}</button>
+        : null}
+    </div>
   )
 }
 
@@ -505,130 +496,130 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
   // 「不可用」是嵌套在外层占位符里的兜底词；嵌套 t() 提取器看不到，先取出来。
   const countsUnavailable = props.t('registry.detail.countsUnavailable')
   const relationClass = row === null ? null : relationTagClass(row.layer.kind)
-  return h(
-    'section',
-    { className: 'model-detail', 'aria-label': props.t('registry.detail.label') },
-    h(
-      'div',
-      { className: 'model-detail-head' },
-      props.addOpen
-        ? h(
-            Fragment,
-            null,
-            h('span', { className: 'tag tag-scope' }, props.t('registry.add.tag')),
-            h('span', { className: 'model-detail-name' }, props.t('registry.add.title')),
-            h('span', { className: 'tag tag-dim' }, spaceLabel(props.t, props.space)),
+  return (
+    <section className="model-detail" aria-label={props.t('registry.detail.label')}>
+      <div className="model-detail-head">
+        {props.addOpen
+          ? (
+            <>
+              <span className="tag tag-scope">{props.t('registry.add.tag')}</span>
+              <span className="model-detail-name">{props.t('registry.add.title')}</span>
+              <span className="tag tag-dim">{spaceLabel(props.t, props.space)}</span>
+            </>
           )
-        : row === null
-          ? h('span', { className: 'model-detail-name dim' }, props.t('registry.detail.unselected'))
-          : h(
-              Fragment,
-              null,
-              h('span', { className: 'tag tag-scope' }, kindNoun(props.t, row.kind)),
-              h('span', { className: 'model-detail-name', title: row.name }, row.name),
-              h('span', { className: 'tag ' + sourceTagClass(row.source) }, registryLayerLabel(props.t, row.source)),
-              relationClass === null ? null : h('span', { className: 'tag ' + relationClass }, layerRelationLabel(props.t, row.layer)),
-              row.kind === 'alias'
-                ? h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'btn btn-sm model-detail-copy',
-                      'data-copy': 'alias',
-                      'aria-label': props.t('registry.detail.copyAria', { name: row.name }),
-                      onClick: props.onCopyName,
-                    },
-                    copyLabel(props.t, props.copied),
+          : row === null
+            ? <span className="model-detail-name dim">{props.t('registry.detail.unselected')}</span>
+            : (
+              <>
+                <span className="tag tag-scope">{kindNoun(props.t, row.kind)}</span>
+                <span className="model-detail-name" title={row.name}>{row.name}</span>
+                <span className={'tag ' + sourceTagClass(row.source)}>{registryLayerLabel(props.t, row.source)}</span>
+                {relationClass === null ? null : <span className={'tag ' + relationClass}>{layerRelationLabel(props.t, row.layer)}</span>}
+                {row.kind === 'alias'
+                  ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm model-detail-copy"
+                      data-copy="alias"
+                      aria-label={props.t('registry.detail.copyAria', { name: row.name })}
+                      onClick={props.onCopyName}
+                    >
+                      {copyLabel(props.t, props.copied)}
+                    </button>
                   )
-                : null,
-            ),
-      h('span', { className: 'model-detail-fill' }),
-      h(
-        'button',
-        {
-          type: 'button',
-          className: 'btn-icon model-detail-close',
-          title: props.t('registry.detail.close'),
-          'aria-label': props.t('registry.detail.close'),
-          onClick: props.onClose,
-        },
-        '×',
-      ),
-    ),
-    h(
-      'div',
-      { className: 'model-detail-body' },
-      props.addOpen
-        ? h(AddModelForm, {
-            t: props.t,
-            spaceName: spaceLabel(props.t, props.space),
-            draft: props.addDraft,
-            check: addModelCheckOf(props.t, props.snapshot, props.space, props.addDraft),
-            write: props.write,
-            writeBusy: props.writeBusy,
-            onDraftChange: (patch: Partial<AddModelDraft>) => props.onState({ addDraft: { ...props.addDraft, ...patch } }),
-            onSubmit: props.onAddModel === undefined ? undefined : () => props.onAddModel?.(props.addDraft),
-            onCancel: () => props.onState({ addOpen: false }),
-          })
-        : row === null
-          ? h(
-              'div',
-              { className: 'model-detail-empty' },
-              h('div', { className: 'model-empty-title' }, props.t('registry.detail.unselected')),
-              h('p', { className: 'dim' }, props.t('registry.detail.unselectedHint')),
-            )
-          : row.kind === 'alias'
-            ? h(AliasDetailBody, {
-                t: props.t,
-                snapshot: props.snapshot,
-                row,
-                space: props.space,
-                chain: props.chain ?? IDLE_CHAIN,
-                remapTarget: props.remapTarget,
-                onRetryChain: props.onRetryChain,
-                onRemapTarget: props.onRemapTarget,
-                onRequestFocus: props.onRequestFocus,
-              })
-            : h(ModelDetailBody, {
-                t: props.t,
-                snapshot: props.snapshot,
-                row,
-                space: props.space,
-                spaceName: spaceLabel(props.t, props.space),
-                write: props.write,
-                writeBusy: props.writeBusy,
-                deleteConfirm: props.deleteConfirm,
-                onToggleAvailable: props.onToggleAvailable === undefined
-                  ? undefined
-                  : (available: boolean) => props.onToggleAvailable?.(row, available),
-                onToggleGroup: props.onToggleGroup === undefined
-                  ? undefined
-                  : (action: ModelGroupAction) => props.onToggleGroup?.(row, action),
-                onRequestDelete: props.onDeleteModel === undefined
-                  ? undefined
-                  : () => props.onState({ deleteConfirm: true }),
-                onConfirmDelete: () => {
-                  props.onState({ deleteConfirm: false })
-                  props.onDeleteModel?.(row)
-                },
-                onCancelDelete: () => props.onState({ deleteConfirm: false }),
-                onRequestFocus: props.onRequestFocus,
-              }),
-      row === null
-        ? h(
-            'div',
-            { className: 'model-empty-summary' },
-            props.t('registry.detail.counts', {
-              models: String(props.counts.mergedModels),
-              aliases: String(props.counts.mergedAliases),
-              project: props.counts.projectAvailable
-                ? props.counts.projectModels + ' / ' + props.counts.projectAliases
-                : countsUnavailable,
-              users: props.counts.userModels + ' / ' + props.counts.userAliases,
-            }),
+                  : null}
+              </>
+            )}
+        <span className="model-detail-fill" />
+        <button
+          type="button"
+          className="btn-icon model-detail-close"
+          title={props.t('registry.detail.close')}
+          aria-label={props.t('registry.detail.close')}
+          onClick={props.onClose}
+        >
+          {'×'}
+        </button>
+      </div>
+      <div className="model-detail-body">
+        {props.addOpen
+          ? (
+            <AddModelForm
+              t={props.t}
+              spaceName={spaceLabel(props.t, props.space)}
+              draft={props.addDraft}
+              check={addModelCheckOf(props.t, props.snapshot, props.space, props.addDraft)}
+              write={props.write}
+              writeBusy={props.writeBusy}
+              onDraftChange={(patch: Partial<AddModelDraft>) => props.onState({ addDraft: { ...props.addDraft, ...patch } })}
+              onSubmit={props.onAddModel === undefined ? undefined : () => props.onAddModel?.(props.addDraft)}
+              onCancel={() => props.onState({ addOpen: false })}
+            />
           )
-        : null,
-    ),
+          : row === null
+            ? (
+              <div className="model-detail-empty">
+                <div className="model-empty-title">{props.t('registry.detail.unselected')}</div>
+                <p className="dim">{props.t('registry.detail.unselectedHint')}</p>
+              </div>
+            )
+            : row.kind === 'alias'
+              ? (
+                <AliasDetailBody
+                  t={props.t}
+                  snapshot={props.snapshot}
+                  row={row}
+                  space={props.space}
+                  chain={props.chain ?? IDLE_CHAIN}
+                  remapTarget={props.remapTarget}
+                  onRetryChain={props.onRetryChain}
+                  onRemapTarget={props.onRemapTarget}
+                  onRequestFocus={props.onRequestFocus}
+                />
+              )
+              : (
+                <ModelDetailBody
+                  t={props.t}
+                  snapshot={props.snapshot}
+                  row={row}
+                  space={props.space}
+                  spaceName={spaceLabel(props.t, props.space)}
+                  write={props.write}
+                  writeBusy={props.writeBusy}
+                  deleteConfirm={props.deleteConfirm}
+                  onToggleAvailable={props.onToggleAvailable === undefined
+                    ? undefined
+                    : (available: boolean) => props.onToggleAvailable?.(row, available)}
+                  onToggleGroup={props.onToggleGroup === undefined
+                    ? undefined
+                    : (action: ModelGroupAction) => props.onToggleGroup?.(row, action)}
+                  onRequestDelete={props.onDeleteModel === undefined
+                    ? undefined
+                    : () => props.onState({ deleteConfirm: true })}
+                  onConfirmDelete={() => {
+                    props.onState({ deleteConfirm: false })
+                    props.onDeleteModel?.(row)
+                  }}
+                  onCancelDelete={() => props.onState({ deleteConfirm: false })}
+                  onRequestFocus={props.onRequestFocus}
+                />
+              )}
+        {row === null
+          ? (
+            <div className="model-empty-summary">
+              {props.t('registry.detail.counts', {
+                models: String(props.counts.mergedModels),
+                aliases: String(props.counts.mergedAliases),
+                project: props.counts.projectAvailable
+                  ? props.counts.projectModels + ' / ' + props.counts.projectAliases
+                  : countsUnavailable,
+                users: props.counts.userModels + ' / ' + props.counts.userAliases,
+              })}
+            </div>
+          )
+          : null}
+      </div>
+    </section>
   )
 }
 
@@ -811,22 +802,24 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
     props.onFocusConsumed?.()
   }, [props.focus, props.snapshot, state.space, props.onFocusConsumed])
 
-  return h(ModelsPageView, {
-    t: props.t,
-    snapshot: props.snapshot,
-    state,
-    onState: applyState,
-    onSelect: select,
-    chain,
-    copied,
-    onCopyName: copyName,
-    onRetryChain: () => setChainAttempt((attempt) => attempt + 1),
-    write,
-    writeBusy: props.registryWriteBusy === true || write.status === 'writing',
-    onToggleAvailable: props.onRegistryWrite === undefined ? undefined : toggleAvailable,
-    onToggleGroup: props.onRegistryWrite === undefined ? undefined : toggleGroup,
-    onDeleteModel: props.onRegistryWrite === undefined ? undefined : deleteModel,
-    onAddModel: props.onRegistryWrite === undefined ? undefined : addModel,
-    onRequestFocus: props.onRequestFocus,
-  })
+  return (
+    <ModelsPageView
+      t={props.t}
+      snapshot={props.snapshot}
+      state={state}
+      onState={applyState}
+      onSelect={select}
+      chain={chain}
+      copied={copied}
+      onCopyName={copyName}
+      onRetryChain={() => setChainAttempt((attempt) => attempt + 1)}
+      write={write}
+      writeBusy={props.registryWriteBusy === true || write.status === 'writing'}
+      onToggleAvailable={props.onRegistryWrite === undefined ? undefined : toggleAvailable}
+      onToggleGroup={props.onRegistryWrite === undefined ? undefined : toggleGroup}
+      onDeleteModel={props.onRegistryWrite === undefined ? undefined : deleteModel}
+      onAddModel={props.onRegistryWrite === undefined ? undefined : addModel}
+      onRequestFocus={props.onRequestFocus}
+    />
+  )
 }

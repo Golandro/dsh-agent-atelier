@@ -17,7 +17,6 @@
  * 四档降级（规格 §5）各有可见态：① 完整 / ② 链耗尽（附候选与未命中原因）/
  * ③ 静态回退（标「非宿主装配结果」并逐项列 missing）/ ④ 空态错误。
  */
-import { createElement as h } from 'react'
 import type { ReactNode } from 'react'
 import {
   buildPreviewSourceRows,
@@ -68,18 +67,18 @@ export interface PromptPreviewPanelProps {
 export function PromptPreviewPanel(props: PromptPreviewPanelProps): ReactNode {
   const request = props.state.request
   const view = request.status === 'ready' ? request.view : undefined
-  return h(
-    'section',
-    {
-      className: 'prompt-preview',
-      'data-preview-panel': '1',
-      'data-preview-tier': view === undefined ? 'none' : previewTierOf(view.degraded),
-      'aria-label': props.t('registry.preview.panel.label'),
-    },
-    previewHead(props),
-    freshnessBar(props.t, view),
-    sideEffectBlock(props.t, view),
-    previewBody(props, view),
+  return (
+    <section
+      className="prompt-preview"
+      data-preview-panel="1"
+      data-preview-tier={view === undefined ? 'none' : previewTierOf(view.degraded)}
+      aria-label={props.t('registry.preview.panel.label')}
+    >
+      {previewHead(props)}
+      {freshnessBar(props.t, view)}
+      {sideEffectBlock(props.t, view)}
+      {previewBody(props, view)}
+    </section>
   )
 }
 
@@ -87,48 +86,49 @@ function previewHead(props: PromptPreviewPanelProps): ReactNode {
   const busy = props.state.request.status === 'loading'
   const agent = props.state.agent
   const view = props.state.request.status === 'ready' ? props.state.request.view : undefined
-  return h(
-    'div',
-    { className: 'preview-head' },
-    h('h3', { className: 'preview-title' }, props.t('registry.preview.panel.label')),
-    // 段数徽标只在 ① 档出现：降级档装配没发生，报一个「0 段」会被读成
-    // 「装配了但什么都没产出」。降级档换成「本次未装配」的措辞。
-    view === undefined
-      ? null
-      : previewTierOf(view.degraded) === 'full'
-        ? h('span', { className: 'tag tag-dim', 'data-preview-count': '1' },
-            props.t('registry.preview.count', { segments: String(previewSegmentCount(view.segments)) }))
-        : h('span', { className: 'tag tag-dim', 'data-preview-unassembled': '1' }, props.t('registry.preview.unassembled')),
-    h('span', { className: 'dim preview-note' }, props.t('registry.preview.note')),
-    // 段内块标注位在本版永不亮（没有数据源）；说清楚，别让人读成「没有子块」。
-    h('span', { className: 'dim preview-note', 'data-preview-parts-note': '1' }, previewPartsUnavailable(props.t)),
-    h('span', { className: 'preview-head-fill' }),
-    props.agents.length === 0
-      ? h('span', { className: 'dim preview-note' }, props.t('registry.preview.noAgents'))
-      : h(
-          'select',
-          {
-            className: 'select preview-agent',
-            value: agent ?? '',
-            'aria-label': props.t('registry.preview.agentSelect'),
-            onChange: (event: { target: { value: string } }) => props.onAgent?.(event.target.value),
-          },
-          agent === null ? h('option', { value: '' }, props.t('registry.preview.agentPlaceholder')) : null,
-          props.agents.map((name) => h('option', { key: name, value: name }, name)),
-        ),
-    h(
-      'button',
-      {
-        type: 'button',
-        className: 'btn btn-sm btn-primary',
-        'data-preview-request': '1',
-        disabled: !props.wired || busy || agent === null,
-        onClick: () => props.onRequest?.(),
-      },
-      busy
-        ? props.t('registry.preview.reading')
-        : view === undefined ? props.t('registry.preview.read') : props.t('registry.preview.reread'),
-    ),
+  return (
+    <div className="preview-head">
+      <h3 className="preview-title">{props.t('registry.preview.panel.label')}</h3>
+      {/* 段数徽标只在 ① 档出现：降级档装配没发生，报一个「0 段」会被读成
+          「装配了但什么都没产出」。降级档换成「本次未装配」的措辞。 */}
+      {view === undefined
+        ? null
+        : previewTierOf(view.degraded) === 'full'
+          ? (
+              <span className="tag tag-dim" data-preview-count="1">
+                {props.t('registry.preview.count', { segments: String(previewSegmentCount(view.segments)) })}
+              </span>
+            )
+          : <span className="tag tag-dim" data-preview-unassembled="1">{props.t('registry.preview.unassembled')}</span>}
+      <span className="dim preview-note">{props.t('registry.preview.note')}</span>
+      {/* 段内块标注位在本版永不亮（没有数据源）；说清楚，别让人读成「没有子块」。 */}
+      <span className="dim preview-note" data-preview-parts-note="1">{previewPartsUnavailable(props.t)}</span>
+      <span className="preview-head-fill" />
+      {props.agents.length === 0
+        ? <span className="dim preview-note">{props.t('registry.preview.noAgents')}</span>
+        : (
+            <select
+              className="select preview-agent"
+              value={agent ?? ''}
+              aria-label={props.t('registry.preview.agentSelect')}
+              onChange={(event: { target: { value: string } }) => props.onAgent?.(event.target.value)}
+            >
+              {agent === null ? <option value="">{props.t('registry.preview.agentPlaceholder')}</option> : null}
+              {props.agents.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          )}
+      <button
+        type="button"
+        className="btn btn-sm btn-primary"
+        data-preview-request="1"
+        disabled={!props.wired || busy || agent === null}
+        onClick={() => props.onRequest?.()}
+      >
+        {busy
+          ? props.t('registry.preview.reading')
+          : view === undefined ? props.t('registry.preview.read') : props.t('registry.preview.reread')}
+      </button>
+    </div>
   )
 }
 
@@ -152,20 +152,21 @@ function freshnessBar(t: RegistryTranslator, view: PromptPreviewView | undefined
         },
       ]
     : previewFreshnessLines(t, view)
-  return h(
-    'div',
-    { className: 'preview-freshness', 'data-preview-freshness': '1' },
-    lines.map((line) => h(
-      'div',
-      { key: line.label, className: 'preview-freshness-row' },
-      h('span', { className: 'dim preview-freshness-label' }, line.label),
-      h('span', { className: 'preview-freshness-value' }, line.value),
-      line.note === undefined ? null : h('span', { className: 'dim preview-freshness-note' }, line.note),
-    )),
-    h('div', { className: 'preview-freshness-row' },
-      h('span', { className: 'dim preview-freshness-label' }, t('registry.preview.freshness.autoReload')),
-      h('span', { className: 'preview-freshness-value' }, t('registry.preview.freshness.autoReloadValue')),
-      h('span', { className: 'dim preview-freshness-note' }, previewNoAutoReloadNote(t))),
+  return (
+    <div className="preview-freshness" data-preview-freshness="1">
+      {lines.map((line) => (
+        <div key={line.label} className="preview-freshness-row">
+          <span className="dim preview-freshness-label">{line.label}</span>
+          <span className="preview-freshness-value">{line.value}</span>
+          {line.note === undefined ? null : <span className="dim preview-freshness-note">{line.note}</span>}
+        </div>
+      ))}
+      <div className="preview-freshness-row">
+        <span className="dim preview-freshness-label">{t('registry.preview.freshness.autoReload')}</span>
+        <span className="preview-freshness-value">{t('registry.preview.freshness.autoReloadValue')}</span>
+        <span className="dim preview-freshness-note">{previewNoAutoReloadNote(t)}</span>
+      </div>
+    </div>
   )
 }
 
@@ -173,35 +174,38 @@ function freshnessBar(t: RegistryTranslator, view: PromptPreviewView | undefined
 function sideEffectBlock(t: RegistryTranslator, view: PromptPreviewView | undefined): ReactNode {
   // sideEffects 每条带 messageKey（#109）：键在场就翻，缺席退回 message 原文。
   const declared = view === undefined ? [] : view.sideEffects
-  return h(
-    'div',
-    { className: 'preview-side-effect', role: 'note', 'data-preview-side-effect': '1' },
-    h('strong', null, previewSideEffectHeadline(t)),
-    h('span', { className: 'dim' }, t('registry.preview.sideEffectNote')),
-    declared.length === 0
-      ? null
-      : h('ul', { className: 'preview-side-effect-list' },
-          declared.map((line, index) => h('li', { key: index }, diagnosticText(t, line, line.message)))),
+  return (
+    <div className="preview-side-effect" role="note" data-preview-side-effect="1">
+      <strong>{previewSideEffectHeadline(t)}</strong>
+      <span className="dim">{t('registry.preview.sideEffectNote')}</span>
+      {declared.length === 0
+        ? null
+        : (
+            <ul className="preview-side-effect-list">
+              {declared.map((line, index) => <li key={index}>{diagnosticText(t, line, line.message)}</li>)}
+            </ul>
+          )}
+    </div>
   )
 }
 
 function previewBody(props: PromptPreviewPanelProps, view: PromptPreviewView | undefined): ReactNode {
   const request = props.state.request
   if (!props.wired) {
-    return h('p', { className: 'dim preview-empty' }, props.t('registry.preview.unwired'))
+    return <p className="dim preview-empty">{props.t('registry.preview.unwired')}</p>
   }
   if (request.status === 'idle') {
-    return h('p', { className: 'dim preview-empty' }, props.t('registry.preview.idle'))
+    return <p className="dim preview-empty">{props.t('registry.preview.idle')}</p>
   }
   if (request.status === 'loading') {
-    return h('p', { className: 'preview-status', role: 'status' }, props.t('registry.preview.loading', { agent: request.agent }))
+    return <p className="preview-status" role="status">{props.t('registry.preview.loading', { agent: request.agent })}</p>
   }
   if (request.status === 'error') {
-    return h(
-      'div',
-      { className: 'preview-error', role: 'alert' },
-      h('p', null, props.t('registry.preview.failed', { message: request.message })),
-      h('button', { type: 'button', className: 'btn btn-sm', onClick: () => props.onRequest?.() }, props.t('shell.retry')),
+    return (
+      <div className="preview-error" role="alert">
+        <p>{props.t('registry.preview.failed', { message: request.message })}</p>
+        <button type="button" className="btn btn-sm" onClick={() => props.onRequest?.()}>{props.t('shell.retry')}</button>
+      </div>
     )
   }
   if (view === undefined) return null
@@ -210,58 +214,62 @@ function previewBody(props: PromptPreviewPanelProps, view: PromptPreviewView | u
   // 会让人以为「宿主装配了但什么都没产出」——那是另一种事实。① 档即使 0 段也摆，
   // 因为那时「7 条来源本次都没贡献」正是要看的结论（规格 §9 第 1 条）。
   const showGroups = tier === 'full' || previewSegmentCount(view.segments) > 0
-  return h(
-    'div',
-    { className: 'preview-body' },
-    tierBanner(props.t, tier, view),
-    showGroups ? sourceGroups(props, view.segments) : null,
-    unattributedBlock(props.t, view),
-    diagnosticsBlock(props.t, view),
-    notesBlock(props.t, view),
+  return (
+    <div className="preview-body">
+      {tierBanner(props.t, tier, view)}
+      {showGroups ? sourceGroups(props, view.segments) : null}
+      {unattributedBlock(props.t, view)}
+      {diagnosticsBlock(props.t, view)}
+      {notesBlock(props.t, view)}
+    </div>
   )
 }
 
 function tierBanner(t: RegistryTranslator, tier: ReturnType<typeof previewTierOf>, view: PromptPreviewView): ReactNode {
   const tone = tier === 'full' ? 'tag-ok' : tier === 'static' ? 'tag-warn' : 'tag-err'
-  return h(
-    'div',
-    { className: 'preview-tier', 'data-preview-tier': tier },
-    h('span', { className: 'tag ' + tone }, previewTierLabel(t, tier)),
-    h('span', { className: 'preview-tier-text' }, previewTierBanner(t, tier)),
-    view.degraded === undefined
-      ? null
-      : h('span', { className: 'dim preview-tier-reason' }, t('registry.preview.reason', {
-          reason: diagnosticText(t, view.degraded, view.degraded.reason),
-        })),
-    tier === 'static' ? h('span', { className: 'tag tag-warn' }, previewStaticNotice(t)) : null,
-    missingBlock(t, view),
-    chainBlock(t, view),
-    // ③ 档的两块证据：本仓规划 + 生效 config。①②④ 档 plan 也可能在（②③ 有），
-    // 但只有 ③ 档需要它来解释「宿主不可用」；按需渲染，不按档位硬编码。
-    tier === 'static' ? planBlock(t, view) : null,
-    tier === 'static' ? staticConfigBlock(t, view) : null,
+  return (
+    <div className="preview-tier" data-preview-tier={tier}>
+      <span className={'tag ' + tone}>{previewTierLabel(t, tier)}</span>
+      <span className="preview-tier-text">{previewTierBanner(t, tier)}</span>
+      {view.degraded === undefined
+        ? null
+        : (
+            <span className="dim preview-tier-reason">
+              {t('registry.preview.reason', {
+                reason: diagnosticText(t, view.degraded, view.degraded.reason),
+              })}
+            </span>
+          )}
+      {tier === 'static' ? <span className="tag tag-warn">{previewStaticNotice(t)}</span> : null}
+      {missingBlock(t, view)}
+      {chainBlock(t, view)}
+      {/* ③ 档的两块证据：本仓规划 + 生效 config。①②④ 档 plan 也可能在（②③ 有），
+          但只有 ③ 档需要它来解释「宿主不可用」；按需渲染，不按档位硬编码。 */}
+      {tier === 'static' ? planBlock(t, view) : null}
+      {tier === 'static' ? staticConfigBlock(t, view) : null}
+    </div>
   )
 }
 
 function missingBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
   const lines = previewMissingLines(t, view.degraded)
   if (lines.length === 0) return null
-  return h(
-    'div',
-    { className: 'preview-missing', 'data-preview-missing': '1' },
-    h('div', { className: 'preview-sub-title' }, t('registry.preview.missingTitle')),
-    h('ul', { className: 'preview-missing-list' }, lines.map((line, index) => h('li', { key: index }, line))),
+  return (
+    <div className="preview-missing" data-preview-missing="1">
+      <div className="preview-sub-title">{t('registry.preview.missingTitle')}</div>
+      <ul className="preview-missing-list">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
+    </div>
   )
 }
 
 function chainBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
   const lines = previewChainSkipLines(t, view.degraded)
   if (lines.length === 0) return null
-  return h(
-    'div',
-    { className: 'preview-chain', 'data-preview-chain': '1' },
-    h('div', { className: 'preview-sub-title' }, t('registry.preview.chainTitle')),
-    h('ul', { className: 'preview-chain-list' }, lines.map((line, index) => h('li', { key: index }, line))),
+  return (
+    <div className="preview-chain" data-preview-chain="1">
+      <div className="preview-sub-title">{t('registry.preview.chainTitle')}</div>
+      <ul className="preview-chain-list">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
+    </div>
   )
 }
 
@@ -274,15 +282,17 @@ function chainBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
 function planBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
   const plan = view.plan
   if (plan === undefined) return null
-  return h(
-    'div',
-    { className: 'preview-plan', 'data-preview-plan': '1' },
-    h('div', { className: 'preview-sub-title' }, t('registry.preview.planTitle', { count: String(plan.sections.length) })),
-    h('ul', { className: 'preview-plan-list' }, plan.sections.map((row) => h(
-      'li',
-      { key: row.name, 'data-preview-plan-row': row.name, className: row.executable ? '' : 'dim' },
-      row.name + (row.executable ? '' : t('registry.preview.planRowNote')),
-    ))),
+  return (
+    <div className="preview-plan" data-preview-plan="1">
+      <div className="preview-sub-title">{t('registry.preview.planTitle', { count: String(plan.sections.length) })}</div>
+      <ul className="preview-plan-list">
+        {plan.sections.map((row) => (
+          <li key={row.name} data-preview-plan-row={row.name} className={row.executable ? '' : 'dim'}>
+            {row.name + (row.executable ? '' : t('registry.preview.planRowNote'))}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -295,56 +305,56 @@ function planBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
 function staticConfigBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
   const rows = view.staticConfig
   if (rows === undefined || rows.length === 0) return null
-  return h(
-    'div',
-    { className: 'preview-config', 'data-preview-config': '1' },
-    h('div', { className: 'preview-sub-title' }, t('registry.preview.configTitle')),
-    h('ul', { className: 'preview-config-list' }, rows.map((row) => h(
-      'li',
-      { key: row.id, 'data-preview-config-row': row.id },
-      row.name + '：' + JSON.stringify(row.config),
-    ))),
+  return (
+    <div className="preview-config" data-preview-config="1">
+      <div className="preview-sub-title">{t('registry.preview.configTitle')}</div>
+      <ul className="preview-config-list">
+        {rows.map((row) => (
+          <li key={row.id} data-preview-config-row={row.id}>
+            {row.name + '：' + JSON.stringify(row.config)}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
 function sourceGroups(props: PromptPreviewPanelProps, view: PromptSegmentsView): ReactNode {
   const rows = buildPreviewSourceRows(props.t, view)
-  return h(
-    'div',
-    { className: 'preview-groups' },
-    rows.map((row) => groupBlock(row, props)),
+  return (
+    <div className="preview-groups">
+      {rows.map((row) => groupBlock(row, props))}
+    </div>
   )
 }
 
 function groupBlock(row: PreviewSourceRow, props: PromptPreviewPanelProps): ReactNode {
   const collapsed = isPreviewCollapsed(props.state.collapsed, row.source)
-  return h(
-    'section',
-    {
-      key: row.source,
-      className: 'preview-group' + (row.empty ? ' empty' : ''),
-      'data-preview-source': row.source,
-      'data-preview-collapsed': collapsed ? '1' : '0',
-    },
-    h(
-      'button',
-      {
-        type: 'button',
-        className: 'preview-group-head',
-        'aria-expanded': !collapsed,
-        'data-preview-toggle': row.source,
-        onClick: () => props.onToggleGroup?.(row.source),
-      },
-      h('span', { className: 'preview-group-caret' }, collapsed ? '▸' : '▾'),
-      h('span', { className: 'preview-group-heading' }, row.heading),
-      h('span', { className: 'tag tag-dim' }, props.t('registry.preview.segmentCount', { count: String(row.segments.length) })),
-      h('span', { className: 'dim preview-group-registrant' }, row.registrant),
-    ),
-    collapsed
-      ? null
-      : row.empty
-        ? h('p', { className: 'dim preview-group-empty' }, props.t('registry.preview.groupEmpty'))
-        : h('div', { className: 'preview-group-body' }, row.segments.map((segment) => segmentBlock(props.t, segment))),
+  return (
+    <section
+      key={row.source}
+      className={'preview-group' + (row.empty ? ' empty' : '')}
+      data-preview-source={row.source}
+      data-preview-collapsed={collapsed ? '1' : '0'}
+    >
+      <button
+        type="button"
+        className="preview-group-head"
+        aria-expanded={!collapsed}
+        data-preview-toggle={row.source}
+        onClick={() => props.onToggleGroup?.(row.source)}
+      >
+        <span className="preview-group-caret">{collapsed ? '▸' : '▾'}</span>
+        <span className="preview-group-heading">{row.heading}</span>
+        <span className="tag tag-dim">{props.t('registry.preview.segmentCount', { count: String(row.segments.length) })}</span>
+        <span className="dim preview-group-registrant">{row.registrant}</span>
+      </button>
+      {collapsed
+        ? null
+        : row.empty
+          ? <p className="dim preview-group-empty">{props.t('registry.preview.groupEmpty')}</p>
+          : <div className="preview-group-body">{row.segments.map((segment) => segmentBlock(props.t, segment))}</div>}
+    </section>
   )
 }
 
@@ -352,69 +362,65 @@ function segmentBlock(
   t: RegistryTranslator,
   segment: ReturnType<typeof buildPreviewSourceRows>[number]['segments'][number],
 ): ReactNode {
-  return h(
-    'article',
-    { key: segment.key, className: 'preview-segment', 'data-preview-segment': segment.name },
-    h(
-      'div',
-      { className: 'preview-segment-head' },
-      h('code', { className: 'preview-segment-name' }, segment.name),
-      segment.tags.map((tag: PreviewTag, index: number) => h('span', { key: index, className: 'tag tag-' + tag.tone }, tag.text)),
-    ),
-    segment.parts.expandable
-      ? h(
-          'details',
-          { className: 'preview-parts', 'data-preview-parts': String(previewPartCount(segment.parts.parts)) },
-          h('summary', null, t('registry.preview.partsSummary', { count: String(previewPartCount(segment.parts.parts)) })),
-          h(
-            'div',
-            { className: 'preview-parts-body' },
-            segment.parts.parts.map((part, index) => h(
-              'div',
-              { key: index, className: 'preview-part' },
-              h('div', { className: 'dim preview-part-name' }, part.name),
-              h('pre', { className: 'preview-text' }, part.text),
-            )),
-          ),
-        )
-      : h('pre', { className: 'preview-text' }, segment.parts.parts[0]?.text ?? segment.text),
+  return (
+    <article key={segment.key} className="preview-segment" data-preview-segment={segment.name}>
+      <div className="preview-segment-head">
+        <code className="preview-segment-name">{segment.name}</code>
+        {segment.tags.map((tag: PreviewTag, index: number) => (
+          <span key={index} className={'tag tag-' + tag.tone}>{tag.text}</span>
+        ))}
+      </div>
+      {segment.parts.expandable
+        ? (
+            <details className="preview-parts" data-preview-parts={String(previewPartCount(segment.parts.parts))}>
+              <summary>{t('registry.preview.partsSummary', { count: String(previewPartCount(segment.parts.parts)) })}</summary>
+              <div className="preview-parts-body">
+                {segment.parts.parts.map((part, index) => (
+                  <div key={index} className="preview-part">
+                    <div className="dim preview-part-name">{part.name}</div>
+                    <pre className="preview-text">{part.text}</pre>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )
+        : <pre className="preview-text">{segment.parts.parts[0]?.text ?? segment.text}</pre>}
+    </article>
   )
 }
 
 function unattributedBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
   const rows = buildUnattributedRows(t, view.segments)
   if (rows.length === 0) return null
-  return h(
-    'section',
-    { className: 'preview-group preview-unattributed', 'data-preview-source': 'unattributed' },
-    h(
-      'div',
-      { className: 'preview-group-head' },
-      h('span', { className: 'preview-group-heading' }, t('registry.preview.unattributedTitle')),
-      h('span', { className: 'tag tag-warn' }, t('registry.preview.segmentCount', { count: String(rows.length) })),
-      h('span', { className: 'dim preview-group-registrant' }, t('registry.preview.unattributedNote')),
-    ),
-    h('div', { className: 'preview-group-body' }, rows.map((segment) => segmentBlock(t, segment))),
+  return (
+    <section className="preview-group preview-unattributed" data-preview-source="unattributed">
+      <div className="preview-group-head">
+        <span className="preview-group-heading">{t('registry.preview.unattributedTitle')}</span>
+        <span className="tag tag-warn">{t('registry.preview.segmentCount', { count: String(rows.length) })}</span>
+        <span className="dim preview-group-registrant">{t('registry.preview.unattributedNote')}</span>
+      </div>
+      <div className="preview-group-body">{rows.map((segment) => segmentBlock(t, segment))}</div>
+    </section>
   )
 }
 
 function diagnosticsBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
   const lines = previewDiagnosticLines(t, view.segments.diagnostics)
   if (lines.length === 0) return null
-  return h(
-    'div',
-    { className: 'preview-diagnostics', 'data-preview-diagnostics': '1' },
-    h('div', { className: 'preview-sub-title' }, t('registry.preview.diagnosticsTitle')),
-    h('ul', { className: 'preview-diagnostics-list' }, lines.map((line, index) => h('li', { key: index }, line))),
+  return (
+    <div className="preview-diagnostics" data-preview-diagnostics="1">
+      <div className="preview-sub-title">{t('registry.preview.diagnosticsTitle')}</div>
+      <ul className="preview-diagnostics-list">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
+    </div>
   )
 }
 
 function notesBlock(t: RegistryTranslator, view: PromptPreviewView): ReactNode {
   if (view.notes.length === 0) return null
-  return h(
-    'ul',
-    { className: 'preview-notes' },
-    // 每条带 messageKey（#109）：键在场就翻，缺席退回 message 原文。
-    view.notes.map((note, index) => h('li', { key: index, className: 'dim' }, diagnosticText(t, note, note.message))),
+  return (
+    <ul className="preview-notes">
+      {/* 每条带 messageKey（#109）：键在场就翻，缺席退回 message 原文。 */}
+      {view.notes.map((note, index) => <li key={index} className="dim">{diagnosticText(t, note, note.message)}</li>)}
+    </ul>
   )
 }

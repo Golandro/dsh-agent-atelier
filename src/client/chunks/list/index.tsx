@@ -9,7 +9,7 @@
  * 只有 React 运行时面（`react`；源码若用 JSX，automatic 转换还会合成
  * `react/jsx-runtime`，同一份平台面）；样式由主 bundle 注入，这里只挂 CSS 类名。
  */
-import { createElement as h, Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import {
   columnFilteringFeature,
@@ -166,139 +166,122 @@ export function AgentListView(props: AgentListViewProps): unknown {
   /** 「筛选无命中」空态的清空按钮：只清筛选，保留排序方向。 */
   const clearFilters = () => setUi((q) => ({ ...q, text: '', layer: 'all', onlyIssues: false }))
 
-  return h(
-    ListPane,
-    {
-      listRef,
-      className: mode === 'content' ? 'agent-list content-mode' : 'agent-list compact-mode',
-      title: t('list.title'),
-      count: `${tableRows.length}/${snapshot.agents.length}`,
-      headAction: h(
-        'div',
-        { className: 'agent-view-toggle', role: 'group', 'aria-label': t('list.view.group') },
-        h(
-          'button',
-          {
-            type: 'button',
-            className: mode === 'content' ? 'active' : '',
-            'aria-pressed': mode === 'content',
-            onClick: () => setMode('content'),
-          },
-          t('list.view.content'),
-        ),
-        h(
-          'button',
-          {
-            type: 'button',
-            className: mode === 'compact' ? 'active' : '',
-            'aria-pressed': mode === 'compact',
-            onClick: () => setMode('compact'),
-          },
-          t('list.view.compact'),
-        ),
-      ),
-      tools: h(
-        Fragment,
-        null,
-        h('input', {
-          className: 'input list-search',
-          type: 'search',
-          value: ui.text,
-          // 冻结求值器的 haystack 只覆盖 agentName / 显示名 / 描述，占位文案据此收敛。
-          placeholder: t('list.search.placeholder'),
-          'aria-label': t('list.search.label'),
-          onChange: (event: ChangeEvent<HTMLInputElement>) => table.setGlobalFilter(event.target.value),
-        }),
-        h(
-          'div',
-          { className: 'list-filter-row' },
-          h(
-            'select',
-            {
-              className: 'select list-filter',
-              value: ui.layer,
-              'aria-label': t('list.filter.layer.label'),
-              onChange: (event: ChangeEvent<HTMLSelectElement>) => {
+  return (
+    <ListPane
+      listRef={listRef}
+      className={mode === 'content' ? 'agent-list content-mode' : 'agent-list compact-mode'}
+      title={t('list.title')}
+      count={`${tableRows.length}/${snapshot.agents.length}`}
+      headAction={(
+        <div className="agent-view-toggle" role="group" aria-label={t('list.view.group')}>
+          <button
+            type="button"
+            className={mode === 'content' ? 'active' : ''}
+            aria-pressed={mode === 'content'}
+            onClick={() => setMode('content')}
+          >
+            {t('list.view.content')}
+          </button>
+          <button
+            type="button"
+            className={mode === 'compact' ? 'active' : ''}
+            aria-pressed={mode === 'compact'}
+            onClick={() => setMode('compact')}
+          >
+            {t('list.view.compact')}
+          </button>
+        </div>
+      )}
+      tools={(
+        <>
+          <input
+            className="input list-search"
+            type="search"
+            value={ui.text}
+            // 冻结求值器的 haystack 只覆盖 agentName / 显示名 / 描述，占位文案据此收敛。
+            placeholder={t('list.search.placeholder')}
+            aria-label={t('list.search.label')}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => table.setGlobalFilter(event.target.value)}
+          />
+          <div className="list-filter-row">
+            <select
+              className="select list-filter"
+              value={ui.layer}
+              aria-label={t('list.filter.layer.label')}
+              onChange={(event: ChangeEvent<HTMLSelectElement>) => {
                 const layer = event.target.value as LayerFilter
                 // 展示词 workspace 对应冻结查询里的 project 层。
                 table.getColumn('layer')?.setFilterValue(layer === 'all' ? undefined : layer)
-              },
-            },
-            h('option', { value: 'all' }, t('list.filter.layer.all')),
-            h('option', { value: 'project' }, t('list.filter.layer.workspace')),
-            h('option', { value: 'user' }, t('list.filter.layer.user')),
-            h('option', { value: 'bundled' }, t('list.filter.layer.bundled')),
-          ),
-          h(
-            'select',
-            {
-              className: 'select list-filter',
-              value: ui.sort,
-              'aria-label': t('list.sort.label'),
-              onChange: (event: ChangeEvent<HTMLSelectElement>) => {
+              }}
+            >
+              <option value="all">{t('list.filter.layer.all')}</option>
+              <option value="project">{t('list.filter.layer.workspace')}</option>
+              <option value="user">{t('list.filter.layer.user')}</option>
+              <option value="bundled">{t('list.filter.layer.bundled')}</option>
+            </select>
+            <select
+              className="select list-filter"
+              value={ui.sort}
+              aria-label={t('list.sort.label')}
+              onChange={(event: ChangeEvent<HTMLSelectElement>) => {
                 const sort = event.target.value as SortKey
                 // 诊断轴默认降序（问题多的排前面），其余默认升序。
                 table.setSorting([{ id: sort, desc: sort === 'issues' }])
-              },
-            },
-            SORT_KEYS.map((key) =>
-              h('option', { key, value: key }, t('list.sort.option', { field: sortFieldLabel(t, key) })),
-            ),
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'btn-icon list-sort-dir',
-              title: ui.direction === 'asc' ? t('list.sort.ascHint') : t('list.sort.descHint'),
-              'aria-label': ui.direction === 'asc' ? t('list.sort.asc') : t('list.sort.desc'),
-              onClick: () => table.setSorting([{ id: ui.sort, desc: ui.direction === 'asc' }]),
-            },
-            ui.direction === 'asc' ? '↑' : '↓',
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: ui.onlyIssues ? 'btn btn-sm btn-primary' : 'btn btn-sm',
-              'aria-pressed': ui.onlyIssues,
-              onClick: () => table.getColumn('issues')?.setFilterValue(ui.onlyIssues ? undefined : 0),
-            },
-            t('list.filter.issues.only'),
-          ),
-        ),
-      ),
-      children: h(
-        Fragment,
-        null,
-        // 空态两档：库里没有 agent（重试走页面壳的 Reload），或有库但筛选无命中。
-        snapshot.agents.length === 0
-          ? h('div', { className: 'list-empty dim' }, t('list.empty.noAgents'))
-          : tableRows.length === 0
-            ? h(
-                'div',
-                { className: 'list-empty dim' },
-                t('list.empty.noMatches'),
-                h('button', { type: 'button', className: 'btn btn-sm', onClick: clearFilters }, t('list.empty.clear')),
+              }}
+            >
+              {SORT_KEYS.map((key) => (
+                <option key={key} value={key}>{t('list.sort.option', { field: sortFieldLabel(t, key) })}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn-icon list-sort-dir"
+              title={ui.direction === 'asc' ? t('list.sort.ascHint') : t('list.sort.descHint')}
+              aria-label={ui.direction === 'asc' ? t('list.sort.asc') : t('list.sort.desc')}
+              onClick={() => table.setSorting([{ id: ui.sort, desc: ui.direction === 'asc' }])}
+            >
+              {ui.direction === 'asc' ? '↑' : '↓'}
+            </button>
+            <button
+              type="button"
+              className={ui.onlyIssues ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+              aria-pressed={ui.onlyIssues}
+              onClick={() => table.getColumn('issues')?.setFilterValue(ui.onlyIssues ? undefined : 0)}
+            >
+              {t('list.filter.issues.only')}
+            </button>
+          </div>
+        </>
+      )}
+      children={(
+        <>
+          {/* 空态两档：库里没有 agent（重试走页面壳的 Reload），或有库但筛选无命中。 */}
+          {snapshot.agents.length === 0
+            ? <div className="list-empty dim">{t('list.empty.noAgents')}</div>
+            : tableRows.length === 0
+              ? (
+                <div className="list-empty dim">
+                  {t('list.empty.noMatches')}
+                  <button type="button" className="btn btn-sm" onClick={clearFilters}>{t('list.empty.clear')}</button>
+                </div>
               )
-            : null,
-        h(
-          'div',
-          { className: 'agent-rows', role: 'listbox', 'aria-label': t('list.rows.label') },
-          tableRows.map((row) => {
-            const { agent, errors, hints } = row.original
-            const common = {
-              t,
-              agent,
-              selected: selected === agent.agentName,
-              errors,
-              hints,
-              onSelect: () => onSelect(agent.agentName),
-            }
-            return mode === 'content' ? h(AgentDetail, { key: row.id, ...common }) : h(AgentCard, { key: row.id, ...common })
-          }),
-        ),
-      ),
-    },
+              : null}
+          <div className="agent-rows" role="listbox" aria-label={t('list.rows.label')}>
+            {tableRows.map((row) => {
+              const { agent, errors, hints } = row.original
+              const common = {
+                t,
+                agent,
+                selected: selected === agent.agentName,
+                errors,
+                hints,
+                onSelect: () => onSelect(agent.agentName),
+              }
+              return mode === 'content' ? <AgentDetail key={row.id} {...common} /> : <AgentCard key={row.id} {...common} />
+            })}
+          </div>
+        </>
+      )}
+    />
   )
 }

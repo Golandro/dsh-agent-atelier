@@ -4,7 +4,6 @@
  * 视图只渲染宿主已解析的快照与按需读面返回的报告（AliasChainState）；链
  * 诊断不在这里重跑引擎。类名与左侧列表同口径，样式仍由主 bundle 注入。
  */
-import { createElement as h, Fragment } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import type { PanelFocus, RegistryDestination } from '../../../dsh/client/chunk-contracts.ts'
 import type { ControlSnapshot } from '../../../control/index.ts'
@@ -51,11 +50,11 @@ export interface FactProps {
 }
 
 export function Fact(props: FactProps): ReactNode {
-  return h(
-    'div',
-    { className: 'model-fact' },
-    h('dt', null, props.label),
-    h('dd', null, props.children),
+  return (
+    <div className="model-fact">
+      <dt>{props.label}</dt>
+      <dd>{props.children}</dd>
+    </div>
   )
 }
 
@@ -64,29 +63,35 @@ export function AliasDetailBody(props: AliasDetailProps): ReactNode {
   const row = props.row
   const chain = chainForAlias(props.chain, row.name)
   const candidates = chain.status === 'ready' ? aliasCandidatesOf(chain.report, row.name) : []
-  return h(
-    'div',
-    { className: 'alias-detail' },
-    h(
-      'dl',
-      { className: 'model-facts' },
-      h(Fact, { label: props.t('registry.fact.space') }, spaceLabel(props.t, props.space) + ' · ' + registryLayerLabel(props.t, row.source)),
-      h(Fact, { label: props.t('registry.fact.file') }, h('code', null, row.path ?? props.t('registry.row.path.builtIn'))),
-      h(Fact, { label: props.t('registry.fact.target') }, h(AliasTargetFact, { t: props.t, row, onRequestFocus: props.onRequestFocus })),
-      h(Fact, { label: props.t('registry.fact.layerRelation') }, row.layer.kind === 'none' ? props.t('registry.relation.none') : layerRelationLabel(props.t, row.layer)),
-    ),
-    h(AliasPoolSection, { t: props.t, row, candidates }),
-    h(ChainSection, { t: props.t, row, chain, candidates, onRetryChain: props.onRetryChain }),
-    h(UsersSection, { t: props.t, row, onRequestFocus: props.onRequestFocus }),
-    h(FanInSection, { t: props.t, row, onRequestFocus: props.onRequestFocus }),
-    h(RemapSection, {
-      t: props.t,
-      snapshot: props.snapshot,
-      row,
-      remapTarget: props.remapTarget,
-      onRequestFocus: props.onRequestFocus,
-      onRemapTarget: props.onRemapTarget,
-    }),
+  return (
+    <div className="alias-detail">
+      <dl className="model-facts">
+        <Fact label={props.t('registry.fact.space')}>
+          {spaceLabel(props.t, props.space) + ' · ' + registryLayerLabel(props.t, row.source)}
+        </Fact>
+        <Fact label={props.t('registry.fact.file')}>
+          <code>{row.path ?? props.t('registry.row.path.builtIn')}</code>
+        </Fact>
+        <Fact label={props.t('registry.fact.target')}>
+          <AliasTargetFact t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
+        </Fact>
+        <Fact label={props.t('registry.fact.layerRelation')}>
+          {row.layer.kind === 'none' ? props.t('registry.relation.none') : layerRelationLabel(props.t, row.layer)}
+        </Fact>
+      </dl>
+      <AliasPoolSection t={props.t} row={row} candidates={candidates} />
+      <ChainSection t={props.t} row={row} chain={chain} candidates={candidates} onRetryChain={props.onRetryChain} />
+      <UsersSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
+      <FanInSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
+      <RemapSection
+        t={props.t}
+        snapshot={props.snapshot}
+        row={row}
+        remapTarget={props.remapTarget}
+        onRequestFocus={props.onRequestFocus}
+        onRemapTarget={props.onRemapTarget}
+      />
+    </div>
   )
 }
 
@@ -98,23 +103,21 @@ interface AliasTargetFactProps {
 
 function AliasTargetFact(props: AliasTargetFactProps): ReactNode {
   const target = props.row.selectedTarget
-  if (target === undefined) return h('span', { className: 'dim' }, props.t('registry.alias.noTarget'))
-  return h(
-    Fragment,
-    null,
-    h('code', null, target.name),
-    h('span', { className: 'dim' }, ' · ' + (target.route ?? props.t('registry.alias.routeUnknown'))),
-    h(
-      'button',
-      {
-        type: 'button',
-        className: 'btn btn-sm alias-jump',
-        'data-jump': 'model',
-        'aria-label': props.t('registry.alias.locateModelAria', { name: target.name }),
-        onClick: () => props.onRequestFocus?.({ kind: 'model', name: target.name }, 'models'),
-      },
-      props.t('registry.alias.openModel'),
-    ),
+  if (target === undefined) return <span className="dim">{props.t('registry.alias.noTarget')}</span>
+  return (
+    <>
+      <code>{target.name}</code>
+      <span className="dim">{' · ' + (target.route ?? props.t('registry.alias.routeUnknown'))}</span>
+      <button
+        type="button"
+        className="btn btn-sm alias-jump"
+        data-jump="model"
+        aria-label={props.t('registry.alias.locateModelAria', { name: target.name })}
+        onClick={() => props.onRequestFocus?.({ kind: 'model', name: target.name }, 'models')}
+      >
+        {props.t('registry.alias.openModel')}
+      </button>
+    </>
   )
 }
 
@@ -125,35 +128,31 @@ interface AliasPoolSectionProps {
 }
 
 function AliasPoolSection(props: AliasPoolSectionProps): ReactNode {
-  return h(
-    'section',
-    { className: 'detail-sec' },
-    h('h5', { className: 'detail-sec-title' }, props.t('registry.alias.pool.title', { count: String(props.row.targets.length) })),
-    h(
-      'ol',
-      { className: 'alias-pool' },
-      props.row.pool.map((entry) => {
-        const health = poolHealthOf(entry, props.candidates)
-        return h(
-          'li',
-          {
-            key: String(entry.index) + entry.name,
-            className: 'alias-pool-row',
-            'data-alias-pool': entry.name,
-          },
-          h('span', { className: 'alias-pool-index', 'aria-hidden': true }, String(entry.index + 1)),
-          h('code', { className: 'alias-pool-name' }, entry.name),
-          h('span', { className: 'tag ' + poolStateTagClass(entry.state) }, poolStateLabel(props.t, entry.state)),
-          h(
-            'span',
-            { className: 'tag ' + healthTagClass(health), title: props.t('registry.alias.healthTitle') },
-            healthLabel(props.t, health),
-          ),
-          h('span', { className: 'alias-pool-reason' }, poolReasonLabel(props.t, entry)),
-          entry.route === undefined ? null : h('code', { className: 'alias-pool-route' }, entry.route),
-        )
-      }),
-    ),
+  return (
+    <section className="detail-sec">
+      <h5 className="detail-sec-title">{props.t('registry.alias.pool.title', { count: String(props.row.targets.length) })}</h5>
+      <ol className="alias-pool">
+        {props.row.pool.map((entry) => {
+          const health = poolHealthOf(entry, props.candidates)
+          return (
+            <li
+              key={String(entry.index) + entry.name}
+              className="alias-pool-row"
+              data-alias-pool={entry.name}
+            >
+              <span className="alias-pool-index" aria-hidden>{String(entry.index + 1)}</span>
+              <code className="alias-pool-name">{entry.name}</code>
+              <span className={'tag ' + poolStateTagClass(entry.state)}>{poolStateLabel(props.t, entry.state)}</span>
+              <span className={'tag ' + healthTagClass(health)} title={props.t('registry.alias.healthTitle')}>
+                {healthLabel(props.t, health)}
+              </span>
+              <span className="alias-pool-reason">{poolReasonLabel(props.t, entry)}</span>
+              {entry.route === undefined ? null : <code className="alias-pool-route">{entry.route}</code>}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
   )
 }
 
@@ -166,64 +165,62 @@ interface ChainSectionProps {
 }
 
 function ChainSection(props: ChainSectionProps): ReactNode {
-  return h(
-    'section',
-    { className: 'detail-sec' },
-    h('h5', { className: 'detail-sec-title' }, props.t('registry.alias.chain.title')),
-    chainBody(props),
+  return (
+    <section className="detail-sec">
+      <h5 className="detail-sec-title">{props.t('registry.alias.chain.title')}</h5>
+      {chainBody(props)}
+    </section>
   )
 }
 
 function chainBody(props: ChainSectionProps): ReactNode {
   const chain = props.chain
   if (props.row.users.length === 0) {
-    return h('p', { className: 'dim alias-chain-note' }, props.t('registry.alias.chain.noUsers'))
+    return <p className="dim alias-chain-note">{props.t('registry.alias.chain.noUsers')}</p>
   }
   if (chain.status === 'idle') {
-    return h('p', { className: 'dim alias-chain-note' }, props.t('registry.alias.chain.idle'))
+    return <p className="dim alias-chain-note">{props.t('registry.alias.chain.idle')}</p>
   }
   if (chain.status === 'loading') {
-    return h('p', { className: 'alias-chain-status', role: 'status' }, props.t('registry.alias.chain.loading', { agent: chain.agent }))
+    return <p className="alias-chain-status" role="status">{props.t('registry.alias.chain.loading', { agent: chain.agent })}</p>
   }
   if (chain.status === 'error') {
-    return h(
-      'div',
-      { className: 'alias-chain-error', role: 'alert' },
-      h('p', null, props.t('registry.alias.chain.failed', { message: chain.message })),
-      props.onRetryChain === undefined
-        ? null
-        : h('button', { type: 'button', className: 'btn btn-sm', onClick: props.onRetryChain }, props.t('shell.retry')),
+    return (
+      <div className="alias-chain-error" role="alert">
+        <p>{props.t('registry.alias.chain.failed', { message: chain.message })}</p>
+        {props.onRetryChain === undefined
+          ? null
+          : <button type="button" className="btn btn-sm" onClick={props.onRetryChain}>{props.t('shell.retry')}</button>}
+      </div>
     )
   }
   const verdict = chainVerdictOf(props.t, chain.report, props.row.name, chain.exhausted)
-  return h(
-    'details',
-    { className: 'alias-chain-diag' },
-    h('summary', null, props.t('registry.alias.chain.titleWithAgent', { agent: chain.agent })),
-    h(
-      'div',
-      { className: 'alias-chain-body' },
-      h('div', { className: 'alias-chain-verdict' }, h('span', { className: 'tag tag-' + verdict.tone }, verdict.text)),
-      chain.exhausted
-        ? h('p', { className: 'alias-chain-warn', role: 'alert' }, props.t('registry.alias.chain.exhaustedWarn'))
-        : null,
-      h(
-        'p',
-        { className: 'dim alias-chain-note' },
-        props.t('registry.alias.chain.summary', {
-          count: String(props.candidates.length),
-          source: effortSourceLabel(props.t, chain.report.effortSource),
-        }),
-      ),
-      props.candidates.length === 0
-        ? h('p', { className: 'dim' }, props.t('registry.alias.chain.noCandidates'))
-        : h(
-            'ol',
-            { className: 'alias-chain-candidates' },
-            props.candidates.map((candidate, index) => h(AliasCandidateRow, { key: index, t: props.t, candidate })),
-          ),
-      h('p', { className: 'dim alias-chain-note' }, props.t('registry.alias.chain.sourceNote')),
-    ),
+  return (
+    <details className="alias-chain-diag">
+      <summary>{props.t('registry.alias.chain.titleWithAgent', { agent: chain.agent })}</summary>
+      <div className="alias-chain-body">
+        <div className="alias-chain-verdict">
+          <span className={'tag tag-' + verdict.tone}>{verdict.text}</span>
+        </div>
+        {chain.exhausted
+          ? <p className="alias-chain-warn" role="alert">{props.t('registry.alias.chain.exhaustedWarn')}</p>
+          : null}
+        <p className="dim alias-chain-note">
+          {props.t('registry.alias.chain.summary', {
+            count: String(props.candidates.length),
+            source: effortSourceLabel(props.t, chain.report.effortSource),
+          })}
+        </p>
+        {props.candidates.length === 0
+          ? <p className="dim">{props.t('registry.alias.chain.noCandidates')}</p>
+          : (
+            <ol className="alias-chain-candidates">
+              {props.candidates.map((candidate, index) => <AliasCandidateRow key={index} t={props.t} candidate={candidate} />)}
+            </ol>
+          )}
+        <p className="dim alias-chain-note">{props.t('registry.alias.chain.sourceNote')}</p>
+      </div>
+    </details>
   )
 }
 
@@ -234,15 +231,15 @@ interface AliasCandidateRowProps {
 
 function AliasCandidateRow(props: AliasCandidateRowProps): ReactNode {
   const candidate = props.candidate
-  return h(
-    'li',
-    { className: 'alias-chain-candidate' },
-    h('code', null, candidateRouteLabel(props.t, candidate)),
-    h('span', { className: 'tag ' + healthTagClass(candidate.health) }, healthLabel(props.t, candidate.health)),
-    h('span', { className: 'alias-chain-skip' }, candidateSkipText(props.t, candidate)),
-    candidate.modelName === undefined
-      ? null
-      : h('span', { className: 'dim' }, props.t('registry.alias.chain.entry', { name: candidate.modelName })),
+  return (
+    <li className="alias-chain-candidate">
+      <code>{candidateRouteLabel(props.t, candidate)}</code>
+      <span className={'tag ' + healthTagClass(candidate.health)}>{healthLabel(props.t, candidate.health)}</span>
+      <span className="alias-chain-skip">{candidateSkipText(props.t, candidate)}</span>
+      {candidate.modelName === undefined
+        ? null
+        : <span className="dim">{props.t('registry.alias.chain.entry', { name: candidate.modelName })}</span>}
+    </li>
   )
 }
 
@@ -253,54 +250,54 @@ interface JumpSectionProps {
 }
 
 function UsersSection(props: JumpSectionProps): ReactNode {
-  return h(
-    'section',
-    { className: 'detail-sec' },
-    h('h5', { className: 'detail-sec-title' }, props.t('registry.alias.users.title', { count: String(props.row.users.length) })),
-    props.row.users.length === 0
-      ? h('p', { className: 'dim' }, props.t('registry.alias.chain.noUsers'))
-      : h(
-          'div',
-          { className: 'alias-chips' },
-          props.row.users.map((name) => h(
-            'button',
-            {
-              key: name,
-              type: 'button',
-              className: 'btn btn-sm alias-chip',
-              'data-jump': 'agent',
-              'aria-label': props.t('registry.model.locateAgentAria', { name }),
-              onClick: () => props.onRequestFocus?.({ kind: 'agent', name }),
-            },
-            name,
-          )),
-        ),
+  return (
+    <section className="detail-sec">
+      <h5 className="detail-sec-title">{props.t('registry.alias.users.title', { count: String(props.row.users.length) })}</h5>
+      {props.row.users.length === 0
+        ? <p className="dim">{props.t('registry.alias.chain.noUsers')}</p>
+        : (
+          <div className="alias-chips">
+            {props.row.users.map((name) => (
+              <button
+                key={name}
+                type="button"
+                className="btn btn-sm alias-chip"
+                data-jump="agent"
+                aria-label={props.t('registry.model.locateAgentAria', { name })}
+                onClick={() => props.onRequestFocus?.({ kind: 'agent', name })}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+    </section>
   )
 }
 
 function FanInSection(props: JumpSectionProps): ReactNode {
-  return h(
-    'section',
-    { className: 'detail-sec' },
-    h('h5', { className: 'detail-sec-title' }, props.t('registry.model.fanInTitle')),
-    props.row.fanIn.length === 0
-      ? h('p', { className: 'dim' }, props.t('registry.model.fanInEmpty'))
-      : h(
-          'div',
-          { className: 'alias-chips' },
-          props.row.fanIn.map((alias) => h(
-            'button',
-            {
-              key: alias.alias,
-              type: 'button',
-              className: 'btn btn-sm alias-chip',
-              'data-jump': 'alias',
-              'aria-label': props.t('registry.model.locateAliasAria', { name: alias.alias }),
-              onClick: () => props.onRequestFocus?.({ kind: 'alias', name: alias.alias }, 'models'),
-            },
-            alias.alias,
-          )),
-        ),
+  return (
+    <section className="detail-sec">
+      <h5 className="detail-sec-title">{props.t('registry.model.fanInTitle')}</h5>
+      {props.row.fanIn.length === 0
+        ? <p className="dim">{props.t('registry.model.fanInEmpty')}</p>
+        : (
+          <div className="alias-chips">
+            {props.row.fanIn.map((alias) => (
+              <button
+                key={alias.alias}
+                type="button"
+                className="btn btn-sm alias-chip"
+                data-jump="alias"
+                aria-label={props.t('registry.model.locateAliasAria', { name: alias.alias })}
+                onClick={() => props.onRequestFocus?.({ kind: 'alias', name: alias.alias }, 'models')}
+              >
+                {alias.alias}
+              </button>
+            ))}
+          </div>
+        )}
+    </section>
   )
 }
 
@@ -321,62 +318,60 @@ function RemapSection(props: RemapSectionProps): ReactNode {
     : remapPreviewOf(props.snapshot, props.row, active.name)
   // 嵌套的 t() 会被键提取器吞掉（简报 §11）：先取到局部变量，外层占位符照样填。
   const noCurrent = props.t('registry.alias.remap.noCurrent')
-  return h(
-    'section',
-    { className: 'detail-sec' },
-    h('h5', { className: 'detail-sec-title' }, props.t('registry.alias.remap.title')),
-    options.length === 0
-      ? h('p', { className: 'dim' }, props.t('registry.alias.remap.empty'))
-      : h(
-          'select',
-          {
-            className: 'select',
-            value: active?.name ?? '',
-            'aria-label': props.t('registry.alias.remap.label'),
-            onChange: (event: ChangeEvent<HTMLSelectElement>) => props.onRemapTarget?.(event.target.value),
-          },
-          options.map((option) => h(
-            'option',
-            { key: option.name, value: option.name },
-            option.current ? props.t('registry.alias.remap.current', { name: option.name }) : option.name,
-          )),
-        ),
-    preview === undefined
-      ? null
-      : h(
-          'div',
-          { className: 'alias-impact' },
-          h('div', null, props.t('registry.alias.remap.newTarget', { name: preview.target.name, route: preview.target.route })),
-          h(
-            'div',
-            { className: 'dim' },
-            preview.current
-              ? props.t('registry.alias.remap.unchanged')
-              : props.t('registry.alias.remap.changed', {
-                  from: props.row.selectedTarget?.name ?? noCurrent,
-                  to: preview.target.name,
-                }),
-          ),
-          h('div', null, props.t('registry.alias.remap.affected', { count: String(preview.affected.length) })),
-          preview.affected.length === 0
-            ? h('p', { className: 'dim' }, props.t('registry.alias.remap.noAffected'))
-            : h(
-                'div',
-                { className: 'alias-chips' },
-                preview.affected.map((name) => h(
-                  'button',
-                  {
-                    key: name,
-                    type: 'button',
-                    className: 'btn btn-sm alias-chip',
-                    'data-jump': 'agent',
-                    'aria-label': props.t('registry.model.locateAgentAria', { name }),
-                    onClick: () => props.onRequestFocus?.({ kind: 'agent', name }),
-                  },
-                  name,
-                )),
-              ),
-          h('p', { className: 'alias-impact-note' }, props.t('registry.alias.remap.note')),
-        ),
+  return (
+    <section className="detail-sec">
+      <h5 className="detail-sec-title">{props.t('registry.alias.remap.title')}</h5>
+      {options.length === 0
+        ? <p className="dim">{props.t('registry.alias.remap.empty')}</p>
+        : (
+          <select
+            className="select"
+            value={active?.name ?? ''}
+            aria-label={props.t('registry.alias.remap.label')}
+            onChange={(event: ChangeEvent<HTMLSelectElement>) => props.onRemapTarget?.(event.target.value)}
+          >
+            {options.map((option) => (
+              <option key={option.name} value={option.name}>
+                {option.current ? props.t('registry.alias.remap.current', { name: option.name }) : option.name}
+              </option>
+            ))}
+          </select>
+        )}
+      {preview === undefined
+        ? null
+        : (
+          <div className="alias-impact">
+            <div>{props.t('registry.alias.remap.newTarget', { name: preview.target.name, route: preview.target.route })}</div>
+            <div className="dim">
+              {preview.current
+                ? props.t('registry.alias.remap.unchanged')
+                : props.t('registry.alias.remap.changed', {
+                    from: props.row.selectedTarget?.name ?? noCurrent,
+                    to: preview.target.name,
+                  })}
+            </div>
+            <div>{props.t('registry.alias.remap.affected', { count: String(preview.affected.length) })}</div>
+            {preview.affected.length === 0
+              ? <p className="dim">{props.t('registry.alias.remap.noAffected')}</p>
+              : (
+                <div className="alias-chips">
+                  {preview.affected.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      className="btn btn-sm alias-chip"
+                      data-jump="agent"
+                      aria-label={props.t('registry.model.locateAgentAria', { name })}
+                      onClick={() => props.onRequestFocus?.({ kind: 'agent', name })}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            <p className="alias-impact-note">{props.t('registry.alias.remap.note')}</p>
+          </div>
+        )}
+    </section>
   )
 }

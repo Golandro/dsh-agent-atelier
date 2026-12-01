@@ -11,7 +11,6 @@
  * - 样式归属：页面样式仍由主 bundle 的 data-plugin 标记注入；挂载器与 chunk
  *   都不建 style 元素，宿主 claimStyles/removeOwnedStyles 不会摘掉页面样式。
  */
-import { createElement as h } from 'react'
 import { useAbortableLoad } from './abortable-load.ts'
 import { loadRegistryChunk } from '../../dsh/client/chunk-loader.ts'
 import { nsClass } from '../ui-core/class-names.ts'
@@ -54,27 +53,34 @@ export function RegistryMount(props: RegistryMountProps): ReactNode {
   const chunk = useAbortableLoad(loadRegistryChunk)
 
   if (chunk.status === 'loading') {
-    return h('div', { className: 'list-chunk-status' }, loadingCopy(props.t, props.view))
+    return <div className="list-chunk-status">{loadingCopy(props.t, props.view)}</div>
   }
   if (chunk.status === 'error') {
-    return h('div', { className: 'list-chunk-status list-chunk-status-error', role: 'alert' },
-      h('p', null, failedCopy(props.t, props.view, chunk.error)),
-      h('button', { type: 'button', className: 'btn btn-sm', onClick: chunk.retry }, props.t('shell.retry')))
+    return (
+      <div className="list-chunk-status list-chunk-status-error" role="alert">
+        <p>{failedCopy(props.t, props.view, chunk.error)}</p>
+        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{props.t('shell.retry')}</button>
+      </div>
+    )
   }
   // chunk 契约的返回类型是 unknown（chunk 侧不依赖 React 类型）；这里与列表挂载器同样收窄成组件签名。
   const View = (props.view === 'models'
     ? chunk.value.ModelRegistryView
     : chunk.value.PromptRegistryView) as (viewProps: RegistryViewProps) => ReactNode
-  return h('div', { className: nsClass('registry-mount') }, h(View, {
-    // 译者座位随 props 下传到 chunk（票 #100）：chunk 拿不到 ctx.locale。
-    t: props.t,
-    snapshot: props.snapshot,
-    focus: props.focus ?? null,
-    onFocusConsumed: props.onFocusConsumed,
-    onRequestFocus: props.onRequestFocus,
-    onRegistryWrite: props.onRegistryWrite,
-    registryWriteBusy: props.registryWriteBusy,
-    onChainReport: props.onChainReport,
-    onPreviewRequest: props.onPreviewRequest,
-  }))
+  return (
+    <div className={nsClass('registry-mount')}>
+      <View
+        // 译者座位随 props 下传到 chunk（票 #100）：chunk 拿不到 ctx.locale。
+        t={props.t}
+        snapshot={props.snapshot}
+        focus={props.focus ?? null}
+        onFocusConsumed={props.onFocusConsumed}
+        onRequestFocus={props.onRequestFocus}
+        onRegistryWrite={props.onRegistryWrite}
+        registryWriteBusy={props.registryWriteBusy}
+        onChainReport={props.onChainReport}
+        onPreviewRequest={props.onPreviewRequest}
+      />
+    </div>
+  )
 }
