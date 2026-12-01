@@ -21,7 +21,6 @@
  * 大块布局（双栏 ↔ 单栏）仍由主 bundle 的 styles.css `@container pane` 决定，
  * 本文件只负责拖拽宽度夹取与无障碍语义。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, useLayoutEffect, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react'
 

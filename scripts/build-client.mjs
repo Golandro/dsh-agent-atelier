@@ -8,8 +8,8 @@
  * transpiles every `src/client/*` and `src/dsh/client/*` module to CommonJS with the declared
  * `typescript` package and wraps them in the same
  * `window.__ModuleLoader__.load` factory shape the in-tree preset emits.
- * `react` stays a platform `require`; local modules resolve through a tiny
- * in-factory registry; the on-demand chunk channel (`require.async`) is
+ * `react` and the synthesized `react/jsx-runtime` stay platform `require`s; local
+ * modules resolve through a tiny in-factory registry; the on-demand chunk channel (`require.async`) is
  * forwarded into that registry so the page can lazy-load the editor, list and
  * registry chunks (`src/dsh/client/chunk-loader.ts`).
  */
@@ -36,8 +36,11 @@ function transpile(relativePath) {
       target: ts.ScriptTarget.ES2022,
       esModuleInterop: true,
       verbatimModuleSyntax: false,
-      jsx: relativePath.endsWith('.tsx') ? ts.JsxEmit.React : ts.JsxEmit.None,
-      jsxFactory: 'h',
+      // 与 tsconfig.json / build-chunks.mjs 同一口径：automatic runtime，TSX 直接
+      // 产出 `react/jsx-runtime` 的 require。该 require 是转译期合成的非相对说明符，
+      // 下面的 remapLocalRequires 只重映射相对路径，所以它会原样透传给模块加载器
+      // 的 `require`（宿主 seed 已提供该平台模块）。
+      jsx: relativePath.endsWith('.tsx') ? ts.JsxEmit.ReactJSX : ts.JsxEmit.None,
       sourceMap: false,
     },
   }).outputText

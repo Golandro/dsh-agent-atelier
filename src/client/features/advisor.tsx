@@ -10,7 +10,6 @@
  * 诊断非阻挡：发现是解读与建议，不是门禁。这里只做「对快照数据的视图级派生」，
  * 不重新实现 compose/resolve/写路径（别名→条目的命中直接取合并快照的首次出现条目）。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, useState } from 'react'
 import type { ChangeEvent as ReactChangeEvent, ReactNode } from 'react'
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'

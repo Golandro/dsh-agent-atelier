@@ -12,7 +12,6 @@
  * 在目标空间仍存在就保留选中，否则跟到第一条，空间为空才清空——规则写在
  * model-links.ts 并由测试固定。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import type { PanelFocus, RegistryDestination, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'

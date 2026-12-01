@@ -18,7 +18,6 @@
  *   这里据此合成英文 `UnregisteredTranslationKeyError` 并 `console.error`
  *   一次，然后仍渲染键名；`strict` 模式改为直接抛错，供测试或错误边界使用。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import type { AtelierDict, AtelierKey, AtelierT, NoParamKeys, Placeholders, WithParamKeys } from '../locales/index.ts'
 import type { HTMLAttributes, ReactNode } from 'react'
 

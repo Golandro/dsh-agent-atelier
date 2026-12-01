@@ -112,6 +112,14 @@ function selfTest() {
       put('src/client/ui-react.ts', 'import { e } from \'../control/client-errors.ts\'\nimport { load } from \'../dsh/client/chunk-loader.ts\'\nimport { createElement } from \'react\'\nexport function Page(): unknown { return createElement(\'div\', null, e, load) }\n')
       put('src/dsh/client/index.ts', 'import { view } from \'../../client/index.ts\'\nimport { createElement } from \'react\'\nexport function apply(): unknown { return createElement(\'div\', null, view) }\n')
       check('matrix client 层允许 react、control 子入口与 dsh/client 窄入口', checkImportMatrix(mtmp).length === 0)
+      // 票 110：automatic JSX 运行时合成的 `react/jsx-runtime` 是平台 external，
+      // client 与 dsh/client 两层都必须放行（它不出现在源码 AST 里也能被 import）。
+      put('src/client/jsx-runtime-probe.ts', 'import { jsx } from \'react/jsx-runtime\'\nexport const element = (type: unknown) => jsx(type as never, {})\n')
+      put('src/dsh/client/jsx-runtime-probe.ts', 'import { jsxs } from \'react/jsx-runtime\'\nexport const fragment = (type: unknown) => jsxs(type as never, { children: [] })\n')
+      check('matrix client 与 dsh/client 两层都放行 react/jsx-runtime（平台 JSX 运行时）', checkImportMatrix(mtmp).length === 0)
+      put('src/client/bad-other-runtime.ts', 'import { jsx } from \'preact/jsx-runtime\'\nexport const element = (type: unknown) => jsx(type as never, {})\n')
+      check('matrix client 层仍拒绝别的 jsx 运行时（白名单只放行 react 的）', checkImportMatrix(mtmp).some((p) => p.includes('src/client/bad-other-runtime.ts:1') && p.includes('preact/jsx-runtime')))
+      rmSync(join(mtmp, 'src/client/bad-other-runtime.ts'))
       // 三个发布 chunk 收进 client 包；第三方库随包 vendor，宿主包与 node:* 仍禁止。
       put('src/client/chunks/editor/index.ts', 'import type { ChunkProps } from \'../../../dsh/client/chunk-contracts.ts\'\nimport { layoutDocument } from \'./layout.ts\'\nexport const props: ChunkProps = { p: layoutDocument() }\n')
       put('src/client/chunks/editor/layout.ts', 'import { EditorState } from \'@codemirror/state\'\nexport function layoutDocument(): string { return EditorState.allowMultipleSelections.toString() }\n')

@@ -7,7 +7,6 @@
  *
  * 刷新目录入口已移到面板头部；本视图只呈现数据，不再自带工具栏/折叠态。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h } from 'react'
 import { nsClass } from '../ui-core/class-names.ts'
 import { panelViewId } from '../ui-core/panel-types.ts'

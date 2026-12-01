@@ -6,7 +6,6 @@
  * 纯函数，所有落盘走页面的单一写通道（票 62）。本文件不建样式，类名由主
  * bundle 的 styles.css 认领。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, Fragment } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import type { PanelFocus, RegistryDestination, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'

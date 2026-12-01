@@ -14,7 +14,6 @@
  * `.agent-atelier-page` 根元素上，让「拖拽时全局禁选」的样式留在插件作用域内，
  * 不污染宿主壳。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, useLayoutEffect, useState } from 'react'
 import { PAGE_ROOT_CLASS, nsClass } from '../ui-core/class-names.ts'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react'

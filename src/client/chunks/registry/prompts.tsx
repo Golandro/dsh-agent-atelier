@@ -17,7 +17,6 @@
  * 写反馈是页面级一次（票 79）：卡片只报告自己的写状态，`role=alert` 不该随卡片
  * 数量翻倍；回读失败时草稿保留，等下一次回读把新值带进快照再清。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import type { PromptPreviewView, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'

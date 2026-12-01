@@ -10,7 +10,6 @@
  * 类名必须与 `src/client/chunks/list/list-pane.tsx` 逐字一致：样式由主 bundle 的 styles.css 通过
  * data-plugin 标记注入，chunk 只挂类名、不建样式。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h } from 'react'
 import type { KeyboardEventHandler, ReactNode, RefObject } from 'react'
 

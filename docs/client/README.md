@@ -6,7 +6,9 @@
 
 浏览器界面翼负责「智能体工坊」面板：持有唯一 HTTP control client、展示快照四页签（智能体 / 模型关联 / 系统提示词 / 操作历史）、懒加载编辑器与列表 / registry chunk、把草稿走 `/plan` → `/commit` 的写管线，并维护工作空间范围与操作历史。
 
-界面翼只消费 control 的线形契约与纯数据；不实现 compose / resolve / 查询求值，不访问 `node:*` 或宿主包。chunk 是自包含浏览器产物，列表与 registry 的唯一平台 external 是 React，编辑器 chunk 不依赖 React。
+界面翼只消费 control 的线形契约与纯数据；不实现 compose / resolve / 查询求值，不访问 `node:*` 或宿主包。chunk 是自包含浏览器产物，列表与 registry 的平台 external 只有 React 运行时面（`react` 与 automatic JSX 转换合成的 `react/jsx-runtime`），编辑器 chunk 不依赖 React。
+
+JSX 口径（票 #110）：全仓统一 **automatic runtime**——`tsconfig.json` 是 `jsx: "react-jsx"`，`scripts/build-client.mjs` 用 `ts.JsxEmit.ReactJSX`，`scripts/build-chunks.mjs` 用 `scripts/jsx-runtime.mjs` 里的 esbuild 选项与 external 集合。TSX 是一等源语法，不需要逐文件 `@jsxRuntime` 编译指示；产物里的 `require("react/jsx-runtime")` 由宿主模块加载器解析（宿主 platform seed 提供该模块）。
 
 ## 目录与公共入口
 

@@ -29,7 +29,6 @@
  *   → commit(edits, {cwd}) → WriteReport 进操作历史 → 成功后重新 compose 并清掉已提交块草稿。
  *   块级保存 / 回退走同一条管线（仅该块 edit / 仅清该块草稿）。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ControlClientError, abortError, errorMessage, isAbortError } from '../../control/client-errors.ts'
 import { diagnosticText } from '../../control/diagnostic-text.ts'

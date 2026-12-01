@@ -7,7 +7,6 @@
  * 视图切换统一控制。字段全部来自冻结 AgentDefinition——原型 AgentDoc 的
  * `disabled` 演示扩展没有 schema 对应字段（Q1 裁决：v1 不做启停），不移植。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { displayName, layerLabel, layerTag, layerTagLabel } from './rows.ts'

@@ -9,8 +9,12 @@
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true,
     "verbatimModuleSyntax": true,
-    "jsx": "react",
-    "jsxFactory": "h",
+    // Automatic runtime, matching the host's own client compiler shape
+    // (`.vendor/deepseek-harness/tsconfig.base.client.json`: `jsx: "react-jsx"`,
+    // default `jsxImportSource: "react"`). TSX is first-class source syntax here:
+    // the compiler emits `react/jsx-runtime` imports (the host serves that platform
+    // module), and no file-level `@jsxRuntime` pragma is needed to opt in.
+    "jsx": "react-jsx",
     "declaration": true,
     "sourceMap": false,
     "declarationMap": false,

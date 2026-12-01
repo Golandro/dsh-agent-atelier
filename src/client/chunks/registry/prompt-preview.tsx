@@ -17,7 +17,6 @@
  * 四档降级（规格 §5）各有可见态：① 完整 / ② 链耗尽（附候选与未命中原因）/
  * ③ 静态回退（标「非宿主装配结果」并逐项列 missing）/ ④ 空态错误。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h } from 'react'
 import type { ReactNode } from 'react'
 import {

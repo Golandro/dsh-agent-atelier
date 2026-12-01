@@ -9,7 +9,6 @@
  *
  * 渲染是纯 props → 标记，静态渲染测试（react-dom/server）可以覆盖闭合态与选项列表。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, useEffect, useRef, useState } from 'react'
 
 import { USER_CHOICE, choiceKey } from '../ui-core/workspace-scope.ts'

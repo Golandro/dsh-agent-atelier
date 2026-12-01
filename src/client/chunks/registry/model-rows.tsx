@@ -5,7 +5,6 @@
  * 第二行：层标签 / 状态与遮蔽标注 / path。行本身是 listbox 的 option；选中态
  * 只由父级传入，箭头键与 Enter 的语义在页面层。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h } from 'react'
 import type { ReactNode } from 'react'
 import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'

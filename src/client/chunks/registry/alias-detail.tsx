@@ -4,7 +4,6 @@
  * 视图只渲染宿主已解析的快照与按需读面返回的报告（AliasChainState）；链
  * 诊断不在这里重跑引擎。类名与左侧列表同口径，样式仍由主 bundle 注入。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, Fragment } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import type { PanelFocus, RegistryDestination } from '../../../dsh/client/chunk-contracts.ts'

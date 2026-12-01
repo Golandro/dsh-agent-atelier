@@ -1,5 +1,4 @@
 /** 侧栏图标：纯展示，不读页面或宿主状态。 */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h } from 'react'
 
 import type { ReactNode } from 'react'

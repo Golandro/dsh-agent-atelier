@@ -42,6 +42,13 @@ export const CLIENT_ENTRIES = [
   'src/dsh/client/observable.ts',
 ]
 
+/**
+ * 平台注入的运行时模块白名单（client 与 dsh/client 两层共用）：`react` 本体，
+ * 以及 automatic JSX 转换合成的 `react/jsx-runtime`。后者不出现在源码 AST 里
+ * （转译期才合成），所以必须写进白名单，否则它是一条未被守卫覆盖的运行时依赖。
+ */
+export const PLATFORM_RUNTIME = ['react', 'react/jsx-runtime']
+
 /** 三个发布 chunk 仍各自封口：只读 control 公共入口与 chunk-contracts。 */
 export const CHUNK_ENTRIES = [
   'src/control/index.ts',
@@ -52,7 +59,8 @@ export const CHUNK_ENTRIES = [
  * 每层的依赖面：`dir` 内部深引用随便；跨层只准 `entries`；
  * `node` 列出允许的 `node:` 模块（true = 全部）；`cordis` = 允许 `@deepseek-ai/cordis`
  * 且仅 type-only（Q5 的运行期 `Service` 例外在 P2 生效）；`external` = 由宿主
- * 平台注入的运行时模块白名单（client 层的 react 由模块加载器提供，打包时保持 external）；
+ * 平台注入的运行时模块白名单（client 层的 `react` 与 automatic JSX 合成的
+ * `react/jsx-runtime` 都由模块加载器提供，打包时保持 external）；
  * `thirdParty` = 浏览器 client：第三方库随主包或 chunk 打包（自带 vendor），但宿主包
  * （`@deepseek-ai/*`）与 `node:*` 不许进来——界面翼只与宿主共享 contract（ticket 17）。
  */
@@ -71,8 +79,8 @@ const IMPORT_MATRIX = [
   { name: 'client/chunk-editor', dir: 'src/client/chunks/editor/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true },
   { name: 'client/chunk-list', dir: 'src/client/chunks/list/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true },
   { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true },
-  { name: 'client', dir: 'src/client/', entries: CLIENT_ENTRIES, node: [], cordis: false, external: ['react'] },
-  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/client/index.ts'], node: [], cordis: false, external: ['react'] },
+  { name: 'client', dir: 'src/client/', entries: CLIENT_ENTRIES, node: [], cordis: false, external: PLATFORM_RUNTIME },
+  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/client/index.ts'], node: [], cordis: false, external: PLATFORM_RUNTIME },
   { name: 'dsh/host', dir: 'src/dsh/host/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts', 'src/assembly/index.ts', 'src/control/index.ts'], node: true, cordis: true },
   { name: 'entry', dir: null, entries: PUBLIC_ENTRIES, node: [], cordis: false },
 ]

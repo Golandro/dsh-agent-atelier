@@ -1,22 +1,31 @@
 /**
- * 票 05 / 59 的懒加载构建链守卫：不跑 tsc（host 产物与本测试无关），直接重放
+ * 票 05 / 59 / 110 的懒加载构建链守卫：不跑 tsc（host 产物与本测试无关），直接重放
  * 两个构建脚本，然后断言四份浏览器产物的形状——
  *
- *   lib/client.js          轻壳：零 CodeMirror/TanStack，chunk 缝就位
+ *   lib/client.js          轻壳：零 CodeMirror/TanStack，chunk 缝就位，JSX 走 automatic
  *   lib/client.editor.js   CodeMirror chunk：注册形状 + react-free
- *   lib/client.list.js     TanStack chunk：注册形状 + react 保持外部
- *   lib/client.registry.js registry 页 chunk：注册形状 + react 保持外部 + 不互引
+ *   lib/client.list.js     TanStack chunk：注册形状 + 平台 react 运行时保持外部
+ *   lib/client.registry.js registry 页 chunk：注册形状 + 平台 react 运行时保持外部 + 不互引
  *
  * 产物形状由 DSH 模块加载器的 on-demand chunk 通道决定（CLIENT_CHUNK 名字
  * 规则 + `__ModuleLoader__.load({ id, chunk, factory })` 注册），任何漂移都
  * 会在真机上以「编辑器/列表永远加载中」的形式爆炸，所以在这里钉死。
+ *
+ * JSX 口径（票 110）：全局 automatic runtime，TSX 直接编译成对
+ * `react/jsx-runtime` 的 require，由宿主平台 seed 提供。断言不写死「应该有哪些
+ * 外部」，而是**从真实产物里抽出非相对 require**，再与源码的 JSX 事实对照：
+ * 有 JSX 就必须有 jsx-runtime 的 external require，且产物里不许出现内联的
+ * jsx-runtime shim（那会让每个 chunk 各带一份运行时）。
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import * as React from 'react'
+import * as JsxRuntime from 'react/jsx-runtime'
+import ts from 'typescript'
+import { REACT_EXTERNALS } from '../scripts/jsx-runtime.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -24,6 +33,92 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGE_NAME = 'dsh-agent-atelier'
 /** The loader's on-demand chunk name rule, applied to what the build actually emitted. */
 const CHUNK_NAME_RE = /^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/
+
+/**
+ * 平台注入的 react 运行时面：`react` 本体 + automatic JSX 转换合成的
+ * `react/jsx-runtime`。宿主的 platform seed（`packages/client/web/src/seed.ts`）
+ * 两个都给；集合本身取自构建链的那一份（`scripts/jsx-runtime.mjs`），测试不再
+ * 手抄第二份名单——「构建说 external 的是这两个」与「产物里 require 的是这两个」
+ * 对不上时，下面的断言会当场炸。
+ */
+const PLATFORM_RUNTIME = [...REACT_EXTERNALS]
+
+/**
+ * 一个产物**应该**出现的外部 require 集合——由源码事实推出，不是手写常量：
+ * `react` 恒需（每个发布 chunk 都直接 import 它），`react/jsx-runtime` 当且仅当
+ * 该条目的源码树里真的有 JSX 节点（automatic runtime 才会合成那条 require）。
+ *
+ * 今天三个发布 chunk 的源码是 0 个 JSX 节点（`h()` 写法），所以它们的外部集合
+ * 恰好只有 `react`；`src/client`（page.tsx 17 个节点）与 JSX 探针则两个都要。
+ * 迁移到 TSX 的那一天，这条期望自己会翻面，不需要有人回来改测试。
+ */
+function expectedExternals(sourceDir: string): string[] {
+  return countJsxNodes(sourceDir) > 0 ? [...PLATFORM_RUNTIME].sort() : ['react']
+}
+
+/**
+ * 产物里实际出现的非相对 `require` 说明符（按首次出现去重）——外部依赖集合的
+ * 唯一判据。不读构建脚本里的配置常量，只读构建刚写出来的文件，脚本改了而产物
+ * 没跟上时这条断言会先炸。
+ */
+function externalRequires(code: string): string[] {
+  const found: string[] = []
+  for (const match of code.matchAll(/require\("([^"]+)"\)/g)) {
+    const specifier = match[1]!
+    if (specifier.startsWith('.')) continue
+    if (!found.includes(specifier)) found.push(specifier)
+  }
+  return found
+}
+
+/**
+ * 内联的 react 元素工厂指纹：external 化之后产物里**不该**出现。esbuild/rolldown
+ * 把 jsx-runtime 当普通模块打进产物时，会连 react 的元素符号一起抄进来；React 18
+ * 写 `Symbol.for('react.element')`，19 写 `Symbol.for("react.transitional.element")`。
+ */
+const INLINED_JSX_RUNTIME = /Symbol\.for\(\s*['"]react\.(?:transitional\.)?element['"]\s*\)/
+
+function inlinesJsxRuntime(code: string): boolean {
+  return INLINED_JSX_RUNTIME.test(code)
+}
+
+/**
+ * 用**发布构建同一份实现**（`scripts/chunk-build.mjs` + `scripts/jsx-runtime.mjs`）
+ * 打包一个含 JSX 的探针条目，返回产物文本。真实三个 chunk 今天都不含 JSX，
+ * 所以「含 JSX 的 chunk 长什么样」只能这样观察；配置只有一份，不会与发布路径漂移。
+ */
+function buildJsxProbe(): string {
+  const outDir = join(ROOT, 'lib/.jsx-probe')
+  execFileSync(process.execPath, [join(ROOT, 'scripts/build-jsx-probe.mjs'), outDir], { cwd: ROOT, stdio: 'pipe' })
+  return readFileSync(join(outDir, 'chunk.cjs.js'), 'utf8')
+}
+
+/**
+ * 一个条目源码树里真实的 JSX 节点数：产物该不该要 jsx-runtime，由它决定而不是
+ * 由测试里写死的期望值决定。今天三个发布 chunk 都是 0（源码仍用 `h()`），迁移到
+ * TSX 之后这里会自动变成非 0，断言随之翻面——不需要有人回来改期望。
+ */
+function countJsxNodes(relativeDir: string): number {
+  const walk = (dir: string, out: string[] = []): string[] => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name)
+      if (statSync(path).isDirectory()) walk(path, out)
+      else if (/\.tsx?$/.test(name) && !name.endsWith('.d.ts')) out.push(path)
+    }
+    return out
+  }
+  let count = 0
+  for (const path of walk(join(ROOT, relativeDir))) {
+    const source = readFileSync(path, 'utf8')
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.ES2022, true, path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    const visit = (node: ts.Node): void => {
+      if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)) count += 1
+      ts.forEachChild(node, visit)
+    }
+    visit(file)
+  }
+  return count
+}
 
 let main = ''
 let editor = ''
@@ -93,6 +188,18 @@ describe('主 client bundle（轻壳）', () => {
     expect(main).toContain("loadRegistryChunk: () => localRequire.async('./client.registry.js')")
     expect(main).toContain('localRequire.async = require.async')
   })
+
+  it('JSX 走 automatic runtime：page.tsx 编译成对 react/jsx-runtime 的 require', () => {
+    // 主壳里唯一含 JSX 的模块是 features/page.tsx（17 个 JSX 节点）。转译期合成的
+    // require 是**非相对**说明符，remapLocalRequires 只重映射相对路径，所以它原样
+    // 透传给模块加载器的 require —— 宿主 seed 提供该平台模块。
+    expect(countJsxNodes('src/client')).toBeGreaterThan(0)
+    expect(main).toContain('require("react/jsx-runtime")')
+    // 平台外部依赖集合恰好是 react 的运行时面，一个不多一个不少。
+    expect([...externalRequires(main)].sort()).toEqual(expectedExternals('src/client'))
+    // 没有把 jsx-runtime 的 shim 内联进主壳（那是第二份运行时）。
+    expect(inlinesJsxRuntime(main)).toBe(false)
+  })
 })
 
 describe('编辑器 chunk（lib/client.editor.js）', () => {
@@ -106,8 +213,13 @@ describe('编辑器 chunk（lib/client.editor.js）', () => {
     expect(editor).toContain('createDocumentEditor')
   })
 
-  it('react-free（编辑器面不经过平台 react）', () => {
+  it('react-free：不 require react，也不 require react/jsx-runtime', () => {
+    // 编辑器面是纯 DOM + CodeMirror，不经平台 react；automatic 口径不该给它凭空
+    // 拉进 jsx-runtime（IIFE chunk 没有 require 通道，真拉进来会直接炸在真机上）。
+    expect(externalRequires(editor)).toEqual([])
     expect(editor).not.toContain('require("react")')
+    expect(editor).not.toContain('require("react/jsx-runtime")')
+    expect(inlinesJsxRuntime(editor)).toBe(false)
   })
 
   it('确实内联了 CodeMirror（懒加载的不是空壳）', () => {
@@ -122,9 +234,10 @@ describe('列表 chunk（lib/client.list.js）', () => {
     expect(list).toContain('chunk: "client.list.js"')
   })
 
-  it('暴露 AgentListView 且 react 保持平台外部依赖', () => {
+  it('暴露 AgentListView，外部依赖集合与源码的 JSX 事实一致', () => {
     expect(list).toContain('AgentListView')
-    expect(list).toContain('require("react")')
+    expect([...externalRequires(list)].sort()).toEqual(expectedExternals('src/client/chunks/list'))
+    expect(inlinesJsxRuntime(list)).toBe(false)
   })
 
   it('自包含冻结求值器（chunk 不回引主 bundle）', () => {
@@ -144,10 +257,11 @@ describe('registry chunk（lib/client.registry.js）', () => {
     expect(registry).toContain('chunk: "client.registry.js"')
   })
 
-  it('暴露两个 registry 视图且 react 保持平台外部依赖', () => {
+  it('暴露两个 registry 视图，外部依赖集合与源码的 JSX 事实一致', () => {
     expect(registry).toContain('ModelRegistryView')
     expect(registry).toContain('PromptRegistryView')
-    expect(registry).toContain('require("react")')
+    expect([...externalRequires(registry)].sort()).toEqual(expectedExternals('src/client/chunks/registry'))
+    expect(inlinesJsxRuntime(registry)).toBe(false)
   })
 
   it('空壳只挂类名：内联 ListPane 结构、不引 TanStack/CodeMirror', () => {
@@ -163,19 +277,67 @@ describe('registry chunk（lib/client.registry.js）', () => {
     expect(registry).not.toContain('evaluateAgentQuery')
   })
 
-  it('注册的 factory 以 react 为唯一外部时能跑通并导出两个视图', () => {
+  it('注册的 factory 只认 react 运行时面时能跑通并导出两个视图', () => {
     // 重放模块加载器的注册通道：factory 执行成功 = 真机 chunk 通道不会卡在
-    // 「加载中」；唯一外部是平台 react，多要一个依赖就立刻失败。
+    // 「加载中」。fake require **只**认平台 react 运行时面（react 与
+    // react/jsx-runtime，后者直接给 react 的 jsx-runtime 命名空间），任何其它
+    // specifier 立刻抛错——「多要一个依赖就失败」这条性质不能因为口径统一而丢。
+    const requested: string[] = []
     const registrations: { factory: (require: (spec: string) => unknown) => Record<string, unknown> }[] = []
     runInNewContext(registry, {
       window: { __ModuleLoader__: { load: (registration: never) => registrations.push(registration) } },
     })
     expect(registrations).toHaveLength(1)
     const exports = registrations[0]!.factory((specifier) => {
+      requested.push(specifier)
       if (specifier === 'react') return React
+      if (specifier === 'react/jsx-runtime') return JsxRuntime
       throw new Error(`unexpected chunk external: ${specifier}`)
     })
     expect(typeof exports.ModelRegistryView).toBe('function')
     expect(typeof exports.PromptRegistryView).toBe('function')
+    // 真跑过的 specifier 必须是平台运行时面的子集。registry chunk 的源码今天没有
+    // JSX 节点，所以它只该要 react 本体——真的多要一个 jsx-runtime 也不会失败
+    // （它在平台面上），但产物断言那条会先炸，两条合起来才是完整判据。
+    expect(requested.every((specifier) => PLATFORM_RUNTIME.includes(specifier))).toBe(true)
+    expect(requested).toContain('react')
+  })
+})
+
+describe('含 JSX 的 chunk 构建形状（探针，票 110）', () => {
+  it('JSX 转成 react/jsx-runtime 的 external require，不内联第二份运行时', () => {
+    // 三个真实 chunk 今天都不含 JSX，所以用同一份构建配置跑一个含 JSX 的探针
+    // 条目，把「automatic 口径下 chunk 长什么样」钉在真正构建出来的文件上。
+    // 断言的是产物形状（非相对 require 集合 + 有没有内联的元素工厂），不是配置常量。
+    const code = buildJsxProbe()
+    expect(countJsxNodes('test/fixtures/jsx-probe')).toBeGreaterThan(0)
+    expect([...externalRequires(code)].sort()).toEqual(expectedExternals('test/fixtures/jsx-probe'))
+    expect(inlinesJsxRuntime(code)).toBe(false)
+  })
+
+  it('少给一个平台依赖就立刻失败（fake require 不放水）', () => {
+    // 反向探针：同一份探针产物只给 `react`、不给 `react/jsx-runtime`，必须抛错。
+    // 这条证明上面两个用例里的 fake require 是真的严格——「多要一个依赖就失败」
+    // 这条性质没有因为口径统一而变松。
+    const code = buildJsxProbe()
+    const module = { exports: {} as Record<string, unknown> }
+    expect(() =>
+      new Function('require', 'module', 'exports', code)((specifier: string) => {
+        if (specifier === 'react') return React
+        throw new Error(`unexpected chunk external: ${specifier}`)
+      }, module, module.exports),
+    ).toThrow(/unexpected chunk external: react\/jsx-runtime/)
+  })
+
+  it('探针产物在只认平台 react 运行时面的 require 下能跑通', () => {
+    // 与真机 chunk 通道同构：只给 react 与 react/jsx-runtime，其它 specifier 立刻失败。
+    const code = buildJsxProbe()
+    const module = { exports: {} as Record<string, unknown> }
+    new Function('require', 'module', 'exports', code)((specifier: string) => {
+      if (specifier === 'react') return React
+      if (specifier === 'react/jsx-runtime') return JsxRuntime
+      throw new Error(`unexpected chunk external: ${specifier}`)
+    }, module, module.exports)
+    expect(typeof module.exports.JsxProbe).toBe('function')
   })
 })

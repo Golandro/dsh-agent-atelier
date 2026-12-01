@@ -4,7 +4,6 @@
  * 纯静态渲染：`t` 座位由测试注入，断言真实字典文本而不是桩字符串。
  * 有效键走 JSX，和调用点同一条类型推断路径；未注册键的运行时探针用 `h()` 绕过类型层。
  */
-/** @jsxRuntime automatic @jsxImportSource react */
 import { createElement as h, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
