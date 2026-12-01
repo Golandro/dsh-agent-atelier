@@ -34,6 +34,17 @@ describe('TransText', () => {
     )).toBe('<span>3 块未保存</span>')
   })
 
+  it('每个允许的语义元素都能承载译文', () => {
+    // 标签集是按实测调用点开的（69 处唯一子节点 t() 的形状里 span 28 / div 16 /
+    // p 11 / b 5 / th 5 / h4 2 / h5 1 / summary 1），所以逐个钉住——
+    // 「类型里加了、渲染分支忘了」会在这里立刻炸。
+    const tags = ['span', 'p', 'div', 'b', 'th', 'h4', 'h5', 'summary'] as const
+    for (const as of tags) {
+      expect(renderToStaticMarkup(<TransText t={testT} k="panel.editor.noDirty" as={as} />), as)
+        .toBe(`<${as}>无未保存改动</${as}>`)
+    }
+  })
+
   it('role / aria-hidden 透传到目标元素', () => {
     expect(renderToStaticMarkup(
       <TransText
