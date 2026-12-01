@@ -40,6 +40,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 - `.vendor/deepseek-harness` **必须是真实目录**，不能是软链——**两道互不相干的闸门都拒绝它**，指向哪里都一样。自检：`test -L .vendor/deepseek-harness && echo SYMLINK_BROKEN`。`vitest.config.ts` 已 exclude `.vendor/**`，防误拾上游测试套件。见下节「LSP 与 vendor 树」与「worktree 的 vendor 三档」。
 - Node 内置模块（`node:fs/promises`、`node:path`、`node:os`、`node:url`）的类型来自 devDependency `@types/node`（`^24`）。**运行时依赖纪律（2026-10-17 修订，维护者裁决「我们需要这些依赖」）**：第三方库**允许**进 `dependencies`（install_bundle 装入时随 pnpm add 进 profile，bundle entry 自身的 dependencies 进运行时解析——宿主 publish 纪律）；`@deepseek-ai/*` 宿主包仍**禁**（ADR-0001 import 边界；宿主共享实例走 peerDependencies + devDependencies）。守卫 `bundle` 项据此判定（`scripts/check.mjs` 的 `hostRuntimeDeps`）。
 - **守卫**：`pnpm run check`（静态卫生 + typecheck + 单测）。`scripts/check.mjs` 只读 `src/` 并用 TypeScript AST 判定 import 矩阵，**不要求 `lib/` 已构建**；`.githooks/pre-commit` 依次跑 `node scripts/check.mjs --hook`、typecheck、单测。本仓无 CI、无远端，守卫挂在 `.githooks/pre-commit` 上，一次性接线：`git config core.hooksPath .githooks`。
+- **残余检查（scratch）默认不跑，是可选步骤**（票 #112）：它扫 `.probe/` 这类被 `.gitignore` 隐藏的探针目录。默认不跑**不是因为它不重要**——它仍是唯一看得见那些目录的闸门——而是因为**探针目录在本地留存是常态**，主分支系列的守卫不该被它挡住（`c335d7a` 就是在 `.probe/` 残留时落地的）。显式 `node scripts/check.mjs --scratch` 才入选并参与退出码；`--hook` 同样默认不含它（pre-commit 每次提交都跑，带上它等于没分离），`--hook --scratch` 同时给时照跑。跳过时汇总行下方会明说「scratch 未启用」，不冒充跑过。步骤表与开关口径在 `scripts/checklist/steps.mjs`。
 
 ## LSP 与 vendor 树
 

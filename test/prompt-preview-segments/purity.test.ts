@@ -4,7 +4,7 @@
  * 两道互补的证据：
  * 1. **静态**：读源码文本，断言没有 React / node: / 宿主包 import，也没有去读
  *    `systemPrompt` 的私有层（`layers` 是 private，反推就是猜）。import 矩阵守卫
- *    （`scripts/check.mjs` 第 5 步）管跨层，这条只管「本模块碰了什么」。
+ *    （`scripts/check.mjs` 的 import 矩阵步骤）管跨层，这条只管「本模块碰了什么」。
  * 2. **行为**：同一份输入求值不修改输入对象，且不依赖调用次数。
  */
 import { readFileSync } from 'node:fs'

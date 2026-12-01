@@ -12,7 +12,8 @@ import { hostRuntimeDeps } from './bundle.mjs'
 import { analyzeUiCopy, DICTIONARY_EXPORT, extractDictionaryKeys, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
 import { checkImportMatrix, scanImports } from './matrix.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
-import { findScratchDirs } from './scratch.mjs'
+import { findScratchDirs, runScratch } from './scratch.mjs'
+import { selectSteps, skippedNotes } from './steps.mjs'
 import { buildBaseline, collectUiCopy, DICTIONARY_PATH, judgeUiCopy, readDictionaryKeys } from './ui-copy.mjs'
 import { red } from './ui.mjs'
 
@@ -48,6 +49,17 @@ function selfTest() {
 
     mkdirSync(join(tmp, '.probe'))
     check('findScratchDirs 能发现 .probe', findScratchDirs(tmp).includes('.probe/'))
+    // 票 #112：scratch 是可选步骤。默认不入选（.probe 残留不让守卫变红），
+    // 显式 --scratch 才入选并报残留；提示句只在跳过时出现，且不进 problems。
+    // 判定不写死常量：默认模式断言「scratch 不在步骤表里」，即便将来 steps.mjs
+    // 换了口径，这里也会跟着报错而不是空转。
+    const labelsOf = (args) => selectSteps(args).map((step) => step.label)
+    check('scratch 默认不入选步骤表', !labelsOf(new Set()).includes('scratch'))
+    check('scratch 在 --scratch 时入选步骤表', labelsOf(new Set(['--scratch'])).includes('scratch'))
+    check('--scratch 可与 --hook / --verbose 共存', labelsOf(new Set(['--hook', '--verbose', '--scratch'])).includes('scratch'))
+    check('有 .probe 时默认模式不跑 scratch（尽管跑了会报）', !labelsOf(new Set()).includes('scratch') && runScratch({ root: tmp }).problems.length > 0)
+    check('有 .probe 时 --scratch 模式报残留', labelsOf(new Set(['--scratch'])).includes('scratch') && runScratch({ root: tmp }).problems.length > 0)
+    check('跳过提示明说没跑，启用时不出现', skippedNotes(new Set()).length === 1 && skippedNotes(new Set())[0].includes('未启用') && skippedNotes(new Set(['--scratch'])).length === 0)
     check('hostRuntimeDeps 能发现宿主运行时依赖', hostRuntimeDeps({ dependencies: { 'js-yaml': '1', '@deepseek-ai/cordis': '2' } }).length === 1 && hostRuntimeDeps({ dependencies: { 'js-yaml': '1', zod: '2' } }).length === 0)
     check('parseAnchors 抽得到范围锚点', parseAnchors('`a/b.ts:10-20`')[0]?.line === 20)
     check('resolveAnchor 对不存在路径报 missing', resolveAnchor({ path: 'nope/not-here.ts', line: 1 }, { root: tmp, dshSource: tmp }).status === 'missing')

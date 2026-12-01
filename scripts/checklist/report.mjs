@@ -8,7 +8,7 @@ import { cyan, dim, yellow } from './ui.mjs'
 /** 修复建议：按问题类别给 pre-commit 模式收尾。 */
 export const HINTS = {
   'self-test': '守卫自身的判定失灵：先修 `scripts/checklist/self-test.mjs` 的自测，别绕过。',
-  scratch: '删除残留探针目录（例如 `.probe/`，它被 .gitignore 隐藏）。',
+  scratch: '删除残留探针目录（例如 `.probe/`，它被 .gitignore 隐藏）。这一项只在显式 `--scratch` 时运行，默认 `pnpm run check` 不查它。',
   bundle: '把 `@deepseek-ai/*` 从 `dependencies` 移到 `peerDependencies` + `devDependencies`（ADR-0001）。',
   deps: '安装缺失的 devDependency：`pnpm install --store-dir "$PWD/.pnpm-store"`（沙箱内，见 docs/agents/harness-facts.md）。',
   matrix: '跨层 import 只走公共入口；client 主壳位于 `src/client/`，只 external React，并读 contract、control 与 dsh/client 的 chunk-contracts / chunk-loader / observable 窄入口；三个 chunk 子层各自封口，只读 control 与 chunk-contracts，不得回流主壳、互相引用或引入宿主包 / node:*。',

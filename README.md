@@ -50,12 +50,22 @@ pnpm run build      # tsc + client bundles -> lib/ (must exist before install)
 pnpm test           # vitest run
 pnpm run test:hook  # vitest run --reporter=minimal (what the pre-commit hook runs)
 pnpm run check      # static guardrail + typecheck + tests (also the pre-commit hook)
+node scripts/check.mjs --scratch             # also look for leftover probe dirs (.probe/)
 node scripts/vendor-worktree.mjs --dry-run   # show what the DSH source checkout would do
 ```
 
 `pnpm run check` is the whole verification: it runs the static guard, `tsc --noEmit`,
 and vitest in one pass. The pre-commit hook runs the same three, so a green
 `check` needs no hand re-run and no extra pass before committing.
+
+The static guard runs six steps. The probe-directory sweep (`.probe/`, hidden by
+`.gitignore`) is **opt-in**: `node scripts/check.mjs --scratch`, or
+`node scripts/check.mjs --hook --scratch` inside the hook. It is off by default —
+including under `--hook` — because keeping a probe directory locally is normal
+working state, and the main-branch series' guardrail must not go red over it.
+That is a scoping choice, not a downgrade: the sweep is still the only thing that
+sees those directories, and it runs whenever you ask. Skipped, the guard says so
+(`scratch 未启用…`) rather than reporting a pass for a check it never ran.
 
 Commit messages are checked by `.githooks/commit-msg`: no AI-brand attribution
 trailers (`Co-Authored-By` / `Generated with`); AI models and tools are not

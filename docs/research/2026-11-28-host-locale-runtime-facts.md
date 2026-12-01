@@ -2,7 +2,7 @@
 
 > 日期：2026-11-28。执行：lead（父会话）。
 > 一手源：**本机 3808 上的本地构建版 DSH `0.2.3-alpha.2-4b399c3`**（`DSH_HOME=~/.dsh-dev`）＋ **pin 树** `.vendor/deepseek-harness`（`4b399c39a6`，与 3808 运行的是同一棵）。
-> 边界：只测不改。未动 `src/` 生产代码、未注册任何字典、未改 `inject`、未装 bundle 进 profile、未 patch 宿主。探针全部落在 `.probe/`（gitignore + `scripts/checklist/scratch.mjs` 探测），跑完删除。
+> 边界：只测不改。未动 `src/` 生产代码、未注册任何字典、未改 `inject`、未装 bundle 进 profile、未 patch 宿主。探针全部落在 `.probe/`（gitignore + `scripts/checklist/scratch.mjs` 探测，票 #112 起该探测默认不跑、需 `--scratch` 显式启用），跑完删除。
 
 ## 0. 结论摘要
 

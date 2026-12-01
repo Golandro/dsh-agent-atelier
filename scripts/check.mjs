@@ -5,24 +5,29 @@
  *
  * 判定实现拆在 `scripts/checklist/`，本文件只负责参数解析、按序执行与汇总：
  *   self-test  → checklist/self-test.mjs   自身有牙：合成坏输入断言每条判定能报错
- *   scratch    → checklist/scratch.mjs     已知探针目录不得残留
  *   bundle     → checklist/bundle.mjs      运行时依赖不得含 `@deepseek-ai/*`
  *   deps       → checklist/deps.mjs        声明的 devDependency 必须已安装
  *   matrix     → checklist/matrix.mjs      import 矩阵（AST，ticket 16/17）
  *   ui-copy    → checklist/ui-copy.mjs     输出位硬编码文案的计数棘轮（票 96）＋
  *                                           字典键集 ⊆ 提取器键集的交叉核对（票 111）
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
+ *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
+ *
+ * 默认 6 项（self-test + 上表后 5 项）。`scratch` 是可选步骤（票 #112）：探针目录
+ * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
+ * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
  *
  * 本脚本只读 `src/` 源码，不要求 `lib/` 存在，也不触发构建：静态判定全部走
  * TypeScript AST（`typescript` 是 devDependency），类型层面交给 `pnpm run typecheck`。
  *
  * 用法：
- *   node scripts/check.mjs              全量静态检查
- *   node scripts/check.mjs --self-test 只跑守卫自测
- *   node scripts/check.mjs --hook      pre-commit 模式：附带分支/暂存文件与修复建议
- *   node scripts/check.mjs --verbose   打印每层扫描统计与逐条违规（默认只报数量）
- *   node scripts/check.mjs --no-color  关闭 ANSI 颜色
- *   node scripts/check.mjs --keys      只跑键提取器，打印键清单与字典交叉核对（迁移与字典核对用）
+ *   node scripts/check.mjs              全量静态检查（默认不含 scratch）
+ *   node scripts/check.mjs --scratch    额外跑 scratch：探针目录残留即失败（可与其它参数共存）
+ *   node scripts/check.mjs --self-test  只跑守卫自测
+ *   node scripts/check.mjs --hook       pre-commit 模式：附带分支/暂存文件与修复建议（同样默认不含 scratch）
+ *   node scripts/check.mjs --verbose    打印每层扫描统计与逐条违规（默认只报数量）
+ *   node scripts/check.mjs --no-color   关闭 ANSI 颜色
+ *   node scripts/check.mjs --keys       只跑键提取器，打印键清单与字典交叉核对（迁移与字典核对用）
  *
  * ui-copy 的两种元素写法：**TSX/JSX 是一等**（`<div>文案</div>`、`title="文案"`、
  * `{cond ? '文案' : '文案'}`），`h()` / `createElement()` **保留但非推荐**——判据完全
@@ -33,27 +38,14 @@ import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { runAnchors } from './checklist/anchors.mjs'
-import { runBundle } from './checklist/bundle.mjs'
-import { runDeps } from './checklist/deps.mjs'
-import { runMatrix } from './checklist/matrix.mjs'
 import { DSH_SOURCE, ROOT } from './checklist/paths.mjs'
 import { gitContext, reportHookContext, reportHookFailure } from './checklist/report.mjs'
-import { runScratch } from './checklist/scratch.mjs'
 import { runSelfTest } from './checklist/self-test.mjs'
+import { selectSteps, skippedNotes } from './checklist/steps.mjs'
 import { BASELINE_PATH, buildBaseline, collectUiCopy, formatKeys, runUiCopy } from './checklist/ui-copy.mjs'
 import { bold, cyan, dim, green, red, reportStep } from './checklist/ui.mjs'
 
 const ARGS = new Set(process.argv.slice(2))
-const STEPS = [
-  { label: 'self-test', run: runSelfTest },
-  { label: 'scratch', run: runScratch },
-  { label: 'bundle', run: runBundle },
-  { label: 'deps', run: runDeps },
-  { label: 'import 矩阵', run: runMatrix },
-  { label: 'ui-copy', run: runUiCopy },
-  { label: 'anchors', run: runAnchors },
-]
 
 function main() {
   const hook = ARGS.has('--hook')
@@ -68,6 +60,9 @@ function main() {
     console.log(`${bold('check:')} ui-copy 基线已重写（${baseline.total} 条 · 界面翼 ${baseline.wings.ui} · 服务端翼 ${baseline.wings.server} · ${Object.keys(baseline.files).length} 文件）→ ${BASELINE_PATH}`)
     return 0
   }
+  // self-test 固定首位：`--self-test` 在它跑完后早退，可选步骤与它无关。
+  const steps = [{ label: 'self-test', run: runSelfTest }, ...selectSteps(ARGS)]
+  const skipNotes = skippedNotes(ARGS)
   const problems = []
   const started = performance.now()
   const hookContext = hook ? gitContext(ROOT) : null
@@ -75,11 +70,11 @@ function main() {
   console.log(`${bold('check:')} 仓库守卫（TS AST · typescript ${ts.version}${hook ? ' · pre-commit' : ''}）`)
   if (hook) reportHookContext(hookContext)
 
-  for (const [index, step] of STEPS.entries()) {
+  for (const [index, step] of steps.entries()) {
     const stepStarted = performance.now()
     const result = step.run({ root: ROOT, dshSource: DSH_SOURCE, verbose })
     for (const note of result.preNotes ?? []) console.log(`      ${note}`)
-    reportStep(index + 1, STEPS.length, step.label, result.status, result.detail, Math.round(performance.now() - stepStarted))
+    reportStep(index + 1, steps.length, step.label, result.status, result.detail, Math.round(performance.now() - stepStarted))
     for (const note of result.notes ?? []) console.log(`      ${note}`)
     for (const line of result.errors ?? []) console.error(`      ${line}`)
     problems.push(...result.problems)
@@ -89,9 +84,13 @@ function main() {
     }
   }
 
+  // 跳过的可选项要留话：不打这句，「通过」会被读成「全都查过」。提示走 stdout、
+  // 不进 problems——它描述的是范围，不是问题，不能影响退出码。
+  for (const note of skipNotes) console.log(`  ${dim(`- ${note}`)}`)
+
   const elapsed = Math.round(performance.now() - started)
   if (problems.length === 0) {
-    console.log(`\n${green('check: 通过')}（${STEPS.length} 项检查 · ${elapsed}ms）`)
+    console.log(`\n${green('check: 通过')}（${steps.length} 项检查 · ${elapsed}ms）`)
     if (hook) console.log(`  ${dim('静态守卫通过；pre-commit 接下来跑 typecheck + 单测。')}`)
     return 0
   }
