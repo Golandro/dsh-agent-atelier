@@ -9,7 +9,8 @@
  *   bundle     → checklist/bundle.mjs      运行时依赖不得含 `@deepseek-ai/*`
  *   deps       → checklist/deps.mjs        声明的 devDependency 必须已安装
  *   matrix     → checklist/matrix.mjs      import 矩阵（AST，ticket 16/17）
- *   ui-copy    → checklist/ui-copy.mjs     输出位硬编码文案的计数棘轮（票 96）
+ *   ui-copy    → checklist/ui-copy.mjs     输出位硬编码文案的计数棘轮（票 96）＋
+ *                                           字典键集 ⊆ 提取器键集的交叉核对（票 111）
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
  *
  * 本脚本只读 `src/` 源码，不要求 `lib/` 存在，也不触发构建：静态判定全部走
@@ -21,7 +22,11 @@
  *   node scripts/check.mjs --hook      pre-commit 模式：附带分支/暂存文件与修复建议
  *   node scripts/check.mjs --verbose   打印每层扫描统计与逐条违规（默认只报数量）
  *   node scripts/check.mjs --no-color  关闭 ANSI 颜色
- *   node scripts/check.mjs --keys      只跑键提取器，打印键清单（迁移与字典核对用）
+ *   node scripts/check.mjs --keys      只跑键提取器，打印键清单与字典交叉核对（迁移与字典核对用）
+ *
+ * ui-copy 的两种元素写法：**TSX/JSX 是一等**（`<div>文案</div>`、`title="文案"`、
+ * `{cond ? '文案' : '文案'}`），`h()` / `createElement()` **保留但非推荐**——判据完全
+ * 相同（票 #111），只是不再作为新代码的写法。
  *   node scripts/check.mjs --write-ui-copy-baseline  用实测值重写 ui-copy 基线（迁移批次改小它）
  */
 import { writeFileSync } from 'node:fs'

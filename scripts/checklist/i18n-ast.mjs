@@ -11,8 +11,14 @@
  * 方向是**从输出位表达式往下走值位置**，不是从字面量往上找父节点——后者会把
  * 三元判别式（`direction === 'asc' ? … : …` 里的 `'asc'`）误判成文案。
  *
- * 本仓没有 JSX（AST 实测 0 个 JSX 文本节点），所以不建 JSX 分支；React 元素
- * 一律走 `h(...)` / `createElement(...)`。
+ * 两条元素写法**同判据**（票 #111）：
+ *   - **TSX / JSX 是一等写法**：JsxText 子节点、texty 属性（含 `{表达式}` 容器）、
+ *     JsxExpression 里的三元 / `&&` / 模板串，都走同一套「从输出位往下走值位置」；
+ *   - `h(...)` / `createElement(...)` **保留但非推荐**：判据一条都没放松，只是
+ *     文档与报告面把它标成二等通道。
+ *
+ * 「本仓没有 JSX」那句话在 #111 之前是对的（当时 AST 实测 0 个 JSX 文本节点），
+ * 范式改成 TSX 后失效，所以现在建 JSX 分支。
  */
 import ts from 'typescript'
 import { parseSourceFile } from './parse-cache.mjs'
@@ -111,12 +117,21 @@ const translatorName = (name) => name === 't'
  * 几个文件）只是慢一点，绝不会漏判。
  */
 const OUTPUT_MARKER = new RegExp(
-  `(?:\\bh\\(|createElement|textContent|innerText|setAttribute|\\bt\\(|${[...TEXTY_ATTRIBUTES].join('|')})`,
+  // `<[A-Za-z>]` 是 JSX 标签的廉价预筛（`<div` / `<>`）：预筛只用于跳过，
+  // 多解析几个文件只是慢一点，所以宁可放宽，不要漏掉 TSX。
+  `(?:\\bh\\(|createElement|textContent|innerText|setAttribute|\\bt\\(|<[A-Za-z>]|${[...TEXTY_ATTRIBUTES].join('|')})`,
 )
 
 /** 这个源文本值不值得解析（见 `OUTPUT_MARKER` 的保守性说明）。 */
 export function mayHoldOutput(text) {
   return OUTPUT_MARKER.test(text)
+}
+
+/** JSX 属性名 / 标签名 → 文本；命名空间属性（`ns:attr`）与成员表达式不收。 */
+function jsxNameText(node) {
+  if (node === undefined) return undefined
+  if (ts.isIdentifier(node)) return node.text
+  return undefined
 }
 
 /** 属性名 / 绑定名 → 文本（标识符或字符串字面量）。 */
@@ -299,15 +314,20 @@ const MACHINE_VALUE = /^[a-z][a-zA-Z0-9_-]*$/
  *
  * @param {string} fileName 用于推断脚本类型（`.ts`/`.tsx`），也是报告里的路径
  * @param {string} text 源码
- * @returns {{occurrences: {line: number, column: number, text: string, reason: string}[], keys: {line: number, key: string}[], dynamicKeys: {line: number, text: string}[], translators: number}}
+ * @returns {{occurrences: {line: number, column: number, text: string, reason: string}[], keys: {line: number, key: string}[], dynamicKeys: {line: number, text: string}[], forwardedKeys: {line: number, key: string}[], translators: number}}
  */
 export function analyzeUiCopy(fileName, text) {
   const sourceFile = parseSourceFile(fileName, text)
   const occurrences = []
   const keys = []
   const dynamicKeys = []
+  const forwardedKeys = []
   const reported = new Set()
   let translators = 0
+  /** `h()` / `createElement()` 调用次数——只做统计，不参与判定（票 #111）。 */
+  let elementFactories = 0
+  /** JSX 属性 `k="a.b"` 抽出的键（票 #111）：它不是 `t()` 实参，但是同一类「已键化」。 */
+  const jsxKeys = []
 
   const positionOf = (node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
 
@@ -619,6 +639,100 @@ export function analyzeUiCopy(fileName, text) {
     return undefined
   }
 
+  /**
+   * 键转发通道（票 #111）：`t(x)` 里 x 去掉类型断言后是**一个标识符**，且这个标识符
+   * 是**最内层封闭函数的参数**。
+   *
+   * 理由：这等于「函数把它没有自造的键转出去」。它与 `diagnostic-text.ts` 的 switch
+   * 是同一类问题的两种解法——那里用字面量 `case`（提取器看得见值），这里键**必然**
+   * 来自调用点，函数体里根本没有字面量可写。典型形态是译文展示原语
+   * `translate(t, k, …) { return t(k as PlainKeys) }`：`k` 的每个值都在调用点
+   * 以字面量出现（`<T k="panel.editor.noDirty" />`），只是要穿过一层原语。
+   *
+   * 安全网是**交叉核对**：转发的键如果没人用字面量提取出来，字典里的那条就成了
+   * 「字典有键、代码里没有可提取的引用」，ui-copy 直接红。所以放行不会造成静默丢键。
+   *
+   * 只认**参数**：非参数的变量（`const K = …; t(K)`）、调用结果（`t(pick())`）、
+   * 对象属性（`t(copy.title)`）仍然记动态键。
+   *
+   * 实现用遍历时维护的**函数参数栈**（最内层在栈顶）。
+   *
+   * 不用 `node.parent`：共享 AST 是 `setParentNodes: false` 解析的（见
+   * parse-cache.mjs），父指针不存在。遍历时自己压栈既便宜又不改缓存契约。
+   */
+  const parameterScopes = []
+  const parametersOf = (node) => {
+    const names = new Set()
+    for (const parameter of node.parameters) {
+      if (ts.isIdentifier(parameter.name)) names.add(parameter.name.text)
+    }
+    return names
+  }
+  const forwardedKeyOf = (argument) => {
+    let node = argument
+    while (
+      ts.isParenthesizedExpression(node)
+      || ts.isAsExpression(node)
+      || ts.isSatisfiesExpression(node)
+      || ts.isNonNullExpression(node)
+      || ts.isTypeAssertionExpression(node)
+    ) node = node.expression
+    if (!ts.isIdentifier(node)) return undefined
+    const name = node.text
+    const innermost = parameterScopes[parameterScopes.length - 1]
+    return innermost !== undefined && innermost.has(name) ? name : undefined
+  }
+
+  /**
+   * JSX 属性 `k`（票 #111）：`<T k="a.b" />` 与 `k={'a.b'}` 都是**已键化**。
+   *
+   * 只认 `k`，不认 React 的 `key`：`key` 是列表项身份（`<li key={i}>`），它的值
+   * 从来不是翻译键；把两者混在一起会让 `key={i}` 进键清单、`key="x"` 报动态键。
+   * 这是「键化原语的座位名」而不是「React 约定」，所以按字面量名严格比对。
+   */
+  const collectJsxKey = (attribute) => {
+    const { line } = positionOf(attribute)
+    const initializer = attribute.initializer
+    // `<T k />`：没有初值，等于没写键。
+    if (initializer === undefined) return
+    // 字符串字面量：`k="a.b"`。`k='a.b'` 在 TSX 里非法，无需照顾。
+    if (ts.isStringLiteral(initializer)) {
+      jsxKeys.push({ line: line + 1, key: initializer.text })
+      return
+    }
+    // `{表达式}` 容器：穿透断言后仍可能是字面量 / 三元 / 模板串。
+    if (ts.isJsxExpression(initializer) && initializer.expression !== undefined) {
+      const expression = initializer.expression
+      const resolved = resolveKeys(expression)
+      if (resolved !== undefined) {
+        for (const key of resolved) jsxKeys.push({ line: line + 1, key })
+        return
+      }
+      const forwarded = forwardedKeyOf(expression)
+      if (forwarded !== undefined) {
+        forwardedKeys.push({ line: line + 1, key: forwarded })
+        return
+      }
+      dynamicKeys.push({ line: line + 1, text: expression.getText(sourceFile).replace(/\s+/g, ' ').slice(0, 60) })
+    }
+  }
+
+  /**
+   * JSX texty 属性：初值可能是字符串字面量（`title="模型关联"`），也可能是
+   * `{表达式}` 容器（`title={p.x ? 'a' : 'b'}`）。两种都走 `collect`，与 `h()`
+   * props 的 texty 属性同判据。
+   */
+  const collectJsxAttribute = (initializer, name, reason) => {
+    if (initializer === undefined) return
+    if (ts.isStringLiteral(initializer)) {
+      report(initializer, initializer.text, reason)
+      return
+    }
+    if (ts.isJsxExpression(initializer) && initializer.expression !== undefined) {
+      collect(initializer.expression, reason)
+    }
+  }
+
   /** 元素工厂的 props 对象：texty 属性是输出位（类 2），其余不算。 */
   const collectProps = (node, reason) => {
     if (!ts.isObjectLiteralExpression(node)) return
@@ -639,6 +753,17 @@ export function analyzeUiCopy(fileName, text) {
   }
 
   const visit = (node) => {
+    // 函数参数栈：键转发通道要知道「这个标识符是不是最内层封闭函数的参数」。
+    const isScope = ts.isFunctionLike(node)
+    if (isScope) parameterScopes.push(parametersOf(node))
+    try {
+      visitNode(node)
+    } finally {
+      if (isScope) parameterScopes.pop()
+    }
+  }
+
+  const visitNode = (node) => {
     if (isTranslatorCall(node)) {
       translators += 1
       const [argument] = node.arguments
@@ -646,15 +771,41 @@ export function analyzeUiCopy(fileName, text) {
       const resolved = resolveKeys(argument)
       if (resolved !== undefined) {
         for (const key of resolved) keys.push({ line: line + 1, key })
+      } else if (forwardedKeyOf(argument) !== undefined) {
+        // 参数转发：函数把它没有自造的键转出去，键的值来自调用点（见 forwardedKeyOf）。
+        forwardedKeys.push({ line: line + 1, key: forwardedKeyOf(argument) })
       } else {
         dynamicKeys.push({ line: line + 1, text: argument === undefined ? '(no argument)' : argument.getText(sourceFile).replace(/\s+/g, ' ').slice(0, 60) })
       }
       return
     }
     if (isElementFactory(node)) {
+      elementFactories += 1
       const props = node.arguments[1]
       if (props !== undefined) collectProps(props, `h() props`)
       for (const child of node.arguments.slice(2)) collect(child, 'h() child')
+    }
+    // JSX 分支（票 #111）：与 h() 共用同一套「从输出位往下走值位置」判据。
+    if (ts.isJsxText(node)) {
+      // 纯空白 / 纯换行不算：模板里 `<div>` 与 `</div>` 之间总有缩进。
+      const text = node.text.replace(/\s+/g, ' ').trim()
+      if (text !== '') report(node, text, 'JSX text')
+      return
+    }
+    if (ts.isJsxAttribute(node)) {
+      const name = jsxNameText(node.name)
+      if (name === 'k') {
+        // 键座位：值本身是键，不是文案，**不能**再当 JSX 表达式往下走
+        // （否则 `k={'a.b'}` 会被当成硬编码文案报出来）。
+        collectJsxKey(node)
+        return
+      }
+      if (name !== undefined && TEXTY_ATTRIBUTES.has(name)) collectJsxAttribute(node.initializer, name, 'JSX attribute')
+      // 不 return：属性值里还可能有 `t()` / `h()`（`onClick={() => t('…')}`），
+      // 子节点照常遍历；重复报告由 `reported` 按节点位置去重。
+    }
+    if (ts.isJsxExpression(node) && node.expression !== undefined) {
+      collect(node.expression, 'JSX expression')
     }
     if (ts.isObjectLiteralExpression(node)) {
       for (const property of node.properties) {
@@ -707,7 +858,58 @@ export function analyzeUiCopy(fileName, text) {
     ts.forEachChild(node, visit)
   }
   visit(sourceFile)
-  return { occurrences, keys, dynamicKeys, translators }
+  // JSX 属性 `k` 抽出的键与 `t()` 实参抽出的键是**同一张清单**：两者都是
+  // 「已键化」，提取器与守卫不该关心它来自哪种元素写法。
+  for (const entry of jsxKeys) keys.push(entry)
+  return { occurrences, keys, dynamicKeys, forwardedKeys, jsxKeys, translators, elementFactories }
+}
+
+/**
+ * 字典文件的键清单（票 #111 的交叉核对用）：`export const zh = { … } as const`
+ * 的属性名集合。
+ *
+ * 要穿透 `as const`：`zh` 的初值是一个 `AsExpression`，直接问「是不是对象字面量」
+ * 会得到 false，于是核对恒通过——那正是「发现面空转」的形态。
+ *
+ * 只认**顶层声明名**，不做跨文件解析：字典是单一真相文件（`docs/reference/i18n.md`
+ * 的「键形规则」），换文件等于换真相，应该显式改常量而不是让核对自动跟着跑。
+ */
+export const DICTIONARY_EXPORT = 'zh'
+
+/** @returns {string[]} 字典里声明的键（按出现顺序） */
+export function extractDictionaryKeys(fileName, text) {
+  const sourceFile = parseSourceFile(fileName, text)
+  const keys = []
+  const unwrap = (node) => {
+    let current = node
+    while (
+      ts.isParenthesizedExpression(current)
+      || ts.isAsExpression(current)
+      || ts.isSatisfiesExpression(current)
+      || ts.isNonNullExpression(current)
+      || ts.isTypeAssertionExpression(current)
+    ) current = current.expression
+    return current
+  }
+  const walk = (node) => {
+    if (
+      ts.isVariableDeclaration(node)
+      && ts.isIdentifier(node.name)
+      && node.name.text === DICTIONARY_EXPORT
+      && node.initializer !== undefined
+    ) {
+      const init = unwrap(node.initializer)
+      if (ts.isObjectLiteralExpression(init)) {
+        for (const property of init.properties) {
+          const name = ts.isPropertyAssignment(property) ? nameText(property.name) : undefined
+          if (name !== undefined) keys.push(name)
+        }
+      }
+    }
+    ts.forEachChild(node, walk)
+  }
+  walk(sourceFile)
+  return keys
 }
 
 /** 键提取器：一次遍历只取键（守卫与提取器共用 `analyzeUiCopy`）。 */
@@ -727,3 +929,4 @@ export function extractKeys(files) {
   }
   return { keys: [...keys.entries()].sort(([a], [b]) => a.localeCompare(b)), dynamic, translators }
 }
+

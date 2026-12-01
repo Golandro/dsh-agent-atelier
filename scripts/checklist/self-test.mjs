@@ -9,11 +9,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { analyzeBarePaths, parseAnchors, parseBarePaths, resolveAnchor } from './anchors.mjs'
 import { hostRuntimeDeps } from './bundle.mjs'
-import { analyzeUiCopy, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
+import { analyzeUiCopy, DICTIONARY_EXPORT, extractDictionaryKeys, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
 import { checkImportMatrix, scanImports } from './matrix.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
 import { findScratchDirs } from './scratch.mjs'
-import { buildBaseline, collectUiCopy, judgeUiCopy } from './ui-copy.mjs'
+import { buildBaseline, collectUiCopy, DICTIONARY_PATH, judgeUiCopy, readDictionaryKeys } from './ui-copy.mjs'
 import { red } from './ui.mjs'
 
 function selfTest() {
@@ -304,7 +304,9 @@ function selfTest() {
           for (const occurrence of result.occurrences) occurrences.push({ file, ...occurrence })
           entries.set(file, [...new Set(result.occurrences.map((occurrence) => occurrence.text))])
         }
-        return { files: files.length, occurrences, entries, keys: [], dynamicKeys: [], translators: 0 }
+        // `dictionaryKeys: []` = 空字典：交叉核对不产生孤儿键（票 #111 之后
+        // `judgeUiCopy` 要求这个字段在场，缺席会被判成「交叉核对空转」）。
+        return { files: files.length, occurrences, entries, keys: [], dynamicKeys: [], forwardedKeys: [], dictionaryKeys: [], translators: 0, elementFactories: 0 }
       }
       const one = scanOne()
       check('ui-copy 基线外新文件必须报错', judgeUiCopy(one, { scope: 'all', total: 1, files: {} }, { minimumFiles: 1 }).problems.some((problem) => problem.text.includes('基线外新文件')))
@@ -330,6 +332,109 @@ function selfTest() {
         judgeUiCopy(scanRepeated, { scope: 'all', total: 1, files: { 'src/client/b.tsx': 1 } }, { minimumFiles: 1 })
           .problems.some((problem) => problem.text.includes('从 1 处升到 3 处')),
       )
+
+      // ── JSX 一等支持（票 #111）────────────────────────────────────────
+      // 四个验收探针：JSX 写法与 h() 等价写法**同判据**（同一段文本、同一处数）。
+      // 断言的左边是 JSX 的结果、右边是 h() 的结果，形状相同才算过——这样
+      // 「JSX 分支写歪了但碰巧也报了一条」骗不过去。
+      const probePair = (jsx, hform) => {
+        const a = analyzeUiCopy('probe.tsx', `${jsx}\n`)
+        const b = analyzeUiCopy('probe.ts', `${hform}\n`)
+        return {
+          a,
+          b,
+          same: JSON.stringify(a.occurrences.map((o) => o.text).sort()) === JSON.stringify(b.occurrences.map((o) => o.text).sort()),
+        }
+      }
+      const textProbe = probePair('<div>模型关联</div>', "h('div', null, '模型关联')")
+      check('JSX 文本子节点是输出位，且与 h() 子节点同判据', textProbe.same && textProbe.a.occurrences.length === 1 && textProbe.a.occurrences[0].reason === 'JSX text')
+      const titleProbe = probePair('<span title="模型关联" />', "h('span', { title: '模型关联' })")
+      check('JSX texty 属性（字符串字面量）是输出位，且与 h() props 同判据', titleProbe.same && titleProbe.a.occurrences.length === 1)
+      const ariaProbe = probePair('<span aria-label="模型关联" />', "h('span', { 'aria-label': '模型关联' })")
+      check('JSX aria-label 是输出位（属性白名单在 JSX 侧同样生效）', ariaProbe.same && ariaProbe.a.occurrences.length === 1)
+      const ternaryProbe = probePair('<span>{p.x ? "模型关联" : "系统提示词"}</span>', "h('span', null, p.x ? '模型关联' : '系统提示词')")
+      check('JSX 表达式容器里的三元两支都是输出位', ternaryProbe.same && ternaryProbe.a.occurrences.length === 2)
+      check('JSX 表达式容器里的 && 右支是输出位', ui('<span>{p.x && "模型关联"}</span>\n').occurrences.length === 1)
+      check('JSX 表达式容器里的模板串是输出位', ui('<span>{`共 ${n} 条`}</span>\n').occurrences.some((o) => o.text.includes('条')))
+      check('JSX 表达式容器里的 t() 放行', clean("<span>{t('panel.title')}</span>\n"))
+      check('JSX 纯空白文本子节点不算文案', clean('<div>\n  <span />\n</div>\n'))
+      check('JSX className 不误报', clean('<div className="agent-row selected" />\n'))
+      check('JSX texty 属性的表达式容器也走判据', ui("<span title={cond ? '模型关联' : '系统提示词'} />\n").occurrences.length === 2)
+      check('JSX 属性里的 t() 也算 translator 调用', ui("<span onClick={() => t('panel.refresh.label')}>x</span>\n").keys.length === 1)
+      // 键提取器：`k` 是键化原语的座位名，`key` 是 React 的列表身份，两者不能混。
+      const jsxKeyScan = analyzeUiCopy('probe.tsx', 'const a = <T k="panel.editor.noDirty" />\nconst b = <T k={\'panel.editor.saveAll\'} />\nconst c = <li key="not-a-key" />\n')
+      check('提取器认得 <T k="…" /> 的键', jsxKeyScan.keys.some((entry) => entry.key === 'panel.editor.noDirty'))
+      check('提取器认得 k={"…"} 的键', jsxKeyScan.keys.some((entry) => entry.key === 'panel.editor.saveAll'))
+      check('React 的 key 属性不进键清单（key ≠ k）', !jsxKeyScan.keys.some((entry) => entry.key === 'not-a-key'))
+      check('k={变量} 记动态键', analyzeUiCopy('probe.tsx', '<T k={key} />\n').dynamicKeys.length === 1)
+      check('k 的值不再被当成硬编码文案', analyzeUiCopy('probe.tsx', 'const a = <T k="panel.editor.noDirty" />\n').occurrences.length === 0)
+
+      // ── 键转发通道（票 #111）──────────────────────────────────────────
+      // 一边放行：参数转发（函数把它没有自造的键转出去）。
+      // 一边仍然拦：非参数的变量 / 调用结果 / 对象属性。
+      const forwardParam = analyzeUiCopy('probe.tsx', 'function translate(t, k) { return t(k as PlainKeys) }\n')
+      check('键转发：t(参数 as 类型) 记为转发键、不记动态键', forwardParam.forwardedKeys.length === 1 && forwardParam.forwardedKeys[0].key === 'k' && forwardParam.dynamicKeys.length === 0)
+      check('键转发：转发键不进键清单（键值在调用点）', forwardParam.keys.length === 0)
+      check('键转发：穿透括号 / ! / satisfies 后仍是参数才放行', analyzeUiCopy('probe.tsx', 'function f(t, k) { return t((k as X)! satisfies Y) }\n').forwardedKeys.length === 1)
+      check('键转发：非参数变量仍记动态键', analyzeUiCopy('probe.tsx', "const K = 'a.b'\nt(K)\n").dynamicKeys.length === 1)
+      check('键转发：调用结果仍记动态键', analyzeUiCopy('probe.tsx', 't(pick())\n').dynamicKeys.length === 1)
+      check('键转发：对象属性仍记动态键', analyzeUiCopy('probe.tsx', 't(copy.title)\n').dynamicKeys.length === 1)
+      check(
+        '键转发：标识符是**外层**函数的参数时不算（只看最内层封闭函数）',
+        analyzeUiCopy('probe.tsx', 'function outer(t, k) { return () => t(k) }\n').dynamicKeys.length === 1,
+      )
+      check(
+        '键转发：同名但并非参数的标识符（函数体内重新声明）仍记动态键',
+        analyzeUiCopy('probe.tsx', 'function f(t) { const k = pick(); return t(k) }\n').dynamicKeys.length === 1,
+      )
+
+      // ── 交叉核对（票 #111）：字典键集必须是提取器键集的子集 ────────────
+      check('字典键提取穿透 as const', JSON.stringify(extractDictionaryKeys('zh.ts', `export const ${DICTIONARY_EXPORT} = { 'a.b': '甲', 'a.c': '乙' } as const\n`)) === JSON.stringify(['a.b', 'a.c']))
+      check('字典键提取穿透 satisfies / 括号', extractDictionaryKeys('zh.ts', `export const ${DICTIONARY_EXPORT} = ({ 'a.b': '甲' } satisfies Record<string, string>)\n`).length === 1)
+      check('字典键提取只认顶层导出名', extractDictionaryKeys('zh.ts', "export const other = { 'a.b': '甲' }\n").length === 0)
+      const crossOk = judgeUiCopy(
+        { ...one, keys: [['a.b', ['m.ts:1']]], dictionaryKeys: ['a.b'] },
+        { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } },
+        { minimumFiles: 1 },
+      )
+      check('交叉核对：字典键全被引用时通过', crossOk.problems.length === 0)
+      const crossMissing = judgeUiCopy(
+        { ...one, keys: [['a.b', ['m.ts:1']]], dictionaryKeys: ['a.b', 'a.orphan'] },
+        { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } },
+        { minimumFiles: 1 },
+      )
+      check(
+        '交叉核对：字典有键、代码里没有可提取的引用必须报错',
+        crossMissing.problems.some((problem) => problem.text.includes('字典有键、代码里没有可提取的引用') && problem.text.includes('a.orphan')),
+      )
+      check(
+        '交叉核对：只报缺的那条，不误报已引用的',
+        crossMissing.problems.filter((problem) => problem.text.includes('字典有键')).length === 1,
+      )
+      check(
+        '交叉核对：读不到字典必须报错（不能当作全被引用）',
+        judgeUiCopy({ ...one, dictionaryKeys: null }, { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } }, { minimumFiles: 1 })
+          .problems.some((problem) => problem.text.includes('交叉核对空转')),
+      )
+      check('交叉核对：转发键没人用字面量写时会以「字典有键」落网', judgeUiCopy(
+        { ...one, keys: [], forwardedKeys: ['m.tsx:1 k'], dictionaryKeys: ['panel.editor.noDirty'] },
+        { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } },
+        { minimumFiles: 1 },
+      ).problems.some((problem) => problem.text.includes('panel.editor.noDirty')))
+      check('字典读取：真实字典非空且键形合规', (() => {
+        const keys = readDictionaryKeys()
+        return keys !== null && keys.length > 0 && keys.every((key) => /^[a-z][a-zA-Z0-9]*(?:[._-][a-zA-Z0-9]+)+$/.test(key))
+      })())
+      check('字典读取：文件缺席时返回 null（判定侧会报空转）', readDictionaryKeys(join(utmp, 'nope')) === null)
+
+      // ── h() 二等（票 #111）：判据一条都没放松 ─────────────────────────
+      check('h() 判据不放松：子节点仍被拦', ui("h('div', null, '保存')\n").occurrences.length === 1)
+      check('h() 判据不放松：props 的 texty 属性仍被拦', ui("h('input', { placeholder: '搜索' })\n").occurrences.length === 1)
+      check('h() 计数只做统计、不参与判定（JSX 写法不计入）', (() => {
+        const withH = analyzeUiCopy('probe.tsx', "h('div', null, t('panel.title'))\n")
+        const withJsx = analyzeUiCopy('probe.tsx', "<div>{t('panel.title')}</div>\n")
+        return withH.elementFactories === 1 && withJsx.elementFactories === 0
+      })())
 
       // 共享 AST 缓存（矩阵与 ui-copy 共用）：同名文件换了文本必须重新解析，不能串味。
       const cachedFirst = parseSourceFile('cache-probe.ts', "export const a = h('span', null, '保存')\n")

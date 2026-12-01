@@ -22,10 +22,10 @@
  * 发现面防空转：扫描到的文件数低于下限直接判失败，而不是「0 违规通过」——
  * 宿主的 `MINIMUM_CLIENT_UI_SOURCES` 防的正是这个（DSH `scripts/verify-client-ui-i18n.ts`）。
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { listFiles } from './files.mjs'
-import { analyzeUiCopy, LOCALE_KEY, mayHoldOutput } from './i18n-ast.mjs'
+import { analyzeUiCopy, extractDictionaryKeys, LOCALE_KEY, mayHoldOutput } from './i18n-ast.mjs'
 import { ROOT } from './paths.mjs'
 import { dim, red, yellow } from './ui.mjs'
 
@@ -46,6 +46,16 @@ export function wingOf(file) {
 /** 基线文件路径（随仓库提交，迁移批次改小它）。 */
 export const BASELINE_PATH = 'scripts/checklist/i18n-baseline.json'
 
+/**
+ * 字典文件：`zh` 是**单一键真相**（`AtelierKey = keyof typeof zh`）。
+ *
+ * 交叉核对（票 #111）拿它的属性名集合与提取器键集比对：字典有键、代码里却没有
+ * 可提取的引用 = 静默丢键（`c335d7a` 就发生过一次，620 → 610）。守卫不看这个
+ * 数字就永远发现不了——这是「提取器坏掉」与「键真的没人用」两种失败里前者唯一
+ * 的观测点。
+ */
+export const DICTIONARY_PATH = 'src/client/locales/zh.ts'
+
 /** 读基线；缺失就报错（不许「没有基线所以通过」）。 */
 export function loadBaseline(root = ROOT, path = BASELINE_PATH) {
   return JSON.parse(readFileSync(join(root, path), 'utf8'))
@@ -62,22 +72,25 @@ export function sourceFiles(root = ROOT) {
 /**
  * 扫全仓：输出位文案（逐处）＋ 每文件的处数清单 ＋ 键清单（同一次遍历）。
  * `entries` 的值**保留重复**（同一个文件里同一句写两遍就是两项）——棘轮按处数比。
- * @returns {{files: number, occurrences: {file: string, line: number, column: number, text: string, reason: string}[], entries: Map<string, string[]>, keys: [string, string[]][], dynamicKeys: string[], translators: number}}
+ * @returns {{files: number, occurrences: {file: string, line: number, column: number, text: string, reason: string}[], entries: Map<string, string[]>, keys: [string, string[]][], dynamicKeys: string[], forwardedKeys: string[], dictionaryKeys: string[], translators: number, elementFactories: number}}
  */
 export function collectUiCopy(root = ROOT, files = sourceFiles(root)) {
   const occurrences = []
   const entries = new Map()
   const keyIndex = new Map()
   const dynamicKeys = []
+  const forwardedKeys = []
   let translators = 0
+  let elementFactories = 0
   for (const file of files) {
     const text = readFileSync(join(root, file), 'utf8')
     // 一次遍历同时出「输出位文案」与「键清单」——守卫与提取器不各扫一遍。
     // 预筛只跳文件、不判文案：误留只会慢，不会漏。
     const result = mayHoldOutput(text)
       ? analyzeUiCopy(file, text)
-      : { occurrences: [], keys: [], dynamicKeys: [], translators: 0 }
+      : { occurrences: [], keys: [], dynamicKeys: [], forwardedKeys: [], translators: 0, elementFactories: 0 }
     translators += result.translators
+    elementFactories += result.elementFactories
     // 按**处**计数：不去重。同一句文案在同一个文件里写两遍就是两处，
     // 第二遍必须让棘轮动（见文件头的理由）。
     for (const occurrence of result.occurrences) occurrences.push({ file, ...occurrence })
@@ -88,6 +101,7 @@ export function collectUiCopy(root = ROOT, files = sourceFiles(root)) {
       keyIndex.set(entry.key, bucket)
     }
     for (const entry of result.dynamicKeys) dynamicKeys.push(`${file}:${entry.line} ${entry.text}`)
+    for (const entry of result.forwardedKeys) forwardedKeys.push(`${file}:${entry.line} ${entry.key}`)
   }
   return {
     files: files.length,
@@ -95,8 +109,21 @@ export function collectUiCopy(root = ROOT, files = sourceFiles(root)) {
     entries,
     keys: [...keyIndex.entries()].sort(([a], [b]) => a.localeCompare(b)),
     dynamicKeys,
+    forwardedKeys,
+    dictionaryKeys: readDictionaryKeys(root),
     translators,
+    elementFactories,
   }
+}
+
+/**
+ * 读字典的键清单；字典缺席就返回 `null`（判定侧据此报「交叉核对空转」，
+ * 而不是「没有字典所以通过」）。
+ */
+export function readDictionaryKeys(root = ROOT) {
+  const path = join(root, DICTIONARY_PATH)
+  if (!existsSync(path)) return null
+  return extractDictionaryKeys(DICTIONARY_PATH, readFileSync(path, 'utf8'))
 }
 
 /**
@@ -170,6 +197,32 @@ export function judgeUiCopy(scan, baseline, { minimumFiles = MINIMUM_FILES } = {
     })
   }
 
+  // 交叉核对（票 #111）：**字典键集必须是提取器键集的子集**。
+  //
+  // 方向不能反：提取器多抽的键（代码里有、字典里没有）由 tsc 的
+  // `AtelierKey = keyof typeof zh` 拦住；而「字典有、提取器没有」是纯静默失败——
+  // 键还在字典里、类型仍合法，只是守卫再也数不到它。`c335d7a` 把 10 条
+  // `panel.editor.*` 迁到 `<T k="…" />` 后正是这个形态：620 → 610，无人察觉。
+  //
+  // 转发的键（参数转发通道）在这里是**安全网的一半**：它们不进键清单，所以
+  // 「转发出去但没人用字面量写」的那条会以「字典有键、代码里没有引用」落网。
+  if (scan.dictionaryKeys === null || scan.dictionaryKeys === undefined) {
+    problems.push({
+      kind: 'ui-copy',
+      text: `交叉核对空转：读不到字典 ${DICTIONARY_PATH}——字典缺席不能当作「键全被引用」通过`,
+    })
+  } else {
+    const extracted = new Set(scan.keys.map(([key]) => key))
+    const missing = scan.dictionaryKeys.filter((key) => !extracted.has(key))
+    for (const key of missing) {
+      problems.push({
+        kind: 'ui-copy',
+        text: `字典有键、代码里没有可提取的引用：${JSON.stringify(key)}（字典 ${DICTIONARY_PATH} 有这条，但全仓扫不到任何 t(…)/<T k="…"> 之类的字面量引用）` +
+          '——要么补调用点，要么删字典条目；转发键（参数转发通道）没人用字面量写时也会落到这里',
+      })
+    }
+  }
+
   return { problems, total, wings }
 }
 
@@ -207,7 +260,13 @@ export function runUiCopy({ root = ROOT, verbose = false, baseline } = {}) {
   const wings = Object.entries(verdict.wings).map(([wing, count]) => `${wing} ${count}`).join(' · ')
   const notes = []
   if (verbose) {
-    notes.push(dim(`扫描 ${scan.files} 文件 · ${verdict.total} 处输出位文案（${wings}）· 基线 ${loaded.total} · 键 ${scan.keys.length} 条 · translator 调用 ${scan.translators} 次`))
+    notes.push(dim(`扫描 ${scan.files} 文件 · ${verdict.total} 处输出位文案（${wings}）· 基线 ${loaded.total} · 键 ${scan.keys.length} 条 · 字典 ${scan.dictionaryKeys?.length ?? 0} 条 · translator 调用 ${scan.translators} 次`))
+    // h() 是**保留但非推荐**的写法（票 #111）：TSX 是一等。这一行只做统计，
+    // 不参与判定——h() 的判据一条都没放松。
+    notes.push(dim(`h() 元素工厂 ${scan.elementFactories} 处（非推荐写法；TSX 是一等）`))
+    if (scan.forwardedKeys.length > 0) {
+      notes.push(dim(`键转发通道 ${scan.forwardedKeys.length} 处（参数转发，键值来自调用点）：${scan.forwardedKeys.join(', ')}`))
+    }
     for (const problem of verdict.problems) notes.push(`${red('✗')} ${problem.text}`)
     // 回退时把涉事文件的全部条目列出来：基线只存条数，差额要人来定位。
     const flagged = new Set(verdict.problems
@@ -224,7 +283,7 @@ export function runUiCopy({ root = ROOT, verbose = false, baseline } = {}) {
     kind: 'ui-copy',
     status: ok ? 'ok' : 'fail',
     detail: ok
-      ? `输出位零新增（${scope} ${verdict.total}/${loaded.total} 处 · ${scan.files} 文件 · 键 ${scan.keys.length} 条）`
+      ? `输出位零新增（${scope} ${verdict.total}/${loaded.total} 处 · ${scan.files} 文件 · 键 ${scan.keys.length} 条 = 字典 ${scan.dictionaryKeys?.length ?? 0} 条）`
       : `${verdict.problems.length} 处输出位文案问题（${scope} ${verdict.total}/${loaded.total} 处）`,
     problems: verdict.problems,
     notes,
@@ -236,11 +295,22 @@ export function runUiCopy({ root = ROOT, verbose = false, baseline } = {}) {
 export function formatKeys({ root = ROOT } = {}) {
   const scan = collectUiCopy(root)
   const lines = []
-  lines.push(`键提取器：${scan.files} 文件 · ${scan.translators} 次 translator 调用 · ${scan.keys.length} 个键`)
+  lines.push(`键提取器：${scan.files} 文件 · ${scan.translators} 次 translator 调用 · ${scan.keys.length} 个键 · 字典 ${DICTIONARY_PATH} ${scan.dictionaryKeys?.length ?? 0} 条`)
   for (const [key, where] of scan.keys) lines.push(`  ${key}  ← ${where.join(', ')}`)
   if (scan.dynamicKeys.length > 0) {
     lines.push(yellow('动态键（提取器看不到值）：'))
     for (const entry of scan.dynamicKeys) lines.push(`  ${entry}`)
+  }
+  if (scan.forwardedKeys.length > 0) {
+    lines.push(yellow('键转发通道（参数转发，键值来自调用点；不进键清单）：'))
+    for (const entry of scan.forwardedKeys) lines.push(`  ${entry}`)
+  }
+  if (scan.dictionaryKeys !== null && scan.dictionaryKeys !== undefined) {
+    const extracted = new Set(scan.keys.map(([key]) => key))
+    const orphan = scan.dictionaryKeys.filter((key) => !extracted.has(key))
+    lines.push(orphan.length === 0
+      ? `交叉核对：字典 ${scan.dictionaryKeys.length} 条全部有字面量引用`
+      : red(`交叉核对：字典有键、代码里没有可提取的引用 ${orphan.length} 条：${orphan.join(', ')}`))
   }
   return lines.join('\n')
 }
