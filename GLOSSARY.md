@@ -124,7 +124,7 @@ _Avoid_: 编辑器视图模型（偏移/折叠状态归 UI 层）、AgentDefinit
 _Avoid_: 切片 / section（v1 不存在，归 14 票再议）
 
 **写入计划（WritePlan）**:
-`plan(doc, edits)` 的纯函数输出：逐文件 `{ file, content, blockIds, baseText }` ＋ 数据化拒绝（rejection，带 `editIndex`，永不 throw）。`commit` 逐条目原子落盘（temp ＋ rename、`0600`）、写后重读验证、覆盖冲突拒绝；所有失败都是 `WriteReport` 里的行，不是异常。
+`plan(doc, edits)` 的纯函数输出：逐文件 `{ file, content, blockIds, baseText }` ＋ 数据化拒绝（rejection，带 `editIndex`，永不 throw）。`commit` 逐条目原子落盘（temp ＋ rename、`0600`）、写后重读验证、覆盖冲突拒绝；所有失败都是 `WriteReport` 里的行，不是异常。0600 私密保证仅 POSIX 成立；Windows 不承诺位模式。
 _Avoid_: 伪造行数 / 占位文件名（原型的 bug 面，禁止回归）
 
 ### 组装与通道
