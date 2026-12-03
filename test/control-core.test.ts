@@ -1,3 +1,5 @@
+import { join, resolve } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import { evaluateAgentQuery, isReadOnlyModelEntry } from '../src/control/index.ts'
@@ -8,11 +10,11 @@ import type { AgentDefinition, AgentSource } from '../src/contract/index.ts'
 import type { AgentListQuery, AgentRow, DocumentEdit } from '../src/control/index.ts'
 import type { InMemoryControlCore } from './support/memory.ts'
 
-const PROJECT_ROOT = '/dsh-proj'
-const DSH_HOME = '/dsh-home'
-const HOME_AGENTS = `${DSH_HOME}/agents`
-const DOC_BETA = `${HOME_AGENTS}/beta/beta.agent.md`
-const REGISTRY_USER = `${HOME_AGENTS}/registry.yaml`
+const PROJECT_ROOT = resolve('/dsh-proj')
+const DSH_HOME = resolve('/dsh-home')
+const HOME_AGENTS = join(DSH_HOME, 'agents')
+const DOC_BETA = join(HOME_AGENTS, 'beta', 'beta.agent.md')
+const REGISTRY_USER = join(HOME_AGENTS, 'registry.yaml')
 
 const ALPHA_TEXT = '---\nname: Alpha\n# kept comment\nunknown-key: 1\ndescription: first\n---\nAlpha body\n'
 const BETA_TEXT = 'plain beta body\n'

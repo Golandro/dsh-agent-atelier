@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
 
@@ -145,7 +147,7 @@ describe('wire dispatcher', () => {
     // The layered registry projection rides through /state untouched (ticket 57).
     expect(body.snapshot.registryLayers.map((layer) => [layer.source, layer.path, layer.models.map((model) => model.modelName)])).toEqual([
       ['project-dsh', REGISTRY, ['gpt5']],
-      ['user-dsh', `${HOME}/agents/registry.yaml`, []],
+      ['user-dsh', join(HOME, 'agents', 'registry.yaml'), []],
     ])
   })
 
@@ -685,7 +687,7 @@ describe('wire scope fallback (ticket 37 / ADR-0007)', () => {
   it('registry edits land in the requested workspace, not the host default', async () => {
     const core = createCore()
     const workspace = `${PROJECT}-other`
-    const registry = `${workspace}/.dsh/agents/registry.yaml`
+    const registry = join(workspace, '.dsh', 'agents', 'registry.yaml')
     const result = await call(core, '/agent-atelier/registry', {
       body: { edit: { kind: 'setAvailable', modelName: 'gpt5', available: false }, cwd: workspace },
     })
