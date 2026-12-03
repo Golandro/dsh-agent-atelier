@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -612,8 +612,8 @@ describe('lazy memoisation', () => {
 
 describe('home resolution', () => {
   it('prefers an explicit path, then a non-blank env var, then the default', () => {
-    expect(resolveDshHome('/explicit', { DSH_HOME: '/from-env' })).toBe('/explicit')
-    expect(resolveDshHome(undefined, { DSH_HOME: '/from-env' })).toBe('/from-env')
+    expect(resolveDshHome('/explicit', { DSH_HOME: '/from-env' })).toBe(resolve('/explicit'))
+    expect(resolveDshHome(undefined, { DSH_HOME: '/from-env' })).toBe(resolve('/from-env'))
     expect(resolveDshHome(undefined, { DSH_HOME: '   ' })).toContain('.dsh')
     expect(resolveAgentsHome('~/.agents')).toContain('.agents')
   })
@@ -646,7 +646,7 @@ describe('service surface', () => {
     const list = await test.registry.list({ cwd: test.project })
     const definition = list[0] as AgentDefinition
 
-    expect(definition.path.startsWith('/')).toBe(true)
+    expect(isAbsolute(definition.path)).toBe(true)
     expect(list).toHaveLength(1)
   })
 })
