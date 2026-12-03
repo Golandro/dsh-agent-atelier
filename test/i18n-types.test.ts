@@ -43,7 +43,7 @@ function compileProbes(): readonly Diagnostic[] {
     output = failure.stdout ?? ''
   }
   return output
-    .split('\n')
+    .split(/\r?\n/)
     .map((line) => /^(test\/fixtures\/i18n\/[\w-]+\.ts)\(\d+,\d+\): error (TS\d+): (.*)$/.exec(line))
     .filter((match): match is RegExpExecArray => match !== null)
     .map((match) => ({ file: match[1] as string, code: match[2] as string, message: match[3] as string }))
@@ -70,7 +70,7 @@ function programFiles(): readonly string[] {
     output = failure.stdout ?? ''
   }
   return output
-    .split('\n')
+    .split(/\r?\n/)
     .filter((line) => line.includes('test/fixtures/i18n/') && line.endsWith('.ts'))
     .map((line) => line.slice(line.lastIndexOf('/') + 1))
 }
