@@ -14,7 +14,7 @@ afterAll(() => {
 })
 
 describe('node control file system', () => {
-  it('writes a new file exclusively, then renames and reads it back', async () => {
+  it('writes a new file, then renames and reads it back', async () => {
     const fs = createNodeControlFileSystem()
     const directory = join(root, 'nested', 'dir')
     await fs.ensureDirectory(directory)
