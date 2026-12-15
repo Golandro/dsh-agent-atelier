@@ -4,9 +4,9 @@
  */
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
@@ -78,23 +78,31 @@ async function mount(options: {
   readonly external?: boolean | undefined
 } = {}): Promise<Mounted> {
   const ctx = ownContext(new Context())
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  // 0.3.0's service graph is deeper than rc.1's: SystemPrompt now injects
+  // `sessionProjections`, which injects `sessionData`, and `ToolRuntime` injects
+  // `systemPrompt`; a hand-built prefix suspends silently instead of failing.
+  // The testkit mounts that exact prerequisite chain (and the native root that
+  // replaced the deleted `dsh-tool-executor-native`).
+  await mountAgentLoopTestDependencies(ctx)
   ctx.tools.register(nativeTool('subagent'))
   ctx.tools.register(nativeTool('subagent_fork'))
 
-  const agent = { id: 'root', session: { header: { cwd: '/workspace' } } } as unknown as Agent
-  const scope: Scope = await mintScope(ctx, agent, ['tools', 'systemPrompt'])
+  // 0.3.0's testkit already mounts the REAL AgentRegistry, so the fixture Agent
+  // must be published through it instead of being a hand-written `agents` stub
+  // (providing over the real service throws "already registered").
+  const harness = await mountAgentLoopTestHarness(ctx)
+  const agent = await harness.create(SessionId('root'), { provider: ROUTE.provider, model: ROUTE.model })
+  const scope: Scope = await mintScope(ctx, agent as unknown as object, ['tools', 'systemPrompt'])
   ;(agent as unknown as { ctx: Context }).ctx = scope.ctx
 
   const starts: unknown[] = []
-  ctx.provide('agents', { list: () => [agent] })
   ctx.provide('subagents', {
     getProvider: () => ({
       name: 'spawn',
       capabilities: { agentOptions: true, depthLimit: true },
-      ...options.external === true ? {} : { prepareContinuable: () => ({}) },
+      // 0.3.0 declares the local/continuable backend explicitly; the old
+      // method-presence probe (`prepareContinuable`) no longer exists.
+      ...options.external === true ? {} : { continuable: true as const },
     }),
     resolveMaxDepth: () => undefined,
     startActivation: async (spec: { childId?: string }) => {
@@ -119,7 +127,7 @@ async function mount(options: {
 }
 
 function surface(ctx: Context, agent: Agent): string[] {
-  return ctx.tools.schemas(agent).map((schema) => schema.name)
+  return ctx.tools.getAll(agent).map((definition) => definition.name)
 }
 
 async function call(ctx: Context, agent: Agent, argumentsValue: unknown) {
@@ -136,7 +144,7 @@ describe('real tool registry + summon row', () => {
   it('hides the native entries from the Agent surface but not from the global view', async () => {
     const { ctx, agent } = await mount()
     expect(surface(ctx, agent)).toEqual(['summon_agent'])
-    expect(ctx.tools.schemas().map((schema) => schema.name)).toEqual(['subagent', 'subagent_fork', 'summon_agent'])
+    expect(ctx.tools.getAll().map((definition) => definition.name)).toEqual(['subagent', 'subagent_fork', 'summon_agent'])
   })
 
   it('lifts the mask when the row unloads, and keeps it off after a keepNative remount', async () => {
@@ -161,13 +169,13 @@ describe('real tool registry + summon row', () => {
     const result = await call(ctx, agent, { agent: 'atlas', description: 'review', prompt: 'read it' })
     expect(result.isError).not.toBe(true)
     expect(starts).toHaveLength(1)
+    // 0.3.0's activation spec is FLAT: prompt/agentOptions are siblings of
+    // provider/label, not members of a nested `request` object.
     expect(starts[0]).toMatchObject({
       provider: 'spawn',
       label: 'review',
-      request: {
-        prompt: [{ type: 'text', text: 'read it' }],
-        agentOptions: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' },
-      },
+      prompt: [{ type: 'text', text: 'read it' }],
+      agentOptions: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' },
     })
   })
 
@@ -177,7 +185,7 @@ describe('real tool registry + summon row', () => {
     expect(result.isError).not.toBe(true)
     expect(starts).toHaveLength(1)
     expect(starts[0]).not.toHaveProperty('childId')
-    expect(starts[0]).toMatchObject({ provider: 'spawn', label: 'review', request: { prompt: [{ type: 'text', text: 'read it' }] } })
+    expect(starts[0]).toMatchObject({ provider: 'spawn', label: 'review', prompt: [{ type: 'text', text: 'read it' }] })
   })
 
   it('turns a chain-exhausted start into an isError result with no child', async () => {

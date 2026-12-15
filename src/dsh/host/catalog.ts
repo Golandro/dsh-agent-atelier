@@ -103,7 +103,12 @@ interface HostWorkingDirectory {
 
 /** The host tools service slice; the argument is the viewing scope (the agent). */
 interface HostTools {
-  schemas(scope: CatalogHostAgent): readonly { readonly name: string }[]
+  /**
+   * The entries the viewing scope's model step would declare. 0.3.0 deleted
+   * `schemas()`; `getAll(scope)` reads the scope's selected root instead, which
+   * is the same effective surface (shadowing and restrictions applied).
+   */
+  getAll(scope: CatalogHostAgent): readonly { readonly name: string }[]
 }
 
 /** The host skills service slice. */
@@ -279,9 +284,9 @@ async function probeWarnings(
   const missingSkills = new Map<string, readonly string[]>()
   let incomplete = false
 
-  const tools = callableService<HostTools>(ctx, 'tools', 'schemas')
+  const tools = callableService<HostTools>(ctx, 'tools', 'getAll')
   if (tools !== undefined) {
-    const names = new Set(tools.schemas(agent).map((schema) => schema.name))
+    const names = new Set(tools.getAll(agent).map((schema) => schema.name))
     for (const agent of agents) {
       const absent = missingNames(agent.requiredTools, names)
       if (absent.length > 0) missingTools.set(agent.agentName, absent)

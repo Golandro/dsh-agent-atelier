@@ -233,14 +233,17 @@ describe('applySummon integration', () => {
         tool = definition as { execute(args: unknown, exec: unknown): Promise<unknown> }
         return () => {}
       },
-      schemas(scope?: unknown) {
+      // 0.3.0: `schemas()` is gone; `getAll(scope)` reads the same effective
+      // surface (the scope's selected root, restrictions applied).
+      getAll(scope?: unknown) {
         if (scope !== undefined) return [{ name: 'read' }, { name: 'grep' }]
         return [{ name: 'subagent' }, { name: 'subagent_fork' }, { name: SUMMON_TOOL_NAME }, { name: 'read' }]
       },
     })
     ctx.provide('agents', { list: () => [root] })
     ctx.provide('subagents', {
-      getProvider: () => ({ name: 'spawn', capabilities, prepareContinuable: () => ({}) }),
+      // 0.3.0 declares the local/continuable backend explicitly.
+      getProvider: () => ({ name: 'spawn', capabilities, continuable: true as const }),
       resolveMaxDepth: () => 2,
       startActivation: async (spec: { readonly childId?: string }) => {
         starts.push(spec)
@@ -280,11 +283,11 @@ describe('applySummon integration', () => {
       provider: 'spawn',
       childId: expect.any(String),
       label: 'review',
-      request: {
-        prompt: [{ type: 'text', text: 'read it' }],
-        agentOptions: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' },
-        maxDepth: 2,
-      },
+      // 0.3.0's activation spec is FLAT: prompt/agentOptions/maxDepth are
+      // siblings of provider/label, not members of a nested `request`.
+      prompt: [{ type: 'text', text: 'read it' }],
+      agentOptions: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' },
+      maxDepth: 2,
       delivery: 'parent',
     })
     expect([...mounted.childSections.keys()]).toEqual(['atelier:model-sys', 'deployment:persona-prefix'])

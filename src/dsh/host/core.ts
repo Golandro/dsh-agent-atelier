@@ -109,9 +109,19 @@ interface HostDefaultModel {
   currentSelection(): { readonly provider: string; readonly model: string }
 }
 
-/** The slice of the host `subagentModelSelection` settings service this bundle reads. */
+/**
+ * The slice of the host `subagentModelSelection` settings service this bundle
+ * reads. 0.3.0 deleted `current()` (the `{enabled, allowedModels}` snapshot);
+ * the replacement is the pair `allowedRoutes()` / `defaultRoute()`.
+ */
 interface HostModelSelection {
-  current(): { readonly enabled?: boolean; readonly allowedModels?: readonly ModelRoute[] | undefined }
+  /**
+   * The routes the setting currently authorizes, or `undefined` when the
+   * setting is disabled. Already gated on `enabled` by the host, and it throws
+   * `INVALID_MODEL_SELECTION_SETTINGS` when the setting is enabled with no
+   * routes or with malformed ones.
+   */
+  allowedRoutes(): readonly ModelRoute[] | undefined
 }
 
 /**
@@ -131,13 +141,14 @@ export function optionalSelectionPolicy(ctx: Context): ModelSelectionPolicy | un
   const candidate: unknown = ctx.get('subagentModelSelection')
   if (typeof candidate !== 'object' || candidate === null) return undefined
   const service = candidate as Partial<HostModelSelection>
-  if (typeof service.current !== 'function') return undefined
-  const current = service.current()
-  // The native service gates the allowlist on `enabled`; a disabled setting
-  // keeps its routes but must not enforce them (and an enabled empty list is
-  // refused upstream), so only an explicitly enabled setting is a policy.
-  if (current.enabled !== true) return undefined
-  const routes = current.allowedModels
+  if (typeof service.allowedRoutes !== 'function') return undefined
+  // `allowedRoutes()` is the host's own enabled gate: it returns `undefined`
+  // for a disabled setting, so a disabled setting's retained routes can never
+  // become a stale allowlist here. It THROWS for an enabled setting with no
+  // routes (or malformed ones); that error is deliberately left to propagate,
+  // because swallowing it would turn a broken allowlist into "no allowlist" —
+  // i.e. fail open on exactly the guarantee this policy exists to enforce.
+  const routes = service.allowedRoutes()
   if (!Array.isArray(routes)) return undefined
   const allowed: ModelRoute[] = []
   for (const route of routes) {

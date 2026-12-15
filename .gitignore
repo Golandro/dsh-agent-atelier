@@ -12,6 +12,7 @@ lib/
 .scratch/
 .dsh-mattskillsdeck-cache/
 *.tsbuildinfo
+.tmp*/
 
 worktrees
 
@@ -23,6 +24,7 @@ lessons
 
 AGENTS.local.md
 .agents/settings.json
+.agents/settings.local.json
 .dsh
 .codebuddy
 .qoder

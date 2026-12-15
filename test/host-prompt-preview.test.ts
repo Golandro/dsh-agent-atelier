@@ -17,9 +17,6 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -33,6 +30,7 @@ import { PROMPT_LEDGER_SERVICE, applyAssembly } from '../src/dsh/host/assembly.t
 import { AGENT_LIVE_AGENTS_SERVICE, createLiveAgents } from '../src/dsh/host/live-agents.ts'
 import { createPromptPreview } from '../src/dsh/host/prompt-preview.ts'
 import { applySummon } from '../src/dsh/host/summon.ts'
+import { mountStubAdapter } from './support/host.ts'
 import { AGENT_CONTROL_SERVICE } from '../src/contract/index.ts'
 import { ChainExhaustedError, UnknownAgentError } from '../src/control/index.ts'
 
@@ -103,9 +101,11 @@ interface Mounted {
 async function mountHost(options: { readonly withAgent?: boolean; readonly withModel?: boolean } = {}): Promise<Mounted> {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  // 0.3.0: SystemPrompt injects `sessionProjections` (which injects
+  // `sessionData`), and ToolRuntime injects `systemPrompt`; unmet injections
+  // suspend silently. The testkit mounts that exact prerequisite chain plus the
+  // native root that replaced the deleted `dsh-tool-executor-native`.
+  await mountAgentLoopTestDependencies(ctx)
 
   // The production path tags the scope with the Agent object itself
   // (`assembleContextFor` → `scope: agent`), so the fixture does too: a
@@ -365,13 +365,18 @@ describe('prompt-preview 在真 agent 上跑通一次（票 83 验收）', () =>
     await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot })
     const harness = await mountAgentLoopTestHarness(ctx)
     await ctx.plugin(SubagentRuntime)
+    // 0.3.0 resolves the child route through `ctx.llm` when the continuable
+    // child actually starts; one adapter must exist for the composed route.
+    await mountStubAdapter(ctx)
     await ctx.plugin(Object.assign(
       (inner: Context) => {
         inner.subagents.registerProvider({
           name: 'spawn',
           inheritsParentContext: false,
           capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
-          prepareContinuable: async () => ({}),
+          // 0.3.0 declares the local/continuable backend explicitly; the old
+          // `prepareContinuable` method-presence probe no longer exists.
+          continuable: true as const,
         } as never)
       },
       { inject: ['subagents'] },

@@ -213,38 +213,58 @@ describe('prompt-preview 的装配收尾', () => {
     return createPromptPreview(ctx)
   }
 
-  it('装配抛错时仍然 dispose 掉 ResolvedToolSet：不留半装配状态', async () => {
-    let disposed = 0
+  it('工具面捕获抛错时降级，而不是冒 500', async () => {
+    // 0.3.0: the tool surface is a synchronous `getAll(agent)` snapshot; it still
+    // throws when the Agent has no available root or a name is composed twice.
     const preview = mountFake({
-      tools: { resolve: async () => ({ dispose: () => { disposed += 1 } }) },
+      tools: { getAll: () => { throw new Error('no root selected for this agent') } },
+      systemPrompt: { assemble: async () => ({ sections: [], contexts: [], variables: {}, tools: [] }) },
+    })
+
+    const response = await preview.preview({ agentName: 'atlas', cwd: null, scanId: 1, signal: SIGNAL })
+
+    expect(response.degraded?.tier).toBe('static')
+    expect(response.degraded?.missing?.map((item) => item.item)).toContain('tool-resolution')
+  })
+
+  it('装配抛错时降级为静态档，且没有残留资源要收尾', async () => {
+    // 0.3.0 deleted `ResolvedToolSet`, so there is no dispose lifecycle left to
+    // leak: the captured step is a value. The degradation contract is unchanged.
+    const preview = mountFake({
+      tools: { getAll: () => [] },
       systemPrompt: { assemble: async () => { throw new Error('assemble failed') } },
     })
 
     const response = await preview.preview({ agentName: 'atlas', cwd: null, scanId: 1, signal: SIGNAL })
 
     expect(response.degraded?.tier).toBe('static')
-    expect(disposed).toBe(1)
+    expect(response.degraded?.reason).toContain('assemble failed')
   })
 
-  it('装配成功也 dispose：工具集合不跨请求泄漏', async () => {
-    let disposed = 0
+  it('装配成功时把这一步声明的工具条目交给宿主，而不是旧的 toolSet', async () => {
+    const seen: unknown[] = []
     const preview = mountFake({
-      tools: { resolve: async () => ({ dispose: () => { disposed += 1 } }) },
+      tools: { getAll: () => [{ name: 'read' }, { name: 'bash' }] },
       systemPrompt: {
-        assemble: async () => ({ sections: [{ name: 'harness:identity', text: 'You are…' }], contexts: [], variables: {}, tools: [] }),
+        assemble: async (context: unknown) => {
+          seen.push(context)
+          return { sections: [{ name: 'harness:identity', text: 'You are…' }], contexts: [], variables: {}, tools: [] }
+        },
       },
     })
 
     const response = await preview.preview({ agentName: 'atlas', cwd: null, scanId: 1, signal: SIGNAL })
 
     expect(response.degraded).toBeUndefined()
-    expect(disposed).toBe(1)
+    const context = seen[0] as { toolStep?: { declarations: { name: string }[] }; toolSet?: unknown }
+    expect(context.toolSet).toBeUndefined()
+    expect(context.toolStep?.declarations.map((entry) => entry.name)).toEqual(['read', 'bash'])
   })
 
-  it('把 signal 原样交给 tools.resolve 与 assemble', async () => {
+  it('把 signal 原样交给 assemble', async () => {
     const seen: AbortSignal[] = []
     const preview = mountFake({
-      tools: { resolve: async (context: { signal: AbortSignal }) => { seen.push(context.signal); return { dispose: () => {} } } },
+      tools: { getAll: () => [] },
       systemPrompt: {
         assemble: async (context: { signal: AbortSignal }) => {
           seen.push(context.signal)
@@ -256,6 +276,6 @@ describe('prompt-preview 的装配收尾', () => {
 
     await preview.preview({ agentName: 'atlas', cwd: null, scanId: 1, signal: controller.signal })
 
-    expect(seen).toEqual([controller.signal, controller.signal])
+    expect(seen).toEqual([controller.signal])
   })
 })

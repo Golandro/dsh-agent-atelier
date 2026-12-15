@@ -19,7 +19,7 @@ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-j
 
 import { createAssemblyService } from '../src/assembly/index.ts'
 import { applySummon } from '../src/dsh/host/summon.ts'
-import { ownContext } from './support/host.ts'
+import { mountStubAdapter, ownContext } from './support/host.ts'
 
 const ROUTE = { provider: 'deepseek', model: 'deepseek-chat' }
 const SIGNAL = new AbortController().signal
@@ -69,14 +69,17 @@ async function mount(compose: () => unknown, rootOptions: Record<string, unknown
   await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot })
   const harness = await mountAgentLoopTestHarness(ctx)
   await ctx.plugin(SubagentRuntime)
+  // 0.3.0 resolves the child route through `ctx.llm` when the continuable child
+  // actually starts, so one adapter must exist for the composed route.
+  await mountStubAdapter(ctx)
 
   const provider = {
     name: 'spawn',
     inheritsParentContext: false,
     capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
-    // Method presence selects the local/continuable path, the only path that
-    // accepts the reserved child id this row passes.
-    prepareContinuable: async () => ({}),
+    // 0.3.0 declares the local/continuable path explicitly; it is the only path
+    // that accepts the reserved child id this row passes.
+    continuable: true as const,
   }
   await ctx.plugin(Object.assign((inner: Context) => { inner.subagents.registerProvider(provider as never) }, { inject: ['subagents'] }))
 
@@ -93,7 +96,7 @@ async function mount(compose: () => unknown, rootOptions: Record<string, unknown
     if (child.id === root.id) return
     observations.push({
       text: renderPrompt(await ctx.systemPrompt.assemble({ scope: child })),
-      tools: ctx.tools.schemas(child).map((schema: any) => schema.name),
+      tools: ctx.tools.getAll(child).map((definition: any) => definition.name),
       route: child.model.current(),
     })
   })
@@ -112,7 +115,7 @@ async function mount(compose: () => unknown, rootOptions: Record<string, unknown
 describe('real AgentLoop + subagent service', () => {
   it('gives the summoned child its persona and hides all delegation entries before its provider starts', async () => {
     const { ctx, root, observations } = await mount(() => composed(), { provider: ROUTE.provider, model: ROUTE.model })
-    expect(ctx.tools.schemas(root as never).map((schema: any) => schema.name)).toEqual(['summon_agent'])
+    expect(ctx.tools.getAll(root as never).map((definition: any) => definition.name)).toEqual(['summon_agent'])
     expect(observations).toHaveLength(1)
     const [observation] = observations
     expect(observation?.text).toContain('You review code.')

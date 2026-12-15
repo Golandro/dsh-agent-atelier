@@ -3,7 +3,7 @@
  * child-creation composition hook, and the runtime replacement of DSH's native
  * delegation entries.
  *
- * DSH 0.2.2-rc.1 no longer carries persona/toolFilter on a subagent start
+ * DSH 0.3.0 no longer carries persona/toolFilter on a subagent start
  * request, and system-prompt/assemble no longer carries tools (both moved to
  * Agent Presets and the tool registry). This row therefore composes on the one
  * seam the host still offers a bundle: agent/created runs before the child's
@@ -13,7 +13,7 @@
  * several summons run concurrently.
  *
  * The native entries are hidden with tools.restrict() on every live Agent
- * scope; tools.schemas(agent) reads the restricted view, so the model never
+ * scope; tools.getAll(agent) reads the restricted view, so the model never
  * sees both entry points. keepNativeSubagentTools: true is the documented
  * compatibility fallback.
  *
@@ -91,7 +91,13 @@ interface HostAgentContext {
 /** The host tools service slice this row uses. */
 interface HostTools {
   register(definition: HostToolDefinition): () => void
-  schemas(scope?: HostAgent): readonly { readonly name: string }[]
+  /**
+   * The entries one viewing scope's model step would declare. 0.3.0 deleted
+   * `schemas()`; `getAll(scope)` is its replacement and reads the scope's
+   * selected root (which is where `restrict()` lands), so the restricted view
+   * still answers here.
+   */
+  getAll(scope?: HostAgent): readonly { readonly name: string }[]
 }
 
 /** The host agents registry slice. */
@@ -113,29 +119,39 @@ interface HostSubagentProvider {
     readonly depthLimit: boolean
   }
   /**
-   * Local/continuable creation capability; method presence is the host's own
-   * test. Only this backend accepts a reserved child id, which is what makes
-   * the child Agent correlatable at agent/created.
+   * Local/continuable creation capability. 0.3.0 replaced the old
+   * "`prepareContinuable` exists" probe with an explicit `continuable: true`
+   * declaration: the continuation manager owns identity reservation, creation
+   * and delivery, and the provider's `start` is never called. Only such a
+   * backend accepts a reserved child id, which is what makes the child Agent
+   * correlatable at agent/created.
    */
-  readonly prepareContinuable?: unknown
+  readonly continuable?: true
 }
 
+/**
+ * The 0.3.0 activation spec: FLAT.
+ *
+ * `SubagentActivationSpec extends Omit<SubagentStartRequest, 'label'|'signal'>`,
+ * so `prompt`, `parent`, `agentOptions`, `maxDepth` and `cwd` are siblings of
+ * `provider`/`label`/`childId` — there is no nested `request` object any more.
+ * Reading `parent.id` off a nested shape is exactly the TypeError this shape
+ * removes.
+ */
 interface HostActivationSpec {
   readonly provider: string
   readonly label: string
   /** Reserved identity, local backends only. */
   readonly childId?: string | undefined
-  readonly request: {
-    readonly prompt: readonly { readonly type: 'text'; readonly text: string }[]
-    readonly parent: HostAgent
-    readonly agentOptions?: {
-      readonly provider: string
-      readonly model: string
-      readonly reasoningEffort?: string | undefined
-    } | undefined
-    readonly maxDepth?: number | undefined
-    readonly cwd?: string | undefined
-  }
+  readonly prompt: readonly { readonly type: 'text'; readonly text: string }[]
+  readonly parent: HostAgent
+  readonly agentOptions?: {
+    readonly provider: string
+    readonly model: string
+    readonly reasoningEffort?: string | undefined
+  } | undefined
+  readonly maxDepth?: number | undefined
+  readonly cwd?: string | undefined
   readonly signal: AbortSignal
   readonly delivery: 'parent'
 }
@@ -350,11 +366,11 @@ function createSummonTool(
       const plan = planSummonStart(composed, provider.capabilities, maxDepth)
       for (const warning of plan.warnings) scope.logger.warn('summon_agent: ' + warning)
 
-      // Only a local provider accepts a reserved child id: external backends
-      // allocate the id themselves and never create a local Agent, so there is
-      // nothing for agent/created to correlate. Local is the host's own test:
-      // method presence, not a separate capability flag.
-      const local = provider.prepareContinuable !== undefined
+      // Only a local (continuable) provider accepts a reserved child id:
+      // external backends allocate the id themselves and never create a local
+      // Agent, so there is nothing for agent/created to correlate. 0.3.0 made
+      // this an explicit declaration rather than a method-presence probe.
+      const local = provider.continuable === true
       const childId = local ? randomUUID() : undefined
       if (childId === undefined) {
         scope.logger.warn('summon_agent: provider "' + plan.provider + '" has no local child; the persona and child tool mask are not applied')
@@ -366,13 +382,11 @@ function createSummonTool(
           provider: plan.provider,
           label: args.description,
           ...childId === undefined ? {} : { childId },
-          request: {
-            prompt: [{ type: 'text', text: args.prompt }],
-            parent,
-            ...plan.agentOptions === undefined ? {} : { agentOptions: plan.agentOptions },
-            ...plan.maxDepth === undefined ? {} : { maxDepth: plan.maxDepth },
-            ...childCwd === undefined ? {} : { cwd: childCwd },
-          },
+          prompt: [{ type: 'text', text: args.prompt }],
+          parent,
+          ...plan.agentOptions === undefined ? {} : { agentOptions: plan.agentOptions },
+          ...plan.maxDepth === undefined ? {} : { maxDepth: plan.maxDepth },
+          ...childCwd === undefined ? {} : { cwd: childCwd },
           signal: exec.signal,
           delivery: 'parent',
         })
@@ -434,7 +448,7 @@ async function installRestrictions(
 
   try {
     const origin = agent.session.header.origin
-    const globalNames = new Set(tools.schemas().map(schema => schema.name))
+    const globalNames = new Set(tools.getAll().map(schema => schema.name))
     const mask = summonRestriction({
       origin,
       keepNativeSubagentTools: keepNative,
@@ -455,7 +469,7 @@ async function installRestrictions(
       }
     }
     if (reserved !== undefined) {
-      const visible = new Set(tools.schemas(agent).map(schema => schema.name))
+      const visible = new Set(tools.getAll(agent).map(schema => schema.name))
       const missing = missingRequiredTools(reserved.session, visible)
       if (missing.length > 0) {
         scope.logger.warn('summon_agent: "' + reserved.session.agent.agentName + '" declares required tools that are not visible: ' + missing.join(', '))

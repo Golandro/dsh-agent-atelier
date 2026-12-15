@@ -122,7 +122,7 @@ requestContext(): RequestContext | undefined   // 折叠最近一条 request/con
 
 | 问题 | 一句话结论 | 证据 |
 |---|---|---|
-| 腿 B（`llm/stream`）在本 profile 能否被 bundle 行收到 | **能**。`this: LlmRuntime` 不产生 scope 过滤；Service 级 filter 只比 `llm` 隔离标签，行与 runtime 同域 | `cordis src/events.ts:162-171`、`src/service.ts:61`；`dsh-llm lib/types/index.js:2402`；探针 §2.1 |
+| 腿 B（`llm/stream`）在本 profile 能否被 bundle 行收到 | **能**。`this: LlmRuntime` 不产生 scope 过滤；Service 级 filter 只比 `llm` 隔离标签，行与 runtime 同域 | `cordis src/events.ts:162-171`、`cordis src/service.ts:64`；`dsh-llm lib/types/index.js:2402`；探针 §2.1 |
 | 若被滤掉怎么办 | 不适用；若要保留冗余，退化为「腿 A 判终局 + `turn/end.reason.error` 兜底」，代价是丢失非 Agent 调用（compaction/title 等）的失败与逐尝试路由 | `dsh-agent-loop lib/index.js:929`、`dsh-session types.d.ts:188-191` |
 | 失败请求的 model 从哪取 | **`session.requestContext()`**（腿 A 场景）；腿 B 直接用 `options.provider/model` | `dsh-agent-loop lib/index.js:1075`、`dsh-session index.d.ts:320`；探针 §2 |
 | `agent.model.current()` 可用吗 | **不可作失败路由**；它是下一步选择（`pending ?? lastUsed`） | `dsh-agent` 的 `lib/types/model-selection.js` 与 `model-selection.d.ts` |

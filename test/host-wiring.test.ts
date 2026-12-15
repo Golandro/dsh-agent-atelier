@@ -586,32 +586,115 @@ describe('host row wiring', () => {
   })
 
   it('turns the host model-selection setting into a policy, read at use time', () => {
-    let allowed: { provider: string; model: string }[] = [{ provider: 'openai', model: 'gpt-5' }]
+    // 0.3.0 replaced `current()` with `allowedRoutes()`, which is ALREADY gated
+    // on the setting's `enabled` flag: `undefined` means "the preference is off",
+    // so this bundle no longer re-checks `enabled` itself.
+    let allowed: { provider: string; model: string }[] | undefined = [{ provider: 'openai', model: 'gpt-5' }]
     const ctx = new Context()
-    ctx.provide('subagentModelSelection', { current: () => ({ enabled: true, allowedModels: allowed }) })
+    ctx.provide('subagentModelSelection', { allowedRoutes: () => allowed })
     expect(optionalSelectionPolicy(ctx)).toEqual({ routes: [{ provider: 'openai', model: 'gpt-5' }] })
 
-    // The native default (no routes) is "the preference is off", never "refuse
-    // everything": it must not become an empty allowlist.
-    allowed = []
+    // The native default (disabled setting) answers `undefined`; that is "the
+    // preference is off", never "refuse everything" (an empty allowlist).
+    allowed = undefined
     expect(optionalSelectionPolicy(ctx)).toBeUndefined()
 
-    // A disabled setting keeps its routes but must not enforce them: the native
-    // service gates the allowlist on `enabled` (and refuses enabled + empty).
-    const disabled = new Context()
-    disabled.provide('subagentModelSelection', {
-      current: () => ({ enabled: false, allowedModels: [{ provider: 'openai', model: 'gpt-5' }] }),
-    })
-    expect(optionalSelectionPolicy(disabled)).toBeUndefined()
+    // An empty route list is not a policy either: nothing is left to enforce.
+    allowed = []
+    expect(optionalSelectionPolicy(ctx)).toBeUndefined()
 
     // Malformed rows are skipped rather than trusted; nothing left is no policy.
     const malformed = new Context()
     malformed.provide('subagentModelSelection', {
-      current: () => ({ enabled: true, allowedModels: [{ provider: 'x', model: '' }, { provider: 7 }] as never }),
+      allowedRoutes: () => [{ provider: 'x', model: '' }, { provider: 7 }] as never,
     })
     expect(optionalSelectionPolicy(malformed)).toBeUndefined()
+
+    // THE SILENT-DEGRADATION GUARD: an enabled setting with no routes makes the
+    // host throw. That error must PROPAGATE — swallowing it would turn a broken
+    // allowlist into "no allowlist", i.e. allow every route.
+    const broken = new Context()
+    broken.provide('subagentModelSelection', {
+      allowedRoutes: () => { throw new Error('enabled subagent model selection requires at least one allowed model') },
+    })
+    expect(() => optionalSelectionPolicy(broken)).toThrow(/requires at least one allowed model/)
+
     // No service at all is no policy either.
     expect(optionalSelectionPolicy(new Context())).toBeUndefined()
+  })
+
+  it('refuses 503 as well: a failed credential check is still a refusal', async () => {
+    // 0.3.0's `PeerAdmission` added `503` ("verification failed without
+    // success"). It must be treated exactly like the other two refusals — a
+    // fence that only understands 401/403 would let a misconfigured deployment
+    // through instead of failing closed.
+    const res = fakeResponse()
+    await handleControlRequest(
+      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
+      res.response,
+      {
+        control: createCore(),
+        connection: { admit: () => ({ rejection: 503 }) },
+        nextScanId: () => 1,
+      },
+    )
+
+    expect(res.status()).toBe(503)
+    expect(res.body() as { error: { code: string } }).toMatchObject({ error: { code: 'forbidden' } })
+  })
+
+  it('falls through when the host admits the request, and never treats a Peer as a refusal', async () => {
+    // THE FAIL-OPEN GUARD. `admit()` answers with a union; reading it with a
+    // truthiness test (`if (admission) refuse`) would refuse everything, while
+    // forgetting the check entirely would allow everything. Both are wrong, so
+    // this pins the admitted branch: `{ peer }` must reach the dispatcher.
+    const res = fakeResponse()
+    await handleControlRequest(
+      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
+      res.response,
+      {
+        control: createCore(),
+        connection: { admit: () => ({ peer: { id: 'trusted' } }) },
+        nextScanId: () => 1,
+      },
+    )
+
+    expect(res.status()).toBe(200)
+  })
+
+  it('proceeds when no connection service is mounted at all', async () => {
+    // No `connection` service means there is nothing to ask: the fence is an
+    // addition to the deployment's own access control, not a replacement for it,
+    // so the route stays available rather than refusing everything.
+    //
+    // Contrast with a MOUNTED service that answers malformed: that fails closed
+    // (see the next case).
+    const res = fakeResponse()
+    await handleControlRequest(
+      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
+      res.response,
+      { control: createCore(), nextScanId: () => 1 },
+    )
+
+    expect(res.status()).toBe(200)
+  })
+
+  it('fails closed when a mounted connection answers malformed', async () => {
+    // A mounted service that returns neither a Peer nor a rejection is a bug in
+    // the deployment, and the route must NOT read that as "admitted": the safe
+    // interpretation of an unreadable admission is refusal.
+    const res = fakeResponse()
+    await handleControlRequest(
+      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
+      res.response,
+      {
+        control: createCore(),
+        connection: { admit: () => ({}) as never },
+        nextScanId: () => 1,
+      },
+    )
+
+    expect(res.status()).toBe(403)
   })
 
   it.each([
@@ -624,7 +707,9 @@ describe('host row wiring', () => {
       res.response,
       {
         control: createCore(),
-        connection: { requestRejection: () => rejection },
+        // 0.3.0: `admit()` returns `{peer}` or `{rejection}`; the fence reads
+        // the rejection branch, so a `{peer}` outcome must fall through.
+        connection: { admit: () => ({ rejection }) },
         nextScanId: () => 1,
       },
     )

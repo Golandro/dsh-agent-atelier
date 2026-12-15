@@ -2,7 +2,7 @@
  * 票 83：宿主读面 `POST /agent-atelier/prompt-preview` 的服务端实现。
  *
  * 一次预览就是**把真实装配路径跑一遍**（规格 §4）：解析 agent → 取 `agent.ctx`
- * 作 `AssemblyScope` → `tools.resolve()` → `systemPrompt.assemble()`，然后把产物、
+ * 作 `AssemblyScope` → `ToolStep.capture()` → `systemPrompt.assemble()`，然后把产物、
  * 注册侧账本与本仓 `AssemblyPlan` 原样交出去。这里不重跑层合并、也不替宿主补任何
  * 一节。分段投影（票 84 的纯函数）**在宿主侧跑**：它在装配层，浏览器 chunk 按
  * import 矩阵读不到，所以由这里折成 `segments` 随回答送出，客户端只渲染。
@@ -22,8 +22,9 @@
  *
  * 1. **只读不等于无副作用**：`assemble()` 会真实执行 waterfall handler。声明在
  *    契约层（`PROMPT_PREVIEW_SIDE_EFFECTS`），并且每次都进返回值。
- * 2. **abort 不留半装配状态**：`ResolvedToolSet` 在 `finally` 里 dispose；取消
- *    原样抛出，不折成降级。
+ * 2. **abort 不留半装配状态**：`ToolStep.capture()` 是同步快照，没有 dispose
+ *    生命周期（0.3.0 删掉了 `tools.resolve()` / `ResolvedToolSet`）；取消在装配
+ *    前后各查一次，原样抛出，不折成降级。
  */
 import { AGENT_ASSEMBLY_SERVICE, AGENT_CONTROL_SERVICE, PROMPT_PREVIEW_SIDE_EFFECTS } from '../../contract/index.ts'
 import { buildPromptSegments, emptyPromptSegments, planAssembly } from '../../assembly/index.ts'
@@ -71,13 +72,30 @@ export interface PromptPreview {
   preview(request: PromptPreviewRequest): Promise<PromptPreviewResponse>
 }
 
-/** 宿主 `ToolsService.resolve` 的结构切片。 */
+/**
+ * 宿主工具注册表的结构切片。
+ *
+ * 0.3.0 删除了 `tools.resolve()` 与 `ResolvedToolSet`：工具可见集不再是一次异步
+ * 解析出来的、需要 dispose 的资源，而是**每一步的同步快照** `ToolStep.capture(
+ * tools, agent)`。本读面只需要那份「这一步会声明哪些条目」，所以镜像 `getAll`
+ * 即可——`ToolStep.capture` 本身就是 `resolveToolList(tools.getAll(agent))`。
+ */
 interface HostTools {
-  resolve(context: {
-    readonly agent: object
-    readonly modelSelection: Readonly<HostModelSelection>
-    readonly signal: AbortSignal
-  }): Promise<{ dispose(): void }>
+  getAll(agent: object): readonly { readonly name: string }[]
+}
+
+/**
+ * 宿主 `ToolStep` 的结构切片：本读面只把它原样递给装配。
+ *
+ * 宿主 tools 注册表按 `toolStep.agent === scope` 判定这份快照是不是本步的
+ * （`packages/core/tools/src/index.ts:145-147`），是就用 `declarations`，否则回落到
+ * `getAll(scope)`。两条路在原生 root 上等价，所以这里镜像出同样两项即可——
+ * `ToolStep` 是类导出、非服务，本 bundle 不能运行期 import 宿主包（ADR-0001）。
+ */
+interface HostToolStep {
+  /** 这份快照属于哪个 Agent；宿主用它和装配的 scope 对齐。 */
+  readonly agent: object
+  readonly declarations: readonly { readonly name: string }[]
 }
 
 /**
@@ -95,7 +113,8 @@ interface HostSystemPrompt {
     readonly agent: object
     readonly scope: object
     readonly modelSelection: Readonly<HostModelSelection>
-    readonly toolSet: object
+    /** 0.3.0 的座位：这一步声明的工具条目（取代已删除的 `toolSet`）。 */
+    readonly toolStep: HostToolStep
     readonly signal: AbortSignal
   }): Promise<PromptPreviewAssembly>
 }
@@ -207,25 +226,28 @@ async function previewOnce(ctx: Context, request: PromptPreviewRequest): Promise
     ))
   }
 
-  let toolSet: { dispose(): void }
+  // 0.3.0: the step's tool surface is a SYNCHRONOUS snapshot, not a disposable
+  // resolution. Capturing it can still throw (no available root for the Agent,
+  // or one name offered by two definitions), and that is the same "cannot
+  // resolve the tool surface" degradation tier the old `resolve()` failure was.
+  let toolStep: HostToolStep
   try {
-    toolSet = await tools.resolve({ agent, modelSelection: selection, signal })
+    toolStep = { agent, declarations: tools.getAll(agent) }
   } catch (error) {
     if (isAbortError(error)) throw error
     return staticFallback(ctx, request, plan, missing('tool-resolution', errorMessage(error)))
   }
+  throwIfAborted(signal)
 
   let assembly: PromptPreviewAssembly
   try {
     // `agent` 必须传真实 Agent（与宿主 `assembleContextFor` 同形）：provider 与
     // waterfall handler 靠它取 session / 工作目录，缺了它们会静默跳过自己。
-    assembly = await systemPrompt.assemble({ agent, scope: agent, modelSelection: selection, toolSet, signal })
+    assembly = await systemPrompt.assemble({ agent, scope: agent, modelSelection: selection, toolStep, signal })
   } catch (error) {
     if (isAbortError(error)) throw error
     // handler 是任意插件代码，它可以在回合之外抛；route 必须降级而不是冒 500。
     return staticFallback(ctx, request, plan, missing('host-assembly', errorMessage(error)))
-  } finally {
-    toolSet.dispose()
   }
   throwIfAborted(signal)
 
@@ -371,8 +393,10 @@ function staticFallback(
  * （`config/entry.ts:10-23`），`Entry.fiber?: Fiber`（`:47`）；`fiber.effectiveConfig`
  * 是 `_effectiveConfig` 的 getter（`vendor/cordis/src/fiber.ts:664-666`），**未激活前
  * 是 undefined**，所以这里逐行判 undefined，不做「取不到就用原文」的兜底。
- * `ctx.root.get('loader')`：loader 提供在根 context 上（`Context.root`，`context.ts:21-22`），
- * ui-host 行自己的 ctx 未必是根。
+ * `ctx.get('loader')`：loader 提供在根 context 上，而 `ctx.get` 沿 scope 链上溯到
+ * 根，所以 ui-host 行自己的 ctx（未必是根）照样读得到。cordis 4.2 删掉了旧的
+ * `ctx.root` 属性（改为静态 symbol `Context.root`），但那从来不是必需的：服务查找
+ * 本身就是链式解析，`ctx.get` 已经是根可见的入口。
  *
  * 验证口径：`@deepseek-ai/cordis-plugin-loader` 不是本仓 devDependency（bundle 不能
  * 依赖宿主包），所以这条路径用结构 fixture 验（`test/host-prompt-preview.test.ts`
@@ -381,7 +405,7 @@ function staticFallback(
  * system-prompt 那一行。真机上读不到就走 `host-config` 缺口，绝不拿原文顶替。
  */
 function readStaticConfig(ctx: Context): readonly PromptPreviewStaticRow[] | undefined {
-  const loader = ctx.root.get('loader') as HostLoader | undefined
+  const loader = ctx.get('loader') as HostLoader | undefined
   if (loader === undefined || typeof loader.entries !== 'function') return undefined
   const rows: PromptPreviewStaticRow[] = []
   let index = 0

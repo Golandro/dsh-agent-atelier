@@ -92,7 +92,7 @@ window.__ModuleLoader__.load({ id: "<pkg>", chunk: "client.list.js", factory: (r
 
 ### 2.3 类型层的真问题：`PropsLocale` 要 import 宿主包吗
 
-这是 #92 记下的阻塞点。宿主把 `t` 的键类型放在 `@deepseek-ai/dsh-client-ui-slots` 的 `LocaleNamespaceMap` 里（`packages/client/ui-slots/src/index.ts:39`），而本仓 import 矩阵**禁止任何层 import `@deepseek-ai/*`**（`scripts/checklist/matrix.mjs:183-188`，chunk 子层 `thirdParty: true` 时明拒）。
+这是 #92 记下的阻塞点。宿主把 `t` 的键类型放在 `@deepseek-ai/dsh-client-ui-slots` 的 `LocaleNamespaceMap` 里（`packages/client/ui-slots/src/client/index.ts:39`），而本仓 import 矩阵**禁止任何层 import `@deepseek-ai/*`**（`scripts/checklist/matrix.mjs:183-188`，chunk 子层 `thirdParty: true` 时明拒）。
 
 **实测：不需要 import 也能声明合并。** 两个变体：
 
@@ -281,3 +281,15 @@ src/client/chunks/list/row-view.tsx:79:73 [aria-label property] "无诊断"
 | `p3.ts` + `tsconfig.probe.json` | zh/en 基线强制 + 键 union | `tsc -p .probe/tsconfig.probe.json` |
 | `probe5.ts` | 宿主守卫跑本仓源码 | `tsx .probe/probe5.ts` |
 | 3808 真机 | 探针一/四的运行时事实 | Playwright 控制 `http://127.0.0.1:3808` |
+
+---
+
+## 8. 2026-12-15 复核（依赖线升到 `dsh-v0.3.0-rc.2` 后，票 #115）
+
+> 触发：本仓宿主依赖线整体对标 `0.3.0-rc.2`，pin 树随之升到 `3c8592f541`。本节只记**与本文结论相关**的漂移，不改上文的历史实测口径。
+
+- **`ctx.locale` 契约未变。** `LocaleRuntime` 仍由 `@deepseek-ai/dsh-client-locale` 提供，`register(namespace, locale, dict)` 的三参形式、`bind(namespace)`、`installLocale(locale)` 三条入口都在，`t` 的座位合成方式（按 `(namespace, revision)` 缓存、换语言铸新引用）也未变。上文的 §2、§4 结论继续成立。
+- **锚点随包重构移动**：`packages/client/ui-slots/src/index.ts` 里的 `LocaleNamespaceMap` / `Translate` 已移入 `packages/client/ui-slots/src/client/index.ts`（`:39` / `:54`），`resolveSlotLabel` 移到 `:801`、`:924-926`。行号仍对得上，只是路径多了一层 `client/`。
+- **新增一条可执行回归**（本文此前只有真机观察与源码阅读）：`test/host-client-t-seat.test.tsx` 经生产渲染器断言「`setLocale` → 宿主铸新 `t` → `T` 换型 → 文案更新」，普通 slot 座位与 Factory 座位两条所有权路径各一条，外加带参键占位符重求值与同语言稳定性。§4 的机制描述由此从「源码推断」升级为「测试钉住」。
+- **测试基建口径**：该套件用 `@deepseek-ai/dsh-client-test-runtime` 的 slot bench（jsdom），经 `test/support/client-host.ts` 复刻浏览器的 `window.__ModuleLoader__` 装载路径；宿主 client 包走各自的 `lib/client.js` 产物，不引源码平面（源码平面会拖进 shiki/katex/micromark 整棵树）。`ui-primitives` 的惰性分块未随包发布，故以最小替身顶上——替身只影响传输层，不替代任何被测行为。
+- **`vitest` 单实例**：test-runtime 把 `vitest ^4.1.11` 作为真实 dependency 并在运行时取值（序列化器、`vi`、钩子），必须以 pnpm override 钉到本仓单实例（`^5.0.5`）。验证门已过：其值导入面在 5 下工作。

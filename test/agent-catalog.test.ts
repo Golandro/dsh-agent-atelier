@@ -441,7 +441,9 @@ async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
     abort: undefined as AbortController | undefined,
   }
   ctx.provide('tools', {
-    schemas: () => {
+    // 0.3.0 replaced `schemas(scope)` with `getAll(scope)`; the catalog probes the
+    // same effective surface either way.
+    getAll: () => {
       if (tools.abort !== undefined) {
         tools.abort.abort()
         throw new Error('tools aborted')

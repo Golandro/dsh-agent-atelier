@@ -44,7 +44,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 ## LSP 与 vendor 树
 
-- **闸门是包含性检查，不是沙箱。** 官方 seam（`lsp/lsp-stdio/src/host.ts:91`）与已装的 `dsh-lsp-actions`（其 `lib/host.js` 第 63 行）都有同一道 `if (!fs.contains(workspace.target, target)) throw`。链条有两段：`resolveLocalTarget` 用 **realpath** 定型 target（`fs-local/src/fsio.ts:184`），`contains` 再对这两个已定型 target 做 `relative` 判定（`fs-local/src/index.ts:166`）。所以**指向工作区外的软链必然失败**：`source "<path>" resolves outside the workspace`。
+- **闸门是包含性检查，不是沙箱。** 官方 seam（`lsp/lsp-stdio/src/host.ts:101`）与已装的 `dsh-lsp-actions`（其 `lib/host.js` 第 63 行）都有同一道 `if (!fs.contains(workspace.target, target)) throw`。链条有两段：共享解析器 `resolveTarget` 用 **realpath** 定型 target（`util/file-operations/src/index.ts:578`），`contains` 再对这两个已定型 target 做 `relative` 判定（`fs-local/src/index.ts:154`）。所以**指向工作区外的软链必然失败**：`source "<path>" resolves outside the workspace`。
 - **提权无效。** `fs-sandbox` 的读操作完全透传（`fs-sandbox/src/index.ts:7-8`），`contains` 不看 `sandboxMode`；`danger-full-access` 也不会让软链通过。
 - **可执行入口：`node scripts/vendor-worktree.mjs [--dry-run]`**（幂等、探测优先、默认不联网）。源 checkout 留在工作区外共享；脚本在工作区内物化 `git worktree` 并补 `node_modules` 软链。已有 checkout 直接复用，绝不重复克隆。细节见 README「Reading the DSH source」。
 - **可用形态：`git worktree` 检出到 `$ProjectRoot/.vendor/<name>/`。** 文件真实位于工作区内 ⇒ realpath 在根下 ⇒ 闸门通过。实测：`lsp_diagnostics` 0 条、`lsp_symbols` 39 符号、hover/definition/references 与原仓库完全一致。
@@ -52,7 +52,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 - **根的粒度要够。** 语言服务器需要**工程根**（有 `tsconfig` 的那层）才建索引。实测把根设成源仓库的**父目录**（无 tsconfig 的那层）时，`documentSymbol` / `hover` / `references` 全部**静默返回空**（90 秒静置仍为空）——不报错，比报错更危险。本仓文件挂在祖先根下同样归零，是普遍规律。
 - **worktree 的代价**：在源仓库 `.git/worktrees/<name>/` 注册（`remove`/`prune` 必须回源仓库执行）；只能 detached HEAD（分支已被主 checkout 占用）；是快照，不自动跟随上游；占约 205 MB。
 - **不要把 vendor 源码拷进工作区**：实测得到 6 条假诊断（模块解析全断）。
-- **`.vendor/deepseek-harness` 是指针，不是内容。** 索引里是 submodule gitlink（`160000 4b399c39a6…`，即 `dsh-v0.2.3-alpha.2`），`.gitmodules` 配 `update = none`（`git submodule update --init` 是空操作：不会偷偷克隆 200 MB，也不会在会话运行时改写工作树）＋ `ignore = untracked`（容忍树内 `node_modules` 软链，`git status` 保持干净）。**新克隆拿到的是空目录**，跑 `node scripts/vendor-worktree.mjs` 即按索引里的 pin 检出；pin 比本地 checkout 新时脚本降级到该 checkout 的 `HEAD` 并明确报告。`.gitignore` 用 `.vendor/*` ＋ `!.vendor/deepseek-harness`，所以升 pin 是普通 `git add .vendor/deepseek-harness`，不需要 `-f`。
+- **`.vendor/deepseek-harness` 是指针，不是内容。** 索引里是 submodule gitlink（`160000 bb6cdc3826…`，即 `dsh-v0.3.0-rc.1`），`.gitmodules` 配 `update = none`（`git submodule update --init` 是空操作：不会偷偷克隆 200 MB，也不会在会话运行时改写工作树）＋ `ignore = untracked`（容忍树内 `node_modules` 软链，`git status` 保持干净）。**新克隆拿到的是空目录**，跑 `node scripts/vendor-worktree.mjs` 即按索引里的 pin 检出；pin 比本地 checkout 新时脚本降级到该 checkout 的 `HEAD` 并明确报告。`.gitignore` 用 `.vendor/*` ＋ `!.vendor/deepseek-harness`，所以升 pin 是普通 `git add .vendor/deepseek-harness`，不需要 `-f`。
 
 ## worktree 的 vendor 三档
 
@@ -60,7 +60,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 - **两道闸门，判定条件不同**：
   - `git status` / `git diff` / `git submodule status` 在子模组路径是软链时 **exit 128**（`错误：预期子模组路径 … 不是符号链接`），无配置项可关。`--ignore-submodules=all` / `-c submodule.<path>.ignore=all` / `.gitmodules` 的 `ignore = all` 能让 status 退 0，但不阻止损坏，不要当解法。
-  - LSP 的包含性判定分两段：realpath 定型 target（`fs-local/src/fsio.ts:184`），`contains` 再比这两个定型值（`fs-local/src/index.ts:166`）。它**不看是不是链接，只看解析后的落点**：指向工作区内的软链实测可用（261 符号），指向工作区外即全部查询失败。
+  - LSP 的包含性判定分两段：realpath 定型 target（`util/file-operations/src/index.ts:578`），`contains` 再比这两个定型值（`fs-local/src/index.ts:154`）。它**不看是不是链接，只看解析后的落点**：指向工作区内的软链实测可用（261 符号），指向工作区外即全部查询失败。
   - 两条合起来才是「必须是真实目录」：git 拒绝任何软链，LSP 拒绝解析后落在根外的任何路径。所以指向工作区内的软链能过 LSP、**过不了 git**。
   - **是不是 git 仓库它完全不管**：往 gitlink 位置放一个只有垃圾文件的普通目录，`git status` 照常退 0，`submodule status` 也正常。所以「必须塞一个 git 仓库」是误解。
 
@@ -126,18 +126,21 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 ## 安装包 rc.1 与源码树漂移（2026-11-09，实测）
 
-- **源码树 ≠ 已装版本**：`~/repo/deepseek-harness` 是 `dsh-v0.2.2-rc.1` tag **之后 811 个提交**的 master；票面/事实复核要用安装包，不能用 checkout 的 HEAD。安装包位置：`node_modules/@deepseek-ai/dsh-*`（本仓 devDeps）或 `~/.local/share/pnpm/store/v11/links/@deepseek-ai/<pkg>/0.2.2-rc.1/*/node_modules/@deepseek-ai/<pkg>`。
-- **子代理激活形状**：已装 rc.1 `ctx.subagents.startActivation` 收 `{provider, label, childId?, request: {prompt, parent, agentOptions?, maxDepth?, cwd?}, signal, delivery}`；`request` 是嵌套对象，不是 master 的平铺形状。`SubagentActivation` 只有 `childId/messageId?/result/dispose`，没有 `name`；原生 tool 返回 `{kind:'activation', subagentId}`。
-- **本地后端判定**：provider 有 `prepareContinuable` 方法才接受保留 `childId`，否则抛 `reserved child ids require a local backend`；外部 provider 不创建本地 Agent，`agent/created` 关联与 persona 挂载只对本地 provider 成立。
+- **源码树 ≠ 已装版本**：pin 树与已装包必须分别核对。2026-12-15 起 pin 是 `dsh-v0.3.0-rc.2`（`3c8592f541`），已装包同为 `0.3.0-rc.2`；此前 pin 落后已装包若干 RC 是本仓反复踩的坑。票面/事实复核要用**安装包**（`node_modules/@deepseek-ai/dsh-*`）或 pin 树，二者版本对不上时以安装包为准。
+- **子代理激活形状（0.3.0 起平铺）**：`SubagentActivationSpec extends Omit<SubagentStartRequest,'label'|'signal'>`，因此 `prompt` / `parent` / `agentOptions` / `maxDepth` / `cwd` 与 `provider` / `label` / `childId` **同级**——rc.1 的嵌套 `request` 对象已不存在。按嵌套形状读 `request.parent.id` 会直接 TypeError。
+- **本地后端判定（0.3.0 起显式声明）**：provider 必须声明 `continuable: true`（`SubagentProvider.continuable?: true`）才走本地/续接路径并接受保留 `childId`；rc.1 的「有 `prepareContinuable` 方法」探测已删除。`continuable` provider 的 `start` 不会被调用——续接管理器自己拥有身份预留、创建、投递与销毁。
 - **子代理 header**：`SessionHeader` 的 `origin`/`delegationDepth` 在 header 顶层（`header.origin === 'subagent'`），不在 `header.meta`。
 - **本地激活依赖持久化**：`delivery:'parent'` 的本地激活要求 `sessionPersistence`；测试用 `mountAgentLoopTestDependencies(ctx,{workingDirectory:true})` + `@deepseek-ai/dsh-session-persistence-jsonl`（`mkdtemp` 临时 root）。
 - **agent/created**：rc.1 payload 是 `{agent, source, signal?}`；本仓宿主镜像只需读 `agent`。
 
 ## 进程内宿主验收测试（2026-11-09）
 
-- **依赖形态**：宿主服务与 testkit 以 devDependencies 安装（范围 `^0.2.2-rc.1`，不 pin）；`cordis` 对齐 `^4.1.0`。它们不进 bundle 运行时，符合“宿主共享实例走 peer + dev”的既有纪律。
+- **依赖形态（2026-12-15 起）**：宿主包**精确 pin 到 `0.3.0-rc.2`**（不是 `^` 范围：RC 之间会破 API，浮动的代价是静默漂移），`cordis` 对齐 `~4.2.0`。**运行时消费的宿主包同时进 `peerDependencies`**（宿主共享实例的唯一权威），其余（testkit / test-runtime / remote-mock / jsonl 持久化等测试专用包）只进 `devDependencies`——peer 里放测试包会让 `install_bundle` 在宿主上要求它们存在。当前尚无 `optionalPeerDependencies`，所以「可选 peer」只能靠 devDeps 表达。
+- **`schemastery` 取代 `zod`**：宿主自己的 schema 库是 `@deepseek-ai/schemastery`（`~3.20.0`），服务 Config 声明式契约都走它；本仓不再声明 `zod`（此前只是 reserved、`src/` 从未 import）。
 - **挂载**：`new Context()` → `mountAgentLoopTestDependencies(ctx,{workingDirectory:true})` → `mountAgentLoopTestHarness(ctx)` → 可选 `SubagentRuntime` / `JsonlSessionPersistence({root: mkdtemp})`；用 `ownContext` 统一 `ctx.fiber.dispose()`。
-- **tsc 隔离**：`test/host-*.test.ts` 与 `test/support/host.ts` 从 `tsconfig.json` 排除——宿主包会声明合并 Cordis `Events`，与本仓刻意不 import 宿主包的结构镜像冲突；生产代码仍全量 typecheck，宿主测试由 vitest 运行。
+- **tsc 隔离**：`test/host-*.test.ts`、`test/host-*.test.tsx`、`test/support/host.ts` 与 `test/support/client-host.ts` 从 `tsconfig.json` 排除——宿主包会声明合并 Cordis `Events`，与本仓刻意不 import 宿主包的结构镜像冲突；生产代码仍全量 typecheck，宿主测试由 vitest 运行。注意 glob 的 `*` **不跨 `/`**，所以 jsdom slot bench 那份 `.tsx` 要单列一条，不能指望 `test/host-*.test.ts` 覆盖。
+- **0.3.0 的服务依赖链更深**：`SystemPrompt` 现在 `inject: ['sessionProjections']`，后者又 `inject: ['sessionData']`，而 `ToolRuntime` `inject: ['systemPrompt']`。注入未满足时 cordis 让插件**静默挂起**（fiber 不激活、`ctx.get()` 返回 undefined），不会报错——手工拼挂载前缀的测试会以「服务是 undefined」的形式失败。正解是直接用 testkit 的 `mountAgentLoopTestDependencies`，它按正确顺序挂全链并选中 native root（取代已删除的 `dsh-tool-executor-native`）。
+- **`ctx.root` 已删除**：cordis 4.2 把根上下文属性换成静态 symbol（`ctx[Context.root]`）。但服务查找本来就沿 scope 链上溯到根，`ctx.get('loader')` 直接可用，不需要显式读根。
 - **`pnpm run check` 的沙箱注意**：pnpm 11 的 `verify-deps-before-run` 会先跑 `pnpm install`；沙箱内 store 在 `~` 下不可写（SQLite EROFS）。校验脚本用 `pnpm_config_verify_deps_before_run=false pnpm run check`，或在沙箱外跑原命令。
 
 ## 失败台账两条腿（2026-11-09，真机探针）

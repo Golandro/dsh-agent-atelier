@@ -6,6 +6,8 @@
 > **锚点口径（重要）**：本文写就时（2026-11-27）本仓 pin 在 `dsh-v0.2.2-rc.1`、`$DSH_SOURCE` 是 `0.2.2-rc.3` + 608 提交，而**结论证据**取自**已安装的 0.2.2-rc.5**；三棵树对不上（`ui-jobs/src/client/JobListAction.tsx` 在 rc.3 树里已被拆掉、`ui-subagent/src/client/SubagentHeaderLineage.tsx` 行数不同）。因此凡是**只在 rc.5 成立**的引用，正文写裸路径并注明 rc.5 行号（不带 `:行` 令牌，避免被守卫按另一棵树判越界）。
 >
 > **2026-11-28 复核（pin 升到 `dsh-v0.2.3-alpha.2` 后）**：本仓 pin 与 `$DSH_SOURCE` 现在**同为** `4b399c39a6`（`dsh-v0.2.3-alpha.2`），两棵树重新合一。已在该树上复核本文的核心契约结论，**全部仍然成立**：`translate()` 的命名占位符与未知参数原样保留（`packages/client/locale/src/client/index.ts:470-478`，逐字未变）、`Translate<K, params?>`（`packages/client/ui-slots/src/index.ts`）、无 ICU 的后缀键单复数（`packages/client/ui-jobs/src/client/locales.ts:8-9`）。仍未变的落差：**已安装**宿主是 0.2.2-rc.5，**pin** 是 0.2.3-alpha.2，而 alpha.2 尚未装进 profile——凡「宿主运行时行为」仍需以已安装版本为准，「源码契约」以 pin 为准。
+> **2026-12-14 复核（pin 升到 `dsh-v0.3.0-rc.1` 后）**：pin 与 `$DSH_SOURCE` 同为 `bb6cdc3826`。核心契约仍成立：`translate()` 的命名占位符与未知参数原样保留（`packages/client/locale/src/client/index.ts:470-478`，逐字未变）；`Translate<K, params?>` 与 `LocaleNamespaceMap` 随 ui-slots 包重构移入 `packages/client/ui-slots/src/client/index.ts`（`:54`/`:39` 行号未变，§2.5 的相对行号仍有效）；无 ICU 的后缀键单复数仍在用（`packages/client/ui-schedule/src/client/locales.ts:20-21` 的 `trigger.one`/`trigger.other`）。宿主运行时行为仍以已安装版本为准。
+> **2026-12-15 复核（依赖线升到 `dsh-v0.3.0-rc.2`，pin `3c8592f541`）**：`translate()` 的命名占位符与未知参数保留逐字未变（`packages/client/locale/src/client/index.ts:470-478`）；`Translate` / `LocaleNamespaceMap` 仍在 `packages/client/ui-slots/src/client/index.ts`（`:54` / `:39`）。座位契约（按 `(namespace, revision)` 缓存 `t`、换语言铸新引用）不变，且已从「源码推断」升级为**可执行回归**：`test/host-client-t-seat.test.tsx` 经生产渲染器断言 `setLocale` → 新 `t` → `T` 换型，覆盖普通 slot 与 Factory 两条所有权路径。§2.4 提到的「调用点占位符一致性」缺口仍在本仓自建守卫里。
 > 说明：本仓 `scripts/check.mjs` 的 anchors 守卫会解析本文每处 `path:line`（本仓相对路径，或在 DSH 源码树 `packages/` 下唯一后缀匹配）；所有锚点已按该解析器实测通过。
 
 ---
@@ -15,7 +17,7 @@
 1. **宿主有 i18n，而且它就是本仓该用的那套设施。** `@deepseek-ai/dsh-client-locale` 提供客户端 cordis 服务 `ctx.locale`（`packages/client/locale/src/client/index.ts:588` 的 `ctx.provide('locale', locale)`），能力面＝语言选择 + 持久化 + 浏览器回退 + 类型化字典 + 框架注入的 `t` 座位。它已被写进 web-app bundle（`packages/bundle/web-app/cordis.patch.yml:275-276`），不是可选件。
 2. **宿主的占位符语法只有一种：命名占位符 `{name}`，正则 `/\{(\w+)\}/g`。** 未知参数**原样保留** `{name}`，既不报错也不吞掉（`packages/client/locale/src/client/index.ts:470-478`）。位置参数（`%1$s`、`%s`）宿主完全不认——选了它就必须自己包一层 `t`，代价见 §1.6。
 3. **宿主对占位符有「字典间一致性」校验，没有「调用点一致性」校验。** `locale-dictionary-parity` 用 `localeTokens()`（`/\{\w+\}/`）比较各语言模板的占位符集合（DSH 源码树 `scripts/shipped-locales.ts` 第 12–14 行、`scripts/locale-dictionary-parity.spec.ts` 第 390–396 行）；但没有任何工具检查 `t('k', {...})` 的实参是否覆盖模板里的 `{name}`——这条缺口本仓必须自建（§2.4、§6.2）。
-4. **宿主的类型面只保证「键存在」，不保证「参数齐全」。** `Translate<K, params?: Record<string, unknown>>`（`packages/client/ui-slots/src/index.ts:54`）里 params 是 `Record<string, unknown>`；实测（tsc 探针，§2.5）缺参、多参都不报错，只有错键报错。要拿到参数级类型安全，得在本仓自建一层模板字面量类型——**这条是可行的，且已实测通过**（§2.5 探针 B）。
+4. **宿主的类型面只保证「键存在」，不保证「参数齐全」。** `Translate<K, params?: Record<string, unknown>>`（`packages/client/ui-slots/src/client/index.ts:54`）里 params 是 `Record<string, unknown>`；实测（tsc 探针，§2.5）缺参、多参都不报错，只有错键报错。要拿到参数级类型安全，得在本仓自建一层模板字面量类型——**这条是可行的，且已实测通过**（§2.5 探针 B）。
 5. **位置参数在「译者调换语序」上会引入静默错位，命名参数不会。** gettext 官方手册为了德语语序必须把 `%d` 改成 `%2$d`（`https://www.gnu.org/software/gettext/manual/gettext.html` §C Format Strings）；Qt 的 `arg()` 则是「总是替换编号最小的未替换占位符」（`https://doc.qt.io/qt-6/qstring.html#arg`），译者把 `%1`/`%2` 写错就是换参不报错。命名参数下改语序**不需要动任何索引**，这类失败模式整体消失。
 6. **宿主自己怎么处理「没有 ICU 的单复数」：后缀键 + 调用点三元，且没有 `Intl.PluralRules`。** 典型形态是 `trigger.one` / `trigger.other`（`packages/client/ui-schedule/src/client/locales.ts:20-21`）＋ `t(known === 1 ? 'trigger.one' : 'trigger.other', { count: known })`（`packages/client/ui-schedule/src/client/ScheduleCatalogAction.tsx:89`）；同款还有 `summary.steps.one` / `.other`（`packages/client/ui-trajectory/src/client/TrajectoryTable.tsx:632`）与 `unit.day.one`（`packages/client/ui-schedule/src/client/frequency-locales.ts:64`）。`packages/client/*/src` 全树 `Intl.PluralRules` **零命中**。另一条策略是**中性冒号句式**，绕开名词变格：`'Background jobs running: {count}'` / `'実行中のバックグラウンドジョブ: {count}'`（`packages/client/ui-jobs/src/client/locales.ts:53` 与 :100）。这是两条可直接照抄的现实策略（§1.5）。
    > **2026-11-28 复核更正**：本条初稿引的是 `count.idle.one` / `JobListAction.tsx`，那是**已安装 rc.5** 的形状；pin 到 `dsh-v0.2.3-alpha.2` 后该文件与那些键都已不存在（ui-jobs 改成 `indicator.running` 单键 + 冒号句式）。**结论不变**（后缀键三元与冒号句式两条策略都在），只是证据换到了 pin 树上仍存的实例。
@@ -139,7 +141,7 @@ Qt 更直接地暴露了这一点：`arg()` 按「编号最小的未替换占位
 - 渲染层的 `t` 座位**不再是你这层**：宿主渲染器自己 `face.bind(ns)` 后包一层稳定引用（`packages/client/ui-renderer/src/client/scoped-slots.tsx:307-321`），所以凡是靠 `locale:` 座位拿到的 `t` 都会绕过你的包装——**必须自己经 `inject` 把包装后的 `t` 传下去**，座位上的 `t` 只能不用。
 
 **包法乙：自己实现 `t`，不走 `bind`。** 代价是三条全部要自己补：
-- **键类型**：自己维护 `keyof typeof zh` 联合，或声明合并 `LocaleNamespaceMap`（宿主机制，`packages/client/ui-slots/src/index.ts:39`）——后者其实仍需要宿主类型包，所以「不走 bind」并不等于「不依赖宿主类型」。
+- **键类型**：自己维护 `keyof typeof zh` 联合，或声明合并 `LocaleNamespaceMap`（宿主机制，`packages/client/ui-slots/src/client/index.ts:39`）——后者其实仍需要宿主类型包，所以「不走 bind」并不等于「不依赖宿主类型」。
 - **memo 稳定性**：宿主的 `t` 身份按 `(namespace, revision)` 缓存，语言切换才换引用（`packages/client/ui-renderer/src/client/scoped-slots.tsx:307-321`）；自建 `t` 要自己订阅 `ctx.locale.subscribe` 并复刻这套缓存，否则 `React.memo` 组件要么不刷新、要么每帧换引用。
 - **语言切换重渲染**：宿主的做法是「渲染器对每个 outlet 用 `useSyncExternalStore` 订阅 revision」（同文件 :357-367、:985），自建就得自己搭这一层。
 
@@ -205,7 +207,7 @@ private translate(ns: string, key: string, params?: Record<string, unknown>): st
 
 ### 2.5 类型面：`TranslateNS` 能查什么、不能查什么
 
-定义（`packages/client/ui-slots/src/index.ts`）：
+定义（`packages/client/ui-slots/src/client/index.ts`）：
 
 - `Translate<K extends string = string> = (key: K, params?: Record<string, unknown>) => string`（`:54-55`）
 - `LocaleNamespaceMap` 是声明合并表（`:39`），`LocaleKeysOf<N> = (LocaleNamespaceMap[N] & string) | CommonKeyOf`（`:69-70`），`TranslateNS<N> = Translate<LocaleKeysOf<N>>`（`:79`）
@@ -360,7 +362,7 @@ host 侧（`src/control`、`src/catalog`、`src/resolve`、`src/dsh/host`）不�
 - 渲染器为每个声明了 `locale:` 的条目合成 `t`：`kit['t'] = localeSeat(face, entry.locale)`（`packages/client/ui-renderer/src/client/scoped-slots.tsx:612`）。
 - 座位缓存按 `(namespace, revision)`：同一 revision 内引用稳定（memo 不抖），切换语言后引用换新（memo 组件自然重渲染）（同文件 :307-321）。
 - **声明了 `locale:` 却没有 locale face 会响亮失败**：`entry declares locale namespace 'x' but no locale face is installed`（同文件 :605-613；factory 版在 :912）。⇒ 本仓若给 chunk 的槽位声明 `locale:`，必须确保 `ctx.locale` 在组合里（web-app bundle 已含，见 §2.1）。
-- 注册期文案（侧栏行标签）用 thunk 跟随语言，不需要重注册：`SlotLabel = string | (() => string)`、`resolveSlotLabel`（`packages/client/ui-slots/src/index.ts:795`、`:918-920`）；宿主自己就是这么同步侧栏标签的（`packages/client/ui-sidebar/src/client/index.ts:71` 订阅 `locale` 后重建 panels）。本仓 `src/dsh/client/index.ts:47-49` 的 `label: '智能体工坊'` 正是这条路的落点：改成 `label: () => t('panel.title')`。
+- 注册期文案（侧栏行标签）用 thunk 跟随语言，不需要重注册：`SlotLabel = string | (() => string)`、`resolveSlotLabel`（`packages/client/ui-slots/src/client/index.ts:801`、`:924-926`）；宿主自己就是这么同步侧栏标签的（`packages/client/ui-sidebar/src/client/index.ts:71` 订阅 `locale` 后重建 panels）。本仓 `src/dsh/client/index.ts:47-49` 的 `label: '智能体工坊'` 正是这条路的落点：改成 `label: () => t('panel.title')`。
 
 ### 5.3 本仓三个 chunk 的接法
 

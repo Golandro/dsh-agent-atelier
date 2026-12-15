@@ -39,5 +39,15 @@
   "include": ["src", "test"],
   // `test/fixtures/i18n/` holds deliberately-broken compile probes: they are
   // compiled by their own tsconfig from `test/i18n-types.test.ts`, never here.
-  "exclude": ["test/host-*.test.ts", "test/support/host.ts", "test/fixtures"]
+  // The `host-*` island: real DSH packages mount here, and their Cordis Events
+  // augmentations conflict with this bundle's structural mirrors by design.
+  // `*` does not cross `/`, so the jsdom slot-bench suite needs its own entry,
+  // and `test/support/client-host.ts` merges the same host declarations.
+  "exclude": [
+    "test/host-*.test.ts",
+    "test/host-*.test.tsx",
+    "test/support/host.ts",
+    "test/support/client-host.ts",
+    "test/fixtures"
+  ]
 }
