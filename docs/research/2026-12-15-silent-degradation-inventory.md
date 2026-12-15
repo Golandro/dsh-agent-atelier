@@ -1,0 +1,214 @@
+# 静默退化清单（枚举）
+
+> 日期：2026-12-15。范围：`src/dsh/host/` 全部 13 个文件（3051 行）。
+> 背景：`0.2.2-rc.1` → `0.3.0-rc.2` 升版（commit `21a6fff`）修了九项连接器漂移，其中两项是**静默退化**——改名之后代码不报错，只是「拿不到能力就当没有」，于是产品悄悄少了一条保证。本文把这一类分支一次枚举完，不靠下次升版时再撞一遍。
+> 性质：**枚举与判据**，不是 API 事实。API 事实在 `docs/agents/harness-facts.md`；过程经验在 `docs/research/2026-12-15-dsh-upgrade-lessons.md`。
+
+## 判据
+
+结构镜像（ADR-0001：宿主包不在运行时 import，服务形状靠本地结构声明）的代价是**改名不报错**。于是每一处「读宿主能力」的代码都必须回答一个问题：
+
+> 拿不到这个能力时，它是让产品**失去一条承诺过的保证**，还是只是**这个功能本版本不可用**？
+
+- **前者进清单**：授权、隔离、限制、可观测性——这四类保证的共同点是「沉默地少一条」不会被使用者察觉。模型照样跑、面板照样开、接口照样 200，只是边界不见了。
+- **后者进「已排除」**：少一个可选文件系统、少一个预设服务，结果是「这个功能没有」，使用者看得见、代码路径短、没有隐含承诺。
+
+三条附加边界，用来处理灰区：
+
+1. **「没观测到」不能当成「没发生」。** 观测类分支返回 `false` / `[]` / `undefined` 时，要问：这个返回值在**消费侧**是不是与另一个事实同形？如果同形（`[]` 既可能是「没注册」也可能是「读不到」），就是静默退化——因为消费侧无法区分，必然在某个方向上撒谎。
+2. **「服务缺席」与「服务在但形状不对」必须分开。** 前者是部署选择，后者是版本漂移。把它们合并成一个分支（`typeof x.method !== 'function' → undefined`）等于把版本漂移伪装成部署选择，这是本清单里出现最多的形状。
+3. **已修的部分要认出来是哪一半。** `#115` 修的两项，修的都是「内层」：抛出的错误要传播、挂了的围栏要 fail-closed。两项「外层」的门（能力探测本身）**没有动**——见清单第 1、3 项。这是本文最重要的发现。
+
+## 共同形状：能力探测即降级
+
+`src/dsh/host/` 里共 11 个 `typeof x.method !== 'function'` 探测点，全部走同一个形状：
+
+```ts
+if (typeof service.someMethod !== 'function') return undefined
+```
+
+`src/dsh/host/catalog.ts:351` 把它抽成了 `callableService`（一个探测点服务四处调用：`src/dsh/host/catalog.ts:254` 的 workingDirectory、`src/dsh/host/catalog.ts:287` 的 tools、`src/dsh/host/catalog.ts:296` 的 skills、`src/dsh/host/catalog.ts:316` 的 agentPresets），注释是「absent reads as undefined」——**「方法名不对」被读成「服务不存在」**。其余内联出现：`src/dsh/host/core.ts:144`（`allowedRoutes`）、`src/dsh/host/core.ts:174`（`plan`/`registerAssemblySections`）、`src/dsh/host/core.ts:192`（`currentSelection`）、`src/dsh/host/ui-host.ts:215`（`admit`）、`src/dsh/host/prompt-preview.ts:409`（`entries`）、`src/dsh/host/prompt-preview.ts:435`（`composedPreset`）、`src/dsh/host/prompt-preview.ts:463`（`plan`）、`src/dsh/host/prompt-preview.ts:485`（`model.current`）、`src/dsh/host/summon.ts:461`（`tools.restrict`）、`src/dsh/host/summon.ts:488`（`workingDirectory.ensure`）。
+
+按判据分：**清单内 5 个探测点**（第 1、3、4、8/9、12 项，其中第 8、9 项共用 `callableService`），**第 13 项的触发点 1 个**（`src/dsh/host/prompt-preview.ts:463`），**已排除 5 个**（`src/dsh/host/core.ts:174`、`src/dsh/host/core.ts:192`、`src/dsh/host/prompt-preview.ts:409`、`src/dsh/host/prompt-preview.ts:485`、`src/dsh/host/summon.ts:488`）——它们的结果都是「功能不可用」，不是「保证消失」。`callableService` 那一个探测点服务四处调用，按调用点分：tools/skills 进清单（第 8、9 项），workingDirectory/agentPresets 属「已排除」。
+
+这个形状本身不是错——ADR-0001 决定了只能结构探测。错的是**探测失败后的默认值选成了「没有这项能力」**，而不是「拒绝工作」。升版时宿主改一个方法名，这些点会同时安静地退回默认值，而 `pnpm run check` 全绿。清单要盯的正是那 6 处（5 个探测点 + 第 13 项的触发点）：它们的默认值恰好等于「边界不存在」。
+
+## #115 已修的两项（作为范式）
+
+这两项不是本文的清单项，而是**正确做法的样板**，后面每一项的正解都照它们写。
+
+**允许列表：抛错必须传播。** 宿主对「enabled 但空列表」抛错。这个错误在 `src/dsh/host/core.ts:151` 被直接调用、不 try——吞掉它就等于把「坏掉的允许列表」变成「没有允许列表」，即所有路由放行。钉法是负面断言：`test/host-wiring.test.ts:620` 断言 `optionalSelectionPolicy` 对坏服务**抛错**。
+
+**认证围栏：挂了服务就 fail-closed。** `src/dsh/host/ui-host.ts:120` 判 `!('peer' in admission)`，任何非 Peer 形状（含畸形响应）一律拒绝，只有服务**完全缺席**才放行（`src/dsh/host/ui-host.ts:114`）。钉法是四条断言：peer 放行、401/403 拒绝、畸形 403（`test/host-wiring.test.ts:682`）、服务缺席才放行（`test/host-wiring.test.ts:665`）。
+
+范式总结成一句：**判据不是「这个函数返回什么」，而是「一条非法输入会不会被拒绝」。** 下面每项的「负面断言形状」都按这个口径写。
+
+## 清单（逐项）
+
+### 一、授权（3 项）
+
+#### 1. 允许列表：方法名不对即等于没有允许列表
+
+- **位置**：`src/dsh/host/core.ts:144`
+- **当前行为**：`subagentModelSelection` 服务存在，但 `allowedRoutes` 不是函数 → `return undefined` → `optionalSelectionPolicy` 返回 `undefined` → `src/resolve/model-chain.ts:134` 判 `policy === undefined` 为「全部允许」。用户配置的模型白名单**整条消失**，且没有任何日志。
+- **被削弱的保证**：授权。用户在宿主设置里限定了这个 Agent 只能用哪几条路由，这是产品承诺的硬边界，不是偏好。
+- **为什么它和 #115 修的不是同一件事**：`#115` 修的是 `allowedRoutes()` **抛错**时的传播（`src/dsh/host/core.ts:151`）。而这里说的是方法**根本不存在**（改名、降级宿主、半旧版本）。后者连抛错的机会都没有。
+- **正确的 fail-closed 行为**：服务在场而接口不合规 → 抛错（或返回一个「拒绝一切」的策略），让挂载失败或路由解析失败。理由与 #115 完全一致：无法确认白名单时，不能当作没有白名单。
+- **负面断言形状**：给 `optionalSelectionPolicy` 一个**没有** `allowedRoutes` 成员的服务对象，断言它 `toThrow`，而不是返回 `undefined`。正对照是现有的 `test/host-wiring.test.ts:620`。
+
+#### 2. 允许列表：返回形状不对即等于没有允许列表
+
+- **位置**：`src/dsh/host/core.ts:152`
+- **当前行为**：`allowedRoutes()` 返回非数组（对象、`null`、字符串）→ `return undefined` → 同样落到「全部允许」。`src/dsh/host/core.ts:155` 起的逐项过滤还有一层：路由项形状不对就 `continue`（`src/dsh/host/core.ts:155`、`src/dsh/host/core.ts:158`），于是 `{routes: [{}, {}]}` 这种畸形列表会被过滤成空数组，再由 `src/dsh/host/core.ts:161` 变回 `undefined` → 又是全部允许。
+- **被削弱的保证**：授权。**畸形输入比缺失输入更危险**：缺失至少是「用户没配」，畸形是「用户配了但被静默作废」。
+- **正确的 fail-closed 行为**：非数组 → 抛错。数组里出现不可解析的项 → 抛错（或至少把「丢弃了几项」记进诊断），不能过滤后当空集。
+- **负面断言形状**：`allowedRoutes: () => ({})` 与 `allowedRoutes: () => [{}]` 两个 fixture 都断言抛错；再加一条正对照 `allowedRoutes: () => []`（宿主语义：空数组 = 允许零条）必须得到**拒绝一切**的策略而不是 `undefined`。
+
+#### 3. 认证围栏：方法名不对即等于没有围栏
+
+- **位置**：`src/dsh/host/ui-host.ts:215`
+- **当前行为**：`connection` 服务存在，但 `admit` 不是函数 → `optionalConnection` 返回 `undefined` → `src/dsh/host/ui-host.ts:114` 的 `if (dependencies.connection !== undefined)` 整段跳过 → **控制面所有路由无认证放行**，包括 `/commit` 这类写路由。
+- **被削弱的保证**：授权。这是整个 bundle 最重的一条：面板能改 agent 文档、改模型绑定。
+- **为什么它和 #115 修的不是同一件事**：`#115` 把 `requestRejection()` 换成 `admit()`，并把**挂了服务之后**的分支改成 fail-closed（`src/dsh/host/ui-host.ts:120`）。但「服务在、方法名不对」被 `optionalConnection` 提前归入「服务缺席」，绕过了那个 fail-closed 分支。旧名 `requestRejection` 的残留部署会正好命中这里：服务在、围栏不在、请求放行。
+- **正确的 fail-closed 行为**：`connection` 服务在场而 `admit` 不可调用 → 视为部署错误：要么在挂载时抛错（`applyUiHost` 直接失败，路由不挂），要么让围栏恒拒（403）。只有 `ctx.get('connection')` 完全为空时才允许无围栏——这正是 `test/host-wiring.test.ts:665` 已经钉住的那条语义。
+- **负面断言形状**：`connection: {}`（有服务、无 `admit`）时 `handleControlRequest` 必须返回 403；与现有 `test/host-wiring.test.ts:697` 的畸形 admission 断言并列，形成「三种失败形状，同一种结局」。
+
+### 二、隔离与限制（4 项）
+
+#### 4. 工具掩码：scoped tools 不可用即不施加
+
+- **位置**：`src/dsh/host/summon.ts:461`
+- **当前行为**：`agent.ctx.tools` 缺席或 `restrict` 不是函数 → 只 `scope.logger.warn`（`src/dsh/host/summon.ts:462`）→ `src/control/summon.ts:138` 的 `summonRestriction` 算出的掩码被丢弃。后果是**原生 `subagent`/`subagent_fork` 与递归的 `summon_agent` 全部保持可见**：模型同时看到两套委派入口，且子 Agent 可以无限递归召唤。
+- **被削弱的保证**：隔离。这个 bundle 的存在理由之一是「用 `summon_agent` 替换原生委派」，让专家带 persona 和工具面。掩码没施加时，产品表面上是「atelier 的专家系统」，实际退回成「原生 subagent + 一个多余的工具」。
+- **正确的 fail-closed 行为**：Agent 创建时掩码施加失败 → 拒绝创建这个子 Agent（`installRestrictions` 抛错，`startActivation` 随之失败），而不是让一个不受限的子 Agent 跑起来。`src/dsh/host/summon.ts:444` 的 assembly 分支已经是这个写法，可以照抄。
+- **负面断言形状**：给一个 `ctx.tools` 没有 `restrict` 的 Agent，断言 `agent/created` 处理抛错 / 该 Agent 不被创建；再加一条：正常路径下 `tools.getAll(child)` 里不含 `subagent`。
+
+#### 5. 工具面应用：任何异常即放行
+
+- **位置**：`src/dsh/host/summon.ts:478`
+- **当前行为**：整个「算掩码 → 施加掩码 → 校验必需工具」被一个 `try` 包住，`catch` 只 warn（`src/dsh/host/summon.ts:481`）。注释明说这是故意的：「The native entries stay visible if it does, so the model can still work」（`src/dsh/host/summon.ts:479`、`src/dsh/host/summon.ts:480`）。
+- **被削弱的保证**：隔离。这是**明示的 fail-open**——设计时把「模型能干活」排在「边界成立」前面。第 4 项是它的窄版本（只覆盖服务缺席），这一项覆盖其余所有异常。
+- **正确的 fail-closed 行为**：掩码失败 → 子 Agent 创建失败，错误上抛给 `summon_agent` 的调用方。理由：一个没有掩码的子 Agent 与「召唤失败」相比，后者是使用者能理解并重试的失败，前者是看不见的越权。若确实要保留兼容开关，应该是显式配置（像 `keepNativeSubagentTools` 那样），而不是异常时的隐式兜底。
+- **负面断言形状**：让 `tools.restrict` 抛错，断言子 Agent 创建失败（或 `summon_agent` 工具调用返回错误），**不是**「warn 一句然后继续」。
+
+#### 6. 非 continuable provider：persona 与掩码不施加
+
+- **位置**：`src/dsh/host/summon.ts:373`
+- **当前行为**：`provider.continuable === true` 之外的一切 provider → 没有本地子 Agent → `src/dsh/host/summon.ts:376` 只 warn 一句「the persona and child tool mask are not applied」，然后**照常启动**。模型收到「started subagent ...」的成功回执。
+- **被削弱的保证**：隔离 + 承诺。工具描述（`src/dsh/host/summon.ts:277` 起）对模型说的是「The expert runs as a separate agent with its own persona, model chain and tool composition」——外部后端 provider 上这句话不成立，但工具照样返回成功。
+- **正确的 fail-closed 行为**：`summon_agent` 只在能施加 persona 与掩码的 provider 上工作。其他 provider → 工具调用返回错误（「该后端无法承载 atelier 专家」），而不是降级成一个裸委派。这是「承诺了什么就必须做到，做不到就拒绝」，而不是「做不到就少做一点」。
+- **负面断言形状**：`provider.continuable` 为 `false`/缺失时，`summon_agent` 的 `execute` 抛错；正对照是 continuable 为 `true` 时返回 `{kind:'activation'}` 且子 Agent 的 persona 节已注册。
+
+#### 7. 深度上限：provider 不能执行即放弃上限
+
+- **位置**：`src/control/summon.ts:101`（载体：`src/dsh/host/summon.ts:367` 只把警告写进日志）
+- **当前行为**：调用方（配置或宿主设置）给了 `maxDepth`，但 provider 的 `capabilities.depthLimit` 为 false → `src/control/summon.ts:102` 攒一条警告、`src/control/summon.ts:103` 把 `depth` 置 `undefined` → 委派深度**不受限**。`src/dsh/host/summon.ts:367` 只是把这条警告打进日志。
+- **被削弱的保证**：限制。深度上限是防递归爆炸的唯一硬闸（工具掩码里隐藏 `summon_agent` 是另一条，见第 4 项，但那是「子 Agent 看不到」，不是「不能创建」）。
+- **正确的 fail-closed 行为**：配置了上限而 provider 不能执行 → 拒绝这次召唤（或拒绝在该 provider 上使用带 `maxDepth` 的配置）。「无法执行这条限制」不能等于「取消这条限制」——这正是 #115 在允许列表上学到的同一课。
+- **负面断言形状**：`planSummonStart(session, {depthLimit: false, ...}, 2)` 断言抛错或返回一个「拒绝」形状，**不是**返回 `maxDepth: undefined` 的警告版计划。
+
+### 三、可观测性（8 项）
+
+#### 8. 目录：tools 服务缺席时对「声明了但不可见的工具」沉默
+
+- **位置**：`src/dsh/host/catalog.ts:288`
+- **当前行为**：`callableService(ctx, 'tools', 'getAll')` 拿不到（`src/dsh/host/catalog.ts:287`）→ 整个 `missingTools` 探测块跳过 → 每个 Agent 的 `missingTools` 恒为空数组。更严重的是 `incomplete` 标志**没有置位**（`src/dsh/host/catalog.ts:285` 初始 `false`，只有 skills 分支会改它）。于是目录消息以「完整」的口吻发布，而工具可见面根本没检查过。
+- **被削弱的保证**：可观测性。目录的用途就是让模型知道「这个专家现在缺哪些必需工具」（`src/assembly/catalog.ts:366` 会把它渲染成 `missing tools: ...`）。缺席时目录不是「沉默」，是**断言了相反的事实**：看起来一个都不缺。
+- **正确的 fail-closed 行为**：tools 服务拿不到 → `incomplete = true`。这与 skills 分支的既有裁决一致（`src/dsh/host/catalog.ts:300` 的「Never assert absence over an incomplete discovery; only say so」，`src/dsh/host/catalog.ts:302`）——同一份目录里，两个探测面用了两套口径，这本身就是 bug。
+- **负面断言形状**：无 tools 服务的 context 里跑一次 `agent/pre-step`，断言快照 `incomplete === true`，且渲染文本含 `Discovery is incomplete`（`src/assembly/catalog.ts:348`）。
+
+#### 9. 目录：skills 服务缺席时同样沉默
+
+- **位置**：`src/dsh/host/catalog.ts:297`
+- **当前行为**：`callableService(ctx, 'skills', 'snapshot')`（`src/dsh/host/catalog.ts:296`）拿不到 → `missingSkills` 恒空、`incomplete` 不置位。注意 `src/dsh/host/catalog.ts:300` 的 incomplete 只在**服务在但快照不完整**时置位——服务整个缺席反而比服务半残更「完整」，这是反的。
+- **被削弱的保证**：可观测性。同第 8 项：预设技能缺失是「这个专家现在少几条能力」，静默等于宣布它齐备。
+- **正确的 fail-closed 行为**：服务缺席 → `incomplete = true`，与「快照不完整」合流。
+- **负面断言形状**：无 skills 服务时快照 `incomplete === true`；与「`snapshot.complete === false` 时 `incomplete === true`」现有用例并列。
+
+#### 10. 目录：发布失败保留旧目录，模型不知情
+
+- **位置**：`src/dsh/host/catalog.ts:163`
+- **当前行为**：`publishCatalog` 抛错 → `catch` 只 warn 一句「agent catalog skipped」→ `return decision`（原样返回，不改消息）。模型继续持有**上一份**目录。而目录的替换语义明确要求「旧名字不再可用」（`src/assembly/catalog.ts:354`）。
+- **被削弱的保证**：可观测性 + 承诺。目录是一份「当前可用名单」，模型据此选名字。发布失败时它拿到的是一份**过期名单**，且没有任何字段说明这一点。
+- **正确的 fail-closed 行为**：保留旧目录可以（比清空更安全），但必须**说明**：在 decision 里附一条「本次目录刷新失败，以下名单可能已过期」的说明消息。与 `src/dsh/host/prompt-preview.ts:276` 的 note 机制同构。
+- **负面断言形状**：让 `publishCatalog` 依赖的 registry 抛错，断言返回的 `decision.messages` 里有一条显式的「目录可能过期」说明，**不是**原样返回。
+
+#### 11. 预览：账本读不到被呈现成「本仓没注册任何节」
+
+- **位置**：`src/dsh/host/prompt-preview.ts:447`
+- **当前行为**：`ctx.get(PROMPT_LEDGER_SERVICE)` 拿不到（`src/dsh/host/prompt-preview.ts:446`）→ `return []` → `src/dsh/host/prompt-preview.ts:276` 的 `ledger.length === 0` 成立 → 附上 `NO_ATELIER_SECTIONS_NOTE`，其原文是「本次装配的 scope 上没有本仓注册的节」（`src/dsh/host/prompt-preview.ts:534`）。
+- **被削弱的保证**：可观测性，且是**主动撒谎**：把「读不到账本」呈现成「本仓没注册节」。这两件事在 UI 上是完全不同的结论——后者说明装配配置错了，前者说明读取通路断了。装配行与读面是两个 bundle row（`src/dsh/host/assembly.ts:25` 的键就是这条交接），漏挂一行完全可能。
+- **正确的 fail-closed 行为**：账本服务缺席 → 单独的缺口项（例如 `no-prompt-ledger`），文案说「账本服务未挂载，本仓的归因不可用」；`NO_ATELIER_SECTIONS_NOTE` 只在账本**读到了且为空**时使用。
+- **负面断言形状**：不提供 `PROMPT_LEDGER_SERVICE` 时，响应的 `notes` 里出现账本缺口项、**不出现** `noAtelierSections` 键。
+
+#### 12. 预览：preset 观测抛错被呈现成「没有 preset 在 compose」
+
+- **位置**：`src/dsh/host/prompt-preview.ts:440`
+- **当前行为**：`composedPreset.call(...)` 抛错 → `catch { return false }`。`false` 在消费侧（`src/assembly/segments.ts:183`）的含义是「没观测到 preset 在 compose」→ 部署级 persona 节**不标** `shadowedBy: {visibility: 'opaque'}`。同一形状还有两处更早的返回：服务不是对象（`src/dsh/host/prompt-preview.ts:433`）、方法不是函数（`src/dsh/host/prompt-preview.ts:435`）。
+- **被削弱的保证**：可观测性，且违反 ADR-0009 的明文后果：「被遮蔽」只能由自带账本的注册方展示；宿主节的遮蔽关系显示为「不可见」，**不猜**。现在的行为是「观测失败就当没发生」，即用「未记录」冒充「没有」——而契约里这两个含义是分开的（`shadowedBy` 缺席 = 未记录）。
+- **正确的 fail-closed 行为**：观测失败 → 标 `opaque`（「遮蔽关系不可见」），而不是留空。函数名 `presetComposedIn` 返回 `boolean` 是根因：它把三态（有 / 没有 / 不知道）压成了两态。返回 `boolean | undefined` 即可，`undefined` 走 `opaque`。
+- **负面断言形状**：`composedPreset` 抛错时，部署级 persona 段的 `shadowedBy` 为 `{visibility:'opaque'}`，**不是** `undefined`。
+
+#### 13. 预览：规划函数抛错时 `plan` 静默缺席
+
+- **位置**：`src/dsh/host/prompt-preview.ts:467`
+- **当前行为**：装配服务的 `plan()` 抛错 → `catch { return undefined }`；回落直算也抛错 → 同一个 `return undefined`（`src/dsh/host/prompt-preview.ts:473`）。响应里 `plan` 缺席。契约说 `plan` 只有档位 ②④ 会缺席（`src/contract/prompt-preview-route.ts:194`），而这里是在档位 ① 缺席的第三种原因。
+- **被削弱的保证**：可观测性。UI 对 `plan === undefined` 的渲染是「模型链无法解析，或组装服务未挂载；该 Agent 当前不可召唤」（`src/client/locales/zh.ts:173`）——文案列了两种原因，实际原因（规划函数抛错）不在其中，而且这句话会让用户去查一个不存在的问题。
+- **正确的 fail-closed 行为**：规划抛错 → 带一条缺口项（`plan` 是纯函数，抛错说明有真 bug），让响应能区分「链耗尽」「服务缺席」「规划失败」三种。`safePlan` 的名字暗示「失败不该毁掉预览」是对的，但「不毁掉」不等于「不说」。
+- **负面断言形状**：让 `assembly.plan` 抛错，断言响应的 `degraded.missing` 里有一条 plan 相关缺口，**不是**只有 `plan` 字段为空。
+
+#### 14. 失败账本：`requestContext` 缺席时全部失败不入账
+
+- **位置**：`src/dsh/host/failures.ts:147`
+- **当前行为**：`payload.agent.session.requestContext?.()` 缺席或返回 `undefined` → `return`，不记录。设计上这是对的：「不可判定不入账」（`src/dsh/host/failures.ts:145` 的注释，理由是不该拿 `agent.model.current()` 顶替——那是下一步的选择）。
+- **被削弱的保证**：可观测性 —— 但要说清是哪一半。**单条**不可归因而不入账是设计；**整条通路**因方法改名而失明不是设计。宿主把 `requestContext` 改个名，`src/dsh/host/failures.ts:144` 的可选调用会安静地返回 `undefined`，于是**所有** `agent/request-error` 都不入账 → `src/control/failures.ts:202` 的 `lastFailureCode` 永不更新 → 降级判定（R2 §2.2）永不触发 → 一直失败的模型永远不会被换掉，而日志里一句话都没有。
+- **正确的 fail-closed 行为**：区分「这个方法不存在」与「这个方法返回了 undefined」。前者是宿主形状漂移 → **warn 一次**（每行一次，不刷屏）；后者是正常的不可判定 → 静默跳过。一条 warn 就能把「整条通路失明」变成「升版时看得见的问题」。
+- **负面断言形状**：`session` 上**没有** `requestContext` 成员时，断言 `warn` 被调用一次且消息含 `requestContext`；正对照是方法存在但返回 `undefined` 时 `warn` 不被调用。
+
+#### 15. 失败账本：finish chunk 形状漂移时失败不入账
+
+- **位置**：`src/dsh/host/failures.ts:215`
+- **当前行为**：`errorFailureOf`（`src/dsh/host/failures.ts:208`）逐层判形状：不是对象、`type !== 'finish'`、`reason.kind !== 'error'`、`failure` 不是对象、`failure.code` 不是字符串——任一不满足就 `return undefined`，`src/dsh/host/failures.ts:186` 的调用点当它「这个 chunk 不是失败」。
+- **被削弱的保证**：可观测性。这一层**无法**区分「正常的非失败 chunk」（绝大多数）与「失败的 chunk 但形状变了」（升版后）。后者会让腿 B 完全失明，而腿 B 是流式失败的唯一来源。
+- **正确的 fail-closed 行为**：形状漂移的检测放在**通道级**而不是 chunk 级：若一个 `type === 'finish'` 且 `reason.kind === 'error'` 的 chunk 拿不到 `code`，这是明确的异常形状（`kind` 都对上了，只是缺字段）→ warn 一次。前半段（`type`/`kind` 不匹配）继续静默，那是正常流量。
+- **负面断言形状**：喂一个 `{type:'finish', reason:{kind:'error', failure:{}}}` 的 chunk，断言 `warn` 被调用且消息点明缺 `code`；正对照是普通 chunk 不触发 warn。
+
+## 已排除
+
+以下分支同样「拿不到宿主能力就降级」，但按判据属于「这个功能本版本不可用」，不进清单。
+
+| 位置 | 降级行为 | 为什么不算 |
+| --- | --- | --- |
+| `src/dsh/host/fs.ts:15` | 无 `fs` 服务 → `optionalFileSystem` 返回 `undefined` → 调用方回落 Node（`src/dsh/host/core.ts:83`、`src/dsh/host/providers.ts:90`） | 宿主 `fs` 服务是**可选替换**（沙箱/远程），Node 是等价实现。没有承诺被削弱，只是走了另一条实现。 |
+| `src/dsh/host/ui-host.ts:75` | `control` 或 `webServer` 缺席 → warn 一次，路由不挂（`src/dsh/host/ui-host.ts:77`） | 结果明确可见：面板打不开。没有隐含承诺。注意它**没有**「挂一半」的失败模式——两个依赖一起判。 |
+| `src/dsh/host/summon.ts:249` | `tools`/`agents`/`subagents` 任一缺席 → 整行 inert，只 warn（`src/dsh/host/summon.ts:250`） | 整行不注册 = `summon_agent` 不存在。这是「功能不可用」，且因为没有接管，原生委派保持可用，没有半吊子状态。 |
+| `src/dsh/host/core.ts:174` | `agentAssembly` 面不全 → 视为未挂载 → 面板规划空（`src/control/core.ts:352`）、预览回落直算 | 装配是可选 row（`src/dsh/host/assembly.ts` 就是为「单独禁用」而拆的）。UI 会显示「组装服务未挂载」。 |
+| `src/dsh/host/core.ts:192` | `agentDefaultModel.currentSelection` 不可调用 → 无 `dsh-default` 别名 | 少一个内置别名，用户看得见（别名列表里没有它）。没有边界被削弱。 |
+| `src/dsh/host/prompt-preview.ts:409` | `loader` 缺席或 `entries` 不可调用 → `staticConfig` 缺席 | **正确降级**：不是静默，而是追加一条 `host-config` 缺口（`src/dsh/host/prompt-preview.ts:351` 起）。这是清单第 10、11、13 项应该照抄的写法。 |
+| `src/dsh/host/prompt-preview.ts:180` | 无活跃会话 / 无 scoped context / 无模型选择 / 无 tools / 无 systemPrompt → 档位 ③ static fallback，逐项 `missing` | **正确降级**：每一档都带 `degraded` + `missing`，UI 只按 `degraded` 判档位。 |
+| `src/dsh/host/catalog.ts:265` | `workingDirectory.ensure` 抛错 → 回落 `session.header.cwd`（warn 一次） | cwd 是**发现起点不是身份**（ADR-0007），回落是软边界的设计本身。且已 warn。 |
+| `src/dsh/host/summon.ts:488` | `workingDirectory` 缺席或抛错 → 回落 `parent.session.header.cwd`（warn，`src/dsh/host/summon.ts:494`） | 同上。子 Agent 的 cwd 只影响它在哪读文件，不影响任何边界。 |
+| `src/dsh/host/summon.ts:444` | `registerAssemblySections` 抛错 → **抛错**，子 Agent 创建失败 | **正确的 fail-closed**，是清单第 4、5 项的正解样板。列在这里作为对照。 |
+| `src/dsh/host/wire.ts:144` | 写路由缺客户端标记 → 403 | **正确的 fail-closed**。 |
+| `src/dsh/host/wire.ts:201` | 预览读面未挂载 → 503 `unavailable` | **正确的 fail-closed**：明确说「没挂」，不是假装成功。 |
+| `src/dsh/host/wire.ts:338` | JSON 解析失败 → `{ok:false}` → 400 | **正确的 fail-closed**。 |
+
+## 对升版流程的含义
+
+1. **升版 checklist 的第 6 步要带这份清单。** `docs/research/2026-12-15-dsh-upgrade-lessons.md` 第 10 节把「修静默退化」排在第 6 位、把「每修一项补一条负面断言」排在第 7 位。这份清单就是第 6 步的**枚举输入**：升版后逐项核对「这一项的宿主能力还在吗」，而不是等行为异常再回溯。
+
+2. **`typeof service.method !== 'function'` 应该在 `src/dsh/host/` 里被当成告警形状。** 11 个同形探测点意味着一次改名会同时静默退化多处。可行的机械守卫：`scripts/check.mjs` 加一项，扫 `src/dsh/host/` 下的方法名探测，要求每个探测点要么有紧邻的 `throw`，要么在允许名单里（现在这个名单应该是空的）。这比每次升版人工读 3051 行便宜得多。
+
+3. **「已修」要认到哪一半。** `#115` 修了两条内层路径（错误传播、挂载后 fail-closed），两条外层的能力探测（`src/dsh/host/core.ts:144`、`src/dsh/host/ui-host.ts:215`）原封不动。经验教训文档说「修完之后 typecheck 是绿的、原有测试也绿」——这条经验要补一句：**修内层不会让外层变绿，因为外层根本没有断言**。第 1、3 项就是那两个缺口。
+
+4. **降级要有「档位」，不要有「默认值」。** 本文里正确的降级全部长成同一个形状：返回一个**带说明的降级结果**（`degraded` + `missing`），让消费侧必须读那个字段才知道发生了什么。错误的降级全部长成另一个形状：返回 `undefined` / `false` / `[]`，让消费侧**无法区分**「没有」与「读不到」。这条差别可以直接当 review 判据用——看返回值能不能表达三态。
+
+5. **可观测性也是保证。** 清单 15 项里有 8 项（第 8–15 项）削弱的是可观测性，看起来比授权轻，但它们的共同后果是「升版时的失明被藏起来」：目录说工具齐备、预览说本仓没注册节、失败账本一条不记。这些恰恰是下次升版**唯一**的早期信号源。把信号源本身做成 fail-open，等于把下一次升版变回「靠行为异常回溯」。
+
+## 统计
+
+- 枚举分支总数：**15 项**进清单（授权 3、隔离与限制 4、可观测性 8），**13 项**进「已排除」（含 6 项「正确 fail-closed」对照）。
+- 与 `#115` 两项**同族但未被修**的外层缺口：**2 项**（清单第 1、3 项——`#115` 修的是内层传播/fail-closed，这两个外层探测没动）。
+- 其余**新发现 13 项**（其中第 2 项虽同在允许列表面，但是 `#115` 未触及的形状过滤分支）。
+- 共用「能力探测即降级」形状的：`src/dsh/host/` 内共 **11 个** `typeof … !== 'function'` 探测点（清单内 5 个 + 第 13 项触发点 1 个 + 已排除 5 个）。
+- 已用负面断言钉住的：**2 项**——都是 `#115` 已修项（`test/host-wiring.test.ts:620` 的允许列表、`test/host-wiring.test.ts:682` 的围栏），它们不在上述 15 项之内。**清单里这 15 项目前没有任何断言。**
