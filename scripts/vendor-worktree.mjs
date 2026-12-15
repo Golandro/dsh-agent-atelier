@@ -20,8 +20,8 @@
  * Four tiers, cheapest first:
  *
  *   1. **hardlink farm** (default in a linked worktree) — link every file of the
- *      main worktree's checkout to the same inode and drop the `.git` pointer.
- *      It costs no disk; the pointer is dropped because two checkouts must not
+ *      main worktree's checkout to the same inode, omitting its `.git` entry.
+ *      It costs no disk; `.git` is omitted because two checkouts must not
  *      share one git directory and index. Writes through the farm reach the
  *      canonical checkout, which is acceptable for read-only reference source.
  *      Usable ONLY when that checkout is already at the pinned commit: a farm
@@ -459,15 +459,18 @@ function linkTree(from, to) {
  * Materialize `TARGET` as a hardlink farm over `source`.
  *
  * Hardlinking shares every inode, so the tree costs directory entries and nothing
- * else, and it runs in about a second for a 200 MB checkout. The `.git` pointer
- * is dropped afterwards: two checkouts must not share one git directory and one
- * index, or concurrent git runs fight over the same lock files. Dropping it is
- * also what keeps `git status` working — git only refuses a SYMLINK at a
- * gitlink path, and a plain directory is accepted whatever it contains.
+ * else, and it runs in about a second for a 200 MB checkout. The source's `.git`
+ * entry is omitted from the walk: it may be a pointer file into an external
+ * repository (a linked worktree, possibly of a bare repo), a real directory (a
+ * normal or shared clone), or absent (a farm), and none of these may be shared —
+ * two checkouts must not share one git directory and one index, or concurrent
+ * git runs fight over the same lock files. Omitting it is also what keeps
+ * `git status` working — git only refuses a SYMLINK at a gitlink path, and a
+ * plain directory is accepted whatever it contains.
  */
 function linkFarm(source) {
   if (dryRun) {
-    say(`[dry-run] would hardlink ${source} -> ${TARGET} and drop its .git pointer`)
+    say(`[dry-run] would hardlink ${source} -> ${TARGET}, omitting its .git entry`)
     return
   }
   // Read the source's pin BEFORE linking. Two reasons: the marker file is
@@ -476,14 +479,16 @@ function linkFarm(source) {
   // and `git -C <source>` on a farm-shaped source would walk UP into the
   // enclosing repository and report the wrong commit.
   const pinned = readPinMarker(source) ?? revOf(source)
-  mkdirSync(dirname(TARGET), { recursive: true })
-  linkTree(source, TARGET)
-  rmSync(join(TARGET, '.git'), { force: true })
+  mkdirSync(TARGET, { recursive: true })
+  for (const child of readdirSync(source)) {
+    if (child === '.git') continue
+    linkTree(join(source, child), join(TARGET, child))
+  }
   // Unlink before writing so the farm owns its marker instead of sharing the
   // source's inode. Same bytes either way, but a farm must never write through.
   rmSync(pinMarkerPath(), { force: true })
   writePinMarker(pinned)
-  say(`hardlinked ${source} -> ${TARGET} (shared inodes; .git pointer dropped)`)
+  say(`hardlinked ${source} -> ${TARGET} (shared inodes; .git omitted)`)
 }
 
 /**
@@ -501,7 +506,7 @@ function copyCheckout(source) {
   } catch {
     fail(`cp could not copy ${source} to ${TARGET}`)
   }
-  rmSync(join(TARGET, '.git'), { force: true })
+  rmSync(join(TARGET, '.git'), { force: true, recursive: true })
   // A copy owns its files outright, so writing the marker is safe; read the pin
   // before dropping .git so a farm-shaped source cannot walk up to the wrong repo.
   writePinMarker(readPinMarker(source) ?? revOf(source))
