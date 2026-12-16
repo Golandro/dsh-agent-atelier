@@ -13,6 +13,7 @@ import { analyzeUiCopy, DICTIONARY_EXPORT, extractDictionaryKeys, extractKeys, T
 import { checkImportMatrix, scanImports } from './matrix.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
 import { findScratchDirs, runScratch } from './scratch.mjs'
+import { DEPENDENCY_ALLOWLIST, ALLOWLIST_CEILING, collectHostDependencies, declaredHostVersions, missingDependencies, stripRange, vendorShape } from './pin-guard.mjs'
 import { selectSteps, skippedNotes } from './steps.mjs'
 import { buildBaseline, collectUiCopy, DICTIONARY_PATH, judgeUiCopy, readDictionaryKeys } from './ui-copy.mjs'
 import { red } from './ui.mjs'
@@ -60,6 +61,30 @@ function selfTest() {
     check('有 .probe 时默认模式不跑 scratch（尽管跑了会报）', !labelsOf(new Set()).includes('scratch') && runScratch({ root: tmp }).problems.length > 0)
     check('有 .probe 时 --scratch 模式报残留', labelsOf(new Set(['--scratch'])).includes('scratch') && runScratch({ root: tmp }).problems.length > 0)
     check('跳过提示明说没跑，启用时不出现', skippedNotes(new Set()).length === 1 && skippedNotes(new Set())[0].includes('未启用') && skippedNotes(new Set(['--scratch'])).length === 0)
+    // pin 守卫：每条判定都要有牙。坏输入必须报，好输入必须不报——只测一半的守卫，
+    // 会在真正该报的时候沉默，而沉默比误报贵得多。
+    check('pin 守卫：宿主包按版本分组，cordis 家族不混进来', (() => {
+      const byVersion = declaredHostVersions({ devDependencies: { '@deepseek-ai/dsh-tools': '1.0.0', '@deepseek-ai/cordis': '~4.2.0', 'js-yaml': '4' } })
+      return byVersion.size === 1 && byVersion.get('1.0.0')?.length === 1
+    })())
+    check('pin 守卫：两个宿主版本 = 内部不一致', declaredHostVersions({ devDependencies: { '@deepseek-ai/a': '1.0.0', '@deepseek-ai/b': '2.0.0' } }).size === 2)
+    check('pin 守卫：stripRange 去掉 ~ ^ 与比较符', stripRange('~4.2.0') === '4.2.0' && stripRange('^1.0.0') === '1.0.0' && stripRange('>=2.0.0') === '2.0.0')
+    check('pin 守卫：没有 gitlink 时形态是 no-gitlink', vendorShape(tmp).kind === 'no-gitlink')
+    check('pin 守卫：依赖对从 ctx.get 提取，并跟随 as 别名', (() => {
+      const source = [
+        "const candidate: unknown = ctx.get('agentDefaultModel')",
+        'const service = candidate as Partial<HostDefaultModel>',
+        "if (typeof service.currentSelection !== 'function') return undefined",
+      ].join('\n')
+      const pairs = collectHostDependencies({ 'probe.ts': source })
+      return pairs.length === 1 && pairs[0] === 'agentDefaultModel.currentSelection'
+    })())
+    check('pin 守卫：ctx.inject 的整服务依赖也被提取', collectHostDependencies({ 'probe.ts': "ctx.inject(['tools', 'subagents'], () => {})" }).length === 2)
+    check('pin 守卫：catalog 里没有的方法算缺失', missingDependencies(['tools.nope'], new Map([['tools', new Set(['get'])]]))[0] === 'tools.nope')
+    check('pin 守卫：catalog 里有的方法不算缺失', missingDependencies(['tools.get'], new Map([['tools', new Set(['get'])]])).length === 0)
+    check('pin 守卫：允许名单里的条目被跳过', missingDependencies(['loader.entries'], new Map()).length === 0)
+    check('pin 守卫：允许名单每条都有非空理由', [...DEPENDENCY_ALLOWLIST.values()].every((reason) => typeof reason === 'string' && reason.length > 0))
+    check('pin 守卫：允许名单不超过棘轮上限', DEPENDENCY_ALLOWLIST.size <= ALLOWLIST_CEILING)
     check('hostRuntimeDeps 能发现宿主运行时依赖', hostRuntimeDeps({ dependencies: { 'js-yaml': '1', '@deepseek-ai/cordis': '2' } }).length === 1 && hostRuntimeDeps({ dependencies: { 'js-yaml': '1', zod: '2' } }).length === 0)
     check('parseAnchors 抽得到范围锚点', parseAnchors('`a/b.ts:10-20`')[0]?.line === 20)
     check('resolveAnchor 对不存在路径报 missing', resolveAnchor({ path: 'nope/not-here.ts', line: 1 }, { root: tmp, dshSource: tmp }).status === 'missing')

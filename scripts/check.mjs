@@ -7,13 +7,14 @@
  *   self-test  → checklist/self-test.mjs   自身有牙：合成坏输入断言每条判定能报错
  *   bundle     → checklist/bundle.mjs      运行时依赖不得含 `@deepseek-ai/*`
  *   deps       → checklist/deps.mjs        声明的 devDependency 必须已安装
+ *   pin 一致性 → checklist/pin-guard.mjs   本仓 pin 的宿主版本 == vendor 树里那个（票 #119）
  *   matrix     → checklist/matrix.mjs      import 矩阵（AST，ticket 16/17）
  *   ui-copy    → checklist/ui-copy.mjs     输出位硬编码文案的计数棘轮（票 96）＋
  *                                           字典键集 ⊆ 提取器键集的交叉核对（票 111）
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
  *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
  *
- * 默认 6 项（self-test + 上表后 5 项）。`scratch` 是可选步骤（票 #112）：探针目录
+ * 默认 7 项（self-test + 上表后 6 项）。`scratch` 是可选步骤（票 #112）：探针目录
  * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
  * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
  *
