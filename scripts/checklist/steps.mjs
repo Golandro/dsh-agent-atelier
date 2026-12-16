@@ -16,6 +16,7 @@ import { runAnchors } from './anchors.mjs'
 import { runBundle } from './bundle.mjs'
 import { runDeps } from './deps.mjs'
 import { runMatrix } from './matrix.mjs'
+import { runPinGuard } from './pin-guard.mjs'
 import { runScratch } from './scratch.mjs'
 import { runUiCopy } from './ui-copy.mjs'
 
@@ -24,6 +25,7 @@ export const STEPS = [
   { label: 'scratch', run: runScratch, optional: true },
   { label: 'bundle', run: runBundle },
   { label: 'deps', run: runDeps },
+  { label: 'pin 一致性', run: runPinGuard },
   { label: 'import 矩阵', run: runMatrix },
   { label: 'ui-copy', run: runUiCopy },
   { label: 'anchors', run: runAnchors },
