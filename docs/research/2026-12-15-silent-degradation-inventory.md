@@ -27,7 +27,7 @@
 if (typeof service.someMethod !== 'function') return undefined
 ```
 
-`src/dsh/host/catalog.ts:351` 把它抽成了 `callableService`（一个探测点服务四处调用：`src/dsh/host/catalog.ts:254` 的 workingDirectory、`src/dsh/host/catalog.ts:287` 的 tools、`src/dsh/host/catalog.ts:296` 的 skills、`src/dsh/host/catalog.ts:316` 的 agentPresets），注释是「absent reads as undefined」——**「方法名不对」被读成「服务不存在」**。其余内联出现：`src/dsh/host/core.ts:144`（`allowedRoutes`）、`src/dsh/host/core.ts:174`（`plan`/`registerAssemblySections`）、`src/dsh/host/core.ts:192`（`currentSelection`）、`src/dsh/host/ui-host.ts:215`（`admit`）、`src/dsh/host/prompt-preview.ts:409`（`entries`）、`src/dsh/host/prompt-preview.ts:435`（`composedPreset`）、`src/dsh/host/prompt-preview.ts:463`（`plan`）、`src/dsh/host/prompt-preview.ts:485`（`model.current`）、`src/dsh/host/summon.ts:461`（`tools.restrict`）、`src/dsh/host/summon.ts:488`（`workingDirectory.ensure`）。
+`src/dsh/host/catalog.ts:361` 把它抽成了 `callableService`（一个探测点服务四处调用：`src/dsh/host/catalog.ts:254` 的 workingDirectory、`src/dsh/host/catalog.ts:287` 的 tools、`src/dsh/host/catalog.ts:301` 的 skills、`src/dsh/host/catalog.ts:326` 的 agentPresets），注释是「absent reads as undefined」——**「方法名不对」被读成「服务不存在」**。其余内联出现：`src/dsh/host/core.ts:144`（`allowedRoutes`）、`src/dsh/host/core.ts:174`（`plan`/`registerAssemblySections`）、`src/dsh/host/core.ts:192`（`currentSelection`）、`src/dsh/host/ui-host.ts:215`（`admit`）、`src/dsh/host/prompt-preview.ts:409`（`entries`）、`src/dsh/host/prompt-preview.ts:435`（`composedPreset`）、`src/dsh/host/prompt-preview.ts:463`（`plan`）、`src/dsh/host/prompt-preview.ts:485`（`model.current`）、`src/dsh/host/summon.ts:461`（`tools.restrict`）、`src/dsh/host/summon.ts:488`（`workingDirectory.ensure`）。
 
 按判据分：**清单内 5 个探测点**（第 1、3、4、8/9、12 项，其中第 8、9 项共用 `callableService`），**第 13 项的触发点 1 个**（`src/dsh/host/prompt-preview.ts:463`），**已排除 5 个**（`src/dsh/host/core.ts:174`、`src/dsh/host/core.ts:192`、`src/dsh/host/prompt-preview.ts:409`、`src/dsh/host/prompt-preview.ts:485`、`src/dsh/host/summon.ts:488`）——它们的结果都是「功能不可用」，不是「保证消失」。`callableService` 那一个探测点服务四处调用，按调用点分：tools/skills 进清单（第 8、9 项），workingDirectory/agentPresets 属「已排除」。
 
@@ -114,13 +114,13 @@ if (typeof service.someMethod !== 'function') return undefined
 - **位置**：`src/dsh/host/catalog.ts:288`
 - **当前行为**：`callableService(ctx, 'tools', 'getAll')` 拿不到（`src/dsh/host/catalog.ts:287`）→ 整个 `missingTools` 探测块跳过 → 每个 Agent 的 `missingTools` 恒为空数组。更严重的是 `incomplete` 标志**没有置位**（`src/dsh/host/catalog.ts:285` 初始 `false`，只有 skills 分支会改它）。于是目录消息以「完整」的口吻发布，而工具可见面根本没检查过。
 - **被削弱的保证**：可观测性。目录的用途就是让模型知道「这个专家现在缺哪些必需工具」（`src/assembly/catalog.ts:366` 会把它渲染成 `missing tools: ...`）。缺席时目录不是「沉默」，是**断言了相反的事实**：看起来一个都不缺。
-- **正确的 fail-closed 行为**：tools 服务拿不到 → `incomplete = true`。这与 skills 分支的既有裁决一致（`src/dsh/host/catalog.ts:300` 的「Never assert absence over an incomplete discovery; only say so」，`src/dsh/host/catalog.ts:302`）——同一份目录里，两个探测面用了两套口径，这本身就是 bug。
+- **正确的 fail-closed 行为**：tools 服务拿不到 → `incomplete = true`。这与 skills 分支的既有裁决一致（`src/dsh/host/catalog.ts:311` 的「Never assert absence over an incomplete discovery; only say so」，`src/dsh/host/catalog.ts:313`）——同一份目录里，两个探测面用了两套口径，这本身就是 bug。
 - **负面断言形状**：无 tools 服务的 context 里跑一次 `agent/pre-step`，断言快照 `incomplete === true`，且渲染文本含 `Discovery is incomplete`（`src/assembly/catalog.ts:348`）。
 
 #### 9. 目录：skills 服务缺席时同样沉默
 
-- **位置**：`src/dsh/host/catalog.ts:297`
-- **当前行为**：`callableService(ctx, 'skills', 'snapshot')`（`src/dsh/host/catalog.ts:296`）拿不到 → `missingSkills` 恒空、`incomplete` 不置位。注意 `src/dsh/host/catalog.ts:300` 的 incomplete 只在**服务在但快照不完整**时置位——服务整个缺席反而比服务半残更「完整」，这是反的。
+- **位置**：`src/dsh/host/catalog.ts:302`
+- **当前行为**：`callableService(ctx, 'skills', 'snapshot')`（`src/dsh/host/catalog.ts:301`）拿不到 → `missingSkills` 恒空、`incomplete` 不置位。注意 `src/dsh/host/catalog.ts:311` 的 incomplete 只在**服务在但快照不完整**时置位——服务整个缺席反而比服务半残更「完整」，这是反的。
 - **被削弱的保证**：可观测性。同第 8 项：预设技能缺失是「这个专家现在少几条能力」，静默等于宣布它齐备。
 - **正确的 fail-closed 行为**：服务缺席 → `incomplete = true`，与「快照不完整」合流。
 - **负面断言形状**：无 skills 服务时快照 `incomplete === true`；与「`snapshot.complete === false` 时 `incomplete === true`」现有用例并列。
@@ -159,16 +159,16 @@ if (typeof service.someMethod !== 'function') return undefined
 
 #### 14. 失败账本：`requestContext` 缺席时全部失败不入账
 
-- **位置**：`src/dsh/host/failures.ts:147`
-- **当前行为**：`payload.agent.session.requestContext?.()` 缺席或返回 `undefined` → `return`，不记录。设计上这是对的：「不可判定不入账」（`src/dsh/host/failures.ts:145` 的注释，理由是不该拿 `agent.model.current()` 顶替——那是下一步的选择）。
-- **被削弱的保证**：可观测性 —— 但要说清是哪一半。**单条**不可归因而不入账是设计；**整条通路**因方法改名而失明不是设计。宿主把 `requestContext` 改个名，`src/dsh/host/failures.ts:144` 的可选调用会安静地返回 `undefined`，于是**所有** `agent/request-error` 都不入账 → `src/control/failures.ts:202` 的 `lastFailureCode` 永不更新 → 降级判定（R2 §2.2）永不触发 → 一直失败的模型永远不会被换掉，而日志里一句话都没有。
+- **位置**：`src/dsh/host/failures.ts:164`
+- **当前行为**：`payload.agent.session.requestContext?.()` 缺席或返回 `undefined` → `return`，不记录。设计上这是对的：「不可判定不入账」（`src/dsh/host/failures.ts:172` 的注释，理由是不该拿 `agent.model.current()` 顶替——那是下一步的选择）。
+- **被削弱的保证**：可观测性 —— 但要说清是哪一半。**单条**不可归因而不入账是设计；**整条通路**因方法改名而失明不是设计。宿主把 `requestContext` 改个名，`src/dsh/host/failures.ts:171` 的可选调用会安静地返回 `undefined`，于是**所有** `agent/request-error` 都不入账 → `src/control/failures.ts:202` 的 `lastFailureCode` 永不更新 → 降级判定（R2 §2.2）永不触发 → 一直失败的模型永远不会被换掉，而日志里一句话都没有。
 - **正确的 fail-closed 行为**：区分「这个方法不存在」与「这个方法返回了 undefined」。前者是宿主形状漂移 → **warn 一次**（每行一次，不刷屏）；后者是正常的不可判定 → 静默跳过。一条 warn 就能把「整条通路失明」变成「升版时看得见的问题」。
 - **负面断言形状**：`session` 上**没有** `requestContext` 成员时，断言 `warn` 被调用一次且消息含 `requestContext`；正对照是方法存在但返回 `undefined` 时 `warn` 不被调用。
 
 #### 15. 失败账本：finish chunk 形状漂移时失败不入账
 
-- **位置**：`src/dsh/host/failures.ts:215`
-- **当前行为**：`errorFailureOf`（`src/dsh/host/failures.ts:208`）逐层判形状：不是对象、`type !== 'finish'`、`reason.kind !== 'error'`、`failure` 不是对象、`failure.code` 不是字符串——任一不满足就 `return undefined`，`src/dsh/host/failures.ts:186` 的调用点当它「这个 chunk 不是失败」。
+- **位置**：`src/dsh/host/failures.ts:276`
+- **当前行为**：`errorFinishOf`（`src/dsh/host/failures.ts:265`）逐层判形状：不是对象、`type !== 'finish'`、`reason.kind !== 'error'`、`failure` 不是对象、`failure.code` 不是字符串——任一不满足就 `return undefined`，`src/dsh/host/failures.ts:214` 的调用点当它「这个 chunk 不是失败」。
 - **被削弱的保证**：可观测性。这一层**无法**区分「正常的非失败 chunk」（绝大多数）与「失败的 chunk 但形状变了」（升版后）。后者会让腿 B 完全失明，而腿 B 是流式失败的唯一来源。
 - **正确的 fail-closed 行为**：形状漂移的检测放在**通道级**而不是 chunk 级：若一个 `type === 'finish'` 且 `reason.kind === 'error'` 的 chunk 拿不到 `code`，这是明确的异常形状（`kind` 都对上了，只是缺字段）→ warn 一次。前半段（`type`/`kind` 不匹配）继续静默，那是正常流量。
 - **负面断言形状**：喂一个 `{type:'finish', reason:{kind:'error', failure:{}}}` 的 chunk，断言 `warn` 被调用且消息点明缺 `code`；正对照是普通 chunk 不触发 warn。

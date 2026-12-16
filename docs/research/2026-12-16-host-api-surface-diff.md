@@ -403,7 +403,7 @@ AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 
 | 形状 | 数量 | 说明 |
 | --- | --- | --- |
 | 成员表达式 `typeof obj.prop` | 11 | 与 #117 文档的「11 个探测点」吻合 |
-| 下标表达式 `typeof obj[method]` | 1 | `src/dsh/host/catalog.ts:354` 的 `callableService`（动态方法名） |
+| 下标表达式 `typeof obj[method]` | 1 | `src/dsh/host/catalog.ts:361` 的 `callableService`（动态方法名） |
 | 裸标识符 `typeof name` | 2 | `src/dsh/host/prompt-preview.ts:435`（`composedPreset`）、`src/dsh/host/prompt-preview.ts:485`（`current`） |
 
 用 `if` 分支是否含 `throw` 判定（同一分支内 = 严格口径；同一函数内 = 宽松口径）：
@@ -459,14 +459,14 @@ AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 
 | 注入链变化 | catalog 不记 `static inject`；表现是「服务 undefined」而非「API 不在」 | `SystemPrompt` 新增 `inject: ['sessionProjections']`（#115 教训 §2） |
 | 服务条目的 `methods` 为空 | 服务存在但 catalog 没登记方法（实测 `subagentModelSelection` 在 rc.1 就是这样） | `src/dsh/host/core.ts:144` |
 | 事件负载字段增删 | `EVENT_API` 只有监听签名，负载类型要跳 `TYPE_API` | 清单第 15 项（finish chunk 形状） |
-| 类的成员方法 | `SERVICE_API` 只收服务；`TYPE_API` 收类型声明且不全（`Agent` 只有 `readonly id`） | `src/dsh/host/failures.ts:49` 的 `HostSession.requestContext`、`src/dsh/host/prompt-preview.ts:485` 的 `agent.model.current` |
+| 类的成员方法 | `SERVICE_API` 只收服务；`TYPE_API` 收类型声明且不全（`Agent` 只有 `readonly id`） | `src/dsh/host/failures.ts:55` 的 `HostSession.requestContext`、`src/dsh/host/prompt-preview.ts:485` 的 `agent.model.current` |
 | 枚举/常量值变化 | 签名不变，值变了 | 未实测，但 `SERVICE_API_VERSION` 这类常量（`src/dsh/host/providers.ts:64` 附近）属于此类 |
 
 ### 6.2 需要「跑起来」才知道的
 
 - **注入未满足导致 cordis 静默挂起**：`ctx.get('x')` 返回 `undefined`、`fiber.state === 0`、`await` 不报错。这类失败**任何静态扫描都抓不到**，只能靠 `testkit` 的 `mountAgentLoopTestDependencies` 挂全链后跑起来看。这是 #118 必须保留「真机走查/单测」阶段的结构性理由。
 - **运行时形状 vs 类型形状**：d.ts 说 `admit()` 返回 `PeerAdmission`，运行时返回一个畸形对象——类型对、行为错。清单第 3 项（`src/dsh/host/ui-host.ts:215`）的 fail-closed 语义只能靠负面断言钉。
-- **两条腿的失败账本**（`src/dsh/host/failures.ts:147` 与 `src/dsh/host/failures.ts:215`）：单条不可归因是设计，整条通路失明不是。区分这两者需要「warn 一次」的行为，静态扫描只能看到「这里有可选调用」。
+- **两条腿的失败账本**（`src/dsh/host/failures.ts:164` 与 `src/dsh/host/failures.ts:276`）：单条不可归因是设计，整条通路失明不是。区分这两者需要「warn 一次」的行为，静态扫描只能看到「这里有可选调用」。
 
 ### 6.3 需要人判断语义的
 
