@@ -599,16 +599,11 @@ describe('host row wiring', () => {
     allowed = undefined
     expect(optionalSelectionPolicy(ctx)).toBeUndefined()
 
-    // An empty route list is not a policy either: nothing is left to enforce.
+    // An explicitly EMPTY route list is a real answer, not an absence: the host
+    // says "allow zero routes". Reading it as `undefined` would admit every
+    // route — the opposite of what the setting says (#132 §3.1 item 2).
     allowed = []
-    expect(optionalSelectionPolicy(ctx)).toBeUndefined()
-
-    // Malformed rows are skipped rather than trusted; nothing left is no policy.
-    const malformed = new Context()
-    malformed.provide('subagentModelSelection', {
-      allowedRoutes: () => [{ provider: 'x', model: '' }, { provider: 7 }] as never,
-    })
-    expect(optionalSelectionPolicy(malformed)).toBeUndefined()
+    expect(optionalSelectionPolicy(ctx)).toEqual({ routes: [] })
 
     // THE SILENT-DEGRADATION GUARD: an enabled setting with no routes makes the
     // host throw. That error must PROPAGATE — swallowing it would turn a broken
@@ -619,8 +614,54 @@ describe('host row wiring', () => {
     })
     expect(() => optionalSelectionPolicy(broken)).toThrow(/requires at least one allowed model/)
 
-    // No service at all is no policy either.
+    // No service at all is no policy either — the positive control for the two
+    // refusals below: absence is a deployment without the setting, not a
+    // degraded one.
     expect(optionalSelectionPolicy(new Context())).toBeUndefined()
+  })
+
+  it('refuses a mounted model-selection service it cannot read, instead of allowing every route', () => {
+    // THE FAIL-OPEN GUARD (#132 §3.1 item 1). A renamed or half-upgraded host
+    // mounts the service without `allowedRoutes`. Answering `undefined` would
+    // read as "no allowlist" downstream (`isAllowed` treats an absent policy as
+    // "everything allowed"), silently dropping the user's restriction.
+    const drifted = new Context()
+    drifted.provide('subagentModelSelection', { allowedModels: [{ provider: 'openai', model: 'gpt-5' }] })
+    expect(() => optionalSelectionPolicy(drifted)).toThrow(/allowedRoutes/)
+
+    // Same refusal when the member exists but is not callable.
+    const notCallable = new Context()
+    notCallable.provide('subagentModelSelection', { allowedRoutes: [{ provider: 'openai', model: 'gpt-5' }] })
+    expect(() => optionalSelectionPolicy(notCallable)).toThrow(/allowedRoutes/)
+  })
+
+  it('refuses a malformed allowlist instead of filtering it down to "no allowlist"', () => {
+    // #132 §3.1 item 2, first half: a non-array answer (`null`, an object, a
+    // string) is an answer this bundle cannot read. `null` is the interesting
+    // one — `Array.isArray(null)` is false but a truthiness test would pass it.
+    for (const answer of [null, {}, 'openai/gpt-5', 42] as const) {
+      const ctx = new Context()
+      ctx.provide('subagentModelSelection', { allowedRoutes: () => answer as never })
+      expect(() => optionalSelectionPolicy(ctx)).toThrow(/instead of an array/)
+    }
+
+    // Second half: an entry that is not an object, and an object without a
+    // provider/model pair. Skipping them would shrink a configured allowlist
+    // into one the user never wrote (and, when every entry is malformed, into
+    // an empty list — which is NOT "no allowlist" any more, see below).
+    const cases: readonly unknown[][] = [
+      [[{}]],
+      [[null]],
+      [[{ provider: 'openai' }]],
+      [[{ provider: 'openai', model: '' }]],
+      [[{ provider: 7, model: 'gpt-5' }]],
+      [[{ provider: 'openai', model: 'gpt-5' }, { model: 'gpt-5' }]],
+    ]
+    for (const [routes] of cases) {
+      const ctx = new Context()
+      ctx.provide('subagentModelSelection', { allowedRoutes: () => routes as never })
+      expect(() => optionalSelectionPolicy(ctx)).toThrow(/allowedRoutes\(\) contains an entry/)
+    }
   })
 
   it('refuses 503 as well: a failed credential check is still a refusal', async () => {
@@ -677,6 +718,53 @@ describe('host row wiring', () => {
     )
 
     expect(res.status()).toBe(200)
+  })
+
+  it('refuses 403 when the mounted connection service has no callable admit', async () => {
+    // THE FAIL-OPEN GUARD (#132 §3.2 item 3). 0.3.0 renamed `requestRejection()`
+    // to `admit()`; a half-upgraded or stale deployment leaves the service
+    // mounted with the old face. Reading that as "no connection service" opens
+    // every control route — including the write routes — with no diagnostic.
+    // The row is mounted for real here, so this pins the whole path from
+    // `applyUiHost` through `optionalConnection` to the 403.
+    const res = fakeResponse()
+    const ctx = new Context()
+    ctx.provide(AGENT_CONTROL_SERVICE, createCore())
+    const handlers = new Map<string, (req: IncomingMessage, response: ServerResponse) => void | Promise<void>>()
+    ctx.provide('webServer', {
+      register(route: { kind: string; path: string; handler: (req: IncomingMessage, response: ServerResponse) => void | Promise<void> }) {
+        handlers.set(route.path, route.handler)
+        return () => handlers.delete(route.path)
+      },
+    })
+    // A mounted service whose face is the OLD one: `requestRejection`, no `admit`.
+    ctx.provide('connection', { requestRejection: () => undefined })
+    applyUiHost(ctx)
+    const handler = handlers.get('/agent-atelier/state')
+    expect(handler).toBeDefined()
+    await handler?.({ method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage, res.response)
+
+    expect(res.status()).toBe(403)
+    expect(res.body() as { error: { code: string } }).toMatchObject({ error: { code: 'forbidden' } })
+  })
+
+  it('refuses 403 when the fence itself throws instead of falling through', async () => {
+    // A fence that cannot answer must not be read as "no fence": any throw
+    // inside the deployment's access control refuses the request (#132 §3.2
+    // item 3). The positive control is the sibling case where `admit` answers
+    // `{ peer }` and the route reaches the dispatcher with 200.
+    const res = fakeResponse()
+    await handleControlRequest(
+      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
+      res.response,
+      {
+        control: createCore(),
+        connection: { admit: () => { throw new TypeError('admit is not a function') } },
+        nextScanId: () => 1,
+      },
+    )
+
+    expect(res.status()).toBe(403)
   })
 
   it('fails closed when a mounted connection answers malformed', async () => {

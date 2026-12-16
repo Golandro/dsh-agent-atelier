@@ -127,21 +127,45 @@ interface HostModelSelection {
 /**
  * The host setting's route allowlist as a {@link ModelSelectionPolicy}.
  *
- * Only an **enabled**, explicitly configured, non-empty route list becomes a
- * policy: the native service gates the allowlist on `enabled` (and refuses
- * `enabled` with an empty list), so a disabled setting's retained routes must
- * not become a stale allowlist. The native default (`allowedModels: []`) is
- * "the preference is off", which must not read as "an empty allowlist refuses
- * everything" — that would break every agent the moment the service exists.
+ * Three answers, three meanings — and only one of them is "no allowlist":
+ *
+ * - **No service** (`ctx.get` yields nothing) → `undefined`: this deployment
+ *   never configured the setting, so no route is restricted.
+ * - **Service answers `undefined`** → `undefined`: the native service gates on
+ *   `enabled` and answers `undefined` for a disabled setting, whose retained
+ *   routes must not become a stale allowlist. The native default
+ *   (`allowedModels: []`) is "the preference is off", not "refuse everything".
+ * - **Service answers a list** → a policy with exactly that list, empty
+ *   included: an empty array is the host's "allow zero routes", the opposite of
+ *   "no allowlist".
+ *
+ * Anything else — a mounted service without a callable `allowedRoutes()`, a
+ * non-array answer, or a malformed entry — is an allowlist this bundle cannot
+ * read, and it **throws** (#132 §3.1 items 1 and 2). The asymmetry is the whole
+ * point: "the user configured nothing" and "the user configured something I
+ * cannot parse" must not both resolve to "every route allowed".
+ *
  * Read at use time, structurally, for the same reason as
  * {@link optionalDefaultPair} (the native package is not importable from this
  * bundle, ADR-0001).
  */
 export function optionalSelectionPolicy(ctx: Context): ModelSelectionPolicy | undefined {
   const candidate: unknown = ctx.get('subagentModelSelection')
+  // No service at all is "this deployment has no allowlist", not a degradation:
+  // the bundle never required the setting, so the route stays open.
   if (typeof candidate !== 'object' || candidate === null) return undefined
   const service = candidate as Partial<HostModelSelection>
-  if (typeof service.allowedRoutes !== 'function') return undefined
+  // A MOUNTED service whose face is not the one this bundle knows is a host
+  // shape drift (a rename, a half-upgraded install). Answering "no allowlist"
+  // here would turn the user's configured route restriction into "every route
+  // allowed" with no log line — fail open on the exact boundary this policy
+  // exists to enforce, so refuse instead (#132 §3.1 item 1).
+  if (typeof service.allowedRoutes !== 'function') {
+    throw new Error(
+      'agent-atelier: the subagentModelSelection service is mounted without a callable allowedRoutes(); '
+      + 'the configured route allowlist cannot be read, so no session may be resolved',
+    )
+  }
   // `allowedRoutes()` is the host's own enabled gate: it returns `undefined`
   // for a disabled setting, so a disabled setting's retained routes can never
   // become a stale allowlist here. It THROWS for an enabled setting with no
@@ -149,16 +173,33 @@ export function optionalSelectionPolicy(ctx: Context): ModelSelectionPolicy | un
   // because swallowing it would turn a broken allowlist into "no allowlist" —
   // i.e. fail open on exactly the guarantee this policy exists to enforce.
   const routes = service.allowedRoutes()
-  if (!Array.isArray(routes)) return undefined
+  if (routes === undefined) return undefined
+  // A non-array answer is not "no allowlist": it is an answer this bundle
+  // cannot read. Same refusal as above — a malformed allowlist is MORE
+  // dangerous than a missing one, because the user believes it is in force.
+  if (!Array.isArray(routes)) {
+    throw new Error(
+      'agent-atelier: subagentModelSelection.allowedRoutes() returned '
+      + `${typeof routes} instead of an array; the configured route allowlist cannot be read`,
+    )
+  }
   const allowed: ModelRoute[] = []
   for (const route of routes) {
-    if (typeof route !== 'object' || route === null) continue
+    // Filtering a malformed entry out would shrink the allowlist the user
+    // configured into one they never wrote. Refuse the whole list instead.
+    if (typeof route !== 'object' || route === null) {
+      throw new Error('agent-atelier: subagentModelSelection.allowedRoutes() contains an entry that is not an object')
+    }
     const { provider, model } = route
-    if (typeof provider !== 'string' || typeof model !== 'string') continue
-    if (provider === '' || model === '') continue
+    if (typeof provider !== 'string' || typeof model !== 'string' || provider === '' || model === '') {
+      throw new Error('agent-atelier: subagentModelSelection.allowedRoutes() contains an entry without a provider/model pair')
+    }
     allowed.push({ provider, model })
   }
-  return allowed.length === 0 ? undefined : { routes: allowed }
+  // An empty list is a real answer: "allow zero routes". Reading it as
+  // `undefined` would admit every route, which is the opposite of what an
+  // explicitly empty allowlist says.
+  return { routes: allowed }
 }
 
 /**
