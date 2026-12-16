@@ -113,14 +113,28 @@ describe('planSummonStart', () => {
     expect(isDefaultBridge(composed({ agent: definition({ agentName: 'default', body: 'custom', modelOrder: ['smart'] }) }))).toBe(false)
   })
 
-  it('degrades with warnings when the provider lacks agentOptions or depthLimit', () => {
+  it('warns but still plans when the provider lacks agentOptions (advisory: the child still runs)', () => {
     const noOptions = planSummonStart(composed(), { agentOptions: false, depthLimit: true }, 2)
     expect(noOptions.agentOptions).toBeUndefined()
     expect(noOptions.warnings[0]).toMatch(/does not support child agent options/)
+    // Positive control for the depth case below: a missing *route* capability
+    // degrades to "inherit the parent route", which is a real fallback.
+    expect(noOptions.maxDepth).toBe(2)
+  })
 
-    const noDepth = planSummonStart(composed(), { agentOptions: true, depthLimit: false }, 2)
-    expect(noDepth.maxDepth).toBeUndefined()
-    expect(noDepth.warnings[0]).toMatch(/cannot enforce maxDepth/)
+  it('refuses to plan a start it cannot depth-limit, instead of dropping the cap', () => {
+    // THE FAIL-OPEN GUARD (#132 §3.1 item 7). "The provider cannot enforce the
+    // cap" must never resolve to "the cap is cancelled": an unbounded
+    // delegation tree is invisible to the caller, and the host's own budget is
+    // a different guard. The positive control is the case above (depthLimit:
+    // true ⇒ `maxDepth` is carried).
+    expect(() => planSummonStart(composed(), { agentOptions: true, depthLimit: false }, 2))
+      .toThrow(/cannot enforce maxDepth/)
+
+    // No cap configured ⇒ nothing to enforce ⇒ the plan is unchanged.
+    const uncapped = planSummonStart(composed(), { agentOptions: true, depthLimit: false }, undefined)
+    expect(uncapped.maxDepth).toBeUndefined()
+    expect(uncapped.warnings).toEqual([])
   })
 })
 
@@ -192,14 +206,34 @@ function fakeSystemPrompt(active: Map<string, PromptSection>): { section(section
 }
 
 /** The minimum a live Agent needs for the row: id, scoped ctx, durable header. */
-function fakeAgent(id: string, origin: string | undefined, masks: unknown[], active: Map<string, PromptSection>): unknown {
-  const restrict = vi.fn((mask: unknown) => { masks.push(mask); return () => {} })
+/**
+ * The scoped tool surface a live Agent exposes to this row.
+ *
+ * `missing` and `throwing` are the two host shape drifts the mask cannot
+ * survive (#132 §3.1 items 4 and 5): without a callable `restrict` the mask
+ * is simply not applied, and a `restrict` that throws fails the same way.
+ */
+type ScopedTools = 'ok' | 'missing' | 'throwing'
+
+/** The minimum a live Agent needs for the row: id, scoped ctx, durable header. */
+function fakeAgent(
+  id: string,
+  origin: string | undefined,
+  masks: unknown[],
+  active: Map<string, PromptSection>,
+  scopedTools: ScopedTools = 'ok',
+): unknown {
+  const restrict = vi.fn((mask: unknown) => {
+    if (scopedTools === 'throwing') throw new Error('restrict failed')
+    masks.push(mask)
+    return () => {}
+  })
   return {
     id,
     session: { header: { cwd: '/workspace', ...origin === undefined ? {} : { origin, delegationDepth: 1 } } },
     ctx: {
       systemPrompt: fakeSystemPrompt(active),
-      tools: { restrict },
+      ...scopedTools === 'missing' ? {} : { tools: { restrict } },
     },
   }
 }
@@ -210,6 +244,10 @@ describe('applySummon integration', () => {
     readonly capabilities?: { agentOptions: boolean; depthLimit: boolean }
     readonly session?: ComposedAgentSession
     readonly composeError?: Error
+    /** How the summoned CHILD's scoped tool surface is shaped (items 4 and 5). */
+    readonly childTools?: ScopedTools
+    /** `false` models an external provider (item 6); defaults to a local one. */
+    readonly continuable?: boolean
   } = {}): Promise<{
     readonly ctx: Context
     readonly tool: { execute(args: unknown, exec: unknown): Promise<unknown> }
@@ -242,13 +280,17 @@ describe('applySummon integration', () => {
     })
     ctx.provide('agents', { list: () => [root] })
     ctx.provide('subagents', {
-      // 0.3.0 declares the local/continuable backend explicitly.
-      getProvider: () => ({ name: 'spawn', capabilities, continuable: true as const }),
+      // 0.3.0 declares the local/continuable backend explicitly. `continuable:
+      // false` models an external backend, which cannot host an atelier expert
+      // (no local child ⇒ no agent/created ⇒ no persona, no mask).
+      getProvider: () => ({ name: 'spawn', capabilities, ...options.continuable === false ? {} : { continuable: true as const } }),
       resolveMaxDepth: () => 2,
       startActivation: async (spec: { readonly childId?: string }) => {
         starts.push(spec)
         const childId = spec.childId ?? 'external-child'
-        const child = fakeAgent(childId, 'subagent', childMasks, childSections)
+        const child = fakeAgent(childId, 'subagent', childMasks, childSections, options.childTools ?? 'ok')
+        // The host's own creation seam: a listener that throws fails the start,
+        // exactly as it does in production (`agent/created` is a serial hook).
         await (ctx as unknown as { serial(...args: unknown[]): Promise<void> }).serial(ctx, 'agent/created', { agent: child })
         return { childId, result: Promise.resolve(undefined), dispose: async () => {} }
       },
@@ -313,5 +355,57 @@ describe('applySummon integration', () => {
       mounted.tool.execute({ agent: 'atlas', description: 'review', prompt: 'x' }, { agent: { id: 'root' }, signal: new AbortController().signal }),
     ).rejects.toThrow(/chain exhausted: smart -> fast/)
     expect(mounted.starts).toEqual([])
+  })
+
+  it('refuses to summon on a provider that cannot host an atelier expert', async () => {
+    // THE FAIL-OPEN GUARD (#132 §3.1 item 6). An external (non-continuable)
+    // backend never creates a local child Agent, so `agent/created` never
+    // fires: the persona sections and the child tool mask are both absent,
+    // while the tool description promises both. Starting anyway would report
+    // "started subagent ..." for a bare delegation.
+    const mounted = await mount({ continuable: false })
+    await expect(
+      mounted.tool.execute({ agent: 'atlas', description: 'review', prompt: 'read it' }, { agent: { id: 'root' }, signal: new AbortController().signal }),
+    ).rejects.toThrow(/cannot host an Agent Atelier expert/)
+    // Nothing was started, and no mask was computed for a child that cannot exist.
+    expect(mounted.starts).toEqual([])
+    expect(mounted.childMasks).toEqual([])
+
+    // Positive control: the same fixture with a local provider starts the child
+    // AND registers its persona section (see the sibling case above for the
+    // exact section list).
+    const local = await mount()
+    await local.tool.execute({ agent: 'atlas', description: 'review', prompt: 'read it' }, { agent: { id: 'root' }, signal: new AbortController().signal })
+    expect(local.starts).toHaveLength(1)
+    expect(local.childSections.has('deployment:persona-prefix')).toBe(true)
+  })
+
+  it('fails the child creation when the Agent has no scoped tools service to mask', async () => {
+    // THE FAIL-OPEN GUARD (#132 §3.1 item 4). Without a callable `restrict` the
+    // computed mask is silently dropped: the child keeps BOTH delegation entry
+    // points and can re-enter `summon_agent` without a depth guard. That must
+    // fail the creation, not degrade it.
+    const mounted = await mount({ childTools: 'missing' })
+    await expect(
+      mounted.tool.execute({ agent: 'atlas', description: 'review', prompt: 'read it' }, { agent: { id: 'root' }, signal: new AbortController().signal }),
+    ).rejects.toThrow(/no scoped tools service/)
+    expect(mounted.childMasks).toEqual([])
+
+    // Positive control: the normal path DOES mask the child.
+    const masked = await mount()
+    await masked.tool.execute({ agent: 'atlas', description: 'review', prompt: 'read it' }, { agent: { id: 'root' }, signal: new AbortController().signal })
+    expect(masked.childMasks).toEqual([{ deny: ['subagent', 'subagent_fork', 'summon_agent'] }])
+  })
+
+  it('fails the child creation when applying the mask throws', async () => {
+    // #132 §3.1 item 5: the old code wrapped "compute mask → apply mask →
+    // verify required tools" in one try whose catch only warned ("the native
+    // entries stay visible if it does"). A restriction that cannot be applied
+    // is a boundary that does not exist, so it propagates instead.
+    const mounted = await mount({ childTools: 'throwing' })
+    await expect(
+      mounted.tool.execute({ agent: 'atlas', description: 'review', prompt: 'read it' }, { agent: { id: 'root' }, signal: new AbortController().signal }),
+    ).rejects.toThrow(/restrict failed/)
+    expect(mounted.childMasks).toEqual([])
   })
 })

@@ -179,13 +179,16 @@ describe('real tool registry + summon row', () => {
     })
   })
 
-  it('starts an external provider without a reserved child id', async () => {
+  it('refuses an external (non-continuable) provider instead of delegating without the expert', async () => {
+    // #132 §3.1 item 6. An external backend never creates a local child Agent,
+    // so `agent/created` never fires and the persona/tool mask this bundle
+    // promises are simply not applied. The old behaviour started the call
+    // anyway and returned success; the refusal is the honest answer.
     const { ctx, agent, starts } = await mount({ external: true })
     const result = await call(ctx, agent, { agent: 'atlas', description: 'review', prompt: 'read it' })
-    expect(result.isError).not.toBe(true)
-    expect(starts).toHaveLength(1)
-    expect(starts[0]).not.toHaveProperty('childId')
-    expect(starts[0]).toMatchObject({ provider: 'spawn', label: 'review', prompt: [{ type: 'text', text: 'read it' }] })
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toMatch(/cannot host an Agent Atelier expert/)
+    expect(starts).toEqual([])
   })
 
   it('turns a chain-exhausted start into an isError result with no child', async () => {

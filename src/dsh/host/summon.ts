@@ -242,7 +242,7 @@ export function applySummon(ctx: Context, config: SummonPluginConfig = {}): void
   const liveAgents = createLiveAgents()
   ctx.effect(() => ctx.provide(AGENT_LIVE_AGENTS_SERVICE, liveAgents))
   ctx.effect(() => ctx.on('agent/disposed', (payload) => { liveAgents.forget(payload.agent as unknown as HostLiveAgent) }))
-  ctx.inject(['tools', 'subagents', 'agents'], (scope) => {
+  ctx.inject(['tools', 'subagents', 'agents'], async (scope) => {
     const tools = scope.get('tools') as unknown as HostTools | undefined
     const agents = scope.get('agents') as unknown as HostAgents | undefined
     const subagents = scope.get('subagents') as unknown as HostSubagents | undefined
@@ -254,8 +254,13 @@ export function applySummon(ctx: Context, config: SummonPluginConfig = {}): void
     // native entries once the bundle's own entry exists.
     scope.effect(() => tools.register(createSummonTool(scope, subagents, pending, config, failures, clock)))
     // Mount on every Agent this row sees: existing Agents (a hot-reloaded row)
-    // and every later creation, including the summons this tool starts.
-    for (const agent of agents.list()) void installRestrictions(scope, tools, agent, nativeToolNames, keepNative, pending)
+    // and every later creation, including the summons this tool starts. The
+    // loop is awaited, not fired and forgotten: a mask that cannot be applied
+    // must fail the row's load (and the creation, on the event path) instead of
+    // becoming an unhandled rejection next to an unrestricted Agent.
+    for (const agent of agents.list()) {
+      await installRestrictions(scope, tools, agent, nativeToolNames, keepNative, pending)
+    }
     scope.effect(() => scope.on('agent/created', async (payload) => {
       await installRestrictions(scope, tools, payload.agent, nativeToolNames, keepNative, pending)
     }))
@@ -370,18 +375,25 @@ function createSummonTool(
       // external backends allocate the id themselves and never create a local
       // Agent, so there is nothing for agent/created to correlate. 0.3.0 made
       // this an explicit declaration rather than a method-presence probe.
-      const local = provider.continuable === true
-      const childId = local ? randomUUID() : undefined
-      if (childId === undefined) {
-        scope.logger.warn('summon_agent: provider "' + plan.provider + '" has no local child; the persona and child tool mask are not applied')
-      } else {
-        pending.set(childId, { session: composed })
+      //
+      // A provider without it cannot carry an atelier expert AT ALL: no child
+      // Agent means no `agent/created`, hence no persona sections and no tool
+      // mask. The tool description promises both, so starting the call anyway
+      // would report success for a bare delegation (#132 §3.1 item 6). Refuse
+      // instead — "what was promised must be delivered, or the call fails".
+      if (provider.continuable !== true) {
+        throw new Error(
+          'summon_agent: provider "' + plan.provider + '" cannot host an Agent Atelier expert '
+          + '(no local child Agent, so its persona and tool mask cannot be applied)',
+        )
       }
+      const childId = randomUUID()
+      pending.set(childId, { session: composed })
       try {
         const activation = await subagents.startActivation({
           provider: plan.provider,
           label: args.description,
-          ...childId === undefined ? {} : { childId },
+          childId,
           prompt: [{ type: 'text', text: args.prompt }],
           parent,
           ...plan.agentOptions === undefined ? {} : { agentOptions: plan.agentOptions },
@@ -392,15 +404,13 @@ function createSummonTool(
         })
         // The child may never be created (concurrent duplicate id, failed
         // start); the settled activation is the fallback cleanup.
-        if (childId !== undefined) {
-          void activation.result.then(
-            () => { pending.delete(childId) },
-            () => { pending.delete(childId) },
-          )
-        }
+        void activation.result.then(
+          () => { pending.delete(childId) },
+          () => { pending.delete(childId) },
+        )
         return { kind: 'activation', subagentId: activation.childId }
       } catch (error) {
-        if (childId !== undefined) pending.delete(childId)
+        pending.delete(childId)
         throw error
       }
     },
@@ -446,39 +456,46 @@ async function installRestrictions(
     }
   }
 
-  try {
-    const origin = agent.session.header.origin
-    const globalNames = new Set(tools.getAll().map(schema => schema.name))
-    const mask = summonRestriction({
-      origin,
-      keepNativeSubagentTools: keepNative,
-      globalToolNames: globalNames,
-      nativeToolNames,
-      summonToolName: SUMMON_TOOL_NAME,
-    })
-    if (mask !== undefined) {
-      const scoped = agent.ctx.tools
-      if (scoped === undefined || typeof scoped.restrict !== 'function') {
-        scope.logger.warn('summon_agent: agent "' + agent.id + '" has no scoped tools service; its tool mask is not applied')
-      } else {
-        // Tie the mask to this row's lifetime: a disposer the row keeps means
-        // an unload/reload lifts the restriction instead of leaving a stale
-        // mask on a still-live Agent (which would defeat keepNativeSubagentTools
-        // after HMR).
-        scope.effect(() => scoped.restrict(mask))
-      }
+  // The tool surface is part of what this bundle promises, so it is NOT
+  // advisory (#132 §3.1 items 4 and 5). An Agent whose mask could not be
+  // applied keeps BOTH delegation entry points visible and can re-enter
+  // `summon_agent` without a depth guard — a silently unrestricted child is
+  // worse than a failed summon, because the caller cannot see it. Every
+  // failure below therefore propagates out of `agent/created`, which fails the
+  // creation instead of letting an unmasked Agent run.
+  const origin = agent.session.header.origin
+  const globalNames = new Set(tools.getAll().map(schema => schema.name))
+  const mask = summonRestriction({
+    origin,
+    keepNativeSubagentTools: keepNative,
+    globalToolNames: globalNames,
+    nativeToolNames,
+    summonToolName: SUMMON_TOOL_NAME,
+  })
+  if (mask !== undefined) {
+    const scoped = agent.ctx.tools
+    // A mounted Agent scope without a callable `restrict` is a host shape
+    // drift, not a minimal deployment: the mask was computed and cannot be
+    // applied, so the restriction this row exists to enforce is gone.
+    if (scoped === undefined || typeof scoped.restrict !== 'function') {
+      throw new Error('summon_agent: agent "' + agent.id + '" has no scoped tools service; its tool mask cannot be applied')
     }
-    if (reserved !== undefined) {
-      const visible = new Set(tools.getAll(agent).map(schema => schema.name))
-      const missing = missingRequiredTools(reserved.session, visible)
-      if (missing.length > 0) {
-        scope.logger.warn('summon_agent: "' + reserved.session.agent.agentName + '" declares required tools that are not visible: ' + missing.join(', '))
-      }
+    // Tie the mask to this row's lifetime: a disposer the row keeps means
+    // an unload/reload lifts the restriction instead of leaving a stale
+    // mask on a still-live Agent (which would defeat keepNativeSubagentTools
+    // after HMR). A `restrict()` that throws is a failed mask too, so it is
+    // deliberately not wrapped: the error reaches the caller of the creation.
+    scope.effect(() => scoped.restrict(mask))
+  }
+  if (reserved !== undefined) {
+    // Advisory by design (D9): a declared-but-invisible tool does not weaken a
+    // boundary, it only tells the user their document names a tool this
+    // deployment lacks. It stays a warning.
+    const visible = new Set(tools.getAll(agent).map(schema => schema.name))
+    const missing = missingRequiredTools(reserved.session, visible)
+    if (missing.length > 0) {
+      scope.logger.warn('summon_agent: "' + reserved.session.agent.agentName + '" declares required tools that are not visible: ' + missing.join(', '))
     }
-  } catch (error) {
-    // Advisory: a tool-surface edit must not fail Agent creation. The native
-    // entries stay visible if it does, so the model can still work.
-    scope.logger.warn('summon_agent: cannot apply the tool surface to agent "' + agent.id + '": ' + errorMessage(error))
   }
 }
 
