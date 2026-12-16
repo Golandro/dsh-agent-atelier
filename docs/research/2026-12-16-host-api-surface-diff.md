@@ -193,18 +193,18 @@ subagentModelSelection  subagents  systemPrompt  tools  webServer  workingDirect
 
 | 探测点 | 方法 | 自动归属到的服务键 |
 | --- | --- | --- |
-| `src/dsh/host/core.ts:144` | `allowedRoutes` | `subagentModelSelection` |
-| `src/dsh/host/core.ts:192` | `currentSelection` | `agentDefaultModel` |
+| `src/dsh/host/core.ts:163` | `allowedRoutes` | `subagentModelSelection` |
+| `src/dsh/host/core.ts:233` | `currentSelection` | `agentDefaultModel` |
 | `src/dsh/host/prompt-preview.ts:435` | `composedPreset` | `agentPresets` |
-| `src/dsh/host/ui-host.ts:215` | `admit` | `connection` |
-| `src/dsh/host/core.ts:174` | `plan` / `registerAssemblySections` | **解析不到**（键是 `AGENT_ASSEMBLY_SERVICE` 常量，且该服务是**本仓自有**） |
+| `src/dsh/host/ui-host.ts:244` | `admit` | `connection` |
+| `src/dsh/host/core.ts:215` | `plan` / `registerAssemblySections` | **解析不到**（键是 `AGENT_ASSEMBLY_SERVICE` 常量，且该服务是**本仓自有**） |
 | `src/dsh/host/prompt-preview.ts:409` | `entries` | **解析不到**（`ctx.get('loader')` 在上一层函数 `readStaticConfig`，探测在内层） |
 | `src/dsh/host/prompt-preview.ts:463` | `plan` | **解析不到**（服务键是常量 `AGENT_ASSEMBLY_SERVICE`） |
 | `src/dsh/host/prompt-preview.ts:480` | `get` | **解析不到**（探测的是 context 自身形状） |
 | `src/dsh/host/prompt-preview.ts:485` | `current` | **解析不到**（`agent.model.current`，不是服务） |
 | `src/dsh/host/providers.ts:64` | `registerAgentProvider` | **解析不到**（结构守卫，不是服务读） |
-| `src/dsh/host/summon.ts:461` | `restrict` | **解析不到**（`agent.ctx.tools`，走 Agent 而非 `ctx.get`） |
-| `src/dsh/host/summon.ts:488` | `ensure` | **解析不到**（`ctx.get('workingDirectory')` 在同函数，但探测写作 `workingDirectory !== undefined && typeof workingDirectory.ensure === 'function'`，左操作数是标识符不是成员表达式） |
+| `src/dsh/host/summon.ts:480` | `restrict` | **解析不到**（`agent.ctx.tools`，走 Agent 而非 `ctx.get`） |
+| `src/dsh/host/summon.ts:505` | `ensure` | **解析不到**（`ctx.get('workingDirectory')` 在同函数，但探测写作 `workingDirectory !== undefined && typeof workingDirectory.ensure === 'function'`，左操作数是标识符不是成员表达式） |
 
 根因有三类，都不是「脚本写糙了」：
 
@@ -398,7 +398,7 @@ EXIT=1
 
 ### 5.1 可实现性：可实现，而且很便宜
 
-AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 比较，落在 13 个不同源码行上**（`src/dsh/host/core.ts:174` 一行两个）。按语法形状分三类：
+AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 比较，落在 13 个不同源码行上**（`src/dsh/host/core.ts:215` 一行两个）。按语法形状分三类：
 
 | 形状 | 数量 | 说明 |
 | --- | --- | --- |
@@ -408,12 +408,14 @@ AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 
 
 用 `if` 分支是否含 `throw` 判定（同一分支内 = 严格口径；同一函数内 = 宽松口径）：
 
-| 判定口径 | 通过 | 需进允许名单 |
+| 判定口径 | 通过（#134 落地时实测） | 需进允许名单 |
 | --- | --- | --- |
 | 严格（探测所在的 `if` 分支本身抛错） | **1 / 11** | 10 |
 | 宽松（同一函数内任一处 `throw`） | **2 / 11** | 9 |
 
-只有 `src/dsh/host/summon.ts:488`（`workingDirectory.ensure` 探测，分支内 `throw`）在严格口径下过关；`src/dsh/host/summon.ts:461`（`restrict`）只在宽松口径下过关（它的 `throw` 在同一个函数的 assembly 分支里，与掩码分支无关——宽松口径在这里其实是**误判为合规**）。
+落地时的实测：只有 `src/dsh/host/summon.ts:505`（`workingDirectory.ensure` 探测，分支内 `throw`）在严格口径下过关；`src/dsh/host/summon.ts:480`（`restrict`）只在宽松口径下过关（它的 `throw` 在同一个函数的 assembly 分支里，与掩码分支无关——宽松口径在这里其实是**误判为合规**）。
+
+**批一（M4 / #136）之后的复测**：`13 行 / 14 处探测 · 严格合规 3 · 名单 10 条（覆盖 11 处）`。第 1 项（`src/dsh/host/core.ts:163` 的 `allowedRoutes`）与第 4 项（`src/dsh/host/summon.ts:480` 的 `restrict`）改成抛错后进入严格口径，`SHAPE_ALLOWLIST` 同步删掉这两条、`ALLOWLIST_CEILING` 从 12 收紧到 10。剩下 10 条名单里最值得下一轮盯的是第 3 项（`src/dsh/host/ui-host.ts:244` 的 `admit`）：它的正解是「返回恒拒围栏」而不是抛错，所以**永远不会**变成严格合规——那是裁决，不是漏报。
 
 ### 5.2 误报率估计
 
@@ -457,7 +459,7 @@ AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 
 | 漂移类型 | 为什么 catalog 看不到 | 本仓的具体位置 |
 | --- | --- | --- |
 | 注入链变化 | catalog 不记 `static inject`；表现是「服务 undefined」而非「API 不在」 | `SystemPrompt` 新增 `inject: ['sessionProjections']`（#115 教训 §2） |
-| 服务条目的 `methods` 为空 | 服务存在但 catalog 没登记方法（实测 `subagentModelSelection` 在 rc.1 就是这样） | `src/dsh/host/core.ts:144` |
+| 服务条目的 `methods` 为空 | 服务存在但 catalog 没登记方法（实测 `subagentModelSelection` 在 rc.1 就是这样） | `src/dsh/host/core.ts:163` |
 | 事件负载字段增删 | `EVENT_API` 只有监听签名，负载类型要跳 `TYPE_API` | 清单第 15 项（finish chunk 形状） |
 | 类的成员方法 | `SERVICE_API` 只收服务；`TYPE_API` 收类型声明且不全（`Agent` 只有 `readonly id`） | `src/dsh/host/failures.ts:55` 的 `HostSession.requestContext`、`src/dsh/host/prompt-preview.ts:485` 的 `agent.model.current` |
 | 枚举/常量值变化 | 签名不变，值变了 | 未实测，但 `SERVICE_API_VERSION` 这类常量（`src/dsh/host/providers.ts:64` 附近）属于此类 |
@@ -465,7 +467,7 @@ AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 
 ### 6.2 需要「跑起来」才知道的
 
 - **注入未满足导致 cordis 静默挂起**：`ctx.get('x')` 返回 `undefined`、`fiber.state === 0`、`await` 不报错。这类失败**任何静态扫描都抓不到**，只能靠 `testkit` 的 `mountAgentLoopTestDependencies` 挂全链后跑起来看。这是 #118 必须保留「真机走查/单测」阶段的结构性理由。
-- **运行时形状 vs 类型形状**：d.ts 说 `admit()` 返回 `PeerAdmission`，运行时返回一个畸形对象——类型对、行为错。清单第 3 项（`src/dsh/host/ui-host.ts:215`）的 fail-closed 语义只能靠负面断言钉。
+- **运行时形状 vs 类型形状**：d.ts 说 `admit()` 返回 `PeerAdmission`，运行时返回一个畸形对象——类型对、行为错。清单第 3 项（`src/dsh/host/ui-host.ts:244`）的 fail-closed 语义只能靠负面断言钉。
 - **两条腿的失败账本**（`src/dsh/host/failures.ts:164` 与 `src/dsh/host/failures.ts:276`）：单条不可归因是设计，整条通路失明不是。区分这两者需要「warn 一次」的行为，静态扫描只能看到「这里有可选调用」。
 
 ### 6.3 需要人判断语义的
@@ -477,7 +479,7 @@ AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 
 
 ### 6.4 一个反直觉的实测发现
 
-**「镜像比宿主新」也会发生。** 本次实测：当前工作树的 `src/dsh/host/core.ts:144` 读 `subagentModelSelection.allowedRoutes`，而该方法的目录条目在 `dsh-v0.2.2-rc.1` 里是**空方法表**、到 `dsh-v0.2.3-alpha.2`（即 #115 升级前的实际 pin）才出现。也就是说：**「本仓声明的版本」(`0.2.2-rc.1`) 与「vendor 实际 pin 的版本」(`0.2.3-alpha.2`) 在 #115 之前就已经不一致**，而 `package.json` 的 pin 面看不出这件事。
+**「镜像比宿主新」也会发生。** 本次实测：当前工作树的 `src/dsh/host/core.ts:163` 读 `subagentModelSelection.allowedRoutes`，而该方法的目录条目在 `dsh-v0.2.2-rc.1` 里是**空方法表**、到 `dsh-v0.2.3-alpha.2`（即 #115 升级前的实际 pin）才出现。也就是说：**「本仓声明的版本」(`0.2.2-rc.1`) 与「vendor 实际 pin 的版本」(`0.2.3-alpha.2`) 在 #115 之前就已经不一致**，而 `package.json` 的 pin 面看不出这件事。
 
 这直接支撑 #119 的一个裁决点：pin 一致性守卫不能只比「`package.json` 版本 == vendor tag 版本」，还得比「本仓镜像读的符号 ⊆ 该 pin 的 catalog」——后者才能发现「代码已经用上了 pin 里没有的 API」。
 

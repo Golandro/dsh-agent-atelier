@@ -28,13 +28,13 @@
 | 落点 | 关键符号 / 事实 |
 | --- | --- |
 | `src/dsh/host/plugin.ts` | `apply`、`AgentManagerPluginConfig`。省略 config（或给 `{}`）依序挂 core / assembly / summon / providers——这是包根 `main` 的兼容承诺；`role: 'ui-host'` 只挂控制路由。`role` 只有这一个取值：簇 M 删掉了从未有人传、语义等同省略的 `'all'` 字面量。all-in-one 把 core 刚造的 `providers` 实例直接交给 provider 半，避开同 tick `ctx.get` 不可见。 |
-| `src/dsh/host/core.ts` | `applyCore`。provide `agentProviders`（plain object）、`agentRegistry` / `aliasRegistry` 与 `agentControl`；安装 pre-step catalog 监听器；`resolveFileSystem` 每次用时读 `optionalFileSystem(ctx)`，不捕获早期服务。 |
+| `src/dsh/host/core.ts` | `applyCore`。provide `agentProviders`（plain object）、`agentRegistry` / `aliasRegistry` 与 `agentControl`；安装 pre-step catalog 监听器；`resolveFileSystem` 每次用时读 `optionalFileSystem(ctx)`，不捕获早期服务。`optionalSelectionPolicy` 把「服务缺席」与「服务在但读不出允许列表」分开：前者 `undefined`（没配就是不限制），后者抛错，空数组回 `{routes: []}`（清单第 1、2 项）。 |
 | `src/dsh/host/providers.ts` | `applyProviders`。注册四个根 + bundled 根；rank 由 contract 的 `AGENT_SOURCE_RANK` 派生：`PROJECT_DSH_RANK` 100 / `PROJECT_AGENTS_RANK` 200 / `USER_DSH_RANK` 400 / `USER_AGENTS_RANK` 500 / `BUNDLED_AGENT_RANK` 600（300 是 contract 保留给 v2 自定义根的槽，本行不导出常量——没有 provider 注册它）；根在本行解析，provider 不读环境。 |
 | `src/dsh/host/assembly.ts` | `applyAssembly`。把 `createAssemblyService` 的挂载登记为 `ctx.effect`，provide `agentAssembly`；`./assembly` 子路径与 `apply` 同义。 |
-| `src/dsh/host/summon.ts` | `applySummon`、`SUMMON_TOOL_NAME = 'summon_agent'`、`DEFAULT_NATIVE_SUBAGENT_TOOLS`。模型侧 summon 工具 + `agent/created` 子上下文装配钩子；用 `tools.restrict()` 隐藏原生委托入口；挂失败台账。 |
+| `src/dsh/host/summon.ts` | `applySummon`、`SUMMON_TOOL_NAME = 'summon_agent'`、`DEFAULT_NATIVE_SUBAGENT_TOOLS`。模型侧 summon 工具 + `agent/created` 子上下文装配钩子；用 `tools.restrict()` 隐藏原生委托入口；挂失败台账。工具面不是「尽力而为」：掩码算得出却施加不了、`restrict()` 抛错、provider 不是本地 continuable，三者都让召唤失败而不是降级成裸委派（清单第 4、5、6 项）。 |
 | `src/dsh/host/failures.ts` | `mountFailureLedger`。腿 A（`agent/request-error`）先 `await next()` 再记录，返回原 action；腿 B（`llm/stream`）只记 attempt 级。路由从 `session.requestContext()` 读，绝不从下一次选择反推。`requestContext` 成员整个缺席（宿主形状漂移）时 warn 一次，方法在但返回 `undefined` 时静默：不可归因是设计，整条通路失明不是（清单第 14、15 项）。 |
 | `src/dsh/host/catalog.ts` | `installAgentCatalog`。pre-step waterfall 监听器；structurally 读 registry 与宿主能力面，注入 SHA-256 / 消息 id，失败探测只降级为 warning，不阻断 turn。tools / skills 服务读不到时快照标 `incomplete`，绝不把「读不到」说成「一个都不缺」（清单第 8、9 项）。 |
-| `src/dsh/host/ui-host.ts` | `applyUiHost`、`handleControlRequest`。在 `ctx.webServer` 注册一组 exact 路由；补 origin / host fence、请求大小上限、response-close → AbortController；缺服务时 warning 且不挂路由。 |
+| `src/dsh/host/ui-host.ts` | `applyUiHost`、`handleControlRequest`。在 `ctx.webServer` 注册一组 exact 路由；补 origin / host fence、请求大小上限、response-close → AbortController；缺服务时 warning 且不挂路由。`connection` 服务在而 `admit` 不可调用时，围栏恒拒 403（并 warn 一次）而不是退成「没有围栏」；`admit()` 抛错同样 403。挂载不失败是裁决：面板是运维唯一的自救入口（清单第 3 项）。 |
 | `src/dsh/host/wire.ts` | `dispatchControlRequest`、`CONTROL_BASE_PATH = '/agent-atelier'`、`CONTROL_ROUTE_PATHS`。固定路由（state / compose / chain / plan / commit / registry / invalidate / prompt-preview，共 8 条）；mutation 要 JSON content-type + `x-dsh-agent-atelier: 1`；cwd 缺失/坏值退用户全局，非字符串才是 400。 |
 | `src/dsh/host/fs.ts` | `optionalFileSystem`：没有宿主 `fs` 服务时返回 `undefined`，发现回退 Node。 |
 | `src/dsh/client/index.ts` | `apply` / `inject`。两个 slots 注册（`sidebar.panellist` 行 + `main` 面板）；页面实现由 client 公共入口注入。 |

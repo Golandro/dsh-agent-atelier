@@ -33,7 +33,7 @@
  * 四处刻意的取舍：
  *   1. **只认 `if` / 三元**，不认 `assert()` 之类的自定义闸门：本仓没有这种写法，先不猜。
  *   2. **棘轮只许降**（`ALLOWLIST_CEILING`，与 `ui-copy` 的基线同法）：名单每一条都是守卫
- *      看不见的地方。#132 §5 裁决首次定 12，修完批一（第 1、4 项抛错）后收紧到 10。
+ *      看不见的地方。#132 §5 裁决首次定 12，批一（M4）修完第 1、4 项后已收紧到 10。
  *      注意这与 `pin-guard.mjs` 的 `ALLOWLIST_CEILING = 1` **是两条不同的扫描**，不要混用。
  *   3. **名单条目必须能对上真实探测点**（键与成员都要对得上）：对不上说明探测点被删/改名
  *      了，名单成了注释——报错逼人收紧，否则棘轮会在「删了代码但名单没减」时失效。
@@ -59,20 +59,15 @@ export const HOST_DIR = 'src/dsh/host'
  * 点归属的服务键（归属不到时 `null`）——本条的判定不看它，但修 15 项时要拿它和 pin 守卫
  * (d) 面的 catalog 对账，写下来比事后重推便宜。
  *
- * 12 条对应 #132 §5 的实测底账：13 个探测点里严格口径通过 1 个（`summon.ts:488`，见模块头
- * 的「已知漏报」），其余 12 个逐条列出。修完批一后第 1、4 项抛错，删掉对应两条并把
- * `ALLOWLIST_CEILING` 收紧到 10。
+ * 10 条对应 #132 §5 的实测底账：13 个探测点里严格口径通过 1 个（`summon.ts` 的
+ * `resolveParentCwd.ensure`，见模块头的「已知漏报」），其余 12 个逐条列出。批一（M4）修完
+ * 第 1、4 项后那两条探测点改成抛错、从名单删掉，`ALLOWLIST_CEILING` 收紧到 10。
  */
 export const SHAPE_ALLOWLIST = new Map([
   ['src/dsh/host/catalog.ts#callableService', {
     members: ['[method]'],
     service: null,
     reason: '通用服务读取器：方法名是运行时参数（`[method]`），无法为任意服务名写 throw；读不到就返回 undefined 由调用方决定降级，正是它被设计出来的用途（清单第 8、9 项修的是调用方，不是这里）',
-  }],
-  ['src/dsh/host/core.ts#optionalSelectionPolicy', {
-    members: ['allowedRoutes'],
-    service: 'subagentModelSelection',
-    reason: '清单第 1 项：现状 fail-open；M4 批一把它改成抛错后删掉本条、棘轮收紧到 10（#132 §3.1 第 1 项）',
   }],
   ['src/dsh/host/core.ts#optionalAssembly', {
     members: ['plan', 'registerAssemblySections'],
@@ -114,11 +109,6 @@ export const SHAPE_ALLOWLIST = new Map([
     service: null,
     reason: '类型谓词（`value is AgentProviders`）：形状不对返回 false 后回落到 `ctx.get`，是有意的双通道交接（宿主 loader 的 `apply(ctx, config)` 第二参可能是行配置），不是降级',
   }],
-  ['src/dsh/host/summon.ts#installRestrictions', {
-    members: ['restrict'],
-    service: 'tools',
-    reason: '清单第 4 项：现状只 warn、掩码不生效；M4 批一把它改成抛错后删掉本条、棘轮收紧到 10（#132 §3.1 第 4 项）',
-  }],
   ['src/dsh/host/ui-host.ts#optionalConnection', {
     members: ['admit'],
     service: 'connection',
@@ -129,10 +119,11 @@ export const SHAPE_ALLOWLIST = new Map([
 /**
  * 棘轮：允许名单只许减不许增。
  *
- * 12 是 #132 §5 对**本仓当前源码**实测出来的真实缺口（13 个探测点、严格口径 1 个通过、
- * 其余 12 个进名单）。修完批一（第 1、4 项抛错）后收紧到 10。
+ * 10 是 #132 §5 对**本仓当前源码**实测出来的真实缺口（13 个探测点、严格口径 1 个通过、
+ * 其余 12 个进名单）。批一（M4）修完第 1、4 项后那两处改成抛错、条目删掉，棘轮随之从
+ * 12 收紧到 10——**下一次改动只能再降**。
  */
-export const ALLOWLIST_CEILING = 12
+export const ALLOWLIST_CEILING = 10
 
 /** 去掉括号 / 断言 / 非空断言，拿到真正的操作数。 */
 function unwrap(node) {
