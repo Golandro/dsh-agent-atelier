@@ -77,7 +77,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 - **共享克隆是唯一能在只读源上工作的档。** 规范 checkout 在只读挂载上时，`git worktree add` 建不了 `.git/worktrees/<name>`、原地 `checkout` 拿不到 `index.lock`，两条都必失败；`git clone --shared` 只往工作区内写，对象走 `objects/info/alternates` 借用。代价是**真依赖源仓库**：源被 prune 或删除后，这份 checkout 会失去它不拥有的对象。要强制走注册 worktree 就加 `--worktree`（需可写源）。
 
-- **第 2 档真的可用**（实测 `.agents/worktrees/research/host-observability` 无 `.vendor`）：`check` 7/7 通过，anchors 走 `paths.mjs` 的 `DSH_SOURCE`（默认 `~/repo/deepseek-harness`）解析全部 `path:line`。只有指向 `.vendor` 内文件的锚点（本仓 1 处：`docs/adr/0009-prompt-preview-data-source.md`）会漂移。
+- **第 2 档真的可用**（实测 `.agents/worktrees/research/host-observability` 无 `.vendor`）：`check` 8/8 通过，anchors 走 `paths.mjs` 的 `DSH_SOURCE`（默认 `~/repo/deepseek-harness`）解析全部 `path:line`。只有指向 `.vendor` 内文件的锚点（本仓 1 处：`docs/adr/0009-prompt-preview-data-source.md`）会漂移。
 
 - **硬链接农场必须摘掉 `.git` 指针。** 带着它能过 `git status`，但它和主工作区**共用一个 gitdir**（`git -C <wt>/.vendor/... rev-parse --git-dir` 两边都是 `~/repo/deepseek-harness/.git/worktrees/deepseek-harness`），两个 checkout 共用 index，并发 git 会抢同一把锁。摘掉后 `git -C` 在该 vendor 里失效，但仓内没有脚本依赖它（`scripts/checklist/paths.mjs:12` 用的是 `DSH_SOURCE`）。
 

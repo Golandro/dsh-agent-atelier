@@ -20,7 +20,7 @@
         },
         {
             "label": "守卫：静态（check.mjs）",
-            "detail": "pnpm run check:static —— 6 项 AST 守卫，不要求 lib/",
+            "detail": "pnpm run check:static —— 8 项 AST 守卫，不要求 lib/",
             "type": "shell",
             "command": "pnpm run check:static",
             "group": "test",

@@ -13,6 +13,8 @@ import { analyzeUiCopy, DICTIONARY_EXPORT, extractDictionaryKeys, extractKeys, T
 import { checkImportMatrix, scanImports } from './matrix.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
 import { findScratchDirs, runScratch } from './scratch.mjs'
+// 两条扫描各有自己的棘轮，名字必须分开（#132 §5：数字不能混用）。
+import { ALLOWLIST_CEILING as SHAPE_ALLOWLIST_CEILING, hostSourceFiles, judgeShapeProbes, runShapeRule, scanShapeProbes, SHAPE_ALLOWLIST } from './shape-rule.mjs'
 import { DEPENDENCY_ALLOWLIST, ALLOWLIST_CEILING, collectHostDependencies, declaredHostVersions, missingDependencies, stripRange, vendorShape } from './pin-guard.mjs'
 import { selectSteps, skippedNotes } from './steps.mjs'
 import { buildBaseline, collectUiCopy, DICTIONARY_PATH, judgeUiCopy, readDictionaryKeys } from './ui-copy.mjs'
@@ -85,6 +87,79 @@ function selfTest() {
     check('pin 守卫：允许名单里的条目被跳过', missingDependencies(['loader.entries'], new Map()).length === 0)
     check('pin 守卫：允许名单每条都有非空理由', [...DEPENDENCY_ALLOWLIST.values()].every((reason) => typeof reason === 'string' && reason.length > 0))
     check('pin 守卫：允许名单不超过棘轮上限', DEPENDENCY_ALLOWLIST.size <= ALLOWLIST_CEILING)
+    // 形状规则守卫（#132 §5 / 票 #134）：每条判定都要有牙。正反两向都测——只测一半的守卫，
+    // 会在真正该报的时候沉默，而沉默比误报贵得多（与上面 pin 守卫同一套理由）。
+    // 判据是纯语法形状：合成源码，不碰宿主 API。
+    const shape = (text) => scanShapeProbes('src/dsh/host/probe.ts', text)
+    const shapeJudge = (text, allowlist = new Map(), options) => judgeShapeProbes(shape(text), allowlist, options)
+    const BARE = "function f(ctx) {\n  const service = ctx.get('x')\n  if (typeof service.run !== 'function') return undefined\n  return service.run()\n}\n"
+    check('形状规则：探测点无 throw 且不在名单必须报', (() => {
+      const verdict = shapeJudge(BARE)
+      return verdict.problems.length === 1 && verdict.problems[0].text.includes('probe.ts:3') && verdict.problems[0].text.includes('f.run')
+    })())
+    check('形状规则：探测失败即抛错不报（正对照）', shapeJudge("function f(ctx) {\n  const service = ctx.get('x')\n  if (typeof service.run !== 'function') throw new Error('missing')\n  return service.run()\n}\n").problems.length === 0)
+    check('形状规则：=== 极性把 throw 放在 else 也合规', shapeJudge("function f(ctx) {\n  const service = ctx.get('x')\n  if (typeof service.run === 'function') { return service.run() } else { throw new Error('missing') }\n}\n").problems.length === 0)
+    check('形状规则：!= / == 与字符串在左侧同样识别', (() => {
+      const ne = shapeJudge("if (typeof s.run != 'function') throw new Error('x')\n")
+      const left = shapeJudge("if ('function' !== typeof s.run) throw new Error('x')\n")
+      return ne.problems.length === 0 && left.problems.length === 0
+    })())
+    // 三元分支里写不出 `throw` 语句（只能是 IIFE，而 IIFE 里的 throw 按「不在执行路径上」排除），
+    // 所以三元形状一律算不合规：它只能返回降级值，正是本条要抓的那类静默退化。
+    check('形状规则：三元条件没有 throw 语句，一律报（`return undefined` 同判据）', (() => {
+      const ternary = shapeJudge("const v = typeof s.run !== 'function' ? undefined : s.run()\n")
+      const statement = shapeJudge('if (typeof s.run !== \'function\') { return undefined }\n')
+      return ternary.problems.length === 1 && statement.problems.length === 1
+    })())
+    check('形状规则：throw 嵌在箭头函数里不算（不在分支执行路径上）', shapeJudge("if (typeof s.run !== 'function') { const later = () => { throw new Error('x') }; void later }\n").problems.length === 1)
+    check('形状规则：下标表达式探测点按 [method] 记名', (() => {
+      const probes = shape("function f(ctx, method) {\n  if (typeof s[method] !== 'function') return undefined\n}\n")
+      return probes.length === 1 && probes[0].member === '[method]'
+    })())
+    check('形状规则：名单命中同函数同成员时放行', (() => {
+      const allowlist = new Map([['src/dsh/host/probe.ts#f', { members: ['run'], service: null, reason: '合成用例：读不到就不给这一行，由调用方决定' }]])
+      return shapeJudge(BARE, allowlist).problems.length === 0
+    })())
+    check('形状规则：名单只豁免点名的成员，同函数里别的探测照报', (() => {
+      const allowlist = new Map([['src/dsh/host/probe.ts#f', { members: ['other'], service: null, reason: '合成用例：只覆盖 other' }]])
+      const verdict = shapeJudge(BARE, allowlist)
+      return verdict.problems.some((problem) => problem.text.includes('f.run')) && verdict.problems.some((problem) => problem.text.includes('other'))
+    })())
+    check('形状规则：名单条目对不上任何探测点要报（探测点被删/改名）', (() => {
+      const allowlist = new Map([['src/dsh/host/probe.ts#gone', { members: ['run'], service: null, reason: '合成用例：已删除的函数' }]])
+      return shapeJudge(BARE, allowlist).problems.some((problem) => problem.text.includes('对不上任何探测点'))
+    })())
+    check('形状规则：名单条目没写理由要报', (() => {
+      const allowlist = new Map([['src/dsh/host/probe.ts#f', { members: ['run'], service: null, reason: '   ' }]])
+      return shapeJudge(BARE, allowlist).problems.some((problem) => problem.text.includes('没有理由'))
+    })())
+    check('形状规则：名单条目没列 members 要报（否则整函数被豁免）', (() => {
+      const allowlist = new Map([['src/dsh/host/probe.ts#f', { service: null, reason: '合成用例：漏了 members' }]])
+      return shapeJudge(BARE, allowlist).problems.some((problem) => problem.text.includes('没列 members'))
+    })())
+    check('形状规则：名单超棘轮上限要报', shapeJudge(BARE, new Map([['src/dsh/host/probe.ts#f', { members: ['run'], service: null, reason: 'x' }]]), { ceiling: 0 }).problems.some((problem) => problem.text.includes('超过棘轮上限')))
+    check('形状规则：发现面空转要报（扫不到探测点不能当 0 违规）', judgeShapeProbes([], new Map()).problems.some((problem) => problem.text.includes('发现面空转')))
+    check('形状规则：允许名单每条都有非空理由且点名了成员', [...SHAPE_ALLOWLIST.values()].every((entry) => typeof entry.reason === 'string' && entry.reason.trim() !== '' && Array.isArray(entry.members) && entry.members.length > 0))
+    check('形状规则：允许名单不超过棘轮上限', SHAPE_ALLOWLIST.size <= SHAPE_ALLOWLIST_CEILING)
+    check('形状规则：端到端（临时树）坏探测点报、合规探测点不报', (() => {
+      const stmp = mkdtempSync(join(tmpdir(), 'check-shape-'))
+      try {
+        mkdirSync(join(stmp, 'src/dsh/host'), { recursive: true })
+        const file = join(stmp, 'src/dsh/host/probe.ts')
+        const body = (line) => `export function f(ctx: { get(name: string): unknown }): unknown {\n  const service = ctx.get('x') as { run?: unknown }\n  ${line}\n  return (service as { run(): unknown }).run()\n}\n`
+        writeFileSync(file, body("if (typeof service.run !== 'function') return undefined"))
+        const bad = runShapeRule({ root: stmp, allowlist: new Map() })
+        writeFileSync(file, body("if (typeof service.run !== 'function') throw new Error('missing x.run')"))
+        const good = runShapeRule({ root: stmp, allowlist: new Map() })
+        return bad.status === 'fail' && bad.problems.some((problem) => problem.text.includes('probe.ts:3')) && good.status === 'ok' && good.problems.length === 0
+      } finally {
+        rmSync(stmp, { recursive: true, force: true })
+      }
+    })())
+    check('形状规则：真实源码上零问题（名单与探测点逐条对得上）', (() => {
+      const probes = Object.entries(hostSourceFiles()).flatMap(([file, text]) => scanShapeProbes(file, text))
+      return probes.length >= 12 && judgeShapeProbes(probes).problems.length === 0
+    })())
     check('hostRuntimeDeps 能发现宿主运行时依赖', hostRuntimeDeps({ dependencies: { 'js-yaml': '1', '@deepseek-ai/cordis': '2' } }).length === 1 && hostRuntimeDeps({ dependencies: { 'js-yaml': '1', zod: '2' } }).length === 0)
     check('parseAnchors 抽得到范围锚点', parseAnchors('`a/b.ts:10-20`')[0]?.line === 20)
     check('resolveAnchor 对不存在路径报 missing', resolveAnchor({ path: 'nope/not-here.ts', line: 1 }, { root: tmp, dshSource: tmp }).status === 'missing')

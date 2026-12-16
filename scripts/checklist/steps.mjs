@@ -18,6 +18,7 @@ import { runDeps } from './deps.mjs'
 import { runMatrix } from './matrix.mjs'
 import { runPinGuard } from './pin-guard.mjs'
 import { runScratch } from './scratch.mjs'
+import { runShapeRule } from './shape-rule.mjs'
 import { runUiCopy } from './ui-copy.mjs'
 
 /** 默认步骤表；`optional: true` 的项只在显式开关下入选。 */
@@ -26,6 +27,7 @@ export const STEPS = [
   { label: 'bundle', run: runBundle },
   { label: 'deps', run: runDeps },
   { label: 'pin 一致性', run: runPinGuard },
+  { label: '形状规则', run: runShapeRule },
   { label: 'import 矩阵', run: runMatrix },
   { label: 'ui-copy', run: runUiCopy },
   { label: 'anchors', run: runAnchors },

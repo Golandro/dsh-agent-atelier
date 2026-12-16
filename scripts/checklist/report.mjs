@@ -12,6 +12,7 @@ export const HINTS = {
   bundle: '把 `@deepseek-ai/*` 从 `dependencies` 移到 `peerDependencies` + `devDependencies`（ADR-0001）。',
   deps: '安装缺失的 devDependency：`pnpm install --store-dir "$PWD/.pnpm-store"`（沙箱内，见 docs/agents/harness-facts.md）。',
   'pin-guard': '宿主包的声明版本必须与 `.vendor/deepseek-harness` 那个 pin 里的版本一致。改 `package.json` 的 pin，或把 vendor 物化到目标 tag；两者要一起动，只改一边就是「看起来升了其实没升」。',
+  'shape-rule': '`src/dsh/host/` 的 `typeof x.method === \'function\'` 探测点必须 fail-closed：探测失败就抛错，或按形状进 `scripts/checklist/shape-rule.mjs` 的 `SHAPE_ALLOWLIST`（每条写明理由，棘轮只许降）。形状规则守「代码有没有承认自己在降级」，pin 守卫 (d) 面守「宿主 API 还在不在」，两条互补。',
   matrix: '跨层 import 只走公共入口；client 主壳位于 `src/client/`，平台 external 面是 React 运行时（`react` + automatic JSX 转换合成的 `react/jsx-runtime`，唯一来源 `scripts/jsx-runtime.mjs` 的 `REACT_EXTERNALS`），并读 contract、control 与 dsh/client 的 chunk-contracts / chunk-loader / observable 窄入口；三个 chunk 子层各自封口，只读 control 与 chunk-contracts，不得回流主壳、互相引用或引入宿主包 / node:*。',
   'ui-copy': '输出位的文案必须走翻译键（`t(…)`），不许写死中英文。**TSX/JSX 是一等写法**（文本子节点、texty 属性及其 `{表达式}` 容器、子节点表达式容器；非 texty 属性如 `className` / `onClick` 与 `h()` props 同判据，不是输出位）；`h()` 保留但**非推荐**，判据与 JSX 完全相同，不是豁免通道。新文件必须 0 条；基线内文件只许降不许升。迁移批次改完文案后跑 `node scripts/check.mjs --write-ui-copy-baseline` 把基线改小。',
   anchors: '修正票面/文档里的 `path:line` 或裸 `src/...` 路径，或先跑 `pnpm run check:static` 看解析详情。',
