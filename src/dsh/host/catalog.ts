@@ -285,7 +285,12 @@ async function probeWarnings(
   let incomplete = false
 
   const tools = callableService<HostTools>(ctx, 'tools', 'getAll')
-  if (tools !== undefined) {
+  if (tools === undefined) {
+    // A surface that could not be read is an incomplete discovery, never a
+    // complete one: staying silent here asserts that no declared tool is
+    // missing, which is the opposite of what was observed (#135 item 8).
+    incomplete = true
+  } else {
     const names = new Set(tools.getAll(agent).map((schema) => schema.name))
     for (const agent of agents) {
       const absent = missingNames(agent.requiredTools, names)
@@ -294,7 +299,12 @@ async function probeWarnings(
   }
 
   const skills = callableService<HostSkills>(ctx, 'skills', 'snapshot')
-  if (skills !== undefined) {
+  if (skills === undefined) {
+    // The service being absent is not evidence that the preset skills exist
+    // (#135 item 9); it merges with the "snapshot incomplete" verdict below,
+    // so absence is never more complete than a half-readable snapshot.
+    incomplete = true
+  } else {
     const snapshot = await skills.snapshot({ cwd, signal, scope: agent })
     signal.throwIfAborted()
     if (snapshot.complete === false || !Array.isArray(snapshot.skills)) {

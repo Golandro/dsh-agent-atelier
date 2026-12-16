@@ -374,6 +374,8 @@ interface FixtureOptions {
   /** `absent` and `throws` exercise the session-header fallback. */
   readonly workingDirectory?: 'present' | 'absent' | 'throws' | undefined
   readonly preset?: boolean | undefined
+  /** `false` mounts no `tools` service at all (the surface is unreadable). */
+  readonly tools?: false | undefined
   readonly skills?: { readonly skills: readonly string[]; readonly complete: boolean } | false | undefined
   readonly looseDocument?: boolean | undefined
   readonly rawDocument?: boolean | undefined
@@ -440,18 +442,20 @@ async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
     fail: false,
     abort: undefined as AbortController | undefined,
   }
-  ctx.provide('tools', {
-    // 0.3.0 replaced `schemas(scope)` with `getAll(scope)`; the catalog probes the
-    // same effective surface either way.
-    getAll: () => {
-      if (tools.abort !== undefined) {
-        tools.abort.abort()
-        throw new Error('tools aborted')
-      }
-      if (tools.fail) throw new Error('tools unavailable')
-      return tools.value.map((name) => ({ name }))
-    },
-  })
+  if (options.tools !== false) {
+    ctx.provide('tools', {
+      // 0.3.0 replaced `schemas(scope)` with `getAll(scope)`; the catalog probes the
+      // same effective surface either way.
+      getAll: () => {
+        if (tools.abort !== undefined) {
+          tools.abort.abort()
+          throw new Error('tools aborted')
+        }
+        if (tools.fail) throw new Error('tools unavailable')
+        return tools.value.map((name) => ({ name }))
+      },
+    })
+  }
 
   const skills = options.skills === false
     ? false
@@ -737,15 +741,40 @@ describe('agent catalog pre-step seam', () => {
     expect(textOf(message)).not.toContain('- `broken`')
   })
 
-  it('omits missing-skill warnings when the skills service is absent', async () => {
+  it('marks the catalog incomplete when the skills service is absent (#135 item 9)', async () => {
     const fx = await fixture({ skills: false })
     const message = enterMessages(await dispatch(fx))[0]
     if (message === undefined) throw new Error('missing catalog message')
 
+    // Absence of the reader is not evidence that the preset skills are present:
+    // it must merge with "snapshot incomplete", never read as complete.
+    expect(message.source).toMatchObject({ kind: 'agents-catalog', incomplete: true })
+    expect(textOf(message)).toContain('Discovery is incomplete')
+    // Never assert absence over an unreadable surface; only say so.
     expect(textOf(message)).not.toContain('missing preset skills')
-    expect(message.source).not.toMatchObject({ incomplete: true })
     // The tool warning still comes from the surface that does exist.
     expect(textOf(message)).toContain('missing tools: `lint`')
+  })
+
+  it('marks the catalog incomplete when the tools service is absent (#135 item 8)', async () => {
+    const fx = await fixture({ tools: false })
+    const message = enterMessages(await dispatch(fx))[0]
+    if (message === undefined) throw new Error('missing catalog message')
+
+    // An unread tool surface used to leave `missingTools` empty and
+    // `incomplete` false, i.e. the catalog claimed every tool was present.
+    expect(message.source).toMatchObject({ kind: 'agents-catalog', incomplete: true })
+    expect(textOf(message)).toContain('Discovery is incomplete')
+    expect(textOf(message)).not.toContain('missing tools')
+  })
+
+  it('keeps the catalog complete when both surfaces are readable (control)', async () => {
+    const fx = await fixture()
+    const message = enterMessages(await dispatch(fx))[0]
+    if (message === undefined) throw new Error('missing catalog message')
+
+    expect(message.source).not.toMatchObject({ incomplete: true })
+    expect(textOf(message)).not.toContain('Discovery is incomplete')
   })
 
   it('keeps advisory agent diagnostics visible without marking the catalog incomplete', async () => {
