@@ -2,7 +2,7 @@
   "version": 1,
   "command": "node scripts/check.mjs --write-doc-links-baseline",
   "values": {
-    "files": 41,
-    "links": 526
+    "files": 44,
+    "links": 751
   }
 }
