@@ -58,9 +58,10 @@ node scripts/vendor-worktree.mjs --dry-run   # show what the DSH source checkout
 and vitest in one pass. The pre-commit hook runs the same three, so a green
 `check` needs no hand re-run and no extra pass before committing.
 
-The static guard runs thirteen checks: `self-test` plus twelve steps (bundle, deps,
-pin consistency, shape rule, import matrix, ui-copy, concept metrics, doc links,
-domain docs, doc index, required sections, anchors). Guard baselines live in
+The static guard runs fourteen checks: `self-test` plus thirteen steps (bundle,
+deps, pin consistency, shape rule, import matrix, ui-copy, concept metrics,
+coverage matrix, doc links, domain docs, doc index, required sections, anchors).
+Guard baselines live in
 `scripts/checklist/<guard>-baseline.json`; rewrite one only with its
 `node scripts/check.mjs --write-<guard>-baseline` command and commit it with the
 change that moved it (SOP: [`docs/README.md`](docs/README.md)). The probe-directory
