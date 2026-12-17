@@ -73,7 +73,7 @@
 | [prompt-preview.md](reference/prompt-preview.md) | 现行专题（2026-12-17 升现行） | 系统提示词预览：概念索引、契约符号、不变量 |
 | [i18n.md](reference/i18n.md) | 现行专题 | i18n：翻译键、字典与守卫 |
 | [tsx.md](reference/tsx.md) | 现行专题 | TSX 写法规范 |
-| [control.md](reference/control.md) | 现行专题（2026-12-17） | Control 核心接口参考：条目模板与 `ControlSnapshot` 样板 |
+| [control.md](reference/control.md) | 现行专题（2026-12-17） | Control 核心接口参考：条目模板、`ControlSnapshot` 样板与 26 个主条目（Tier A 详写、Tier B 紧凑） |
 | [contract.md](reference/contract.md) | 现行专题（2026-12-17） | Contract 核心接口参考：30 个主条目与 Tier B 子条目（八项模板） |
 
 ## 协作文档（`docs/agents/`）
@@ -244,6 +244,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：阶段 3 守卫与基线（#144）——新增文档链接、领域文档、文档索引、必备小节四项守卫（各配 self-test 与基线 JSON 及 `--write-*` 命令），概念地图解析入 self-test；写入守卫与基线更新 SOP，README / 说明统一为静态守卫 13 项（`self-test` + 12 步）。
 - 2026-12-17：核心 API reference 骨架——新增 [control.md](reference/control.md) 的 reference 条目模板与 `ControlSnapshot` 高频样板，登记入跨域专题；doc-links / doc-index 基线随文档计数变化同步重写。
 - 2026-12-17：核心 API reference 第二篇——新增 [contract.md](reference/contract.md)（30 个 contract 主条目与 Tier B 子条目，八项模板：Tier A 详写、Tier B 紧凑），登记入跨域专题；合入只读「覆盖矩阵」步骤（`scripts/checklist/coverage-matrix.mjs`，不阻断、生成物不入库），静态守卫与说明统一为 14 项（`self-test` + 13 步）；doc-index / doc-links 基线随文档计数变化同步重写。
+- 2026-12-17：核心 API reference 合入域参考页（1/5）——[control.md](reference/control.md) 扩为完整页：保留条目模板与 `ControlSnapshot` 样板，新增 26 个条目（Tier A 详写、Tier B 紧凑），跨域专题说明同步更新；doc-links 基线随链接计数变化同步重写。
 
 ## 本页不做的事
 

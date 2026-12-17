@@ -97,3 +97,1259 @@
 - [assembly README](../assembly/README.md)、[client README](../client/README.md)、[dsh README](../dsh/README.md)
 - [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
+## errorMessage
+
+### 1. 一句话职责
+
+把一个任意 thrown value 折成单行可读 message，供结果行、拒绝行与 wire 错误映射复用；它不负责错误分类、堆栈收集或文案本地化。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client-errors.ts`，经窄子入口 `src/control/client-errors.ts` 与域公共入口 `src/control/index.ts` 导出；不进入 `src/index.ts` bundle 兼容入口。
+- **调用方**：`src/control/writes.ts`（commit / 写结果行）、`src/control/registry-edit.ts`、`src/control/core.ts`（`planDirtyEdits` 的拒绝行）、`src/dsh/host/wire.ts`（500 错误体）。
+- **同类错误工具**：`composeError`、`reportOrThrow` 同文件；模块整体 browser-safe，不 import `node:*`。
+
+### 3. 行为契约
+
+- 输入是 `unknown`：`Error` 实例取 `.message`；其它值走 `String(value)`（字符串原样、数字/布尔转字符串、`undefined` 得 `"undefined"`）。
+- 返回值不裁剪换行、不加前缀、不做转义——调用方负责把它当作一行展示。
+- 典型落点：`WriteResult` / `WriteRejection` 的 `message`、`ControlClientError` 构造时传入的 message、wire 500 错误体的 `error.message`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数：无状态、无 I/O、不读 locale 或调用选项；相同输入恒相同输出。
+- 不做分类：同一种 message 不会因为来自 abort、领域错误还是 `throwIfAborted` 而改变形态；判类由 `isAbortError`、`instanceof` / `composeError` 负责。
+
+### 5. 错误与失败语义
+
+- 自身没有失败分支，也不会把 abort 吞成数据；`Error` 的子类与跨适配器错误都只读取 `message`。
+- 不捕获 / 不包装异常；需要 wire 形状错误时由调用方选择 `composeError` 或 `ControlClientError`。
+
+### 6. 扩展点
+
+- 无注入点。新增错误类型继承 `Error` 即自动适用；不要在这里做键化翻译或截断（翻译在渲染点 `diagnosticText`，键化载荷走 `DiagnosticWire`）。
+- 若将来需要多行 / 结构化错误，应新增独立格式化函数，而不是改变本函数的单行契约。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（abort message 断言）、`test/control-core.test.ts`（写拒绝 / 失败行 message）、`test/registry-writes.test.ts`、`test/host-wiring.test.ts`（wire 错误体）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [dsh README](../dsh/README.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
+- [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
+## RegistryEdit
+
+### 1. 一句话职责
+
+`registry.yaml` 调优操作的领域数据 Union：描述「改哪个条目、改成什么」，并规定这次编辑应落在哪一层文件；它不是 registry 文件文本，也不是写回结果。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **执行入口**：`ControlCore.applyRegistryEdit()`（`src/control/core.ts`）委托 `applyRegistryEdit()`（`src/control/registry-edit.ts`，内部实现）；客户端 `ControlClient.applyRegistryEdit()`；wire `POST /agent-atelier/registry`（`src/dsh/host/wire.ts`）。
+- **关联形状**：结果为单行 `WriteReport`；层解析依赖 `AliasRegistry` 与 `aliasRegistryLayers`（catalog 域）。
+
+### 3. 行为契约
+
+七个 `kind`，每种子段都是只读数据：
+
+| kind | 字段 | 落点与语义 |
+| --- | --- | --- |
+| `setAvailable` | `modelName`、`available` | 解析生效 model 定义，写它声明所在的层文件；`available` 写成布尔字面量。 |
+| `setSysPrompt` | `modelName`、`sysPrompt` | 同上；`sysPrompt` 为 `''` 或 `undefined` 时删除该行，非空时按标量序列化写入。 |
+| `remapAlias` | `alias`、`target` | 在生效 alias 所在文件把该条目整块替换为单元素列表 `[target]`（含块序列旧值一并替换）。 |
+| `deleteAlias` | `alias` | 在生效 alias 所在文件删除整个条目块。 |
+| `deleteModel` | `modelName` | 在生效 model 所在文件删除整个条目块。 |
+| `addAlias` | `alias`、`target`、`source: 'project-dsh' \| 'user-dsh'` | 按 `source` 从 `aliasRegistryLayers(projectRoot, dshHome)` 取层文件；要求 `target` 非空且是 registry 已知 model，别名不重名。 |
+| `addModel` | `modelName`、`provider`、`model`、`sysPrompt?`、`available?`、`source: 'project-dsh' \| 'user-dsh'` | 同上取显式层；`provider` / `model` 非空；`sysPrompt` 非空才写行；`available` 缺省表示可用，只有显式 `false` 才写 `available: false` 行。 |
+
+- 非 `add*` 编辑先经 `AliasRegistry.getModel` / `getAlias` 找到**生效条目**再写其 `path`；`add*` 条目名受保留名（`dsh-default`）与 `KEY_NAME_RE` 约束。
+- `add*` 目标层缺失（例如 `cwd: null` 没有项目根却选 `project-dsh`）被拒为 `invalid-edit`（`layerUnavailable`）；`setAvailable` 等落层与 `ControlCore.applyRegistryEdit` 的调用 scope 一致（`cwd`、`null` = user-global）。
+
+### 4. 不变量与状态 / 生命周期
+
+- 一次编辑只落在一个层文件；不跨文件改写。
+- 层文件「整层编辑或整层拒绝」：splice 前用 `readRegistryLayer` 校验当前层（坏层直接拒绝），splice 后再校验一次，最后经共享原子写 `atomicWriteFile` 写回。
+- 只改目标行 / 条目块；注释、未知键与兄弟条目原样保留；`add*` 自动补齐缺失 section 并把内联空 `aliases: {}` / `models: {}` 规范化为 `aliases:` / `models:`。
+- 成功写入后调用 `aliasRegistry.invalidate()`，下一次查询重读层；被拒绝的编辑不改动文件。
+
+### 5. 错误与失败语义
+
+- 领域拒绝一律数据化返回单行 `WriteReport`，不抛：`not-found`（`entryMissing`）、`read-only`（`notUserEditable`，与 `isReadOnlyModelEntry` 同源）、`invalid-edit`（保留名 / 非法名、空或未知 target、缺 provider/model、层不可用、section / 条目缺失、重名）、`invalid-content`（当前层解析失败或 splice 结果非法）、`io-error`（读 / 写失败）。
+- 在确定文件前被拒时失败行 `file` 为 `undefined`；`refusal` 会经注入的 `warn` 记录一行日志。
+- 结构化拒绝附 `messageKey` / `params`（`invalid-content` 的解析拼接文案不键化）。
+- 客户端经 `reportOrThrow` 把失败行转为 `ControlClientError`（`read-only` 409、`not-found` 404，其余 500）；wire 按 `statusForWriteReport` / `codeForReport` 映射状态并保留 `report`。
+
+### 6. 扩展点
+
+- 新增 `kind` 需同步三处：`src/control/types.ts` 的联合、`src/control/registry-edit.ts` 的 splice 分支、`src/dsh/host/wire.ts` 按 `kind` 键控的 reader 表（缺 reader 会编译失败）。
+- 新诊断文案需加 `DiagnosticKey` 闭集与 `diagnosticText` 的 `case`。
+- 不要绕过 `aliasRegistryLayers` 直接拼层文件路径；层优先级只由 catalog 决定。
+
+### 7. 示例或测试指针
+
+- 调用方：`src/client/ui-core/registry-writes.ts`（经 HTTP client 发编辑）、`src/dsh/host/wire.ts`。
+- 测试：`test/control-core.test.ts`（各 kind、只读、坏层、not-found、层选择）、`test/registry-writes.test.ts`（七种编辑经 registry route、abort 与 reload）、`test/control-node-write.test.ts`、`test/control-scope.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [catalog README](../catalog/README.md)、[yaml README](../yaml/README.md)、[dsh README](../dsh/README.md)
+- [ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## WriteReport
+
+### 1. 一句话职责
+
+一次写回（文档 commit 或 registry 编辑）的汇总结果：每个被写的文件一行 `WriteResult`；永远数据化返回，既不是异常也不是 HTTP 响应本身。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **生产者**：`ControlCore.commit()`（`src/control/writes.ts` 的 `commitPlan`，按 `WritePlan.entries` 顺序逐项写）、`ControlCore.applyRegistryEdit()`（`src/control/registry-edit.ts`，单行）、两个客户端适配器（`src/control/client.ts`、`src/control/http-client.ts`）、wire `POST /agent-atelier/commit` 与 `/registry`。
+- **消费方**：客户端写路径、`src/client` 设置页与测试。
+
+### 3. 行为契约
+
+- 形状只有 `results`：commit 时每个 entry 恰好一行、顺序与 entries 一致；registry 编辑一行；空计划得到 `{ results: [] }`。
+- 全成功 → wire 200；失败行按 `statusForWriteReport` 映射：`conflict` / `read-only` → 409，`not-found` → 404，`invalid-content` / `invalid-edit` / `io-error` → 500。
+- `codeForReport` 为失败报告给出客户端错误码：404 → `not-found`；409 → 有 `conflict` 行则 `conflict`，否则 `read-only`；其余 `internal`。
+- wire 响应：200 为 `{ cwd, report }`；非 200 为 `{ cwd, error: { code, message }, report }`。客户端 `reportOrThrow` 在第一行失败时抛 `ControlClientError(status, code, message, { report })`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 行数固定对应被规划的文件 / 单次 registry 编辑；不合并、不重排。
+- 报告是写完那一刻的冻结数据：`WriteReport` 本身无缓存、无失效逻辑。
+- 状态码只由 `statusForWriteReport` / `codeForReport` 派生，wire 与客户端共用同一份映射，不各自计算。
+
+### 5. 错误与失败语义
+
+- `ControlCore.commit()` 与 `applyRegistryEdit()` 对预期失败不抛错，全部落为失败行；`commitPlan` 保证每 entry 都有结果行。
+- 规划阶段被拒的编辑不进入 commit（走 `WritePlan.rejections`）；若直接拿带拒绝的编辑调用客户端 `commit`，会先以 400 `edit-rejected` 拒绝且不写入。
+- HTTP 客户端收到非 2xx 时把 `report` 透传进 `ControlClientError.report`，调用方可按行读取或按整体状态分支。
+
+### 6. 扩展点
+
+- 新增 `WriteFailureCode` 需同步 `src/control/types.ts`、`statusForWriteReport` / `codeForReport`（`src/control/client-errors.ts`）、wire `reportResult` 与 HTTP 客户端的默认码映射。
+- 新失败行应携带 `messageKey` / `params`（ADR-0010）而不是只给自由文本；不可键化的拼接文案保留显式 `message`。
+- 不要在 `commit` / registry 写路径上改为抛异常。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-core.test.ts`（原子写、冲突、no-op、失败行）、`test/control-client.test.ts`（报告→客户端错误、409 / 404）、`test/control-node-write.test.ts`、`test/registry-writes.test.ts`、`test/host-wiring.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
+- [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## isAbortError
+
+### 1. 一句话职责
+
+判定一个 `unknown` 抛出值是否属于客户端适配器约定的 abort 错误（`instanceof Error` 且 `name === 'AbortError'`）；它不检查 `AbortSignal` 本身是否已中止。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client-errors.ts`（browser-safe 窄子入口）；经 `src/control/index.ts` 导出。
+- **使用方**：`src/control/http-client.ts`、`src/dsh/host/wire.ts`（捕获后映射 499 `aborted`）、`src/client` 写路径与测试；与 `abortError` / `throwIfAborted` 成对使用。
+
+### 3. 行为契约
+
+- 返回布尔：`error instanceof Error && error.name === 'AbortError'`。
+- `Error` 子类且 `name` 被设为 `'AbortError'` 为真；普通对象 `{ name: 'AbortError' }` 或无 `Error` 原型的值不满足判定。
+- 适配器统一用 `abortError()` 生成的 `Error`，所以浏览器 `fetch` 的取消路径与内存适配器可共享同一判据；判定只认 `Error` 实例与 `name`，不要求是 DOMException。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数，无状态、无 I/O、不读取 / 修改 signal。
+- 判定与 `abortError()` 的构造契约互为镜像：`isAbortError(abortError()) === true`。
+
+### 5. 错误与失败语义
+
+- 永不抛错；非 `Error` 值一律返回 `false`。
+- 不负责把 abort 转为 `ControlClientError`，也不吞错；wire 捕获它后映射为 499 `aborted`，其它错误映射 500 或继续冒泡。
+
+### 6. 扩展点
+
+- 无注入点。新增取消源必须经 `abortError()` / `throwIfAborted()` 产出同名错误，否则会被判为普通错误。
+- 不要把任意带 `name` 字段的非 `Error` 对象当作 abort 传播。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（预取消调用在两适配器下 `isAbortError` 为真、message 为 `The operation was aborted`）、`test/registry-writes.test.ts`（abort 重抛）、`test/host-wiring.test.ts`（wire 499）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [dsh README](../dsh/README.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## DocumentEdit
+
+### 1. 一句话职责
+
+编辑器交给控制层的一条文档编辑：只表达「改哪个块 / 哪个 frontmatter 字段、改成什么」，不携带字符偏移、编辑器范围或界面状态。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **消费路径**：`ControlCore.plan()` / `planDocumentEdits()`（`src/control/writes.ts`）、`planDirtyEdits()`（`src/control/core.ts`）、`ControlClient.plan()` / `commit()`、wire `POST /agent-atelier/plan` 与 `/commit`（`src/dsh/host/wire.ts` 的 `readEdit` 校验）。
+- **配套类型**：`BlockId`（`frontmatter` / `prose`）、`FrontmatterFieldValue`（字符串、字符串数组或 `undefined`）、`FrontmatterField` 来自 contract。
+
+### 3. 行为契约
+
+两种 `kind`：
+
+| kind | 字段 | 语义 |
+| --- | --- | --- |
+| `setBlockText` | `agentName`、`blockId`、`text` | 替换指定块原始文本。对 `plain` 文档设 `frontmatter` 被拒为 `unknown-block`；对 fenced 文档的非空 frontmatter 文本自动补尾换行，保持围栏不变量；`prose` 直接替换正文。 |
+| `setFrontmatterField` | `agentName`、`field`、`value` | 经 `applyFrontmatterField` 编译 frontmatter：`undefined` 或空数组表示删除该字段行；标量字符串 / 字符串数组按序列化规则写入；保留注释、未知键与既有顺序。非法字段或值类型返回拒绝。 |
+
+- 每条编辑都携带 `agentName`，必须等于当前 `ComposedAgentDocument.agentName`，否则该编辑被拒为 `unknown-agent`。
+- wire 校验：`MAX_EDITS` 上限、`kind` 二选一、`blockId` 二选一、`field` 必须在 `FRONTMATTER_FIELD_KEYS` 内、文本 / 字段值长度与数组项上限、`null` 值归一为 `undefined`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 编辑本身是只读数据，不修改文档对象；规划按列表顺序把编辑应用到内存状态，`editIndex` 始终指向原始编辑列表下标。
+- 净零编辑（值与当前相同）既不产生 entry 也不产生 rejection。
+- 规划纯函数：同一文档与同一编辑列表得到同一计划，无 I/O；每条编辑被独立校验，失败不影响其它编辑。
+
+### 5. 错误与失败语义
+
+- 形态错误（非对象、未知 kind / blockId / field、超长）在 wire 层为 400 `invalid-request`。
+- 领域拒绝是数据化的 `WriteRejection`：`unknown-agent`、`unknown-block`、`invalid-field`、`unparseable-frontmatter`（编辑后拼装出的文档解析失败会回滚该条编辑）；规划本身不抛。
+- `commit` / 客户端 `commit` 若计划含任何 rejection，整体以 400 `edit-rejected` 拒绝（wire 返回 `rejections`，客户端抛 `ControlClientError`），不写入任何文件。
+
+### 6. 扩展点
+
+- 新增编辑种类需同步：`DocumentEdit` 联合、`planDocumentEdits` 分支、wire `readEdit`、客户端 / 测试契约；`BlockId` 扩展预留给更宽块类型（clips 票），当前只允许两种。
+- 新 frontmatter 字段在 contract 的字段闭集与 `applyFrontmatterField` 中落地，不在编辑层另写规则。
+
+### 7. 示例或测试指针
+
+- 调用方：`src/client` 编辑器脏编辑收集与 `src/client/ui-core/registry-writes.ts` 之外的控制写路径。
+- 测试：`test/control-core.test.ts`（unknown-block、invalid-field、逐编辑拒绝）、`test/control-frontmatter-edit.test.ts`（字段编译与保留语义）、`test/control-client.test.ts`、`test/host-wiring.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [contract README](../contract/README.md)、[ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## WritePlan
+
+### 1. 一句话职责
+
+纯规划的结果：把一组 `DocumentEdit` 变成「要写的文件条目 + 被拒绝的编辑」；没有 I/O，也不写盘。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **生产者**：`ControlCore.plan()`（同步纯函数 `planDocumentEdits`，`src/control/writes.ts`）、`planDirtyEdits()`（`src/control/core.ts`，按 agent 分组先 compose 再 plan）、客户端 `ControlClient.plan()`、wire `POST /agent-atelier/plan`（`handlePlan` 调 `planDirtyEdits`）。
+- **条目形状**：`WritePlanEntry`（`file`、`content`、`blockIds`、`baseText`）在同一文件。
+
+### 3. 行为契约
+
+- `entries`：每个实际变化的文档一条；`content` 是拼装后的完整文件文本；`blockIds` 只列真正变化的块（`frontmatter` / `prose`）；`baseText` 保留 compose 时的原始文件文本，供 commit 检测冲突。
+- `rejections`：每条被拒编辑一行 `WriteRejection`，`editIndex` 指向调用方原始列表下标。
+- `planDirtyEdits` 按 `agentName` 分组（保留每组首个 `firstIndex`）：compose 失败（未知 agent 或文档不可读）生成 `unknown-agent` 拒绝并携带 `errorMessage(error)`；成功则调用 `core.plan(doc, group.edits)` 并聚合 entries / rejections。
+- 无净变化的计划为 `{ entries: [], rejections: [] }`；相同文档与编辑恒得到相同计划。
+
+### 4. 不变量与状态 / 生命周期
+
+- 规划不访问文件系统、不调用 registry 写路径；edit 顺序即应用顺序，单条编辑产生的未解析文档会回滚到该条之前的前值与正文。
+- 多编辑在同一文档上累积生效；`baseText` 始终是 compose 原始值而非中间值。
+- 拒绝与其他编辑互不影响；entry 的 `content` 必须仍能通过 agent 文档解析（规划时已校验，commit 再防御性复验）。
+
+### 5. 错误与失败语义
+
+- `core.plan` 对编辑级问题只产出 rejection，不抛错。
+- wire `/plan` 通过 `planDirtyEdits` 把 compose 失败也收进 `rejections`，状态码 200，`plan` 作为数据返回。
+- 内存适配器的 `ControlClient.plan()` 会先 `core.compose`，未知 agent 经 `composeError` 转为 404 `not-found` 的 `ControlClientError`；HTTP 适配器则返回 wire 的 200 计划（含拒绝行）。
+- `commit` 遇到任何 rejection 不写入并返回 400 `edit-rejected` / 客户端 `ControlClientError`。
+
+### 6. 扩展点
+
+- 新拒绝码需同步 `WriteRejectionCode`、发射站点与 wire / 客户端行为；plan 的条目 / 拒绝结构由 `src/control/types.ts` 唯一管辖。
+- 不得由调用方绕过计划直接把 edits 交给文件系统；`commit` 必须消费 `WritePlan` 并保留 `baseText` 冲突语义。
+- 新编辑种类与分组策略落在 `planDocumentEdits` / `planDirtyEdits`，不在 wire 或 UI 重写。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-core.test.ts`（纯规划、拒绝与 index、no-op、CRLF）、`test/control-client.test.ts`（两适配器 plan 一致、拒绝作为数据）、`test/host-wiring.test.ts`（`/plan` 响应）、`test/control-compose.test.ts`（字节往返）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
+- [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## diagnosticText
+
+### 1. 一句话职责
+
+渲染点把 wire 诊断的 `messageKey` + `params` 翻译为当前语言文案；键缺席或不在 `DiagnosticKey` 闭集里时退回调用方给的原文 `message` / `reason`，键名永不上屏。主壳与 registry chunk 两翼共用这一份翻译。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/diagnostic-text.ts`（窄子入口）；经 `src/control/index.ts` 导出。同一文件另有独立的 `scopeNoticeText()`，但域公共入口目前只导出 `diagnosticText`。
+- **调用方**：`src/client/features/` 主壳与 `src/client/chunks/registry/` 发布 chunk；预览 notes / sideEffects 渲染与诊断渲染点。
+- **为什么住在 control**：两翼没有别的共同运行期入口——registry chunk 只允许引 `src/control/index.ts` 与 `chunk-contracts.ts`，主壳又引不到 chunk；该函数零 I/O、只依赖 contract 形状，故落在控制层作为窄公共子入口。
+
+### 3. 行为契约
+
+- 参数为译者座位 `t`、带可选 `messageKey` / `params` 的 `DiagnosticWire`、以及 `fallback` 原文。
+- `messageKey === undefined` → 返回 `fallback`。
+- 键命中 `DiagnosticKey` 闭集 → 以字面量键与 `wire.params` 调 `t(key, params)`。
+- 未知键（例如宿主比本包新）落 `default` → 返回 `fallback`，绝不返回键名。
+- `scopeNoticeText` 处理界面状态提示 `{ text, textKey?, params? }`（`ScopeNoticeKey` 闭集），规则相同；**两个 switch 不得合并**：合并会把入参放宽成并集，破坏「`diagnosticText` 只回答 wire 可能出现的键」这一闭集不变式。
+
+### 4. 不变量与状态 / 生命周期
+
+- 翻译只发生在渲染点：数据层与 store 只带键与参数，切语言不重取快照；ADR-0010 的 wire `message` 原文永久保留。
+- 每个键一条字面量 `case` 并调用 `t('literal', params)`，不得写 `t(变量)`，否则 i18n 键提取器看不到该键。
+- 纯函数：无状态、无 I/O、不读全局 locale；相同座位与载荷得到相同文案。
+
+### 5. 错误与失败语义
+
+- 自身不抛（除座位 `t` 自身抛出）；键缺失、键不认识或参数缺席都退化为 `fallback`。
+- 不解释或改写 `message`，不伪造缺键提示，也不把键名当兜底文案。
+
+### 6. 扩展点
+
+- 新增 wire 诊断键需同步：contract 的 `DiagnosticKey` / 键表、i18n 字典、本文件 `diagnosticText` 的 `case`；三者缺一会退回原文，避免键名泄露。
+- 新增界面自有闭集（如 `ScopeNoticeKey`）应新增独立函数与独立 switch，不要并入 `diagnosticText`。
+- 不要在 store 或数据层提前翻译；不要在错误通道另造第二份翻译。
+
+### 7. 示例或测试指针
+
+- 测试：`test/i18n-diagnostic-render.test.ts`（翻译、未知键 / 缺键 fallback、params 代入、绝不露键名）、`test/i18n-preview-notes.test.ts`（notes / sideEffects 经 `diagnosticText` 翻译与 fallback）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [i18n reference](i18n.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## ControlCore
+
+### 1. 一句话职责
+
+宿主侧控制域的深模块接口：设置面板所需的一次性快照、文档读写、纯规划、原子提交、registry 编辑、缓存失效，以及会话启动的链解析与数据化链报告。所有领域规则藏在实现内部，不提供第二条解析或合并路径。
+
+### 2. 定义 / 入口
+
+- **接口与依赖**：`src/control/core.ts`（`ControlCore`、`ControlDependencies`）；实现由同文件 `createControlCore()` 返回。
+- **出口**：`src/control/index.ts` 与 `src/index.ts`（`ControlCore`、`createControlCore`、`ControlDependencies` 等）。
+- **消费者**：`createMemoryControlClient`（`src/control/client.ts`）、`src/dsh/host/wire.ts` 的 dispatcher、`src/dsh/host/ui-host.ts` 的宿主装配、`createAgentDocPort`（`src/control/core.ts`）。
+- **子实现**：`src/control/compose.ts`、`writes.ts`、`registry-edit.ts`、`session-agent.ts`、`resolve.ts` 均为内部实现（不在公共入口导出）。
+
+### 3. 行为契约
+
+接口当前有八个方法：
+
+| 方法 | 输入 / 输出与语义 |
+| --- | --- |
+| `snapshot` | 可选 `cwd`（`null` 显式 user-global；`undefined` 回退宿主默认；字符串向上找项目根）；返回完整 `ControlSnapshot`，并行读取 agents / alias snapshot / layers / 两类诊断并归一化 findings；`assemblies` 经与会话相同的链解析投影。 |
+| `compose` | 读一个 agent 文档为 `ComposedAgentDocument`；registry 查无此 agent 抛 `UnknownAgentError`，文档文件读不到抛 `agent document is unreadable: <path>`。 |
+| `plan` | 同步纯函数，转调 `planDocumentEdits(doc, edits)`；无 I/O。 |
+| `commit` | 异步转调 `commitPlan(plan, fileSystem)`；每文件一行结果，永不抛。 |
+| `applyRegistryEdit` | 按同一 scope 解析 `scanCwd`，构造 `RegistryEditContext`（含 `resolveDshHome()`、`warn`）后委托 `applyRegistryEdit`，返回单行 `WriteReport`。 |
+| `invalidate` | 同时清 `agentRegistry` 与 `aliasRegistry` 的 memoise 缓存；无返回值。 |
+| `composeSession` | 按 `ComposeSessionOptions` 解析链；成功返回 `ComposedAgentSession`，链耗尽抛 `ChainExhaustedError`，未知 agent 抛 `UnknownAgentError`。 |
+| `chainReport` | 与 `composeSession` 相同的读取与引擎调用，但链耗尽作为 `exhausted: true` 数据返回；未知 agent 仍抛。 |
+
+范围解析（`resolveScope`）：`options.cwd === null` → `{ scanCwd: undefined, requestedCwd: null, projectRoot: null }`；`undefined` → 读 `resolveProjectRoot?.()`，仍无则 user-global；显式字符串 → `scanCwd` 为请求目录，`projectRoot` 由注入的 `resolveProjectRootFor` 向上查找，缺席则把请求目录本身报告为项目根，返回 `undefined` 时报告 `null` 但 `scanCwd` 仍保留请求值。
+
+### 4. 不变量与状态 / 生命周期
+
+- **同一代读取**：`composeSession` 与 `chainReport` 共用 `resolveAgentChain`，并行读取 `agentRegistry.get` 与 `aliasRegistry.snapshot`；同一范围下文档与快照来自同一代 memoised 读取，不会拼出半刷新结果。
+- **唯一解析路径**：会话解析、链报告、`snapshot().assemblies` 都走同一个 `resolveModelChain` 调用；`planDirtyEdits` 是「edits → plan」的唯一分组实现，wire 不得另写分组。
+- **缓存失效**：没有文件 watcher；读取靠 registry 的按项目根 memoise，`invalidate()` 清两个 registry，下一次调用重扫。
+- **按需读依赖**：`resolveProjectRoot`、`resolveSelectionPolicy`、`resolveAssembly` 都在调用时读取，不在 `createControlCore` 时捕获。
+- `snapshot().assemblies` 只吞 `ChainExhaustedError`（转成省略该 key）；其它异常原样重抛。assembly 服务缺席返回 `{}`。
+
+### 5. 错误与失败语义
+
+- `snapshot`：registry 读取失败 Promise reject；missing assembly 不是失败；只吞链耗尽。
+- `compose`：`UnknownAgentError` 或文档不可读的普通 `Error`；其它读异常冒泡。
+- `plan` / `commit` / `applyRegistryEdit`：领域拒绝走 `WriteRejection` / 失败行，不抛（`planDirtyEdits` 把 compose 失败也收成拒绝）。
+- `composeSession`：`UnknownAgentError`、`ChainExhaustedError`（带 `notAllowed`）或依赖异常；`chainReport` 除未知 agent / 依赖异常外不因链耗尽抛错。
+- 客户端适配器用 `composeError` 把 `UnknownAgentError` 映射为 404，其余映射 500；wire 同样对 compose / chain 的未知 agent 返回 404。
+
+### 6. 扩展点
+
+- `ControlDependencies` 可注入：两个 registry、`fileSystem`、`resolveProjectRoot` / `resolveProjectRootFor`、`resolveDshHome`、`warn`、`resolveSelectionPolicy`、`resolveAssembly`；宿主装配在 `src/dsh/host/ui-host.ts`。
+- 新控制能力应加在 `ControlCore` 接口并由实现内部完成，再同步两个客户端适配器与 wire 路由 / 校验；不要把领域规则上移到 wire 或 UI。
+- 会话选项由 `ComposeSessionOptions` 传入（`flavor`、`policy`、`itemEffort`、`observations`、`now`）；新增字段应来自引擎 / 解析层合同，不在 core 重新推导。
+
+### 7. 示例或测试指针
+
+- 调用方：`src/control/client.ts`（内存适配器）、`src/dsh/host/wire.ts`、`src/dsh/host/ui-host.ts`。
+- 测试：`test/control-core.test.ts`、`test/control-scope.test.ts`、`test/control-session.test.ts`、`test/control-assemblies.test.ts`、`test/control-node-write.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [catalog README](../catalog/README.md)、[resolve README](../resolve/README.md)、[assembly README](../assembly/README.md)、[dsh README](../dsh/README.md)
+- [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## ComposedAgentDocument
+
+### 1. 一句话职责
+
+编辑器读到的一个 agent 文档原始视图：按字节精确拆出的可编辑块、围栏 framing、compose 时的原文 `baseText` 与身份字段。它描述编辑读面，不是 `AgentDefinition` 的替代，也不携带字符偏移或视图状态。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/types.ts`（含 `ComposedBlock`、`DocumentFraming`、`BlockId`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **生产者**：`composeAgentDocument()`（`src/control/compose.ts`，内部实现）由 `ControlCore.compose()` 调用；对应出口 `ControlClient.compose()` 与 wire `POST /agent-atelier/compose`。
+- **消费方**：`planDocumentEdits()` 与 `assembleAgentDocument()`（`src/control/writes.ts`、`src/control/compose.ts`）、`src/client` 编辑器。
+
+### 3. 行为契约
+
+| 字段 | 有值 / 缺省语义 |
+| --- | --- |
+| `agentName` / `path` / `source` / `origin` / `providerId` | 取自 `AgentDefinition` 的身份字段；`path` 是该文档文件的绝对路径。 |
+| `frontmatterText` | 两道围栏之间的原始文本；`plain` 文档或空块为 `''`。 |
+| `bodyText` | 闭合围栏后的原始正文；`plain` 文档即整份文本。 |
+| `baseText` | compose 当时读到的文件原文；commit 用它拒绝覆盖磁盘上已变化的文件。 |
+| `framing` | `{ kind: 'plain' }` 或 `{ kind: 'fenced', opening, closing }`；围栏原字节保留（含 CRLF），保证重新拼装字节精确。 |
+| `blocks` | `plain` 只有 `prose`；`fenced` 依次为 `frontmatter`、`prose`。每块 `id` / `kind`、`file`（v1 单文件，即文档 `path`）、`text`（原始块文本，frontmatter 保留闭合围栏前的换行）。 |
+
+- 无围栏文档没有 `frontmatter` 块；之后若字段编辑需要 frontmatter，`assembleAgentDocument` 会合成标准 `---\n…---\n` 围栏。
+- 块文本是写路径的 source of truth（D14）：不用 `AgentDefinition` 里被 trim 的 `body` 代替。
+
+### 4. 不变量与状态 / 生命周期
+
+- 对未修改文档，`compose` → `assemble` 必须字节精确往返，CRLF 与围栏原字节不变。
+- 文档是 compose 时刻的冻结读：没有 watcher；外部变化由 `baseText` 冲突检测发现，或经 `invalidate` 后重新 compose 获取新代。
+- `blocks` 是派生投影，规划和拼装使用 `frontmatterText` / `bodyText` / `framing` / `baseText`；不要修改其中任何字段。
+- 不携带 character offsets、editor ranges、fold state。
+
+### 5. 错误与失败语义
+
+- `ControlCore.compose()`：agent 不存在抛 `UnknownAgentError`；文件读取返回 `undefined` 抛 `Error`（message 为 `agent document is unreadable: <path>`）；其它读取异常冒泡。
+- 内存客户端经 `composeError` 映射为 `ControlClientError`（未知 agent 404 `not-found`，其余 500 `internal`）；wire `/compose` 对 `UnknownAgentError` 返回 404，其它经统一 500 或冒泡到连接层。
+- 文档对象本身没有错误 Union；编辑失败在 `plan` 阶段转成 `WriteRejection`。
+
+### 6. 扩展点
+
+- 更宽的块种类预留给后续 clips：`BlockId` / `ComposedBlock.kind` 与 `composeAgentDocument` / `assembleAgentDocument` 是落点，当前 v1 只支持 `frontmatter` 与 `prose`。
+- 新增字段先在 `src/control/types.ts` 落类型，再同步 wire 序列化与两个客户端适配器；wire 只验信封，不重算块。
+- 不要在 UI 侧重新 trim / 拼装文档字节。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-compose.test.ts`（围栏拆分、plain / fenced、CRLF、字节往返、plain 合成围栏）、`test/control-core.test.ts`、`test/control-client.test.ts`、`test/host-wiring.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [catalog README](../catalog/README.md)、[ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)
+- [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## AgentChainReport
+
+### 1. 一句话职责
+
+把一条模型链的解析结果作为数据返回：引擎原始 `report` 加上 `exhausted` 标志，让设置面板在不运行引擎、不抛异常的前提下展示未到达 / 跳过 / 健康状况；未知 agent 仍是错误。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/session.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **生产者**：`ControlCore.chainReport()`（`src/control/core.ts` 的 `chainReportFor`，复用 `resolveAgentChain`）；`ControlClient.chainReport()`（`src/control/client.ts` 内存适配器与 `src/control/http-client.ts` HTTP 适配器）；wire `POST /agent-atelier/chain`（`handleChain`）。
+- **配套类型**：`ChainReportOptions`（同文件）与 `ChainResolutionReport`（contract）。
+
+### 3. 行为契约
+
+- 形状：`report` 为引擎原始 `ChainResolutionReport`（两段链结果、全部 skip 原因、winner 溯源信息原样保留），`exhausted` 为布尔；`exhausted === true` 当且仅当解析失败（链耗尽）。
+- 读取与 `composeSession` 共用同一 `resolveAgentChain`（同一文档、快照、policy 与引擎调用），因此两者报告永不矛盾；耗尽在会话路径抛 `ChainExhaustedError`，此处作为数据返回。
+- scope 规则与 `snapshot` 相同：`cwd: null` 表示 user-global；`undefined` 回退宿主默认；字符串向上解析项目根。
+- wire 返回 `{ cwd, report, exhausted }`，状态 200；HTTP 客户端要求 `report` 字段与 `exhausted` 为布尔（缺 `exhausted` 或缺字段抛 `ControlClientError(500, 'internal')`，不做默认化，避免 schema 漂移被读成「链已解析」）。
+
+### 4. 不变量与状态 / 生命周期
+
+- `report` 原样透传，不裁剪 skip 列表、不重新解释 winner。
+- 同一 agent / 范围 / 选项下，`chainReport` 的 `report` 与 `composeSession` 报告一致（同一代读取，无缓存第二份）。
+- 链耗尽不是 404，也不是异常：只有未知 agent 走错误路径；无 watcher，刷新靠重新调用或 `invalidate` 后重读。
+
+### 5. 错误与失败语义
+
+- core：`UnknownAgentError` 是唯一以抛错承载的失败；其它依赖异常照常冒泡；链耗尽为 `{ exhausted: true, report }`。
+- 客户端：内存适配器用 `composeError` 映射错误（未知 agent → 404 `not-found`，其余 500）；HTTP 非 2xx → `ControlClientError`；2xx 但缺字段 / 类型不符 → `ControlClientError(500, 'internal')`。
+- wire：未知 agent → 404 `not-found`；abort 由 dispatcher 统一映射 499。
+
+### 6. 扩展点
+
+- 选项经 `ChainReportOptions` 传入（`ComposeSessionOptions` 去 `cwd` 后再允许 `cwd: null`）：`flavor`、`policy`、`itemEffort`、`observations`、`now`；policy 缺省读宿主 `resolveSelectionPolicy()`。
+- 报告字段属于 resolve / contract 层，不在该 DTO 扩字段；不要在 `chainReport` 里把耗尽改为抛错或添加第二条解析。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-session.test.ts`（与 `composeSession` 同 report、exhausted、未知 agent reject、`cwd: null`）、`test/control-client.test.ts`（两适配器 `chainReport` 一致、404）、`test/host-wiring.test.ts`（`/chain` 200 / 404）、`test/control-failures.test.ts`（observations 注入）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [resolve README](../resolve/README.md)、[contract README](../contract/README.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## ComposedAgentSession
+
+### 1. 一句话职责
+
+一次成功会话启动解析的完整产物：agent 定义、启动参数、引擎完整报告、可选的获胜 registry model 与 workspace `cwd`。失败链不落在这个形状里，而是抛 `ChainExhaustedError`。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/session.ts`（含 `SessionStartParameters`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **生产者**：`ControlCore.composeSession()`（`src/control/core.ts` 的 `composeSessionFor`），组装由 `composeSessionOf()`（`src/control/session-agent.ts`）完成。
+- **消费方**：summon / 子 agent 启动路径与 assembly plan（`assembly.plan(session)`）；`test/control-session.test.ts` 与 `test/control-assemblies.test.ts` 覆盖。
+
+### 3. 行为契约
+
+- 固定 `ok: true` 作为成功判别；失败不是 `{ ok: false }`，而是抛出错误。
+- `agent` 为解析所用 `AgentDefinition`；`cwd` 仅在存在 workspace 根时出现（无项目范围时该属性缺席）。
+- `parameters: SessionStartParameters`：`route` 为获胜 `{ provider, model }`；`reasoningEffort` 仅在定义时出现；`persona` 来自文档正文；`toolFilter` 是 agent 期望的工具名过滤请求（本层不强制）；`flavor` 为生效值（调用点 → 文档 → 默认 `spawn`）；`effortSource` 标明生效 effort 的来源（链项或 agent 默认），不编造 effort。
+- `report` 为引擎完整报告；`model` 仅在选中者是 alias 目标时出现（`report.selectedBy === 'alias'` 且存在无 `skipped` 的 winner），从同一快照按 `modelName` 查到 winning `ModelDefinition`；raw `model:` 胜出时该属性缺席，assembly 不得虚构注册表条目。
+- 所有字段都是引擎答案，不在组装时重新推导或回退。
+
+### 4. 不变量与状态 / 生命周期
+
+- 每调用一次性组装，不缓存；同一次调用内定义、快照与报告来自同一代读取（`resolveAgentChain` 并行读取）。
+- 可选属性（`cwd`、`reasoningEffort`、`model`）用缺席表达「无」，不使用 `undefined` 占位语义。
+- 与 `AgentChainReport` 同一解析路径，保证成功会话与链报告一致。
+
+### 5. 错误与失败语义
+
+- 链耗尽 → `ChainExhaustedError`（原样携带引擎 message / report 与 `notAllowed` 标志）；未知 agent → `UnknownAgentError`；其它依赖异常冒泡。
+- 成功形状不携带错误字段；调用方按 `instanceof` / 类型区分失败，不解析 message。
+- 通过 wire 的会话启动没有独立 route；设置页只读 `chainReport`，启动路径直接消费 core 结果。
+
+### 6. 扩展点
+
+- 选项 `ComposeSessionOptions`：`cwd`、`flavor`、`policy`、`itemEffort`、`observations`、`now`（per call，不缓存）；policy 缺省读宿主的 `resolveSelectionPolicy()`。
+- 新增启动参数必须来自引擎 `ChainResolution`，在 `SessionStartParameters` 与 `composeSessionOf` 同步，不在控制层重算；assembly 只消费本形状，不得另起候选链。
+- 不要把会话启动方法塞进冻结的 `ControlClient` 接口。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-session.test.ts`（effort 投影与覆写、flavor、raw model 不带 `model`、链耗尽 `notAllowed` 真 / 假、report 一致）、`test/control-failures.test.ts`（observations 传入解析）、`test/control-assemblies.test.ts`（assembly plan 消费会话）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [resolve README](../resolve/README.md)、[assembly README](../assembly/README.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## WriteResult
+
+### 1. 一句话职责
+
+单个文件 commit 或单次 registry 编辑的结果行：成功带 `file`，失败带 `code` / `message` / 可选 `file` 与诊断键。它是数据 Union，不是异常。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/types.ts`（含 `WriteFailureCode`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **生产者**：`commitEntry` / `atomicWriteFile`（`src/control/writes.ts`）、`applyRegistryEdit`（`src/control/registry-edit.ts`）；汇总进 `WriteReport`。
+- **消费方**：`statusForWriteReport` / `codeForReport`（`src/control/client-errors.ts`）、wire `reportResult`、客户端 `reportOrThrow`。
+
+### 3. 行为契约
+
+- 成功行：`ok: true`，带 `file`。
+- 失败行：`ok: false`，`file: string | undefined`（在确定目标文件前被拒的 registry 编辑为 `undefined`），`code` 为 `WriteFailureCode` 六选一：`conflict`、`invalid-content`、`invalid-edit`、`io-error`、`not-found`、`read-only`；`message` 为一行可读文案；可选 `messageKey` / `params`（`DiagnosticWire<WriteDiagnosticKey>`）。
+- 各失败码的触发：`conflict` 磁盘文本既不等于 `baseText` 也不等于待写内容；`invalid-content` 计划内容解析失败、registry 现有层损坏或 splice 后层非法；`invalid-edit` registry 编辑落在层上时的名称 / 目标 / section / 重名 / 层不可用问题；`io-error` 读写异常或写后校验 `post-write verification failed: <file>`；`not-found` 文件消失（`file disappeared since it was composed: <file>`）或 registry 条目缺失；`read-only` 条目无用户可写文件（与 `isReadOnlyModelEntry` 同源）。
+- 失败行按 `statusForWriteReport` 映射 404 / 409 / 500（见 `WriteReport`）。
+
+### 4. 不变量与状态 / 生命周期
+
+- 每个计划 entry / 每次 registry 编辑恰好一行；顺序稳定。
+- 原子写成功必须经 re-read 确认内容相等才返回 `{ ok: true, file }`；失败半途清理临时文件。
+- 失败行是冻结数据；`messageKey` / `params` 与 `message` 同源（ADR-0010），不可键化的解析拼接不附键。
+
+### 5. 错误与失败语义
+
+- 写路径对预期失败不抛错，全部返回失败行；`commitPlan` 永不抛。
+- 取消（abort）不体现为 `WriteResult`：由客户端 / wire 在调用边界抛 `AbortError` 或映射 499。
+- 客户端与 wire 把失败报告转为 `ControlClientError` / 非 200 响应时，保留 `report` 以便逐行读取。
+
+### 6. 扩展点
+
+- 新增失败码需同步 `WriteFailureCode`、发射站点、`statusForWriteReport` / `codeForReport`、HTTP 默认码与相关测试。
+- 新诊断文案应带 `messageKey` / `params` 并在 `diagnosticText` 加 `case`。
+- 不要在写路径把单文件失败改为抛出。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-core.test.ts`（冲突、not-found、invalid-content、原子写）、`test/control-node-write.test.ts`（写后校验与清理）、`test/registry-writes.test.ts`（各失败码）、`test/control-client.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
+- [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## isReadOnlyModelEntry
+
+### 1. 一句话职责
+
+判断一个 model 条目是否没有可写的 registry 层文件（用户不可编辑）：`source === 'built-in'` 或 `path === undefined`。UI 的只读徽标与写路径的 `read-only` 拒绝共用这一条谓词。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/model-entry.ts`；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **调用方**：`src/control/registry-edit.ts`（`resolveEditFile` 决定拒绝为 `read-only`）、`src/client/chunks/registry/registry-model.ts`、`model-detail.ts`、`prompt-model.ts` 等注册表视图（判定只读徽标）。
+- **输入**：只需 `ModelDefinition` 的 `source` 与 `path`（结构上 `Pick`）。
+
+### 3. 行为契约
+
+- 返回 `true`：`source === 'built-in'`，或 `path === undefined`（包括内建条目与默认对匹配不到声明时合成的 `dsh-default` 条目）。
+- 返回 `false`：`project-dsh` / `user-dsh` 等层条目且 `path` 存在（有层文件可 splice）。
+- 判定以 `path === undefined` 为主条件，`source === 'built-in'` 是其子集；不只看 `source`，以免第二种无文件来源出现时漂移。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数，无 I/O、无 registry 查询、不解析层优先级。
+- 与 `registry-edit.ts` 的 `read-only` / `notUserEditable` 拒绝同源，UI 徽标与宿主拒绝不可能互相矛盾。
+- 结果只取决于传入条目的 `source` 与 `path` 快照；条目刷新后按新条目重新判定。
+
+### 5. 错误与失败语义
+
+- 永不抛错；不负责解释为何只读，也不返回错误码；写路径负责生成 `read-only` 失败行与文案。
+
+### 6. 扩展点
+
+- 若未来出现新的「无层文件」来源，只要 `path` 仍为 `undefined` 会自动为只读；若语义变化，先改 `ModelDefinition` 与这一谓词，再让视图和写路径继续共用。
+- 视图不要自行重写只读规则或复制条件。
+
+### 7. 示例或测试指针
+
+- 测试：`test/model-entry.test.ts`（built-in、project / user 有 path、path 缺省均覆盖）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [catalog README](../catalog/README.md)、[contract README](../contract/README.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## CLIENT_MARKER_HEADER
+
+### 1. 一句话职责
+
+mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深防御；它只定义头名，唯一可接受值由 `CLIENT_MARKER_VALUE` 提供。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client-errors.ts`（browser-safe 窄子入口）；经 `src/control/index.ts` 与 `src/dsh/host/index.ts` 导出；wire 文件也再导出同一常量。
+- **使用方**：`src/control/http-client.ts`（POST 请求设置该头）、`src/dsh/host/wire.ts`（非只读路由检查该头）；宿主连接 fence 在其之前由 `src/dsh/host/ui-host.ts` 处理。
+
+### 3. 行为契约
+
+- 常量值为 `x-dsh-agent-atelier`；HTTP 适配器在每个 POST 请求设置 `[CLIENT_MARKER_HEADER]: CLIENT_MARKER_VALUE`，GET `state` 不携带该头。
+- wire 对所有非只读路由（七条 POST，含 `prompt-preview`）要求该头存在且值严格等于 `CLIENT_MARKER_VALUE`；缺失或不符返回 403 `forbidden`，message 为 `mutation requests must carry x-dsh-agent-atelier: 1`。
+- wire 的 header 读取大小写不敏感（比较小写键名），数组取第一个值。
+- 该头不是身份鉴权，只是与宿主 connection origin / host fence 叠加的 CSRF 防线。
+
+### 4. 不变量与状态 / 生命周期
+
+- 常量只有一份定义（`client-errors.ts`），HTTP 客户端、wire 与测试引用同一符号，不能各自写字符串。
+- 只读的 `GET /state` 永不要求该头；`post` 路由永不豁免。
+- 浏览器安全：所在模块不 import `node:*`，浏览器 bundle 与宿主 wire 可共享。
+
+### 5. 错误与失败语义
+
+- 头缺失 / 值不匹配 → wire 403 `forbidden`；HTTP 客户端将非 2xx 映射为 `ControlClientError`（`code` 优先取响应体 `error.code`，否则状态码默认 `forbidden`）。
+- 该检查在 body / content-type 检查之前：mutation 先过 marker，再检查 `content-type` 与 body。
+
+### 6. 扩展点
+
+- 新增 mutation 路由必须复用同一检查与同一常量；不要在 dispatcher 或客户端复制字面量。
+- 额外请求头经 `HttpControlClientOptions.headers` 注入（测试用），POST 时适配器仍强制写入 marker 与 content-type。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（mutation 携带 marker、GET 不带）、`test/host-wiring.test.ts`（缺 marker 403、content-type 415）、`test/registry-writes.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
+- [ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## ControlClient
+
+### 1. 一句话职责
+
+设置页消费的客户端控制端口：七个 edits-in / reports-out 的操作，由内存适配器与 HTTP 适配器共同实现；它不暴露宿主侧的 `plan(doc, edits)` / `commit(plan)` 配对形态，也不要求任何宿主导入。
+
+### 2. 定义 / 入口
+
+- **接口定义**：`src/control/client.ts`（含 `ControlClientOptions`、`MemoryControlClientOptions`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **实现**：内存适配器 `createMemoryControlClient()`（`src/control/client.ts`）；HTTP 适配器 `createHttpControlClient()`（`src/control/http-client.ts`）。
+- **可选预览能力**：`PreviewCapableControlClient = ControlClient & PromptPreviewPort`（`src/control/preview.ts`），以交叉类型补充，不改冻结的 `ControlClient` 成员表。
+- **wire 对端**：`src/dsh/host/wire.ts` 的精确路由；路径清单以 `CONTROL_ROUTE_PATHS` 为准。
+
+### 3. 行为契约
+
+| 方法 | 语义 |
+| --- | --- |
+| `snapshot(options?)` | 返回 `ControlSnapshot`；HTTP 走 `GET state`。 |
+| `compose(agentName, options?)` | 返回 `ComposedAgentDocument`；HTTP 走 `POST compose`。 |
+| `chainReport(agentName, options?)` | 返回 `AgentChainReport`；链耗尽是数据，永不 404；HTTP 走 `POST chain`。 |
+| `plan(agentName, edits, options?)` | 返回 `WritePlan`，分编辑拒绝是数据，不写盘；HTTP 走 `POST plan`。 |
+| `commit(edits, options?)` | 返回 `WriteReport`；计划含任何 rejection 时以 `edit-rejected` 拒绝；HTTP 走 `POST commit`。 |
+| `applyRegistryEdit(edit, options?)` | 返回 `WriteReport`；HTTP 走 `POST registry`。 |
+| `invalidate(options?)` | 清缓存，使下一次读取重扫；HTTP 走 `POST invalidate`。 |
+
+- `ControlClientOptions`：`cwd?`、`signal?`。内存适配器 scope 取「调用 `cwd` → 构造选项 `cwd` → `null`（user-global）」；HTTP 适配器取「调用 `cwd` → 构造选项 `cwd`」，`GET state` 仅在 `cwd !== undefined` 时带查询参数，POST 在 `cwd` 已定义时把 `cwd` 合并进 body（未定义则省略，由宿主默认处理）。
+- 取消：每个方法调用前检查 signal，已取消抛 `abortError()`（`name === 'AbortError'`）；内存适配器在 await 前后重复检查，HTTP 适配器在请求前、fetch 后、读 body 后检查并透传 signal。
+- 内存适配器：`compose` / `chainReport` 捕获 core 错误经 `composeError` 转为 `ControlClientError`（未知 agent 404 `not-found`，其余 500 `internal`）；`plan` 先 compose 再 pure plan；`commit` 先 `planDirtyEdits`，有拒绝抛 `ControlClientError(400, 'edit-rejected', first.message, { rejections })`，否则 `reportOrThrow(core.commit(plan))`；`applyRegistryEdit` 走 `reportOrThrow`。
+- HTTP 适配器：POST 带 `content-type: application/json` 与 marker 头；响应体空串按 `{}`；非法 JSON / 非对象 / 缺必需字段都抛 `ControlClientError`；非 2xx 由 `errorFromBody` 还原 `status` / `code` / `message` / `rejections` / `report`。
+- 预览：内存适配器仅当注入 `preview` 回调时提供 `promptPreview()`，否则抛 503 `unavailable`；HTTP 适配器走 `POST prompt-preview` 并用 `previewViewOf` 搬入渲染信封。
+
+### 4. 不变量与状态 / 生命周期
+
+- 两个适配器是同一个契约的两实现：同一输入应在状态码、错误码、报告与拒绝列表上给出相同结果（契约套件 `test/control-client.test.ts` 同时跑两者）。
+- `ControlClient` 成员表冻结为七个；新增能力（如预览）通过交叉类型 / 可选方法扩展，不往接口里加成员。
+- 读操作不写盘；`plan` 不写盘；`commit` 遇拒绝整体不写。
+- 适配器均 Node-free（`client-errors.ts` 与 `http-client.ts` 不 import `node:*`），浏览器 bundle 与 `test/` 可共用；`invalidate` 后下一次读才重扫。
+
+### 5. 错误与失败语义
+
+- 失败提交、失败 registry 编辑与协议错误 reject 为 `ControlClientError`：带 `status`、`code`、`message`，可选 `rejections`（commit 规划拒绝）与 `report`（写回报告）。
+- 未知 agent 经两适配器统一为 404 `not-found`；链耗尽在 `chainReport` 是 200 数据；abort 是独立 `AbortError`，不属于 `ControlClientError`。
+- HTTP 2xx 但响应体缺 `snapshot` / `document` / `report` / `plan` / `exhausted` 字段或类型不符 → `ControlClientError(500, 'internal')`；非 2xx 的 `code` 默认表：400 `invalid-request`、401 `unauthorized`、403 `forbidden`、404 `not-found`、409 `conflict`、413 `payload-too-large`、415 `unsupported-media-type`、499 `aborted`、其余 `internal`。
+- 内存 `plan` 遇未知 agent 因先 compose 得到 404；HTTP `plan` 对应 wire 的 `planDirtyEdits`，未知 agent 作为 `plan.rejections` 数据返回。
+
+### 6. 扩展点
+
+- 新增操作是对冻结接口的破坏性变更：优先作为交叉类型的可选能力（模式同 `PreviewCapableControlClient`）；同时需新增 wire 路由（`CONTROL_ROUTE_PATHS` + dispatcher + 信封校验）与两个适配器实现。
+- 构造注入：内存适配器注入 `ControlCore` 与可选 `preview` 回调；HTTP 适配器 `HttpControlClientOptions` 支持 `baseUrl`、`cwd`、`fetchImpl`、`headers`。
+- 不要在浏览器适配器引入宿主服务或 `node:*` 模块；不要在适配器里重写领域规则。
+
+### 7. 示例或测试指针
+
+- 调用方：`src/client` 设置页数据层、`src/client/ui-core/registry-writes.ts`、`test/` 两适配器契约套件。
+- 测试：`test/control-client.test.ts`（两适配器同结果、未知 agent 404、只读 409、预取消 abort、marker 只随 mutation 发送）、`test/prompt-preview-port.test.ts`（预览能力切片）、`test/host-wiring.test.ts`、`test/registry-writes.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [client README](../client/README.md)、[dsh README](../dsh/README.md)
+- [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## WriteRejection
+
+### 1. 一句话职责
+
+规划阶段拒绝某一条编辑的数据行：拒绝码、可读文案、原始编辑下标与可选的诊断键 / 参数；是数据，不是异常。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/types.ts`（含 `WriteRejectionCode`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **生产者**：`planDocumentEdits()`（`src/control/writes.ts`）、`planDirtyEdits()`（`src/control/core.ts`）。
+- **承载与消费**：`WritePlan.rejections`；wire `POST /commit` 的 400 `rejections` 字段；客户端 `commit` 的 `ControlClientError.rejections`；UI 按 `editIndex` 对应回编辑。
+
+### 3. 行为契约
+
+- 继承 `DiagnosticWire<WriteDiagnosticKey>`：除 `code` / `message` / `editIndex` 外，带可选 `messageKey` 与 `params`。
+- `WriteRejectionCode` 五种：`unknown-agent`、`unknown-block`、`invalid-field`、`unparseable-frontmatter`、`invalid-edit`；当前规划器实际发射前四种：
+  - `unknown-agent`：编辑 `agentName` 与文档不一致；`planDirtyEdits` 中整个 agent 组 compose 失败也以该码拒绝（`editIndex` 为该组首个下标，`message` 取 `errorMessage`，不键化）。
+  - `unknown-block`：对 `plain` 文档的 frontmatter 做 `setBlockText`，带 `diagnostic.write.unknownBlock.noFrontmatterBlock`。
+  - `invalid-field`：字段编译器（`applyFrontmatterField`）拒绝，原样携带其 `reason` 与可选 `messageKey` / `params`。
+  - `unparseable-frontmatter`：该编辑拼装后的文档解析失败，回滚编辑并把解析问题以 `; ` 拼接为 `message`（不键化）。
+- `editIndex` 始终是调用方原始编辑数组下标，不受按 agent 分组影响。
+- `invalid-edit` 留在 Union 中保留，当前规划器未发射；registry 编辑的 `invalid-edit` 属于 `WriteFailureCode`（`WriteResult`），不是本类型。
+
+### 4. 不变量与状态 / 生命周期
+
+- 每条被拒编辑恰好一行；一条编辑被拒不中止其它编辑的规划。
+- 拒绝行是不可变数据；`messageKey` / `params` 与 `message` 同源成形，不存在二次判断骨架。
+- 净零编辑不产生拒绝；一条被拒编辑对文档状态无影响。
+
+### 5. 错误与失败语义
+
+- 规划不抛错；拒绝全部数据化。
+- wire `/plan` 200 返回含拒绝的计划；wire `/commit` 与客户端 `commit` 遇任何拒绝整体返回 400 `edit-rejected`（`ControlClientError`），不写入文件。
+- 不承载 abort 或 I/O 失败（那些分别走 `AbortError` 与 `WriteResult`）。
+
+### 6. 扩展点
+
+- 新增拒绝码需同步 `WriteRejectionCode`、发射站点、wire / 客户端测试；新文案需有对应 `WriteDiagnosticKey` 并在 `diagnosticText` 添加 `case`。
+- 不可键化文案（如文档解析拼接）保持显式 `message`，不伪造键。
+- 不要在 planner 中改为抛错误。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-core.test.ts`（`unknown-block`、`invalid-field`、index）、`test/control-frontmatter-edit.test.ts`、`test/control-client.test.ts`（`edit-rejected` 与 `rejections`）、`test/host-wiring.test.ts`（commit 400 与 rejections）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)
+- [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## AgentRow
+
+### 1. 一句话职责
+
+agent 列表的一行数据：`AgentDefinition` 加该 agent 的错误与提示计数（错误权重高于提示），是列表 query evaluator 的输入 / 输出单位。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **生产 / 消费**：列表 UI 由诊断计数构造行（`src/client/chunks/list/rows.ts` 的 `deriveRows`）；`evaluateAgentQuery()`（`src/control/query.ts`）过滤与排序；设置面板列表渲染。
+
+### 3. 行为契约
+
+- 字段：`agent`（`AgentDefinition` 原样）、`errors`（错误数量）、`hints`（提示数量）。
+- 计数用于：`onlyIssues: true` 仅保留 `errors + hints > 0` 的行；`sort: 'issues'` 的权重为 `errors * 10 + hints`（与原型列表一致）。
+- 行由 UI 按诊断归属聚合得到，不是持久化域数据；`agent` 身份即 `agentName`，query 的 tie-breaker 按 `agent.agentName` 升序。
+
+### 4. 不变量与状态 / 生命周期
+
+- `evaluateAgentQuery` 不修改输入数组与行对象，返回新数组；过滤先于排序，排序稳定，tie 永远按 name 升序。
+- 计数随快照 / 诊断刷新重建，不在行内缓存跨代状态；行内不携带编辑器或 UI 展开状态。
+
+### 5. 错误与失败语义
+
+- 纯数据形状，无失败分支；计数缺失按 0 处理即可参与查询（`errors * 10 + hints`）。
+- 查询求值不会因可选链字段（`modelOrder` / `model`）缺席抛错，链长度按缺省 0 计。
+
+### 6. 扩展点
+
+- 新排序轴在 `AgentListQuery` 与 `evaluateAgentQuery` 扩展，不在行上加排序字段。
+- 新增计数维度需同步 `AgentRow`、`deriveRows`、`evaluateAgentQuery` 的 issues 公式与列表显示；不要让视图复制筛选逻辑。
+
+### 7. 示例或测试指针
+
+- 调用方：`src/client/chunks/list/rows.ts`（`deriveRows`）。
+- 测试：`test/control-core.test.ts` 的 query 用例（issues 权重、onlyIssues、方向与 tie）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [client README](../client/README.md)、[contract README](../contract/README.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## ControlClientError
+
+### 1. 一句话职责
+
+两个客户端适配器共享的 wire 形状错误类：非 2xx、失败写报告、未知 agent、协议异常与缺能力统一带 `status`、`code`、`message` 与可选 `rejections` / `report`；浏览器 bundle、内存适配器、HTTP 适配器与测试共用同一类。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client-errors.ts`（browser-safe 窄子入口）；经 `src/control/index.ts` 导出。
+- **抛出方**：`reportOrThrow` / `composeError`（同文件）、`createMemoryControlClient`（`src/control/client.ts`）、`createHttpControlClient`（`src/control/http-client.ts`）。
+- **host wire 对应物**：`src/dsh/host/wire.ts` 用同一份 `statusForWriteReport` / `codeForReport` 生成非 2xx 响应体，客户端再由 body 还原为同类实例。
+
+### 3. 行为契约
+
+- 继承 `Error`，`name` 固定 `'ControlClientError'`；只读字段 `status: number`、`code: string`、`message`、`rejections?: readonly WriteRejection[]`、`report?: WriteReport`；构造时可传可选 `extra`（缺省 `{}`）。
+- 主要来源：
+  - `reportOrThrow`：全成功返回原报告；首个失败行触发 `ControlClientError(statusForWriteReport, codeForReport, failure.message, { report })`。
+  - 内存 `commit`：计划含拒绝时 `ControlClientError(400, 'edit-rejected', first.message, { rejections })`。
+  - `composeError`：`UnknownAgentError` → 404 `not-found`，其余 → 500 `internal`，`message` 取 `errorMessage(error)`。
+  - 内存 `promptPreview` 未注入读面：503 `unavailable`。
+  - HTTP 非 2xx：`status` 为响应状态，`code` 优先取 body `error.code`，缺失按默认表（400 `invalid-request` / 401 `unauthorized` / 403 `forbidden` / 404 `not-found` / 409 `conflict` / 413 `payload-too-large` / 415 `unsupported-media-type` / 499 `aborted` / 其余 `internal`）；`message` 取 body `error.message`，缺失为 `control route failed with HTTP <status>`；`rejections` / `report` 若 body 携带则透传。
+  - HTTP 2xx 响应异常：非法 JSON、非对象体、缺必需字段、`chainReport` 缺布尔 `exhausted`，均 `code: 'internal'`（前两者状态取响应状态，缺字段固定 500）。
+
+### 4. 不变量与状态 / 生命周期
+
+- 同一类跨浏览器 / 内存 / HTTP / 测试共享；`browser-safe`：不 import `node:*`，无包外运行期依赖。
+- 失败写报告的错误同时保留 `report`，调用方可整体按 `status` / `code` 分支，也可逐行读取失败原因。
+- abort 不走该类：适配器抛 `abortError()`，调用方用 `isAbortError` 判定；未知 agent 在 core 是 `UnknownAgentError`，进客户端前统一映射为 404 `ControlClientError`。
+
+### 5. 错误与失败语义
+
+- 构造不校验参数，仅保存；`status` / `code` 是主要判别字段，`rejections` / `report` 按场景可选。
+- 非 2xx 的 `code` 与 wire 的 `statusForWriteReport` / `codeForReport` 对齐（409 有 `conflict` 行取 `conflict`，否则 `read-only`）；不把业务失败伪装成通用 500。
+- 协议漂移（2xx 但结构不符）不猜测默认值，明确抛 500 `internal`。
+
+### 6. 扩展点
+
+- 新状态默认码需同步 `src/control/http-client.ts` 的 `defaultCode` 与 wire 的 `fail` 映射；新可选载荷加到构造 `extra`、客户端还原 `errorFromBody` 与字段声明，保持只读。
+- 保持浏览器安全边界；不要在适配器里抛带 `status` 的普通 `Error` 冒充该类。
+- 需要新增 wire 错误码时同时检查 `ControlClientError.code` 的消费方（UI 列表 / 写路径）。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（`instanceof`、404 / 409 状态与 code、报告与拒绝列表）、`test/control-core.test.ts`（写失败、只读）、`test/registry-writes.test.ts`、`test/host-wiring.test.ts`（wire 状态与 body）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [dsh README](../dsh/README.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## CLIENT_MARKER_VALUE
+
+### 1. 一句话职责
+
+mutation 标记头的唯一可接受值（`1`），与 `CLIENT_MARKER_HEADER` 成对；共享常量保证浏览器客户端与宿主 wire 使用同一个值。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client-errors.ts`（窄子入口）；经 `src/control/index.ts` 与 `src/dsh/host/index.ts` 导出；`src/dsh/host/wire.ts` 再导出。
+- **使用方**：`src/control/http-client.ts`（POST 写入该值）、`src/dsh/host/wire.ts`（严格等值检查）、测试。
+
+### 3. 行为契约
+
+- 字面量 `1`（字符串）；HTTP 适配器在每个 POST 设置 marker 头为该值；wire 仅接受精确相等的值，缺失、空串或不匹配返回 403 `forbidden`。
+- 七条 POST 路由（`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview`）都必须携带；`GET state` 豁免。
+- 不是认证凭据，只作 CSRF 纵深防御；宿主连接的 origin / host fence 仍先在 `ui-host` 层生效。
+
+### 4. 不变量与状态 / 生命周期
+
+- 与 `CLIENT_MARKER_HEADER` 同源定义，不能在客户端或 wire 各写一份。
+- 值不随调用 / 环境变化；适配器在 POST 时强制写入该值与 `content-type`（即便注入了额外 headers）。
+
+### 5. 错误与失败语义
+
+- 缺失 / 错误值 → wire 403 `forbidden`；客户端将其还原为 `ControlClientError`（`code` 为 `forbidden`）。
+- 该值与 `content-type` 检查先于 body 解析 / 业务处理，拒绝的请求不会进入控制核心。
+
+### 6. 扩展点
+
+- 不改值；新增 mutation 路由复用同一常量与检查。
+- 测试需要额外请求头时用 `HttpControlClientOptions.headers`，不要覆盖 marker 值。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`、`test/host-wiring.test.ts`（缺 marker 403）、`test/registry-writes.test.ts`（写路由使用 marker）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## UnknownAgentError
+
+### 1. 一句话职责
+
+控制域的领域错误：compose / 链解析请求的 `agentName` 不被任何 discovery root 认识；两个客户端适配器与 wire 把它映射为 404 `not-found`。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client-errors.ts`（browser-safe 窄子入口）；经 `src/control/index.ts` 导出。
+- **抛出方**：`src/control/core.ts` 的 `compose`、`composeSession`、`chainReport`（经 `resolveAgentChain` / `agentRegistry.get` 返回 `undefined`）。
+- **处理方**：`composeError`（`src/control/client-errors.ts`）→ 404；`src/dsh/host/wire.ts` 的 `isUnknownAgent` → 404 `not-found`；`planDirtyEdits` 把 compose 失败（含本错误）折叠为 `unknown-agent` 拒绝行。
+
+### 3. 行为契约
+
+- 继承 `Error`，`name` 为 `'UnknownAgentError'`，message 固定 `unknown agent: "<agentName>"`；无额外字段。
+- 触发条件仅是 `agentRegistry.get(agentName, …)` 返回 `undefined`；agent 存在但文档文件读不到是另一个普通 `Error`（`agent document is unreadable: <path>`）。
+- wire 响应 404，`error.code` 为 `not-found`，`message` 沿用本错误 message；内存客户端经 `composeError` 得 404 `not-found` 的 `ControlClientError`；HTTP 客户端将 404 body 还原同类错误。
+
+### 4. 不变量与状态 / 生命周期
+
+- 以 `instanceof` / 类身份判别，不解析 message；message 格式稳定（测试与 UI 依赖）。
+- 不携带路径、文档内容或候选信息；每次请求重新由 registry 决定，无缓存状态。
+- 与 `ChainExhaustedError` 互斥：agent 不存在走本错误，存在但链跑完走链错误 / 数据。
+
+### 5. 错误与失败语义
+
+- 在 core 路径抛出，不是数据 `Union`；`chainReport` 的链耗尽数据化不改变未知 agent 的抛错语义。
+- 客户端适配器统一转为 404 `ControlClientError`（保留 message）；wire 统一返回 404；HTTP 客户端对 404 的默认码同为 `not-found`。
+- 取消信号优先于解析：预取消调用抛 `AbortError`，不会尝试 compose。
+
+### 6. 扩展点
+
+- 无注入点；新增 agent 解析入口应抛出同一类，并复用 `composeError` / `isUnknownAgent` 映射，不在调用点复制 404 逻辑。
+- 不要用本错误表达「文档不可读」或「链耗尽」。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（两适配器 404 `not-found`）、`test/control-session.test.ts`（未知 agent reject）、`test/host-wiring.test.ts`（compose / chain 的 404）、`test/control-core.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [dsh README](../dsh/README.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## abortError
+
+### 1. 一句话职责
+
+构造两个适配器约定的 `AbortError`：`Error` 实例，`name === 'AbortError'`，message 为 `The operation was aborted`。浏览器 `fetch` 与内存适配器的取消都用这一形状。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client-errors.ts`（窄子入口）；经 `src/control/index.ts` 导出。
+- **使用方**：`throwIfAborted()`（同文件）、`src/control/http-client.ts`（预检查与 fetch / 读 body 后的取消判断）、测试；wire 的 `isAbortError` 捕获它并映射 499 `aborted`。
+
+### 3. 行为契约
+
+- 每次调用返回新的 `Error` 实例（非单例）；`name` 设为 `'AbortError'`，message 精确为 `The operation was aborted`。
+- 是普通 `Error` 而非 DOMException；`isAbortError()` 只检查 `instanceof Error` 与 `name`，因此内存适配器能模拟浏览器 `fetch` 的取消。
+- 在适配器中的抛出点：调用前 `signal.aborted === true`、`fetch` 抛错且 signal 已中止、读完响应体后 signal 已中止。
+
+### 4. 不变量与状态 / 生命周期
+
+- 新实例、无共享可变状态；shape 稳定，`isAbortError(abortError())` 恒为真。
+- 与 `ControlClientError` 明确分离：取消不映射成 HTTP 状态错误（除 wire 显式 499 响应），也不携带 `report` / `rejections`。
+
+### 5. 错误与失败语义
+
+- 工厂自身不抛；调用方负责 `throw`。不负责监听 signal，也不取消底层操作——只表示调用边界已观察到的取消。
+- 不要包装为 `ControlClientError` 或 500；wire 捕获后转 499 `aborted` / `request cancelled`。
+
+### 6. 扩展点
+
+- 无。新的异步路径用 `throwIfAborted()` 或在取消分支抛 `abortError()`；不要新建自定义名称的错误，否则 `isAbortError` 与 wire 499 映射会失效。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（预取消 name / message）、`test/registry-writes.test.ts`（abort 传输前与 reload 后重抛）、`test/host-wiring.test.ts`（wire 499）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## throwIfAborted
+
+### 1. 一句话职责
+
+在调用边界做同步取消检查：若传入 `AbortSignal` 已中止则抛出共享 `AbortError`，否则立即返回；不监听事件、不主动取消任何工作。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client-errors.ts`（窄子入口）；经 `src/control/index.ts` 导出。
+- **使用方**：`src/control/client.ts`（内存适配器每个方法入口，以及 plan / commit 的 await 之后）、`src/dsh/host/wire.ts`（进入路由 switch 前）。
+
+### 3. 行为契约
+
+- `signal === undefined` 或 `signal.aborted === false` → 无操作返回。
+- `signal.aborted === true` → 同步抛 `abortError()`（message `The operation was aborted`）。
+- 不接收回调、不添加 listener、不清除 signal；调用方需在异步边界前后自行调用。HTTP 适配器用等价的 `isAborted(signal)` 检查并抛同一 `abortError()`，并把 signal 传给 `fetch`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 同步、无状态、无泄漏（不注册监听器）。
+- 只读检查 signal，绝不改变其状态；抛出的错误与 `abortError` 同形。
+
+### 5. 错误与失败语义
+
+- 仅在中止时抛共享 `AbortError`；其它情况不抛。
+- 不吞异常也不把 abort 转为 `ControlClientError`；wire 在 try 中调用并把捕获的 abort 映射为 499。
+
+### 6. 扩展点
+
+- 无。新适配器方法应在入口与每个 await 之后调用，避免取消后仍写入或继续等待；不要让取消结果被业务 catch 成数据化失败。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（两适配器预取消）、`test/host-wiring.test.ts`（499）、`test/registry-writes.test.ts`（取消不发送 / 不 reload）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## AgentListQuery
+
+### 1. 一句话职责
+
+agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateAgentQuery()` 唯一解释，保证测试断言的行的顺序就是表格渲染的顺序。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **解释器**：`evaluateAgentQuery()`（`src/control/query.ts`）；`layerRankOf()` 暴露 contract 的 `AGENT_SOURCE_RANK`；列表 UI 编译查询并消费结果。
+
+### 3. 行为契约
+
+| 字段 | 缺省与语义 |
+| --- | --- |
+| `layer` | `'project' \| 'user' \| 'bundled'`；`undefined` 显示全部。`source` 以 `project` / `user` 开头分别归层，其余归 `bundled`。 |
+| `text` | 大小写不敏感 haystack，匹配 `agentName`、`name`、`description`（以换行拼接并转小写）；`trim` 后为空则不启用过滤。 |
+| `onlyIssues` | 仅严格 `true` 时保留 `errors + hints > 0` 的行。 |
+| `sort` | `'name'`（默认）按 `agentName` localeCompare；`'layer'` 按 `AGENT_SOURCE_RANK` 差；`'issues'` 按 `errors * 10 + hints`；`'models'` 按 `modelOrder.length + model.length`。 |
+| `direction` | `'desc'` 反转所选轴，缺省升序；tie-breaker 始终按 `agentName` 升序（不反转）。 |
+
+- 先过滤（layer → text → onlyIssues）再排序；排序产生新数组，稳定，tie 由 `agentName` 决定。
+
+### 4. 不变量与状态 / 生命周期
+
+- 查询对象只读、无状态；求值不修改输入行；同一行集与查询恒返回同一顺序。
+- 层序唯一来自 contract 的 `AGENT_SOURCE_RANK`（经 `layerRankOf`），列表不持有第二份拷贝。
+- 视图状态（展开、焦点等）不进查询对象；每次渲染按当前配置求值。
+
+### 5. 错误与失败语义
+
+- 不抛错；缺省字段按上述默认处理，空 / 空白文本不启用文本过滤，`onlyIssues` 非 `true` 不过滤。
+- 未知 `sort` 不在类型内；视图负责只产出联合内值。
+
+### 6. 扩展点
+
+- 新增排序轴：扩展 `AgentListQuery['sort']`、`compareBySort()`、必要时新增权重辅助函数并更新 `AgentRow` 计数或 `chainSize`。
+- 新增来源层：先改 contract 的 `AGENT_SOURCE_RANK` 与 `layerOf` 的前缀归类规则；UI 不要自行过滤或排序。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-core.test.ts` 的 query 用例（各过滤轴、排序轴、方向、tie、空文本）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [contract README](../contract/README.md)、[client README](../client/README.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## ChainExhaustedError
+
+### 1. 一句话职责
+
+`ControlCore.composeSession()` 在模型链耗尽时的硬错误：原样承载引擎失败的 `message` 与 `report`，并用 `notAllowed` 标明是否有候选被宿主 allowlist 拒绝。它是错误而非数据化报告。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/session-agent.ts`；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **抛出方**：`ControlCore.composeSession()`（`src/control/core.ts` 的 `composeSessionFor`，当解析 `!ok`）。
+- **消费方**：`src/control/core.ts` 的 `projectAssemblies` 只吞它来省略 `assemblies` key；`test/control-session.test.ts` 与调用会话启动的路径按 `instanceof` 区分。
+
+### 3. 行为契约
+
+- 继承 `Error`：`name` 为 `'ChainExhaustedError'`，`code` 固定 `'chain-exhausted'`，`report` 为引擎失败报告原样回显，`notAllowed` 为布尔。
+- message 直接采用引擎失败的 `failure.message`，不改写、不加前缀（D8）。
+- `notAllowed === true` 当且仅当 `report.candidates` 中至少一个候选 `skipped === 'not-allowed'`（宿主 allowlist 拒绝），与 registry 的 `available: false` 区分开，调用方无需解析 message。
+- 相同解析下 `AgentChainReport` 返回同一 `report` 与 `exhausted: true`，不抛本错误。
+
+### 4. 不变量与状态 / 生命周期
+
+- 报告与 message 原样透传，错误不增加解析逻辑；`notAllowed` 是纯诊断标志。
+- 每次 `composeSession` 调用独立判断，无缓存；scope 与文档 / 快照读取由 `resolveAgentChain` 决定（同代读取）。
+
+### 5. 错误与失败语义
+
+- 仅在解析失败时抛出；`UnknownAgentError` 单独处理（agent 不存在先抛它）。
+- wire 的 `POST /chain` 不抛此错误（链耗尽为 200 `exhausted: true`）；`snapshot().assemblies` 捕获它并省略该 agent 的 key，其它异常重抛，不伪装为不可用。
+- abort 与 I/O 异常不属于本错误。
+
+### 6. 扩展点
+
+- 报告字段归 resolve / contract 的 `ChainResolutionReport`，不在此类扩字段；`notAllowed` 的判定在 `core.ts` 的 `refusalByPolicy`。
+- 新增失败呈现方式应新增消费方，不要把本错误在 core 层转成 `ControlClientError`（会话启动不经 `ControlClient`）。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-session.test.ts`（`name` / `code`、message 与 report 原样回显、`notAllowed` 真与假、与 `chainReport` 报告一致）、`test/control-assemblies.test.ts`（耗尽省略 key、其它错误重抛）。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [resolve README](../resolve/README.md)、[contract README](../contract/README.md)、[assembly README](../assembly/README.md)
+- [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## createFailureRecorder
+
+### 1. 一句话职责
+
+创建一个独立的运行期失败台账记录器（内存、随会话存续、无持久化）：把 DSH 的 failure signal 折叠成 `ChainObservations` 供链解析读取；每个 recorder 拥有自己的 ledger，从不共享。
+
+### 2. 定义 / 入口
+
+- **定义与接口**：`src/control/failures.ts`（`createFailureRecorder`、`FailureRecorder`、`FailureSignal`、`FailureRequest`、`FailureSource`、`FailureClass`、`classify`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **接线 / 消费**：宿主失败台账接线（`src/dsh/host`）调用 `record`；`observations(now)` 的结果作为 `ComposeSessionOptions.observations` 传给 `ControlCore.composeSession` / `chainReport`，`now` 由调用方传入。
+
+### 3. 行为契约
+
+- 三个方法：
+  - `record(signal)`：总函数、不抛。先 `classify`：`invalid-request` / `context-overflow` / `transient-unknown` 直接丢弃（不是对路由的证据）；其余更新展示字段 `lastFailureCode` / `lastFailureAt`（attempt 级信号也更新）；非 `terminal` 到此为止，不计数。
+  - terminal 且带 `request` 时按 `(sessionId, turn, step)` 去重（FIFO 记住最多 1024 个请求键，重复即忽略）。`rate-limit` 类：从首次命中起 `RATE_LIMIT_WINDOW_MS` 窗口内累加 `rateLimitStreak`，超出窗口重新从 1 计数；其它 terminal 请求会清空 streak / since。`transient-server` / `transient-timeout` / `transient-transport` / `empty-response` 四类按类分别累加；`auth` / `quota` 仅展示字段、无健康计数。
+  - `observations(now)`：路由按 `routeKey` localeCompare 排序；`failures` 取各计入类计数的**最大值**（不求和）；0 时省略该字段；`rateLimitStreak` 仅当 > 0 且 `now - rateLimitSince <= RATE_LIMIT_WINDOW_MS` 时输出（同时给 `rateLimitSince`）；`lastFailureCode` / `lastFailureAt` 有值才输出；没有任何可呈现字段的路由不输出。
+  - `reset(route?)`：给路由则只删该路由记录；不给则清空全部记录与 terminal 去重键。
+- `classify` 映射：已知 code 优先（`SERVER`、`TIMEOUT`、`TRANSPORT`、`EMPTY_RESPONSE`、`RATE_LIMIT`、`AUTH`、`QUOTA`、`ACCOUNT_QUOTA`、`ACCOUNT_TOKEN_INVALID`、`INVALID_REQUEST`、`CONTEXT_WINDOW_EXCEEDED`、`PI_AI_ERROR`、`UNKNOWN` 等），其次解析 `HTTP_<status>` 或 `signal.status`：>=500 `transient-server`、429 `rate-limit`、401/403 `auth`、402 `quota`、400/413 `invalid-request`、其余 `transient-unknown`。
+
+### 4. 不变量与状态 / 生命周期
+
+- recorder 不读时钟：`signal.at` 由接线注入，窗口判断用调用方传入的 `now`，因此折叠是确定性、可测试的。
+- 同一 terminal 请求无论 `llm-retry` 多少次只计一次；`RATE_LIMIT` 永不进入 `failures`；不同失败类不合并计数（按类存、输出最大值）。
+- terminal 去重表容量有界（1024，FIFO）；每个 recorder 的 ledger 相互独立；reset 后重新开始。
+
+### 5. 错误与失败语义
+
+- `record` 是总函数、永不抛（接线仍可防御性包裹）；`classify` 不抛、不猜测降级（无法判定的归 `transient-unknown` 并丢弃）。
+- 不因台账缺陷阻塞或改写原事件；丢失信号只会让观测更少，不会制造计数。
+
+### 6. 扩展点
+
+- 新失败码：在 `classify` 的 `CODE_CLASSES` 或 status 回退补映射，保持「不归因请求方 / 未知类」的丢弃原则。
+- 新计入类：更新 `FailureClass` 与 `ACCOUNTED_CLASSES`；新观测字段须落在 contract 的 `ChainObservations` / `RouteObservation` 并在 `observations` 投影、读取端同步。
+- 当前 v1 不持久化；`reset` 是 UI 唯一重置入口，时钟与 `now` 始终由调用方注入。
+
+### 7. 示例或测试指针
+
+- 测试：`test/failures.test.ts`（`classify`、attempt 仅展示、terminal 去重、窗口 streak、最大计数、reset、排序与省略规则）、`test/failures-wiring.test.ts`（接线注入 `at` / terminal / request）、`test/control-failures.test.ts`（观测进入链解析）、`test/host-failures.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [resolve README](../resolve/README.md)、[contract README](../contract/README.md)、[dsh README](../dsh/README.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## createHttpControlClient
+
+### 1. 一句话职责
+
+构造 `ControlClient` 的 HTTP 适配器：Node-free，浏览器 bundle 与测试共用；按冻结 wire 契约调用精确路由，把非 2xx 与协议异常映射为同一个 `ControlClientError`，支持 `AbortSignal` 与可注入 `fetch`。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/http-client.ts`（窄子入口，含 `HttpControlClientOptions`）；经 `src/control/index.ts` 导出。
+- **返回类型**：`PreviewCapableControlClient`（`ControlClient & PromptPreviewPort`）；默认 `baseUrl` 为文档相对的 `agent-atelier`（去尾斜杠）。
+- **wire 对端**：`src/dsh/host/wire.ts` 的 8 条精确路由，路径清单以 `CONTROL_ROUTE_PATHS` 为准（`state`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview`）。
+- **构造选项**：`baseUrl?`、`cwd?`、`fetchImpl?`、`headers?`。
+
+### 3. 行为契约
+
+- 每次 `request()`：若调用 signal 已中止立即抛 `abortError()`；`cwd` 取「调用 `cwd` → 构造选项 `cwd`」。
+- URL 与方法：`GET state` 仅在 `cwd !== undefined` 时附 `?cwd=` 查询参数；其余 POST 路径不带查询参数。
+- POST 请求：`accept: application/json`，强制 `content-type: application/json` 与 marker 头；body 在 `cwd` 已定义时为 `{ ...payload, cwd }`，否则为 `payload ?? {}`；`invalidate` 发 `{}`。
+- `fetch` 抛错：signal 已中止则抛 `abortError()`，否则原样重抛；读完 body text 后再检查一次 signal 取消。
+- 响应解析：空 body 视为 `{}`；非法 JSON → `ControlClientError(response.status, 'internal', 'control route returned invalid JSON')`；非对象 → `control route returned a non-object body`；非 2xx → `errorFromBody`（`code` 取 body `error.code`，否则按状态默认表；`message` 取 body `error.message`，否则 `control route failed with HTTP <status>`；透传 `rejections` / `report`）。
+- 2xx 必需字段：`snapshot` → `snapshot`；`compose` → `document`；`plan` → `plan`；`commit` / `registry` → `report`；`chain` → `report` 且 `exhausted` 必须是布尔（否则 500 `control route response is missing "exhausted"`）；缺失字段抛 `500 internal` `control route response is missing "<field>"`。`promptPreview` 走 `POST prompt-preview`，结果经 `previewViewOf` 转渲染信封；`invalidate` 忽略响应体。
+- 模块不 import `node:*`，可在浏览器与 `test/` 同时运行。
+
+### 4. 不变量与状态 / 生命周期
+
+- 文档相对 base URL，使 Desktop 与子路径宿主一致；适配器自身无缓存，`invalidate` 只是转发给宿主。
+- 每个 mutation 都带 marker 与 content-type；`GET state` 永不携带 marker、content-type 或 body；signal 原样传入 `fetch`。
+- 2xx 协议漂移不默认化（尤其 `exhausted` 必须显式布尔），错误统一为 `ControlClientError`；abort 与业务错误分离。
+- 与内存适配器共享同一 `ControlClientError` 类与 marker 常量，契约测试对两者同跑。
+
+### 5. 错误与失败语义
+
+- 取消：请求前、fetch 抛错且已中止、读完 body 后 signal 已中止 → `abortError()`（`name === 'AbortError'`）；未中止的网络错误原样重抛。
+- 非 2xx → `ControlClientError`：`status` 为 HTTP 状态，`code` 优先 body `error.code`，缺省默认表（400 `invalid-request` / 401 `unauthorized` / 403 `forbidden` / 404 `not-found` / 409 `conflict` / 413 `payload-too-large` / 415 `unsupported-media-type` / 499 `aborted` / 其余 `internal`），并带可选 `rejections` / `report`。
+- 2xx 但非 JSON / 非对象 / 缺字段 / `exhausted` 类型不符 → `ControlClientError`，`code: 'internal'`（缺字段固定 500）；不把协议错误读成成功结果。
+
+### 6. 扩展点
+
+- 新增 wire 路由需同步：`src/dsh/host/wire.ts` 的 `CONTROL_ROUTE_PATHS` / `ROUTES` / dispatcher、本适配器的方法分支、HTTP 默认码表与契约测试；字段信封校验同步更新。
+- 测试注入 `fetchImpl` / `headers` / `baseUrl`；`cwd` 默认值可经构造选项统一配置；保持 Node-free 边界，不引入 `node:*` 或宿主服务。
+- 预览等可选能力通过交叉类型 `PreviewCapableControlClient` 扩展，不修改冻结的 `ControlClient`。
+
+### 7. 示例或测试指针
+
+- 调用方：浏览器设置页数据层、`src/client/ui-core/registry-writes.ts`、`test/control-client.test.ts` 的 HTTP 半边。
+- 测试：`test/control-client.test.ts`（两适配器一致契约、404 / 409、abort、marker 只随 mutation）、`test/host-wiring.test.ts`（wire 响应与错误体）、`test/registry-writes.test.ts`、`test/prompt-preview-port.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [client README](../client/README.md)、[dsh README](../dsh/README.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
+- [ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)、[GLOSSARY](../../GLOSSARY.md)
