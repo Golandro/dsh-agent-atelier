@@ -1,6 +1,14 @@
-# 能力域索引
+# 文档索引与维护约定
 
-状态：**2026-11-15 全量写实**（包抽象 3；裁决见 [ADR-0008](adr/0008-domain-package-layout.md)）。本页是 `docs/` 的二级目录：一个能力域一行，指向该域的 README。分页负责职责、入口、依赖方向、符号与测试 seam；索引不复制分页结论。
+状态：**2026-12-17 文档组织约定与单索引落定**；能力域表为 **2026-11-15 全量写实**（包抽象 3；裁决见 [ADR-0008](adr/0008-domain-package-layout.md)）。本页是全部现行规范文档的唯一显式索引：先回答「去哪一页」，不复制分页结论；分页负责职责、不变量、入口、符号与测试 seam，签名真相在源码。组织约定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)，来源为规格 [#139](https://github.com/Golandro/dsh-agent-atelier/issues/139)。
+
+## 根入口
+
+| 文档 | 读者 | 放什么 |
+| --- | --- | --- |
+| [README.md](../README.md) | 使用者 / 安装者 | 项目定位、命令、安装与 DSH vendor 说明 |
+| [AGENTS.md](../AGENTS.md) | 开发 agent / 维护者 | 仓库级工作规则与协作入口 |
+| [GLOSSARY.md](../GLOSSARY.md) | 所有读者 | 领域术语；概念地图的词条与此对齐 |
 
 ## 能力域
 
@@ -32,6 +40,7 @@
 
 - **写实**：本页按当前代码逐符号核对；路径、关键符号、测试 seam 可以当事实读，改动前先看分页。当前九个能力域均为写实。
 - **骨架**：只用于未来新能力域的过渡状态——职责、公共入口、依赖方向已落，关键符号与测试 seam 尚待核对；不得把骨架当最终文档。
+- **归档**：历史快照，正文冻结、不再代表当前代码；状态行写「归档 + 日期」并注明取代它的文档 / ADR。归档文档不算现行规范，仅供历史追溯。
 - 状态描述的是**文档成熟度，不是代码完成度**；未来工作可以保留在分页的后续边界中，但不得伪装成已经落地的能力。
 - 能力域目录名跟着包名走；`src/assembly/` 对应 `docs/assembly/`。
 
@@ -43,41 +52,150 @@
 - `providers` 读 contract 与 catalog 的 ports 子入口；client 读 contract、control 与 dsh/client 的窄入口；`dsh/host` 读各域公共入口；`dsh/client` 只读 contract、control 与 client 公共入口。
 - 跨域只准落在对方声明的公共入口或显式子入口；层内可以深引用。唯一执行面是 `scripts/checklist/matrix.mjs` 的 AST 矩阵。
 
-## 不是能力域的目录
+## 跨域专题（`docs/reference/`）
 
-| 目录 | 放什么 | 为什么不在上表 |
+以下逐篇登记；分诊决定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)，迁移与正文整理在阶段 1 执行，本阶段只索引、不改正文。
+
+| 文档 | 分诊决定 | 当前内容 |
 | --- | --- | --- |
-| `docs/adr/` | 裁决记录：结构、路径身份、文本手术、双模、作用域、领域包布局 | 一个裁决可以横跨多个能力域，不归属单一域 |
-| `docs/agents/` | 协作规则：issue tracker、triage labels、domain 文档约定、宿主事实 | 是人与 agent 的工作约定，不是产品能力 |
-| `docs/reference/` | 参考设计：core 设计、assembly 过渡索引 | 设计快照，符号真相仍在代码与能力域分页 |
-| `docs/research/` | 带日期的研究记录（R1 / R2 / 07a 等） | 历史证据与推导，不是规范 |
+| [core-design.md](reference/core-design.md) | 归档（历史快照；标「已被 ADR-0008 取代」，不重写正文） | Core 设计：分层、Cordis 服务与插件化 |
+| [agent-assembly.md](reference/agent-assembly.md) | 有效约束并入 `docs/assembly/README.md` 与预览专题后归档 | Agent 组装规格索引（过渡） |
+| [prompt-preview.md](reference/prompt-preview.md) | 升为现行专题入口并去重 | 系统提示词预览专题 |
+| [i18n.md](reference/i18n.md) | 保留现行专题，修数字与历史标记 | i18n 索引：翻译键、字典与守卫 |
+| [tsx.md](reference/tsx.md) | 保留现行专题，修数字与历史标记 | TSX 写法规范 |
 
-能力域目录之下只放该域的 README；跨域裁决、协作规则、参考设计与研究记录都不塞进能力域目录。
+## 协作文档（`docs/agents/`）
+
+人与 agent 的协作规则，逐篇登记：
+
+| 文档 | 放什么 |
+| --- | --- |
+| [issue-tracker.md](agents/issue-tracker.md) | GitHub Issues / specs 的跟踪方式与管理工具优先级 |
+| [triage-labels.md](agents/triage-labels.md) | 五个 triage 角色与仓库标签字符串的映射 |
+| [domain.md](agents/domain.md) | 领域文档（GLOSSARY / ADR）的布局与消费约定 |
+| [harness-facts.md](agents/harness-facts.md) | 宿主事实与路径；参考库，按节选读 |
+| [dsh-upgrade.md](agents/dsh-upgrade.md) | DSH 升版 SOP：pin 真相源、验收口径与配套记录 |
+
+同目录的 `workspace.*`、`label-colors.*` 是工具配对数据，不是独立规范文档。
+
+## ADR 目录
+
+ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded。全部记录逐篇登记：
+
+| ADR | 主题 |
+| --- | --- |
+| [0001](adr/0001-structural-copy-not-skills-delegation.md) | agent 发现采用结构照抄，不委托 ctx.skills |
+| [0002](adr/0002-directory-layout-path-identity.md) | agent 采用目录制布局，身份来自路径而非 frontmatter |
+| [0003](adr/0003-layered-core-seams.md) | Core 按层隔离，跨 bundle 能力经 Cordis 服务组合 |
+| [0004](adr/0004-runtime-cordis-service-base.md) | 运行期使用 `@deepseek-ai/cordis` 的 `Service` 基类 |
+| [0005](adr/0005-text-surgery-serialization.md) | 序列化唯一实现＝yaml 文本手术，raw 往返为唯一真相源 |
+| [0006](adr/0006-compat-base-replacement-wide-subtype.md) | 组装注册双模：兼容层是基础包，替换模式是额外包 |
+| [0007](adr/0007-workspace-scope-soft-fallback.md) | 工作空间范围是软边界：非法 cwd 回退用户全局 |
+| [0008](adr/0008-domain-package-layout.md) | 领域包布局：`src/` 按能力域拆包，跨包只走公共入口 |
+| [0009](adr/0009-prompt-preview-data-source.md) | 提示词预览的数据来源：宿主装配产物优先，静态 config 回退 |
+| [0010](adr/0010-diagnostic-wire-keys.md) | 诊断跨 wire 键化：并行字段，`message` 永久保留 |
+| [0011](adr/0011-document-organization-and-reader-split.md) | 文档组织与读者划分：能力域为模块单位、单一显式索引与同提交维护 |
+
+## 研究记录（`docs/research/`）
+
+[docs/research/](research/) 收录带日期的研究记录，是当时事实与推导的冻结快照；只链接目录、不逐篇登记，正文不随代码或守卫基线更新。
+
+## 归档区
+
+`docs/archive/` 是历史快照类别：被取代或退役的文档移入此处，正文冻结，状态行标「归档 + 日期」并注明取代者，不参与现行规范与守卫基线。归档条目在本区登记；首批归档由阶段 1 的 reference 分诊产生。
 
 ## 维护约定
 
-1. 新增能力域：先在 `src/` 下建 `<domain>/index.ts` 公共入口、矩阵层行与 self-test，再在本页加一行、建分页。
-2. 子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/http-client.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/observable.ts`。
-3. 文档里反引号包裹的 `src/...` 令牌会被 anchors 守卫逐条检查，只写已存在的路径；不写 `path:line` 锚点（行号会漂）；不存在的未来路径不要放进反引号。
-4. 移动代码时同步改入口、矩阵、测试 import 与本页链接，不要靠放宽扫描过关。
-5. 禁止 `utils/`、`shared/`、`common/` 垃圾抽屉；共享代码必须归某个能力域。
+1. **唯一显式索引**：本页是全部现行规范文档的唯一显式索引；新增、移动、退役或归档文档时，在同一提交更新本页对应登记。其它文档只做交叉链接，不维护第二份文档清单。
+2. **同提交更新**：改动模块边界、公共入口、不变量、文档位置或文档组织约定时，在同一提交更新对应 README、模块 `AGENTS.md`、本页与 ADR（如需）。细则见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。
+3. **入口文档边界**：入口只放稳定内容（职责、心智模型、不变量、何时用 / 何时不用、去哪找细节）；API 清单、示例、迁移账本放子页或留在源码头注释；跨域主题单独成专题。
+4. **文档落点**：能力域目录只放该域的 README；跨域专题放 `docs/reference/`；协作规则放 `docs/agents/`；开发 agent 指南放 `src/<domain>/AGENTS.md`（按需创建，判据见 `AGENTS.md`）；历史快照放 `docs/archive/`；带日期研究放 `docs/research/`。
+5. 新增能力域：先在 `src/` 下建 `<domain>/index.ts` 公共入口、矩阵层行与 self-test，再在本页加一行、建分页。
+6. 子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/http-client.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/observable.ts`。
+7. 文档里反引号包裹的 `src/...` 令牌会被 anchors 守卫逐条检查，只写已存在的路径；不写 `path:line` 锚点（行号会漂）；不存在的未来路径不要放进反引号。
+8. 移动代码时同步改入口、矩阵、测试 import 与本页链接，不要靠放宽扫描过关。
+9. 禁止 `utils/`、`shared/`、`common/` 垃圾抽屉；共享代码必须归某个能力域。
+10. **ADR 不可变**：已落定的 ADR 不重写；失效由新 ADR 取代并在旧 ADR 标注 Superseded。被取代或退役的文档移入 `docs/archive/`。
+11. **数字与清单**：能机械取数的不在正文写死数字或清单，改为指向源码入口或守卫输出；必须保留的清单由守卫做源码断言。守卫基线按 ADR-0011 管理：每个守卫一份入库只读 JSON（`scripts/checklist/<guard>-baseline.json`），只由 `node scripts/check.mjs --write-<guard>-baseline` 生成，与触发改动同提交；带日期 research 是快照，不跟基线。
+12. **守卫扩展**：新增文档守卫扩展现有 `pnpm run check`；不新增 CI，不引入 CODEOWNERS。
 
-## 文档目录骨架
+## 模板
 
-- `docs/<capability>/README.md` 是二级目录的标准形状：状态行、职责、公共入口、依赖方向、关键符号与落点、测试 seam、不做的事。
-- 索引页只回答「去哪一页」；分页回答「这个域的边界在哪、符号叫什么、由谁测」。
-- 交叉引用用相对链接，不复制签名；签名真相在 `src/` 的源文件。
-- 写实页以当前代码为准；骨架页保留明确待补的段落，不假装已经核对。
+### 模块 README（`docs/<domain>/README.md`）
+
+六个必备小节（标题固定；阶段 3 起由守卫检查）：
+
+1. **状态行**：紧接 H1，写「状态：**写实 / 骨架 / 归档 + 日期**」；归档另注明取代者。
+2. `## 职责`
+3. `## 概念地图`：概念簇分组列表，固定格式见下，概念名与 GLOSSARY 词条一致。
+4. `## 心智模型与不变量`
+5. `## 何时用 / 何时不用`：含去哪找细节。
+6. `## 公共入口与链接`
+
+开发向小节（关键符号与落点、测试 seam、不做的事、收口边界、依赖方向、文件与职责）在该模块有 `AGENTS.md` 时移入 `src/<domain>/AGENTS.md`；未建时暂留 README。
+
+```markdown
+# <域> ...
+
+状态：**<写实 | 骨架 | 归档>（<日期>）**。
+
+## 职责
+
+## 概念地图
+
+- **<簇名>**：<概念 1>、<概念 2>……——<一句解释>
+
+## 心智模型与不变量
+
+## 何时用 / 何时不用
+
+## 公共入口与链接
+```
+
+### 概念地图固定格式
+
+每条一个簇，概念名与 GLOSSARY 词条一致；概念地图是 C/K/H/S 指标的唯一计量数据源（定义见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)）：
+
+```markdown
+## 概念地图
+
+- **<簇名>**：<概念 1>、<概念 2>……——<一句解释>
+```
+
+### 模块 AGENTS.md（可选，`src/<domain>/AGENTS.md`）
+
+- **读者**：开发 agent 的入口；模块 README 面向人类与代为使用的 agent。
+- **创建判据**：该模块被 `package.json` exports 对外暴露，或开发任务高频；按需创建，不批量建九份。
+- **内容**：先读 README 概念地图，再写本模块定位、常用命令、关键符号与落点、测试 seam、不做的事、改动时同提交更新的文档。
+
+```markdown
+# <域> 开发说明
+
+先读 `docs/<domain>/README.md` 的概念地图与公共入口。
+
+## 本模块定位
+
+## 常用命令
+
+## 关键符号与落点
+
+## 测试 seam
+
+## 不做的事
+
+## 改动时同提交更新的文档
+```
 
 ## 变更记录
 
 - 2026-11-12：按 ADR-0008 建能力域二级目录；contract / yaml / catalog / resolve 写实，其余五页留可执行骨架。
 - 2026-11-14：client 翼随包抽象 2 写实。
 - 2026-11-15：control / assembly / providers / dsh 随包抽象 3 写实，索引状态与矩阵包表全量对齐。
+- 2026-12-17：按 ADR-0011 与规格 #139 落文档组织约定与单索引；补 reference / agents 逐篇登记、ADR 目录表、research 链接、归档区与模板，不改存量文档正文。
 
 ## 本页不做的事
 
 - 不复制各域的内部模块清单、符号签名与测试用例；细节读分页。
-- 不把 ADR、协作规则、参考设计或研究记录当能力域；它们不设索引行。
+- 不把 ADR、协作规则、参考专题、研究记录或归档当能力域；它们在本页单列登记，不占能力域表的行。
 - 不维护 `package.json` 的 exports、`cordis.patch.yml` 的行语义；那是 ADR 与安装面的事。
 - 不替能力域决定内部结构；分页没写清的边界回到该域的收口票。

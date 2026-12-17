@@ -33,6 +33,14 @@ multi-context (`GLOSSARY-MAP.md` at the root pointing at per-context `GLOSSARY.m
 - **Interfaces live in source**: interface signatures and inline docs land in the
   contract layer; specs and tickets carry the decision summary and a module
   pointer, never a second copy of the signatures.
+- **Docs move with code**: changing a capability domain's boundary, public entry,
+  invariant, or document layout updates the matching README / module `AGENTS.md` /
+  `docs/README.md` / ADR in the same commit. `docs/README.md` is the single explicit
+  index of current normative docs; register new, moved, retired, and archived pages
+  there. Module-level development guides live at `src/<domain>/AGENTS.md` and are
+  created on demand — when the module is exposed by `package.json` exports or sees
+  high-frequency development work — never batch-created for all domains. Conventions:
+  `docs/adr/0011-document-organization-and-reader-split.md`.
 - **Fact-check primary sources first**: consult `docs/agents/harness-facts.md`
   before host-API, patch, or subagent fact-checks. It is a reference: grep the
   heading and read that section, never the whole file. A full read is reserved
@@ -63,6 +71,8 @@ multi-context (`GLOSSARY-MAP.md` at the root pointing at per-context `GLOSSARY.m
   (Agent vs subagent/teammate, alias, channel).
 - **Decisions** → `docs/adr/` — reach before re-litigating structure (discovery
   shape, directory layout, layering).
+- **Docs index & conventions** → `docs/README.md` — reach before adding or moving
+  docs, or when changing module boundaries, public entries, or invariants.
 - **Spec & ticket archive** → `.scratch/agents-manager/` — `spec.md` holds the
   product consensus; new issues are tracked on GitHub.
 - **Harness facts** → `docs/agents/harness-facts.md` — reach before host-API
