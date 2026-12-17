@@ -12,14 +12,15 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 
 - `src/control/index.ts`：唯一跨包公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、两种 client 适配器、query 求值器与全部域类型。跨包读取只准落在这里。
 - `src/control/client-errors.ts`：窄子入口。wire 形状的错误类（`ControlClientError`、`UnknownAgentError`）、写入报告到 HTTP 状态的映射、abort 判据与 mutation 标记头；浏览器安全，不 import `node:*`。dsh/client 与 host wire 共享同一份标记和状态语义。
-- `src/control/http-client.ts`：窄子入口。`ControlClient` 的 HTTP 适配器，面向固定路由（state / compose / chain / plan / commit / registry / invalidate），把非 2xx body 映射成同一个 `ControlClientError`；不 import `node:*`，浏览器与测试共用。
+- `src/control/http-client.ts`：窄子入口。`ControlClient` 的 HTTP 适配器，面向 `src/dsh/host/wire.ts` 的 `CONTROL_ROUTE_PATHS` 固定路由（含 `prompt-preview`），把非 2xx body 映射成同一个 `ControlClientError`；不 import `node:*`，浏览器与测试共用。
+- `src/control/diagnostic-text.ts`：窄子入口。渲染侧诊断文案翻译（`diagnosticText` / `scopeNoticeText`），两翼共用；只依赖 contract 形状，浏览器安全，不 import `node:*`。
 - 内部 seam 不扩大公共面：`test/support/memory.ts` 的 `createInMemoryControlCore`（簇 N 迁出生产 bundle）、`src/control/writes.ts` 的纯计划函数、`src/control/compose.ts` 的块切分仍由 core 组装，测试直接 import 模块。
 
 ## 依赖方向
 
 矩阵（`scripts/checklist/matrix.mjs`）给 control 的 entries：`src/contract/index.ts`、`src/yaml/index.ts`、`src/catalog/index.ts`、`src/catalog/ports.ts`、`src/resolve/index.ts`、`src/providers/index.ts`、`src/providers/fs/index.ts`；node 只准 `node:path`，不许 `node:fs`，不许 Cordis。I/O 一律经 `ControlFileSystem` 端口注入。
 
-消费者方向：dsh/host 的 wire 与 ui-host 只读 `src/control/index.ts` 的公共面；dsh/client 只经 `src/control/index.ts` 的公共面与 `src/control/client-errors.ts`、`src/control/http-client.ts` 两个浏览器子入口；`src/index.ts` 兼容入口从 control 入口取既有导出名。control 反向不 import dsh、host 包或 UI。
+消费者方向：dsh/host 的 wire 与 ui-host 只读 `src/control/index.ts` 的公共面；dsh/client 与客户端主壳/发布 chunk 只经 `src/control/index.ts` 的公共面与 `src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts` 三个浏览器子入口；`src/index.ts` 兼容入口从 control 入口取既有导出名。control 反向不 import dsh、host 包或 UI。
 
 ## 关键符号与落点
 

@@ -32,9 +32,9 @@ _Avoid_: 全局（泛指）、默认工作空间
 **Rank**:
 发现根的优先级数，低者胜，是跨根同名 Agent 的决胜规则。
 
-**Source**:
-Agent 来自哪个发现根（根标签：项目级 / 用户级 / 随包）。
-_Avoid_: origin
+**Agent 来源（AgentSource）**:
+Agent 来自哪个发现根（根标签：项目级 / 用户级 / 随包；代码类型 `AgentSource`）。
+_Avoid_: Source（会与提示词预览的「来源（Source）」混淆）、origin
 
 **Origin**:
 Agent 的出身：`built-in`（随包分发）或 `user`（用户或工作区）。

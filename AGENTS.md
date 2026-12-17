@@ -4,7 +4,7 @@
 user-facing **Agent layer**: `agent.md` documents defining an expert's persona,
 model order, required tools and preset skills. The bundle discovers them (four
 roots + bundled), serves them (`agentRegistry`, `aliasRegistry`, `agentProviders`,
-`agentControl`), and edits them through the sidebar panel 「智能体工坊」. It owns
+`agentControl`, `agentAssembly`), and edits them through the sidebar panel 「智能体工坊」. It owns
 session-start parameters — persona / model chain / tool filter / prompt assembly /
 first message — and leaves runtime orchestration to native DSH: the atelier
 prepares the summon, DSH runs it.
@@ -21,7 +21,7 @@ The five canonical triage roles, label strings equal to their names (`needs-tria
 
 ### Domain docs
 
-multi-context (`GLOSSARY-MAP.md` at the root pointing at per-context `GLOSSARY.md`). See `docs/agents/domain.md`.
+multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-context `GLOSSARY.md` files are created lazily on first need (see `docs/agents/domain.md`).
 
 ## Working rules
 
@@ -29,7 +29,7 @@ multi-context (`GLOSSARY-MAP.md` at the root pointing at per-context `GLOSSARY.m
   `find_symbol`), read content second. If no LSP tool is available, say so
   instead of silently falling back to prose search. A symbol that cannot be
   found is a semantic problem (name, scope, build, or index), not a cue to grep.
-  Details: `.agents/rules/agent-lsp-userguide.md`.
+  Details: `.agents/rules/lsp-userguide.md`.
 - **Interfaces live in source**: interface signatures and inline docs land in the
   contract layer; specs and tickets carry the decision summary and a module
   pointer, never a second copy of the signatures.
@@ -65,7 +65,7 @@ multi-context (`GLOSSARY-MAP.md` at the root pointing at per-context `GLOSSARY.m
 
 ## Pointers
 
-- **LSP rules** → `.agents/rules/agent-lsp-userguide.md` — reach when using the
+- **LSP rules** → `.agents/rules/lsp-userguide.md` — reach when using the
   agent-lsp skill family.
 - **Domain terms** → `GLOSSARY.md` — reach when naming or challenging vocabulary
   (Agent vs subagent/teammate, alias, channel).

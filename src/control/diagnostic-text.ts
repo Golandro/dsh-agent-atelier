@@ -18,7 +18,7 @@
  *
  * 键提取器只认字面量实参（`docs/reference/i18n.md` 的动态键禁令）：写成
  * `t(DIAGNOSTIC_KEYS[key])` 会让守卫读不到键值。逐条 `case` 既满足提取器，
- * 又顺手给出**闭集成员判定**——不在 71 条 `DiagnosticKey` 里的值落进 `default`
+ * 又顺手给出**闭集成员判定**——不在 `DiagnosticKey` 闭集里的值落进 `default`
  * 退回原文，所以键名永远不会上屏。
  *
  * 本模块有**两个**这样的 switch，各守一个闭集：{@link diagnosticText} 管 wire 上的
@@ -233,12 +233,12 @@ export function diagnosticText(
  *
  * 两个函数看起来几乎一样，但守的是**两个不同的闭集**：`diagnosticText` 守
  * `DiagnosticKey`（wire 上的诊断键），这里守 `ScopeNoticeKey`（界面自己产生的
- * 四条）。合并必须把入参类型放宽成 `DiagnosticKey | ScopeNoticeKey`，那样
+ * 状态提示键）。合并必须把入参类型放宽成 `DiagnosticKey | ScopeNoticeKey`，那样
  * `diagnosticText` 就不再能回答「哪些键是 wire 可能出现的」——**那条不变式是
  * #98 的全部价值**（`ScopeNoticeKey ⊆ AtelierKey` 的子集断言也依赖它）。
  *
  * 同样的理由让 `ScopeNoticeKey` 独立成表，没有塞进 `DiagnosticKeyTable`：那张表
- * 每行对应一个 wire 上的 `code`，这四条没有 code。
+ * 每行对应一个 wire 上的 `code`，这些提示没有 code。
  *
  * 与 `diagnosticText` 相同的两条性质仍然成立，且由同一处代码保证：
  *

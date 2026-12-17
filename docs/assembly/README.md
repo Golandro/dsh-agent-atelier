@@ -8,6 +8,18 @@ Agent 会话启动时，把「已解析的 agent + 装配配置」变成一份�
 
 边界事实：规划是纯函数，不读宿主、不读文件、不读时钟，也不 import hash 实现；SHA-256 与消息 id 由宿主适配器注入。catalog 的 digest 覆盖 canonical catalog 内容（mode / completeness 与 agent / alias 行），不把 alias 目标算进摘要。
 
+## 心智模型与不变量
+
+规划是纯函数，注册是宿主副作用面的窄适配；预览只是同一装配面的读侧。
+
+- **双模与唯一注册面**：兼容模式（默认，注册进 `ctx.systemPrompt`）与替换模式（额外包，宽子类型只增不改）共用服务 key `agentAssembly`；同一 profile 只允许一份实现。基础接口不含 `mode`，下游不做能力探测（[ADR-0006](../adr/0006-compat-base-replacement-wide-subtype.md)）。
+- **确定性规划**：同一 `AssemblySession` + `AssemblyConfig` 必得同一 `AssemblyPlan`；规划零 IO、零落盘、不读宿主。数组顺序是缓存分层视图，只有 system 行看宿主 `order`。
+- **只执行 system 行**：sink 只挂载 `executable === true` 的行；其余通道是 06/07/native 的规划锚点。`model-sys` 仅在 `sysPrompt` 非空时出现；`deployment:persona-prefix` 空正文也注册，用于遮蔽部署级人设。
+- **原生名边界**：直接与宿主 `ctx.systemPrompt` 交互的数据使用原生名 `SystemPrompt` / `PromptSection` / `AssembleContext`；`Assembly*` 领域名只用于规划与投影。`PromptSection.complete` 保留但当前不接线。
+- **挂载生命周期**：注册 scope-visible、scope-lifetime；同 scope 第二次挂载先 dispose 旧注册再整组替换，并发挂载串行化；中途失败回滚并 reject，不留半挂载；`dispose()` 幂等，插件卸载走宿主 effect；注册零持久化。
+- **缺 key 即不可用**：`ControlSnapshot.assemblies` 缺 key 表示链不可解析或装配服务未挂载，不编造规划；`GET /state` 由快照自然携带，不新增 route。
+- **读侧不重跑装配**：提示词预览消费宿主装配产物与注册侧账本，只做分段投影；不重算层合并、不事后归因。详见 [prompt-preview.md](../reference/prompt-preview.md)。
+
 ## 公共入口
 
 `src/assembly/index.ts` 是唯一跨包入口，re-export 三组面：
@@ -34,7 +46,7 @@ Agent 会话启动时，把「已解析的 agent + 装配配置」变成一份�
 | `src/assembly/planner.ts` | `planAssembly`。行集固定，仅 per-model system 行按 `sysPrompt` 是否缺席条件出现；行序按推荐缓存层级（per-model system → tools → persona → skills → digest → first message → pre-step）。只有 system 行带宿主落点顺序；其余通道是 06/07 或 DSH 的锚点。 |
 | `src/assembly/sink.ts` | `createAssemblyService`。按 scope 挂载，同一 scope 的第二次挂载先 dispose 旧挂载再整组注册；并发挂载串行化，慢的早期调用不能覆盖后来的；`onMount` 交给宿主 `ctx.effect`，`dispose()` 幂等。 |
 | `src/assembly/catalog.ts` | `projectCatalog` 产出按 registry 顺序的 agent / alias 行；描述折空白并截到 500；`catalogDigest` 对 canonical JSON 元组取注入 hash，registry 不变则字节相同，变化恰产出一条替换消息。alias 目标不进 digest。 |
-| `src/assembly/segments.ts` | `buildPromptSegments(assembly, ledger)`：宿主装配产物 + 注册侧账本 → 按 7 条来源分组的纯投影。固定组序、组内按宿主装配名 code-unit 升序、诊断按 (code, name) 升序；同一输入两次求值逐字节相同。认不出来源的段进 `unattributed`，不猜。另一个纯函数 `promptSegmentParts`：多块才可展开，单块或没记都整段给出，内容不丢。（遮蔽标注只给结构化事实 `PromptShadow`，文案由渲染侧决定；服务端那份 `promptShadowLabel` 在票 #99 删掉。） |
+| `src/assembly/segments.ts` | `buildPromptSegments(assembly, ledger)`：宿主装配产物 + 注册侧账本 → 按 `PROMPT_SOURCE_ORDER` 的来源分组的纯投影。固定组序、组内按宿主装配名 code-unit 升序、诊断按 (code, name) 升序；同一输入两次求值逐字节相同。认不出来源的段进 `unattributed`，不猜。另一个纯函数 `promptSegmentParts`：多块才可展开，单块或没记都整段给出，内容不丢。（遮蔽标注只给结构化事实 `PromptShadow`，文案由渲染侧决定；服务端那份 `promptShadowLabel` 在票 #99 删掉。） |
 | `src/assembly/ledger.ts` | `createPromptLedger`：按 scope 分桶的注册侧账本（`WeakMap` 语义，scope 注销记录即消失）。只记**真进了宿主注册表**的节（`executable: false` 的规划行不记），也不记 waterfall 改写 / 遮蔽 / 配置文件——注册时还不知道，缺席就是缺席。 |
 
 ## 跨层接缝（票 84）

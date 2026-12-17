@@ -1,8 +1,9 @@
 # TSX 写法规范
 
-状态：**2026-12-01 落定**。界面翼（`src/client/`）的一等元素写法是 **TSX**；
+状态：**现行专题**（2026-12-01 落定，2026-12-17 存量整理）。界面翼（`src/client/`）的一等元素写法是 **TSX**；
 `h()` / `createElement()` **保留可用但非推荐**（票 #111 的裁决）。本文件是转换
-判据的唯一来源：换写法时照这张表做，不逐处重新决定。
+判据的唯一来源：换写法时照这张表做，不逐处重新决定。ui-copy 计数与字典键数以
+`scripts/checklist/i18n-baseline.json`、`node scripts/check.mjs --keys` 与 `pnpm run check` 的输出为准。
 
 JSX 编译口径（automatic runtime）见 `docs/client/README.md`；本文件只管**怎么把
 一处 `h()` 写成等价的 TSX**。
@@ -19,7 +20,8 @@ JSX 编译口径（automatic runtime）见 `docs/client/README.md`；本文件�
 3. **不趁机改文案、不趁机改类名、不趁机抽组件**。要改另开票。
 4. **`t()` 的实参保持字面量**。不许出现 `t(variable)`——那是动态键，守卫直接红。
 5. 转完跑 `pnpm run check`（守卫 + tsc + vitest），必须全绿。守卫的 ui-copy
-   计数**必须还是 67**：转换不改变输出位文案的数量，只改变写法。
+   计数必须与转换前一致（以 `scripts/checklist/i18n-baseline.json` 与 `pnpm run check`
+   输出为准）：转换不改变输出位文案的数量，只改变写法。
 
 ## 原语
 
@@ -71,7 +73,7 @@ th / h4 / h5 / summary——按实测调用点开，不按「以后可能要用�
 
 ### 没有别的原语
 
-`tag` chip、`btn` 按钮、`dim` 灰字**不抽组件**。实测过：`tag` 有 19 处类名是
+`tag` chip、`btn` 按钮、`dim` 灰字**不抽组件**。2026-12-01 迁移时实测过：`tag` 有 19 处类名是
 表达式（`'tag ' + sourceTagClass(...)`、`\`tag \${tone}\``），`btn` 有 33 处子节点
 不是译文（图标、两个 label、`×`、`↻`），抽出来只会得到一个传 5 个 props 的浅包装。
 它们用 TSX 直接写，可读性已经够了。
@@ -140,7 +142,7 @@ h('h4', null, t('advisor.crossLayer.title'), ' ', h('span', { className: 'dim' }
 
 ### 3.5 以空格开头的拼接要整体包成表达式
 
-`h('span', null, ' · ' + t('k'))` 这类**前导空格**拼接共出现 6 次（alias-detail /
+`h('span', null, ' · ' + t('k'))` 这类**前导空格**拼接在 2026-12-01 迁移时共出现 6 次（alias-detail /
 model-detail）。转成 JSX 必须整体写成 `{' · ' + t('k')}`：把空格留在裸文本里，
 JSX 的空白折叠会吃掉它。
 
@@ -155,7 +157,7 @@ JSX 的空白折叠会吃掉它。
 渲染比对**：把 `git show HEAD:<path>` 的旧实现放进工作区，与新实现用同一组 props
 各跑一次 `renderToStaticMarkup`，断言字符串全等。
 
-2026-12-01 的迁移里，8 个并行代理各自做了这件事，覆盖量级：
+2026-12-01 的迁移里，8 个并行代理各自做了这件事，覆盖量级（**历史批次实测**，当时快照，数字不随代码更新）：
 
 | 文件 | 比对组数 |
 | --- | --- |
@@ -175,7 +177,7 @@ MISMATCH。没有负向对照的等价性测试是可疑的——它可能只是
 
 ## 转换后自查
 
-1. `pnpm run check` 全绿；ui-copy 仍是 `67/67`，键仍是 `620 = 字典 620`。
+1. `pnpm run check` 全绿；ui-copy 计数与字典键集交叉核对以 `scripts/checklist/i18n-baseline.json` 和 `node scripts/check.mjs --keys` 的输出为准（转换不应改变它们）。
 2. `node scripts/check.mjs --verbose` 里 `h() 元素工厂` 的计数下降了相应的数。
 3. `grep -n "createElement as h" <file>` 无输出；文件里不再有 `h(`。
 4. 渲染型测试（`renderToStaticMarkup` 的 `toContain` 断言）全绿——它们是「输出没变」的判据。

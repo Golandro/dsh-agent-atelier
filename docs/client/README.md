@@ -34,13 +34,13 @@ JSX 节点数自动判定，这条期望自己翻了面）。
 
 ## 依赖方向
 
-client 层只准跨包读取 contract、control 公共入口及 `client-errors` / `http-client` 子入口，加上 dsh/client 的 `chunk-contracts` / `chunk-loader` / `observable` 三个窄入口。node 与 cordis 均为空；第三方库只进入浏览器产物，`@deepseek-ai/*` 仍禁止。
+client 层只准跨包读取 contract、control 公共入口及 `client-errors` / `http-client` / `diagnostic-text` 子入口，加上 dsh/client 的 `chunk-contracts` / `chunk-loader` / `observable` 三个窄入口。node 与 cordis 均为空；第三方库只进入浏览器产物，`@deepseek-ai/*` 仍禁止。
 
 dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走 client 深路径。矩阵扫描根已收敛为 `src/`，三个 chunk 作为 client 子层各自封口：只读 control 与 `chunk-contracts`，不能回流主壳或互相引用；构建测试再从产物侧钉住互不依赖。
 
 预览视图类型能到 chunk 手里，靠的是「形状放 contract」而不是放宽围栏：chunk 读不到 `src/assembly/`，`chunk-contracts` 也读不到，所以 DTO 定义在 `src/contract/prompt-preview.ts`，由 `chunk-contracts` 做 type-only re-export。投影函数仍在 assembly，运行期代码不过界（`test/prompt-preview-seam.test.ts` 守着）。
 
-预览的**投影发生在宿主侧**：`/prompt-preview` 拿到 `assembly` + 账本后立刻调 `buildPromptSegments`，随回答送出 `segments`。降级档（②③④）没有装配产物，给的是空骨架（7 条来源、组内无段）；它不表示「装配了但没贡献」，那个区别只由 `degraded` 的在场表达，UI 在降级档不摆来源组。
+预览的**投影发生在宿主侧**：`/prompt-preview` 拿到 `assembly` + 账本后立刻调 `buildPromptSegments`，随回答送出 `segments`。降级档（非完整档）没有装配产物，给的是空骨架（来源组按 `PROMPT_SOURCE_ORDER`、组内无段）；它不表示「装配了但没贡献」，那个区别只由 `degraded` 的在场表达，UI 在降级档不摆来源组。
 
 **`plan-failed`（第五档）是这条规则的唯一例外**：它属于 ① 的残缺形态——装配真的跑完了，`assembly` / `ledger` / `segments` 都是真数据，只有本仓规划算不出来（清单第 13 项）。所以 UI 在 `plan-failed` 下照摆来源组、照摆段数徽标（与 ① 档同一判据），只把档位标签换成 warn 色调；它既不是「装配失败」，也不是「装配了但没贡献」。按「降级档一律不摆来源组」写代码会把这一档做错。
 

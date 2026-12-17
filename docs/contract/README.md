@@ -6,7 +6,7 @@
 
 ## 公共入口
 
-所有跨域读取只准落在 `src/contract/index.ts`。它按七个文件 re-export：
+所有跨域读取只准落在 `src/contract/index.ts`。它按以下模块 re-export（清单以 `src/contract/index.ts` 的 export 为准）：
 
 | 文件 | 承载 |
 | --- | --- |
@@ -14,9 +14,11 @@
 | `src/contract/layers.ts` | 发现根的层优先级：全仓唯一的 rank 表 |
 | `src/contract/assembly.ts` | 组装规划、注册 sink 的窄切片与 `AgentAssembly` 基础面 |
 | `src/contract/prompt-preview.ts` | 系统提示词预览的分段视图 DTO（来源 / 段 / 组 / 诊断 / 段内块视图）与固定来源顺序 |
-| `src/contract/prompt-preview-route.ts` | 预览读面的线上契约：请求 / 回答、五档降级（含 `plan-failed`）、渲染信封与处理器类型 |
+| `src/contract/prompt-preview-route.ts` | 预览读面的线上契约：请求 / 回答、降级档、渲染信封与处理器类型 |
 | `src/contract/providers.ts` | provider 契约、`AgentProviders` 服务面与 `SERVICE_API_VERSION` |
 | `src/contract/service-keys.ts` | 四个服务 key 常量 |
+| `src/contract/locale.ts` | 翻译座位 / 字典的泛型形状（无运行时值） |
+| `src/contract/diagnostics.ts` | 诊断键闭集与 wire 键化载荷形状 |
 
 `src/index.ts` 也 re-export 这些名字，作为 bundle 兼容安装面的一部分；实现域不得从 `src/index.ts` 反向取形状。
 
@@ -66,7 +68,7 @@ key 是跨 bundle 的唯一集成面。宿主 patch 与测试都按字面量读�
 ## 依赖方向
 
 - contract 可 import：无。包内文件可以 type-only 互相引用，但目录外一律为零。
-- 被所有层引用：yaml / catalog / resolve / providers / assembly / control / dsh 的矩阵行都把 `src/contract/index.ts` 列为允许入口；新增层必须同步加这一行。
+- 被所有层引用：yaml / catalog / resolve / providers / assembly / control / client / dsh 的矩阵行都把 `src/contract/index.ts` 列为允许入口；新增层必须同步加这一行。
 - 没有运行时 import 意味着没有 `node:*`、没有 `@deepseek-ai/*`、没有 React / DOM；浏览器翼（dsh/client）可以安全引用契约类型。
 - 依赖是单向的：实现域依赖 contract，contract 永不反向依赖实现域。反向引用是契约回退，不是方便。
 
@@ -84,4 +86,4 @@ key 是跨 bundle 的唯一集成面。宿主 patch 与测试都按字面量读�
 - **不 import 宿主**：不出现 Cordis、DSH 类型、`node:*`；宿主事实只按结构化切片进入实现域。
 - **不重复定义 DTO**：实现域不得为同一协议保留第二份副本；需要扩展时在拥有该语义的域加字段，再决定是否提升为跨域契约。
 - **不改名兼容**：服务 key 与既有读面形状冻结；破坏性变更用新 key / 新 ADR，不做静默改名。
-- **不承载实现**：没有函数、没有环境读取；字面量常量仅限服务 key、apiVersion、`AGENT_SOURCE_RANK` 这一张层优先级表，以及预览视图的三份数据表 `PROMPT_SOURCE_ORDER` / `PROMPT_PREVIEW_TIERS`（四档名字，第五档 `plan-failed` 在末尾） / `PROMPT_PREVIEW_SIDE_EFFECTS`（都是数据，不是逻辑：顺序、档位名、副作用声明本身就是跨域承诺，谁都不该自己抄一份）。
+- **不承载实现**：没有函数、没有环境读取；字面量常量仅限服务 key、apiVersion、`AGENT_SOURCE_RANK` 这一张层优先级表，以及预览视图的三份数据表 `PROMPT_SOURCE_ORDER` / `PROMPT_PREVIEW_TIERS`（档位名以该常量为准，含末尾 `plan-failed`） / `PROMPT_PREVIEW_SIDE_EFFECTS`（都是数据，不是逻辑：顺序、档位名、副作用声明本身就是跨域承诺，谁都不该自己抄一份）。

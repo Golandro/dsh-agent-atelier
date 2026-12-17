@@ -1,6 +1,6 @@
 # 文档索引与维护约定
 
-状态：**2026-12-17 文档组织约定与单索引落定**；能力域表为 **2026-11-15 全量写实**（包抽象 3；裁决见 [ADR-0008](adr/0008-domain-package-layout.md)）。本页是全部现行规范文档的唯一显式索引：先回答「去哪一页」，不复制分页结论；分页负责职责、不变量、入口、符号与测试 seam，签名真相在源码。组织约定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)，来源为规格 [#139](https://github.com/Golandro/dsh-agent-atelier/issues/139)。
+状态：**2026-12-17 存量整理完成**；能力域表与跨域专题按当前代码核对（含 2026-12-01 client / TSX 事实；包抽象 3；裁决见 [ADR-0008](adr/0008-domain-package-layout.md)）。本页是全部现行规范文档的唯一显式索引：先回答「去哪一页」，不复制分页结论；分页负责职责、不变量、入口、符号与测试 seam，签名真相在源码。组织约定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)，来源为规格 [#139](https://github.com/Golandro/dsh-agent-atelier/issues/139)。
 
 ## 根入口
 
@@ -54,15 +54,13 @@
 
 ## 跨域专题（`docs/reference/`）
 
-以下逐篇登记；分诊决定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)，迁移与正文整理在阶段 1 执行，本阶段只索引、不改正文。
+以下逐篇登记现行专题；分诊决定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。
 
-| 文档 | 分诊决定 | 当前内容 |
+| 文档 | 状态 | 当前内容 |
 | --- | --- | --- |
-| [core-design.md](reference/core-design.md) | 归档（历史快照；标「已被 ADR-0008 取代」，不重写正文） | Core 设计：分层、Cordis 服务与插件化 |
-| [agent-assembly.md](reference/agent-assembly.md) | 有效约束并入 `docs/assembly/README.md` 与预览专题后归档 | Agent 组装规格索引（过渡） |
-| [prompt-preview.md](reference/prompt-preview.md) | 升为现行专题入口并去重 | 系统提示词预览专题 |
-| [i18n.md](reference/i18n.md) | 保留现行专题，修数字与历史标记 | i18n 索引：翻译键、字典与守卫 |
-| [tsx.md](reference/tsx.md) | 保留现行专题，修数字与历史标记 | TSX 写法规范 |
+| [prompt-preview.md](reference/prompt-preview.md) | 现行专题（2026-12-17 升现行） | 系统提示词预览：概念索引、契约符号、不变量 |
+| [i18n.md](reference/i18n.md) | 现行专题 | i18n：翻译键、字典与守卫 |
+| [tsx.md](reference/tsx.md) | 现行专题 | TSX 写法规范 |
 
 ## 协作文档（`docs/agents/`）
 
@@ -102,7 +100,12 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 
 ## 归档区
 
-`docs/archive/` 是历史快照类别：被取代或退役的文档移入此处，正文冻结，状态行标「归档 + 日期」并注明取代者，不参与现行规范与守卫基线。归档条目在本区登记；首批归档由阶段 1 的 reference 分诊产生。
+`docs/archive/` 是历史快照类别：被取代或退役的文档移入此处，正文冻结，状态行标「归档 + 日期」并注明取代者，不参与现行规范与守卫基线。归档条目在本区登记：
+
+| 文档 | 归档日期 | 取代者 / 处置 |
+| --- | --- | --- |
+| [core-design.md](archive/core-design.md) | 2026-12-17 | 历史快照，已被 [ADR-0008](adr/0008-domain-package-layout.md) 取代，不重写正文 |
+| [agent-assembly.md](archive/agent-assembly.md) | 2026-12-17 | 有效约束已并入 [assembly README](assembly/README.md) 与 [prompt-preview.md](reference/prompt-preview.md)，其余为历史快照 |
 
 ## 维护约定
 
@@ -111,7 +114,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 3. **入口文档边界**：入口只放稳定内容（职责、心智模型、不变量、何时用 / 何时不用、去哪找细节）；API 清单、示例、迁移账本放子页或留在源码头注释；跨域主题单独成专题。
 4. **文档落点**：能力域目录只放该域的 README；跨域专题放 `docs/reference/`；协作规则放 `docs/agents/`；开发 agent 指南放 `src/<domain>/AGENTS.md`（按需创建，判据见 `AGENTS.md`）；历史快照放 `docs/archive/`；带日期研究放 `docs/research/`。
 5. 新增能力域：先在 `src/` 下建 `<domain>/index.ts` 公共入口、矩阵层行与 self-test，再在本页加一行、建分页。
-6. 子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/http-client.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/observable.ts`。
+6. 子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/observable.ts`。
 7. 文档里反引号包裹的 `src/...` 令牌会被 anchors 守卫逐条检查，只写已存在的路径；不写 `path:line` 锚点（行号会漂）；不存在的未来路径不要放进反引号。
 8. 移动代码时同步改入口、矩阵、测试 import 与本页链接，不要靠放宽扫描过关。
 9. 禁止 `utils/`、`shared/`、`common/` 垃圾抽屉；共享代码必须归某个能力域。
@@ -192,6 +195,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-11-14：client 翼随包抽象 2 写实。
 - 2026-11-15：control / assembly / providers / dsh 随包抽象 3 写实，索引状态与矩阵包表全量对齐。
 - 2026-12-17：按 ADR-0011 与规格 #139 落文档组织约定与单索引；补 reference / agents 逐篇登记、ADR 目录表、research 链接、归档区与模板，不改存量文档正文。
+- 2026-12-17：阶段 1 存量整理（#142）——reference 分诊（两篇归档、prompt-preview 升现行并去重、i18n / tsx 标历史与改指针），清扫审计漂移，补 `diagnostic-text` 窄子入口与 `agentAssembly` / `prompt-preview` 清单。
 
 ## 本页不做的事
 

@@ -359,7 +359,7 @@ export interface AgentChainInput {
  * Third half of the frozen contract: what the pure resolution engine answers.
  * It is frozen here because 05 (UI) and 06 (catalog warnings) render the
  * report itself, and 07 maps the failure onto a tool `isError`; only the
- * engine's internal signatures stay inside `core/` (docs/core-design.md §3.1).
+ * engine's internal signatures stay inside `core/` (docs/archive/core-design.md §3.1).
  */
 
 /**
@@ -559,7 +559,7 @@ export interface ChainResolutionSuccess {
   readonly report: ChainResolutionReport
 }
 
-/** A chain that ran out: the hard error, carried as data (docs/core-design §3.3). */
+/** A chain that ran out: the hard error, carried as data (docs/archive/core-design.md §3.3). */
 export interface ChainResolutionFailure {
   readonly ok: false
   /** Stable machine code; 07 maps it onto the tool `isError`. */
