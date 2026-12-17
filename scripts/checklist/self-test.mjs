@@ -9,6 +9,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { analyzeBarePaths, parseAnchors, parseBarePaths, resolveAnchor } from './anchors.mjs'
 import { hostRuntimeDeps } from './bundle.mjs'
+import { buildBaseline as buildConceptMetricsBaseline, DOMAINS as CONCEPT_DOMAINS, judgeConceptMetrics, parseConceptMap, parseGlossary } from './concept-metrics.mjs'
+import { analyzeDocDomains, buildBaseline as buildDocDomainsBaseline, judgeDocDomains } from './doc-domains.mjs'
+import { analyzeDocIndex, buildBaseline as buildDocIndexBaseline, judgeDocIndex } from './doc-index.mjs'
+import { analyzeDocLinks, buildBaseline as buildDocLinksBaseline, judgeDocLinks } from './doc-links.mjs'
+import { analyzeDocSections, buildBaseline as buildDocSectionsBaseline, judgeDocSections } from './doc-sections.mjs'
+import { extractMarkdownLinks, findStatusLine } from './doc-utils.mjs'
 import { analyzeUiCopy, DICTIONARY_EXPORT, extractDictionaryKeys, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
 import { checkImportMatrix, scanImports } from './matrix.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
@@ -609,9 +615,267 @@ function selfTest() {
       check('parse-cache 换文本必须重新解析', cachedChanged !== cachedFirst && cachedChanged.text.includes('取消'))
     } finally {
       rmSync(utmp, { recursive: true, force: true })
-    }  } finally {
+    }
+  } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
+
+  // ── 文档守卫与基线（#144）──────────────────────────────────────────
+  // 规格 §4 的四类坏样例（断链 / 漏登记 / 缺失小节 / 索引漂移）都要能被合成输入复现。
+  const makeTree = (prefix) => {
+    const dir = mkdtempSync(join(tmpdir(), prefix))
+    const put = (file, content) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true })
+      writeFileSync(join(dir, file), content)
+    }
+    return { dir, put }
+  }
+  const domainReadme = (domain, status = '状态：**写实**（2026-12-17）。', headings = ['## 职责', '## 概念地图', '## 心智模型与不变量', '## 何时用 / 何时不用', '## 公共入口与链接']) => [
+    `# ${domain}`,
+    '',
+    status,
+    '',
+    headings.flatMap((heading) => [heading, '', 'x', '']).join('\n'),
+  ].join('\n')
+
+  // 文档链接：合法解析、代码块/外链/锚点不误报、断链与基线漂移必报。
+  const linkTree = makeTree('check-doc-links-')
+  try {
+    const { dir: ldir, put } = linkTree
+    put('README.md', '# root\n[home](docs/README.md) [web](https://example.com) [anchor](#top)\n')
+    put('docs/README.md', '# docs\n[home](../README.md)\n')
+    put('docs/reference/topic.md', '# topic\n\n状态：**现行专题（2026-12-17）**。\n\n[home](../README.md) [frag](../README.md#sec)\n')
+    put('docs/agents/note.md', '# note\n')
+    put('docs/adr/0001-x.md', '# adr\n')
+    put('docs/alpha/README.md', '# alpha\n')
+    put('docs/research/r.md', '# r\n[broken](missing.md)\n')
+    put('docs/archive/a.md', '# a\n[broken](missing.md)\n')
+    put('src/alpha/index.ts', 'export const a = 1\n')
+    put('src/alpha/AGENTS.md', '# guide\n[ref](../../docs/reference/topic.md)\n')
+    const linksGood = analyzeDocLinks(ldir)
+    check('doc-links：合法相对链接零问题，research / archive 冻结快照不扫', linksGood.problems.length === 0)
+    check('doc-links：抽取链接时跳过围栏与行内代码', extractMarkdownLinks('a [x](b.md) `[y](gone.md)`\n```\n[z](gone2.md)\n```\n').map((l) => l.target).join(',') === 'b.md')
+    check('doc-links：计数进入基线（version / command / values）', (() => {
+      const built = buildDocLinksBaseline(linksGood)
+      return built.version === 1 && built.command === 'node scripts/check.mjs --write-doc-links-baseline'
+        && built.values.files === linksGood.files && built.values.links === linksGood.links && built.values.links >= 4
+    })())
+    check('doc-links：基线缺失要报且指引重跑命令', judgeDocLinks(linksGood, null).problems.some((p) => p.includes('--write-doc-links-baseline')))
+    check('doc-links：基线版本不符要报', judgeDocLinks(linksGood, { ...buildDocLinksBaseline(linksGood), version: 99 }).problems.some((p) => p.includes('版本')))
+    check('doc-links：基线漂移要报且指引重跑命令', (() => {
+      const built = buildDocLinksBaseline(linksGood)
+      return judgeDocLinks(linksGood, { ...built, values: { ...built.values, links: built.values.links + 1 } }).problems
+        .some((p) => p.includes('实测计数与基线不一致') && p.includes('--write-doc-links-baseline'))
+    })())
+    put('docs/reference/topic.md', '# topic\n\n状态：**现行专题（2026-12-17）**。\n\n断 [gone](../missing.md)\n')
+    const linksBroken = analyzeDocLinks(ldir)
+    check('doc-links：断链必报（规格 §4 断链样例）', linksBroken.problems.some((p) => p.includes('docs/reference/topic.md') && p.includes('../missing.md')))
+  } finally {
+    rmSync(linkTree.dir, { recursive: true, force: true })
+  }
+
+  // 领域文档：src ↔ docs 双向、能力域表行集/链接/状态一致、基线漂移。
+  const domainTree = makeTree('check-doc-domains-')
+  try {
+    const { dir: ddir, put } = domainTree
+    const indexRow = (domain, status = '写实', link = `${domain}/README.md`) => `| ${domain} | ${status} | \`src/${domain}/index.ts\` | 职责 | [${domain}/README.md](${link}) |`
+    const writeIndex = (...rows) => put('docs/README.md', `# docs\n\n## 能力域\n\n| 能力域 | 状态 | 公共入口 | 一句职责 | 文档 |\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}\n`)
+    put('src/alpha/index.ts', 'export const a = 1\n')
+    put('docs/alpha/README.md', domainReadme('alpha'))
+    writeIndex(indexRow('alpha'))
+    const domainsGood = analyzeDocDomains(ddir)
+    check('doc-domains：双向齐备且索引一致零问题', domainsGood.problems.length === 0 && domainsGood.counts.indexRows === 1)
+    put('src/beta/index.ts', 'export const b = 1\n')
+    check('doc-domains：src 域缺少 docs README 必报', analyzeDocDomains(ddir).problems.some((p) => p.includes('src/beta/') && p.includes('docs/beta/README.md')))
+    put('docs/gamma/README.md', domainReadme('gamma'))
+    check('doc-domains：docs README 缺少 src 域必报', analyzeDocDomains(ddir).problems.some((p) => p.includes('docs/gamma/') && p.includes('src/gamma/')))
+    check('doc-domains：未登记能力域必报（规格 §4 漏登记样例）', analyzeDocDomains(ddir).problems.some((p) => p.includes('漏登记') && p.includes('beta')))
+    writeIndex(indexRow('alpha', '骨架'))
+    check('doc-domains：索引状态与 README 状态不一致必报（索引漂移）', analyzeDocDomains(ddir).problems.some((p) => p.includes('索引漂移') && p.includes('骨架') && p.includes('写实')))
+    writeIndex(indexRow('alpha'), indexRow('ghost'))
+    check('doc-domains：索引表登记不存在的域必报', analyzeDocDomains(ddir).problems.some((p) => p.includes('索引漂移') && p.includes('ghost')))
+    check('doc-domains：基线漂移与缺失指引重跑命令', (() => {
+      const built = buildDocDomainsBaseline(domainsGood)
+      return judgeDocDomains(domainsGood, { ...built, values: { ...built.values, indexRows: 99 } }).problems.some((p) => p.includes('--write-doc-domains-baseline'))
+        && judgeDocDomains(domainsGood, null).problems.some((p) => p.includes('--write-doc-domains-baseline'))
+    })())
+  } finally {
+    rmSync(domainTree.dir, { recursive: true, force: true })
+  }
+
+  // 必备小节：六件齐备、缺失小节 / 非法状态行 / 顺序错误必报、基线漂移。
+  const sectionTree = makeTree('check-doc-sections-')
+  try {
+    const { dir: sdir, put } = sectionTree
+    put('src/alpha/index.ts', 'export const a = 1\n')
+    put('docs/alpha/README.md', domainReadme('alpha'))
+    const sectionsGood = analyzeDocSections(sdir)
+    check('doc-sections：状态行 + 五个固定小节齐备零问题', sectionsGood.problems.length === 0 && sectionsGood.counts.domains === 1 && sectionsGood.counts.statusLines === 1 && sectionsGood.counts.headings === 5)
+    put('docs/alpha/README.md', domainReadme('alpha', '状态：**写实**（2026-12-17）。', ['## 职责', '## 概念地图']))
+    const missing = analyzeDocSections(sdir)
+    check('doc-sections：缺失小节必报（规格 §4 缺失小节样例）', missing.problems.filter((p) => p.includes('缺失小节')).length === 3 && missing.problems.some((p) => p.includes('心智模型与不变量')))
+    put('docs/alpha/README.md', domainReadme('alpha', '状态：**草稿**（2026-12-17）。'))
+    check('doc-sections：非法状态行必报', analyzeDocSections(sdir).problems.some((p) => p.includes('状态行缺失或非法')))
+    put('docs/alpha/README.md', domainReadme('alpha', '状态：**写实**。'))
+    check('doc-sections：状态行缺日期必报', analyzeDocSections(sdir).problems.some((p) => p.includes('状态行缺失或非法')))
+    put('docs/alpha/README.md', domainReadme('alpha', '状态：**写实**（2026-12-17）。', ['## 职责', '## 心智模型与不变量', '## 概念地图', '## 何时用 / 何时不用', '## 公共入口与链接']))
+    check('doc-sections：固定小节顺序不符必报', analyzeDocSections(sdir).problems.some((p) => p.includes('小节顺序不符')))
+    check('doc-sections：基线漂移与缺失指引重跑命令', (() => {
+      const built = buildDocSectionsBaseline(sectionsGood)
+      return judgeDocSections(sectionsGood, { ...built, values: { ...built.values, headings: 0 } }).problems.some((p) => p.includes('--write-doc-sections-baseline'))
+        && judgeDocSections(sectionsGood, null).problems.some((p) => p.includes('--write-doc-sections-baseline'))
+    })())
+  } finally {
+    rmSync(sectionTree.dir, { recursive: true, force: true })
+  }
+
+  // 文档索引：登记存在、逐篇登记、状态合法；漏登记与索引漂移必报。
+  const indexTree = makeTree('check-doc-index-')
+  try {
+    const { dir: idir, put } = indexTree
+    const writeIndexFixture = (dir, { extraRefRow = false, missingRefRow = false, topicStatus = '现行专题', archivedAt = '2026-12-17' } = {}) => {
+      const write = (file, content) => {
+        mkdirSync(dirname(join(dir, file)), { recursive: true })
+        writeFileSync(join(dir, file), content)
+      }
+      write('README.md', '# root\n')
+      write('AGENTS.md', '# agents\n')
+      write('GLOSSARY.md', '# glossary\n')
+      write('docs/alpha/README.md', '# alpha\n')
+      write('src/alpha/index.ts', 'export const a = 1\n')
+      write('src/alpha/AGENTS.md', '# guide\n')
+      write('docs/reference/topic.md', `# topic\n\n状态：**${topicStatus}（2026-12-17）**。\n`)
+      write('docs/agents/note.md', '# note\n')
+      write('docs/adr/0001-x.md', '# adr\n')
+      write('docs/research/r.md', '# r\n')
+      write('docs/archive/old.md', `# old\n\n状态：**归档（${archivedAt}）**。\n`)
+      write('docs/README.md', [
+        '# docs',
+        '',
+        '## 根入口',
+        '',
+        '| 文档 | 读者 | 放什么 |',
+        '| --- | --- | --- |',
+        '| [README.md](../README.md) | a | b |',
+        '| [AGENTS.md](../AGENTS.md) | a | b |',
+        '| [GLOSSARY.md](../GLOSSARY.md) | a | b |',
+        '',
+        '## 能力域',
+        '',
+        '| 能力域 | 状态 | 公共入口 | 一句职责 | 文档 |',
+        '| --- | --- | --- | --- | --- |',
+        '| alpha | 写实 | `src/alpha/index.ts` | x | [alpha/README.md](alpha/README.md) |',
+        '',
+        '### 模块 AGENTS（开发 agent 入口）',
+        '',
+        '| 模块 AGENTS | 放什么 |',
+        '| --- | --- |',
+        '| [src/alpha/AGENTS.md](../src/alpha/AGENTS.md) | x |',
+        '',
+        '## 跨域专题（`docs/reference/`）',
+        '',
+        '| 文档 | 状态 | 当前内容 |',
+        '| --- | --- | --- |',
+        '| [topic.md](reference/topic.md) | 现行专题 | x |',
+        extraRefRow ? '| [extra.md](reference/extra.md) | 现行专题 | x |' : '',
+        missingRefRow ? '| [gone.md](reference/gone.md) | 现行专题 | x |' : '',
+        '',
+        '## 协作文档（`docs/agents/`）',
+        '',
+        '| 文档 | 放什么 |',
+        '| --- | --- |',
+        '| [note.md](agents/note.md) | x |',
+        '',
+        '## ADR 目录',
+        '',
+        '| ADR | 主题 |',
+        '| --- | --- |',
+        '| [0001](adr/0001-x.md) | x |',
+        '',
+        '## 研究记录（`docs/research/`）',
+        '',
+        '[docs/research/](research/) 冻结。',
+        '',
+        '## 归档区',
+        '',
+        '| 文档 | 归档日期 | 取代者 / 处置 |',
+        '| --- | --- | --- |',
+        '| [old.md](archive/old.md) | 2026-12-17 | 历史 |',
+        '',
+      ].join('\n'))
+    }
+    const goodDir = join(idir, 'good')
+    writeIndexFixture(goodDir)
+    const indexGood = analyzeDocIndex(goodDir)
+    check('doc-index：完整索引树零问题且计数入基线', indexGood.problems.length === 0 && indexGood.counts.documents === 8 && indexGood.counts.reference === 1 && indexGood.counts.archive === undefined)
+    const built = buildDocIndexBaseline(indexGood)
+    check('doc-index：基线字段 version / command / values', built.version === 1 && built.command === 'node scripts/check.mjs --write-doc-index-baseline' && built.values.documents === 8)
+    check('doc-index：基线漂移与缺失指引重跑命令', judgeDocIndex(indexGood, { ...built, values: { ...built.values, adr: 0 } }).problems.some((p) => p.includes('--write-doc-index-baseline'))
+      && judgeDocIndex(indexGood, null).problems.some((p) => p.includes('--write-doc-index-baseline')))
+    const unregisteredDir = join(idir, 'unregistered')
+    writeIndexFixture(unregisteredDir)
+    writeFileSync(join(unregisteredDir, 'docs/reference/extra.md'), '# extra\n')
+    check('doc-index：磁盘新增文档未登记必报（规格 §4 漏登记样例）', analyzeDocIndex(unregisteredDir).problems.some((p) => p.includes('漏登记') && p.includes('docs/reference/extra.md')))
+    const goneDir = join(idir, 'gone')
+    writeIndexFixture(goneDir, { missingRefRow: true })
+    check('doc-index：索引登记不存在的文档必报（索引漂移）', analyzeDocIndex(goneDir).problems.some((p) => p.includes('索引漂移') && p.includes('reference/gone.md')))
+    const badStatusDir = join(idir, 'bad-status')
+    writeIndexFixture(badStatusDir, { topicStatus: '草稿' })
+    check('doc-index：reference 状态非法必报', analyzeDocIndex(badStatusDir).problems.some((p) => p.includes('状态非法') && p.includes('docs/reference/topic.md')))
+    const badArchiveDir = join(idir, 'bad-archive')
+    writeIndexFixture(badArchiveDir, { archivedAt: '2026-12-16' })
+    check('doc-index：归档状态日期与索引不一致必报（索引漂移）', analyzeDocIndex(badArchiveDir).problems.some((p) => p.includes('索引漂移') && p.includes('归档日期')))
+    const moduleDir = join(idir, 'module')
+    writeIndexFixture(moduleDir)
+    mkdirSync(join(moduleDir, 'src/beta'), { recursive: true })
+    writeFileSync(join(moduleDir, 'src/beta/AGENTS.md'), '# beta guide\n')
+    check('doc-index：模块 AGENTS 漏登记必报', analyzeDocIndex(moduleDir).problems.some((p) => p.includes('漏登记') && p.includes('src/beta/AGENTS.md')))
+  } finally {
+    rmSync(indexTree.dir, { recursive: true, force: true })
+  }
+
+  // 概念指标：GLOSSARY / 概念地图解析、阈值触发、基线字段与漂移提示（只报表不阻断）。
+  check('概念指标：GLOSSARY 解析出词条与 owner，缺 owner 记 null', (() => {
+    const entries = parseGlossary('**Alpha**:\n_Owner_: contract\n\n**Beta**:\n\n')
+    return entries.length === 2 && entries[0].owner === 'contract' && entries[1].owner === null
+  })())
+  check('concept-metrics：概念地图固定格式解析出簇与概念', (() => {
+    const issues = []
+    const clusters = parseConceptMap('## 概念地图\n\n- **簇一**：甲、乙——解释\n- **簇二**：丙——解释\n', 'x', issues)
+    return clusters.length === 2 && clusters[0].concepts.join(',') === '甲,乙' && issues.length === 0
+  })())
+  check('概念指标：概念地图格式不符与缺解释入 issues', (() => {
+    const issues = []
+    parseConceptMap('## 概念地图\n\n- 没星号\n- **簇**：甲\n', 'x', issues)
+    return issues.some((p) => p.includes('格式不符')) && issues.some((p) => p.includes('缺少「——」解释'))
+  })())
+  check('概念指标：阈值触发拆模块评审，未触发域不报', (() => {
+    const domains = Object.fromEntries(CONCEPT_DOMAINS.map((domain) => [domain, { c: 0, k: 0, largestCluster: 0, h: 0, s: 0, rawS: 0, clusters: [] }]))
+    domains.catalog = { c: 14, k: 3, largestCluster: 6, h: 0.4286, s: 32.6667, rawS: 32.6667, clusters: [6, 5, 3].map((n) => ({ name: 'x', concepts: Array.from({ length: n }, (_, i) => `t${i}`) })) }
+    domains.contract = { c: 3, k: 1, largestCluster: 3, h: 1, s: 3, rawS: 3, clusters: [{ name: 'x', concepts: ['a', 'b', 'c'] }] }
+    const scan = { domains, issues: [] }
+    const baseline = buildConceptMetricsBaseline(scan)
+    const verdict = judgeConceptMetrics(scan, { ...baseline })
+    return verdict.domains.catalog.triggered === true && verdict.domains.contract.triggered === false
+      && verdict.issues.length === 0 && verdict.driftNotes.length === 0
+      && baseline.command === 'node scripts/check.mjs --write-concept-metrics-baseline'
+  })())
+  check('概念指标：基线版本不符与实测漂移只入提示（不阻断）', (() => {
+    const domains = Object.fromEntries(CONCEPT_DOMAINS.map((domain) => [domain, { c: 0, k: 0, largestCluster: 0, h: 0, s: 0, rawS: 0, clusters: [] }]))
+    const scan = { domains, issues: [] }
+    const baseline = buildConceptMetricsBaseline(scan)
+    const verdict = judgeConceptMetrics(scan, { ...baseline, version: 99, values: { ...baseline.values, domains: { ...baseline.values.domains, contract: { c: 9, k: 9, largestCluster: 9, h: 1, s: 9 } } } })
+    return verdict.issues.some((p) => p.includes('--write-concept-metrics-baseline'))
+      && verdict.driftNotes.some((p) => p.includes('--write-concept-metrics-baseline'))
+  })())
+  check('状态行解析：写实/归档/现行专题与非法值', (() => {
+    const a = findStatusLine('# x\n\n状态：**写实**（2026-12-17）。\n')
+    const b = findStatusLine('# x\n\n> **状态：归档（2026-12-17）**。\n')
+    const c = findStatusLine('# x\n\n状态：**现行专题（2026-12-17 升现行）**。\n')
+    const d = findStatusLine('# x\n\n状态：**草稿**（2026-12-17）。\n')
+    return a?.value === '写实' && a.date === '2026-12-17' && b?.value === '归档' && b.date === '2026-12-17'
+      && c?.value === '现行专题' && d?.value === null
+  })())
   return { failures, total }
 }
 

@@ -129,6 +129,25 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - **只报表不阻断**：`pnpm run check` 的「概念指标」步骤输出九域 C/K/H/S 报表与触发提示；词条缺失、owner 不一致、概念重复 / 缺失与基线漂移都只提示，不进入退出码。
 - **基线维护**：一份守卫一份入库只读 JSON（最小字段 `version` / `command` / `values`），不手改，只由 `node scripts/check.mjs --write-concept-metrics-baseline` 生成，并与触发改动的文档同提交；重写时沿用既有阈值。
 
+## 守卫与基线更新 SOP
+
+`pnpm run check` 的静态守卫由 `scripts/checklist/steps.mjs` 编排：`self-test` 加 12 步（bundle、deps、pin 一致性、形状规则、import 矩阵、ui-copy、概念指标、文档链接、领域文档、文档索引、必备小节、anchors）；不新增 CI。文档相关守卫与基线：
+
+| 守卫 | 查什么 | 基线 | 重写命令 |
+| --- | --- | --- | --- |
+| 文档链接（doc-links） | 现行规范文档里的相对 Markdown 链接全部可解析（代码块跳过；`docs/research/`、`docs/archive/` 不参与） | `scripts/checklist/doc-links-baseline.json` | `node scripts/check.mjs --write-doc-links-baseline` |
+| 领域文档（doc-domains） | `src/<domain>/` 与 `docs/<domain>/README.md` 双向齐备，且与能力域表逐行一致（状态、入口、链接） | `scripts/checklist/doc-domains-baseline.json` | `node scripts/check.mjs --write-doc-domains-baseline` |
+| 文档索引（doc-index） | 本页登记的现行文档都存在、类别正确、状态合法且与正文状态行一致；磁盘上的现行文档都已登记（`docs/archive/` 仍查存在与归档日期，但不入基线计数） | `scripts/checklist/doc-index-baseline.json` | `node scripts/check.mjs --write-doc-index-baseline` |
+| 必备小节（doc-sections） | 九域 README 在首个 `##` 前有合法状态行，五个固定小节按模板顺序齐备 | `scripts/checklist/doc-sections-baseline.json` | `node scripts/check.mjs --write-doc-sections-baseline` |
+| 概念指标（concept-metrics） | 九域 C/K/H/S 报表与拆模块评审阈值（只报表不阻断） | `scripts/checklist/concept-metrics-baseline.json` | `node scripts/check.mjs --write-concept-metrics-baseline` |
+
+基线是只读入库 JSON（最小字段 `version` / `command` / `values`），不手改；四项文档守卫的基线漂移、缺失、版本或 `command` 不符都会阻断，并提示重跑对应 `--write-*` 命令。维护 SOP：
+
+1. 改动文档、增删能力域、增删链接或登记新文档后，按守卫失败提示运行对应的 `node scripts/check.mjs --write-<guard>-baseline`；一次只重写一份，不手改 JSON。
+2. 审阅基线 diff：`values` 只应反映本次改动带来的计数变化；出现意外变化先查漏登记或断链。
+3. 基线 JSON 与触发改动的文档 / 代码同提交，commit 说明写清为什么变化。
+4. 不为让守卫变绿而放宽扫描或删除守卫；带日期的 `docs/research/` 与 `docs/archive/` 是冻结快照，不参与链接扫描与基线。
+
 ## 维护约定
 
 1. **唯一显式索引**：本页是全部现行规范文档的唯一显式索引；新增、移动、退役或归档文档时，在同一提交更新本页对应登记。其它文档只做交叉链接，不维护第二份文档清单。
@@ -148,7 +167,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 
 ### 模块 README（`docs/<domain>/README.md`）
 
-六个必备小节（标题固定；阶段 3 起由守卫检查）：
+六个必备小节（标题固定；由「必备小节」守卫检查）：
 
 1. **状态行**：紧接 H1，写「状态：**写实 / 骨架 / 归档 + 日期**」；归档另注明取代者。
 2. `## 职责`
@@ -219,6 +238,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：按 ADR-0011 与规格 #139 落文档组织约定与单索引；补 reference / agents 逐篇登记、ADR 目录表、research 链接、归档区与模板，不改存量文档正文。
 - 2026-12-17：阶段 1 存量整理（#142）——reference 分诊（两篇归档、prompt-preview 升现行并去重、i18n / tsx 标历史与改指针），清扫审计漂移，补 `diagnostic-text` 窄子入口与 `agentAssembly` / `prompt-preview` 清单。
 - 2026-12-17：阶段 2 概念化（#143）——GLOSSARY 词条 owner 全覆盖并归并专题；九域 README 补齐固定六小节与概念地图；按 exports / 高频判据建立 5 份模块 AGENTS；新增九域概念指标报表与基线（只报表不阻断）。
+- 2026-12-17：阶段 3 守卫与基线（#144）——新增文档链接、领域文档、文档索引、必备小节四项守卫（各配 self-test 与基线 JSON 及 `--write-*` 命令），概念地图解析入 self-test；写入守卫与基线更新 SOP，README / 说明统一为静态守卫 13 项（`self-test` + 12 步）。
 
 ## 本页不做的事
 

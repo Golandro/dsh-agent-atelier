@@ -15,6 +15,10 @@ export const HINTS = {
   'shape-rule': '`src/dsh/host/` 的 `typeof x.method === \'function\'` 探测点必须 fail-closed：探测失败就抛错，或按形状进 `scripts/checklist/shape-rule.mjs` 的 `SHAPE_ALLOWLIST`（每条写明理由，棘轮只许降）。形状规则守「代码有没有承认自己在降级」，pin 守卫 (d) 面守「宿主 API 还在不在」，两条互补。',
   matrix: '跨层 import 只走公共入口；client 主壳位于 `src/client/`，平台 external 面是 React 运行时（`react` + automatic JSX 转换合成的 `react/jsx-runtime`，唯一来源 `scripts/jsx-runtime.mjs` 的 `REACT_EXTERNALS`），并读 contract、control 与 dsh/client 的 chunk-contracts / chunk-loader / observable 窄入口；三个 chunk 子层各自封口，只读 control 与 chunk-contracts，不得回流主壳、互相引用或引入宿主包 / node:*。',
   'ui-copy': '输出位的文案必须走翻译键（`t(…)`），不许写死中英文。**TSX/JSX 是一等写法**（文本子节点、texty 属性及其 `{表达式}` 容器、子节点表达式容器；非 texty 属性如 `className` / `onClick` 与 `h()` props 同判据，不是输出位）；`h()` 保留但**非推荐**，判据与 JSX 完全相同，不是豁免通道。新文件必须 0 条；基线内文件只许降不许升。迁移批次改完文案后跑 `node scripts/check.mjs --write-ui-copy-baseline` 把基线改小。',
+  'doc-links': '相对 Markdown 链接必须能解析（现行文档范围见 `scripts/checklist/doc-utils.mjs`；research / archive 冻结快照不扫）。修链接，或按 docs/README.md「守卫与基线更新 SOP」跑 `node scripts/check.mjs --write-doc-links-baseline` 并在同提交更新基线。',
+  'doc-domains': '每个 `src/<domain>/` 必须有 `docs/<domain>/README.md` 且在 `docs/README.md` 能力域表登记一行（状态列与 README 状态行一致）；补齐后跑 `node scripts/check.mjs --write-doc-domains-baseline`。',
+  'doc-index': '`docs/README.md` 是唯一显式索引：登记的表行必须存在，现行文档（根入口 / 模块 AGENTS / 专题 / 协作文档 / ADR）必须逐篇登记，reference 与归档状态行必须合法且与索引一致；修完跑 `node scripts/check.mjs --write-doc-index-baseline`。',
+  'doc-sections': '能力域 README 必须紧接 H1 写合法状态行（写实 / 骨架 / 归档 + 日期），并按固定顺序包含「职责 / 概念地图 / 心智模型与不变量 / 何时用 / 何时不用 / 公共入口与链接」五个固定小节；修完跑 `node scripts/check.mjs --write-doc-sections-baseline`。',
   anchors: '修正票面/文档里的 `path:line` 或裸 `src/...` 路径，或先跑 `pnpm run check:static` 看解析详情。',
 }
 

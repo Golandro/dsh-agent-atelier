@@ -15,10 +15,14 @@
  *                                           字典键集 ⊆ 提取器键集的交叉核对（票 111）
  *   概念指标   → checklist/concept-metrics.mjs  九域 C/K/H/S 概念簇指标报表与拆模块评审
  *                                               阈值提示（#143；只报表不阻断）
+ *   文档链接   → checklist/doc-links.mjs        现行规范文档的相对 Markdown 链接必须可解析 + 基线（#144）
+ *   领域文档   → checklist/doc-domains.mjs      src/<domain> ↔ docs/<domain>/README.md 双向齐备 + 索引一致 + 基线（#144）
+ *   文档索引   → checklist/doc-index.mjs        docs/README.md 索引登记存在、逐篇登记、状态合法 + 基线（#144）
+ *   必备小节   → checklist/doc-sections.mjs     能力域 README 状态行 + 五个固定小节 + 基线（#144）
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
  *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
  *
- * 默认 9 项（self-test + 上表后 8 项）。`scratch` 是可选步骤（票 #112）：探针目录
+ * 默认 13 项（self-test + 上表后 12 项）。`scratch` 是可选步骤（票 #112）：探针目录
  * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
  * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
  *
@@ -39,6 +43,11 @@
  * 相同（票 #111），只是不再作为新代码的写法。
  *   node scripts/check.mjs --write-ui-copy-baseline  用实测值重写 ui-copy 基线（迁移批次改小它）
  *   node scripts/check.mjs --write-concept-metrics-baseline  用实测值重写九域概念指标基线（阈值随基线入库）
+ *   node scripts/check.mjs --write-doc-links-baseline        重写文档链接基线（与触发改动的文档同提交）
+ *   node scripts/check.mjs --write-doc-domains-baseline      重写领域文档基线
+ *   node scripts/check.mjs --write-doc-index-baseline        重写文档索引基线
+ *   node scripts/check.mjs --write-doc-sections-baseline     重写必备小节基线
+ *   基线更新 SOP 见 docs/README.md「守卫与基线更新 SOP」。
  */
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -49,6 +58,10 @@ import { gitContext, reportHookContext, reportHookFailure } from './checklist/re
 import { runSelfTest } from './checklist/self-test.mjs'
 import { selectSteps, skippedNotes } from './checklist/steps.mjs'
 import { BASELINE_PATH, buildBaseline, collectConceptMetrics, loadThresholds } from './checklist/concept-metrics.mjs'
+import { analyzeDocDomains, buildBaseline as buildDocDomainsBaseline, BASELINE_PATH as DOC_DOMAINS_BASELINE_PATH } from './checklist/doc-domains.mjs'
+import { analyzeDocIndex, buildBaseline as buildDocIndexBaseline, BASELINE_PATH as DOC_INDEX_BASELINE_PATH } from './checklist/doc-index.mjs'
+import { analyzeDocLinks, buildBaseline as buildDocLinksBaseline, BASELINE_PATH as DOC_LINKS_BASELINE_PATH } from './checklist/doc-links.mjs'
+import { analyzeDocSections, buildBaseline as buildDocSectionsBaseline, BASELINE_PATH as DOC_SECTIONS_BASELINE_PATH } from './checklist/doc-sections.mjs'
 import { BASELINE_PATH as UI_COPY_BASELINE_PATH, buildBaseline as buildUiCopyBaseline, collectUiCopy, formatKeys, runUiCopy } from './checklist/ui-copy.mjs'
 import { bold, cyan, dim, green, red, reportStep } from './checklist/ui.mjs'
 
@@ -72,6 +85,34 @@ function main() {
     const baseline = buildBaseline(scan, { thresholds: loadThresholds(ROOT) })
     writeFileSync(join(ROOT, BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
     console.log(`${bold('check:')} 概念指标基线已重写（九域 · 阈值 S > ${baseline.values.thresholds.maxS}${scan.issues.length > 0 ? ` · ${scan.issues.length} 条口径提示` : ''}）→ ${BASELINE_PATH}`)
+    return 0
+  }
+  if (ARGS.has('--write-doc-links-baseline')) {
+    const scan = analyzeDocLinks(ROOT)
+    const baseline = buildDocLinksBaseline(scan)
+    writeFileSync(join(ROOT, DOC_LINKS_BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
+    console.log(`${bold('check:')} 文档链接基线已重写（${scan.files} 个现行文档 · ${scan.links} 处相对链接${scan.problems.length > 0 ? ` · ${scan.problems.length} 处断链` : ''}）→ ${DOC_LINKS_BASELINE_PATH}`)
+    return 0
+  }
+  if (ARGS.has('--write-doc-domains-baseline')) {
+    const scan = analyzeDocDomains(ROOT)
+    const baseline = buildDocDomainsBaseline(scan)
+    writeFileSync(join(ROOT, DOC_DOMAINS_BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
+    console.log(`${bold('check:')} 领域文档基线已重写（src ${scan.counts.srcDirs} · docs ${scan.counts.docsPages} · 索引 ${scan.counts.indexRows}${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）→ ${DOC_DOMAINS_BASELINE_PATH}`)
+    return 0
+  }
+  if (ARGS.has('--write-doc-index-baseline')) {
+    const scan = analyzeDocIndex(ROOT)
+    const baseline = buildDocIndexBaseline(scan)
+    writeFileSync(join(ROOT, DOC_INDEX_BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
+    console.log(`${bold('check:')} 文档索引基线已重写（${scan.counts.documents} 篇现行文档${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）→ ${DOC_INDEX_BASELINE_PATH}`)
+    return 0
+  }
+  if (ARGS.has('--write-doc-sections-baseline')) {
+    const scan = analyzeDocSections(ROOT)
+    const baseline = buildDocSectionsBaseline(scan)
+    writeFileSync(join(ROOT, DOC_SECTIONS_BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
+    console.log(`${bold('check:')} 必备小节基线已重写（${scan.counts.domains} 域 · 状态行 ${scan.counts.statusLines} · 固定小节 ${scan.counts.headings}${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）→ ${DOC_SECTIONS_BASELINE_PATH}`)
     return 0
   }
   // self-test 固定首位：`--self-test` 在它跑完后早退，可选步骤与它无关。

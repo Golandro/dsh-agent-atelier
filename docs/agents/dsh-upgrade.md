@@ -3,7 +3,7 @@
 本仓是 DSH 的 bundle：宿主连接器在 `src/dsh/host/` 做**结构镜像**（ADR-0001，不 import 宿主包），宿主 API 改名时镜像不会编译失败，而是静默退化成 `undefined`。本 SOP 把「拿到新 DSH RC 后怎么升版」固定为可重复流程，适用于跨 minor 与 RC 内两种模式。
 
 - **真相源**：宿主版本以 gitlink 为准，即 `git ls-files --stage -- .vendor/deepseek-harness` 的 `160000 <commit>`。`.dsh-vendor-pin` 是物化标记，不是 pin 真相源。
-- **验收口径**：`pnpm run check`（静态守卫 8 项 + `tsc --noEmit` + `vitest`）。
+- **验收口径**：`pnpm run check`（静态守卫 13 项 + `tsc --noEmit` + `vitest`）。
 - **裁决来源**：#118（阶段划分）、#119（pin 守卫）、#120（平台口径）、#124（回退预案），实现见 #125 / #126 / #127。
 - **配套文档**：`docs/agents/harness-facts.md`（宿主 API 事实）、`docs/research/2026-12-15-dsh-upgrade-lessons.md`（#115 实践）、`docs/research/2026-12-15-silent-degradation-inventory.md`（静默退化 15 项）、`docs/research/2026-12-15-platform-regression-baseline.md`（平台基线）、`docs/research/2026-12-16-host-api-surface-diff.md`（采集通道）。
 
@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | **P1 落位** | vendor 检出到目标 tag → gitlink → `package.json` 精确 pin → `pnpm-workspace.yaml` → `pnpm-lock.yaml` → `pnpm install` | `pnpm install` 成功 **且** 静态 `deps` 步绿 **且** `node_modules/@deepseek-ai/*` 实际版本 == 目标版本 |
 | **P2 采集** | 跨 pin catalog diff + 镜像依赖对过滤，产出变更清单，每条标「静默退化 / 机械改名 / 无影响」 | 硬层：`removed services` / `removed methods` ∩ 本仓依赖对 = 空集，且清单每条都有归属、无「待定」；软层：`changed methods` ∩ 本仓依赖对逐条人看，允许写「看了，判定无影响」，不允许留空 |
-| **P3 修复** | 按 P2 分类批处理，每修一项静默退化补一条负面断言；`src/dsh/host/` 里新增的 `typeof x.method` 探测点要么 fail-closed（分支里紧邻 `throw`），要么进 `SHAPE_ALLOWLIST` 并写明理由（见 §2.1——加名单等于动棘轮，是显式裁决点） | `pnpm run typecheck` 绿 **且** 受影响的定向用例绿 **且** `check` 第 8 项形状规则绿 |
+| **P3 修复** | 按 P2 分类批处理，每修一项静默退化补一条负面断言；`src/dsh/host/` 里新增的 `typeof x.method` 探测点要么 fail-closed（分支里紧邻 `throw`），要么进 `SHAPE_ALLOWLIST` 并写明理由（见 §2.1——加名单等于动棘轮，是显式裁决点） | `pnpm run typecheck` 绿 **且** 受影响的定向用例绿 **且** `check` 的形状规则步骤绿 |
 | **P4 收口** | 全量 `pnpm run check`、平台信号、文档、基线记录 | 全量 `pnpm run check` 绿 **且** 记录宿主 API 形状的文档已更新 **且** 基线已写入 |
 
 **P2 可以提前**：P2 只走 git 对象，不依赖 `pnpm install` 与 P1 完成；P1 卡住时可以直接先跑 P2。默认顺序仍是 P1 → P2 → P3 → P4。
@@ -82,7 +82,7 @@ pnpm run check
 
 修复顺序固化在 **P2 而不是 P3**：P2 采集时必须先把静默退化挑出来，`docs/research/2026-12-15-silent-degradation-inventory.md` 的 15 项是枚举输入；P3 再按以下批次处理：
 
-1. **静默退化**：逐项核对 15 项清单，并在 P3 每修一项补一条负面断言（判据是「一条非法输入会不会被拒绝」，不是「函数返回什么」）。15 项**已全部修完并各配正对照**，清单从「待修列表」变成了「回归枚举」——RC 内升版时它是回归清单，不是待办清单。改到 `src/dsh/host/` 的探测点时，`check` 第 8 项形状规则会立刻报新出现的裸探测点；修法要么 fail-closed，要么按 §2.1 走裁决。**fail-closed 的边界**：只有「这次创建仍然是我们的」时抛错才等于 fail-closed；对已存在的 Agent 抛错会连带拿掉工具与监听器（更糟的静默），改记录 + 读面呈现——见「回退记录」2026-12-17 条。
+1. **静默退化**：逐项核对 15 项清单，并在 P3 每修一项补一条负面断言（判据是「一条非法输入会不会被拒绝」，不是「函数返回什么」）。15 项**已全部修完并各配正对照**，清单从「待修列表」变成了「回归枚举」——RC 内升版时它是回归清单，不是待办清单。改到 `src/dsh/host/` 的探测点时，`check` 的形状规则步骤会立刻报新出现的裸探测点；修法要么 fail-closed，要么按 §2.1 走裁决。**fail-closed 的边界**：只有「这次创建仍然是我们的」时抛错才等于 fail-closed；对已存在的 Agent 抛错会连带拿掉工具与监听器（更糟的静默），改记录 + 读面呈现——见「回退记录」2026-12-17 条。
 2. **机械改名**：`tsc` 直接报错的签名/改名漂移。
 3. **测试 fixture**：挂载链、provider 形状、chunk 装载等测试基建适配。
 
@@ -90,11 +90,11 @@ pnpm run check
 
 ### 2.1 形状规则守卫：常驻闸门，加名单要裁决
 
-`check` 第 8 项（`scripts/checklist/shape-rule.mjs`）扫 `src/dsh/host/` 的 `typeof x.method === 'function'` 探测点，要求每个探测点**要么紧邻 `throw`（fail-closed），要么在 `SHAPE_ALLOWLIST` 里**。它守的是「代码有没有承认自己在降级」——宿主改名时镜像不会编译失败，只会静默退化成 `undefined`，而探测点旁边有没有 `throw` 决定了这次退化是响的还是哑的。
+`check` 的形状规则步骤（`scripts/checklist/shape-rule.mjs`）扫 `src/dsh/host/` 的 `typeof x.method === 'function'` 探测点，要求每个探测点**要么紧邻 `throw`（fail-closed），要么在 `SHAPE_ALLOWLIST` 里**。它守的是「代码有没有承认自己在降级」——宿主改名时镜像不会编译失败，只会静默退化成 `undefined`，而探测点旁边有没有 `throw` 决定了这次退化是响的还是哑的。
 
-它与第 7 项 pin 守卫是**两条不同的扫描**，不要混用数字：
+它与 pin 一致性守卫是**两条不同的扫描**，不要混用：
 
-| | 第 7 项 pin 一致性 (d) 面 | 第 8 项形状规则 |
+| | pin 一致性 (d) 面 | 形状规则 |
 | --- | --- | --- |
 | 查什么 | 探测到的 (服务键, 方法名) 对在 pin 的 catalog 里还在不在 | 探测点的代码形状是 fail-closed 还是静默降级 |
 | 依赖 | `.vendor`（查不到就降 warn） | 零外部输入（无 `.vendor` 也能跑） |
@@ -349,7 +349,7 @@ done
 ### 2026-12-17 · P3「fail-closed」的边界：不是所有探测点都能用抛错收口（非升版回退，SOP 与实现不符）
 
 - **现象**：按 §2 第 1 条「探测点要么 fail-closed（分支里紧邻 `throw`）」直接实施第 4、5 项时，把 `summon.ts` 的掩码失败一律改成抛错，实测出**更糟的静默**：抛错发生在 `agent/created` 注入回调里时，只让子 fiber FAILED，bundle 行仍 ACTIVE；回滚把 `summon_agent` 工具注册、`agent/created` 监听器与同一轮已施加的掩码一起拿掉，全程只剩一条 `logger.error`。另有一次实测：`summonRestriction` 在正常部署恒返回掩码，于是 `scoped tools` 形状漂移会让**每一次**创建（含根 Agent）reject，会话直接起不来。
-- **归类**：**乙类**（记录不阻塞）。不改 SOP 结构；P3 的退出条件（`typecheck` + 定向用例 + 第 8 项形状规则绿）不变。
+- **归类**：**乙类**（记录不阻塞）。不改 SOP 结构；P3 的退出条件（`typecheck` + 定向用例 + 形状规则绿）不变。
 - **修正**：fail-closed 的判据补一句——**只有当「这次创建仍然是我们的」时，抛错才等于 fail-closed**。本仓召唤出来的子 Agent（`pending` 命中）抛错；已存在的 Agent（根 Agent、原生委派、别的插件的 Agent）改为「记录进 `AGENT_SUMMON_HEALTH_SERVICE` + warn 一次」，并由读面（`prompt-preview` 的 `notes.summonMaskUnapplied`）呈现。落在 `src/dsh/host/summon.ts` 的 `installRestrictions` 两条路径说明里，形状规则名单不受影响（第 4 项仍因 reserved 分支的 `throw` 进严格口径）。
 - **动了哪几面**：只动 `src/dsh/host/summon.ts`（新增 `src/dsh/host/summon-health.ts`）与 `src/dsh/host/prompt-preview.ts` 的读面，未动物化树 / pin / `lib/` / 已装 bundle。
-- **验证结果**：`pnpm run typecheck` 绿；`test/summon.test.ts` 23 例、`test/host-prompt-preview.test.ts` 29 例绿（含端到端：真 `applySummon` + 真读面）；全量 `pnpm run check` 绿（静态 8/8、vitest 1156 passed / 4 skipped）。变异验证：删掉分叉后两条断言变红，恢复即绿。
+- **验证结果**：`pnpm run typecheck` 绿；`test/summon.test.ts` 23 例、`test/host-prompt-preview.test.ts` 29 例绿（含端到端：真 `applySummon` + 真读面）；全量 `pnpm run check` 绿（静态守卫全过、vitest 1156 passed / 4 skipped）。变异验证：删掉分叉后两条断言变红，恢复即绿。

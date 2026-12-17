@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "command": "node scripts/check.mjs --write-doc-domains-baseline",
+  "values": {
+    "srcDirs": 9,
+    "docsPages": 9,
+    "indexRows": 9
+  }
+}
