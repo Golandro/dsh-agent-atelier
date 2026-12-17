@@ -650,12 +650,15 @@ function selfTest() {
     put('docs/agents/note.md', '# note\n')
     put('docs/adr/0001-x.md', '# adr\n')
     put('docs/alpha/README.md', '# alpha\n')
+    put('docs/learn/README.md', '# learn\n\n[home](../README.md)\n')
+    put('docs/guides/quick-starts/start.md', '# start\n\n[learn](../../learn/README.md)\n')
     put('docs/research/r.md', '# r\n[broken](missing.md)\n')
     put('docs/archive/a.md', '# a\n[broken](missing.md)\n')
     put('src/alpha/index.ts', 'export const a = 1\n')
     put('src/alpha/AGENTS.md', '# guide\n[ref](../../docs/reference/topic.md)\n')
     const linksGood = analyzeDocLinks(ldir)
     check('doc-links：合法相对链接零问题，research / archive 冻结快照不扫', linksGood.problems.length === 0)
+    check('doc-links：learn / guides 现行文档纳入扫描', linksGood.scanned.includes('docs/learn/README.md') && linksGood.scanned.includes('docs/guides/quick-starts/start.md') && !linksGood.scanned.includes('docs/research/r.md'))
     check('doc-links：抽取链接时跳过围栏与行内代码', extractMarkdownLinks('a [x](b.md) `[y](gone.md)`\n```\n[z](gone2.md)\n```\n').map((l) => l.target).join(',') === 'b.md')
     check('doc-links：计数进入基线（version / command / values）', (() => {
       const built = docLinksGuard.buildBaseline(linksGood)
@@ -683,6 +686,10 @@ function selfTest() {
     check('doc-links：跨文件断锚点必报', (() => {
       put('docs/reference/anchor2.md', '# anchor2\n\n[bad](../README.md#nope)\n')
       return analyzeDocLinks(ldir).problems.some((p) => p.includes('断锚点') && p.includes('docs/reference/anchor2.md') && p.includes('../README.md#nope'))
+    })())
+    check('doc-links：learn / guides 里的断链同样必报', (() => {
+      put('docs/learn/broken.md', '# broken\n\n[gone](../missing-learn.md)\n')
+      return analyzeDocLinks(ldir).problems.some((p) => p.includes('断链') && p.includes('docs/learn/broken.md') && p.includes('../missing-learn.md'))
     })())
 
     // doc-guard harness：共享基线壳自身的判定、结果形状与 baseline 注入语义。
@@ -734,9 +741,12 @@ function selfTest() {
     const writeIndex = (...rows) => put('docs/README.md', `# docs\n\n## 能力域\n\n| 能力域 | 状态 | 公共入口 | 一句职责 | 文档 |\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}\n`)
     put('src/alpha/index.ts', 'export const a = 1\n')
     put('docs/alpha/README.md', domainReadme('alpha'))
+    put('docs/learn/README.md', '# learn\n')
+    put('docs/guides/quick-starts/start.md', '# start\n')
     writeIndex(indexRow('alpha'))
     const domainsGood = analyzeDocDomains(ddir)
     check('doc-domains：双向齐备且索引一致零问题', domainsGood.problems.length === 0 && domainsGood.counts.indexRows === 1)
+    check('doc-domains：learn / guides 不算能力域', !domainsGood.docsDirs.includes('learn') && !domainsGood.docsDirs.includes('guides'))
     put('src/beta/index.ts', 'export const b = 1\n')
     check('doc-domains：src 域缺少 docs README 必报', analyzeDocDomains(ddir).problems.some((p) => p.includes('src/beta/') && p.includes('docs/beta/README.md')))
     put('docs/gamma/README.md', domainReadme('gamma'))
@@ -801,8 +811,33 @@ function selfTest() {
       write('docs/adr/0001-x.md', '# adr\n')
       write('docs/research/r.md', '# r\n')
       write('docs/archive/old.md', `# old\n\n状态：**归档（${archivedAt}）**。\n`)
+      write('docs/learn/README.md', '# learn\n')
+      write('docs/learn/topic.md', '# topic\n')
+      write('docs/guides/README.md', '# guides\n')
+      write('docs/guides/task.md', '# task\n')
+      write('docs/guides/quick-starts/start.md', '# start\n')
       write('docs/README.md', [
         '# docs',
+        '',
+        '## 快速开始（`docs/guides/quick-starts/`）',
+        '',
+        '| 文档 | 你会得到 |',
+        '| --- | --- |',
+        '| [start.md](guides/quick-starts/start.md) | x |',
+        '',
+        '## Learn（`docs/learn/`）',
+        '',
+        '| 文档 | 核心概念 |',
+        '| --- | --- |',
+        '| [learn/README.md](learn/README.md) | x |',
+        '| [topic.md](learn/topic.md) | x |',
+        '',
+        '## Guides（`docs/guides/`）',
+        '',
+        '| 文档 | 任务 |',
+        '| --- | --- |',
+        '| [guides/README.md](guides/README.md) | x |',
+        '| [task.md](guides/task.md) | x |',
         '',
         '## 根入口',
         '',
@@ -859,9 +894,9 @@ function selfTest() {
     const goodDir = join(idir, 'good')
     writeIndexFixture(goodDir)
     const indexGood = analyzeDocIndex(goodDir)
-    check('doc-index：完整索引树零问题且计数入基线', indexGood.problems.length === 0 && indexGood.counts.documents === 8 && indexGood.counts.reference === 1 && indexGood.counts.archive === undefined)
+    check('doc-index：完整索引树零问题且计数入基线', indexGood.problems.length === 0 && indexGood.counts.documents === 13 && indexGood.counts.quickStarts === 1 && indexGood.counts.learn === 2 && indexGood.counts.guides === 2 && indexGood.counts.reference === 1 && indexGood.counts.archive === undefined)
     const built = docIndexGuard.buildBaseline(indexGood)
-    check('doc-index：基线字段 version / command / values', built.version === 1 && built.command === 'node scripts/check.mjs --write-doc-index-baseline' && built.values.documents === 8)
+    check('doc-index：基线字段 version / command / values', built.version === 1 && built.command === 'node scripts/check.mjs --write-doc-index-baseline' && built.values.documents === 13 && built.values.quickStarts === 1 && built.values.learn === 2 && built.values.guides === 2)
     check('doc-index：基线漂移与缺失指引重跑命令', docIndexGuard.judge(indexGood, { ...built, values: { ...built.values, adr: 0 } }).problems.some((p) => p.includes('--write-doc-index-baseline'))
       && docIndexGuard.judge(indexGood, null).problems.some((p) => p.includes('--write-doc-index-baseline')))
     const unregisteredDir = join(idir, 'unregistered')
@@ -882,6 +917,14 @@ function selfTest() {
     mkdirSync(join(moduleDir, 'src/beta'), { recursive: true })
     writeFileSync(join(moduleDir, 'src/beta/AGENTS.md'), '# beta guide\n')
     check('doc-index：模块 AGENTS 漏登记必报', analyzeDocIndex(moduleDir).problems.some((p) => p.includes('漏登记') && p.includes('src/beta/AGENTS.md')))
+    const learnDir = join(idir, 'learn-unregistered')
+    writeIndexFixture(learnDir)
+    writeFileSync(join(learnDir, 'docs/learn/extra.md'), '# extra\n')
+    check('doc-index：Learn 漏登记必报', analyzeDocIndex(learnDir).problems.some((p) => p.includes('漏登记') && p.includes('docs/learn/extra.md')))
+    const guideDir = join(idir, 'guide-unregistered')
+    writeIndexFixture(guideDir)
+    writeFileSync(join(guideDir, 'docs/guides/extra.md'), '# extra\n')
+    check('doc-index：Guides 漏登记必报', analyzeDocIndex(guideDir).problems.some((p) => p.includes('漏登记') && p.includes('docs/guides/extra.md')))
   } finally {
     rmSync(indexTree.dir, { recursive: true, force: true })
   }

@@ -3,7 +3,7 @@
  * 基线漂移判定口径。四项文档守卫与概念指标共用这一份，避免各自写一套扫描。
  *
  * 范围口径：现行规范文档 = 根入口（README / AGENTS / GLOSSARY）+ docs/README.md +
- * 能力域 README + docs/reference + docs/agents + docs/adr + src/<domain>/AGENTS.md。
+ * 能力域 README + docs/reference + docs/agents + docs/adr + docs/learn + docs/guides + src/<domain>/AGENTS.md。
  * docs/research/ 与 docs/archive/ 是冻结快照，不参与链接扫描与基线（ADR-0011）。
  */
 import { existsSync, readdirSync } from 'node:fs'
@@ -11,7 +11,7 @@ import { join, relative, resolve, sep } from 'node:path'
 import { listFiles } from './files.mjs'
 
 export const ROOT_ENTRY_DOCS = ['README.md', 'AGENTS.md', 'GLOSSARY.md']
-export const NON_DOMAIN_DOC_DIRS = new Set(['adr', 'agents', 'archive', 'reference', 'research'])
+export const NON_DOMAIN_DOC_DIRS = new Set(['adr', 'agents', 'archive', 'guides', 'learn', 'reference', 'research'])
 export const DOMAIN_STATUS = ['写实', '骨架', '归档']
 
 export const toPosix = (path) => path.split(sep).join('/')
@@ -43,7 +43,7 @@ export function collectCurrentDocs(root) {
       if (existsSync(join(root, page))) files.push(page)
     }
   }
-  for (const sub of ['reference', 'agents', 'adr']) {
+  for (const sub of ['reference', 'agents', 'adr', 'learn', 'guides']) {
     const base = join(root, 'docs', sub)
     for (const file of listFiles(base, base)) {
       if (file.endsWith('.md')) files.push(`docs/${sub}/${toPosix(file)}`)

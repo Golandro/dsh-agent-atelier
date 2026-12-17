@@ -2,6 +2,40 @@
 
 状态：**2026-12-17 概念化完成**；能力域表与跨域专题按当前代码核对（含 2026-12-01 client / TSX 事实；包抽象 3；裁决见 [ADR-0008](adr/0008-domain-package-layout.md)）。本页是全部现行规范文档的唯一显式索引：先回答「去哪一页」，不复制分页结论；分页负责职责、不变量、入口、符号与测试 seam，签名真相在源码。组织约定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)，来源为规格 [#139](https://github.com/Golandro/dsh-agent-atelier/issues/139)。
 
+第一次使用先走快速开始；学习概念按 Learn 的顺序读；具体任务看 Guides；查符号、字段与行为契约去 Reference（跨域专题）。
+
+## 快速开始（`docs/guides/quick-starts/`）
+
+每个 mode 一篇，导航首位；不假设你读过 Learn：
+
+| 文档 | 你会得到 | 读者 |
+| --- | --- | --- |
+| [dsh-bundle.md](guides/quick-starts/dsh-bundle.md) | 作为 DSH bundle 安装进 profile，侧栏出现「智能体工坊」面板 | 安装者 / 使用者 |
+| [cordis-rows.md](guides/quick-starts/cordis-rows.md) | 在自己的 Cordis profile 里按五行组合领域服务与控制路由 | 安装者 / 集成者 |
+| [library-api.md](guides/quick-starts/library-api.md) | 在 Node.js ≥ 24 里调用公开库入口，输出一段可运行检查结果 | 集成者 / 开发者 |
+
+## Learn（`docs/learn/`）
+
+按学习地图顺序读：先概念，后细节；每个概念只在它的 heading 定义一次。
+
+| 文档 | 核心概念 | 读者 |
+| --- | --- | --- |
+| [learn/README.md](learn/README.md) | Agent、Agent 文档、发现根、Rank、Agent 注册表 | 新使用者 / 集成者 |
+| [models.md](learn/models.md) | 模型条目、别名、层、模型链、健康度 | 配置者 / 开发者 |
+| [composition.md](learn/composition.md) | 组合会话、节、通道、组装规划、预览来源 | 开发者 / 维护者 |
+| [writing.md](learn/writing.md) | 行级手术、原文往返、组合文档、写入计划 | 开发者 / 维护者 |
+| [host-and-panel.md](learn/host-and-panel.md) | 宿主插件行、控制路由、slots、界面翼、面板 chunk | 维护者 / 集成者 |
+
+## Guides（`docs/guides/`）
+
+一任务一形状（结果 → 假设 → 步骤 → 完整结果），不教概念；快速开始见上方小节。
+
+| 文档 | 任务 | 读者 |
+| --- | --- | --- |
+| [guides/README.md](guides/README.md) | Guides 与快速开始的入口页 | 所有读者 |
+| [add-an-agent.md](guides/add-an-agent.md) | 新增一个 Agent 文档并让面板发现它 | 使用者 / 配置者 |
+| [add-model-alias.md](guides/add-model-alias.md) | 在 registry.yaml 里新增模型条目与别名 | 配置者 |
+
 ## 根入口
 
 | 文档 | 读者 | 放什么 |
@@ -153,7 +187,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 
 文档组织与维护的决定以 [ADR-0011](adr/0011-document-organization-and-reader-split.md) 为准（唯一显式索引、同提交更新、入口文档边界、ADR 不可变、数字与清单、基线管理）；本页只补执行细则：
 
-- **文档落点**：能力域目录只放该域的 README；跨域专题放 `docs/reference/`；协作规则放 `docs/agents/`；开发 agent 指南放 `src/<domain>/AGENTS.md`（按需创建，判据见 `AGENTS.md`）；历史快照放 `docs/archive/`；带日期研究放 `docs/research/`。
+- **文档落点**：学习文档放 `docs/learn/`；任务指南放 `docs/guides/`（按 mode 的快速开始放 `docs/guides/quick-starts/`）；能力域目录只放该域的 README；跨域专题放 `docs/reference/`；协作规则放 `docs/agents/`；开发 agent 指南放 `src/<domain>/AGENTS.md`（按需创建，判据见 `AGENTS.md`）；历史快照放 `docs/archive/`；带日期研究放 `docs/research/`。
 - **新增能力域**：先在 `src/` 下建 `<domain>/index.ts` 公共入口、矩阵层行与 self-test，再在本页加一行、建分页。
 - **子入口**：子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/observable.ts`。
 - **路径与锚点**：文档里反引号包裹的 `src/...` 令牌会被 anchors 守卫逐条检查，只写已存在的路径；不写 `path:line` 锚点（行号会漂）；不存在的未来路径不要放进反引号。
@@ -262,6 +296,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：核心 API reference 合入域参考页（4/5）——新增 [dsh.md](reference/dsh.md)（Tier A/B 全部 11 个导出符号：翻译器、宿主路由与 summon），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
 - 2026-12-17：核心 API reference 合入域参考页（5/5）——新增 [client.md](reference/client.md)（Tier A/B 主条目、三个导出 class 与 `dsh/client` 接线恢复 C1–C5），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
 - 2026-12-17：文档守卫 harness 收拢——四份文档守卫共用 `scripts/checklist/doc-guard.mjs` 的共享基线协议（只保留 `analyze` 与计数 / 文案，基线仍一守卫一份只读 JSON）；不改变守卫 CLI、基线 JSON 与输出。
+- 2026-12-17：Learn / Guides 与按 mode 的快速开始（审计 F1）——新增 `docs/learn/` 五篇（概念 home + 学习地图）、`docs/guides/` 三篇（入口 + 两个任务指南）与 `docs/guides/quick-starts/` 三篇（dsh-bundle / cordis-rows / library-api）；本页置入三张登记表，快速开始排首位；文档范围与索引守卫纳入 `learn` / `guides`（均不算能力域），self-test 补扫描与漏登记断言；doc-index / doc-links 基线随文档计数变化同步重写。
 - 2026-12-17：文档主体收敛（审计 F2 / F6 / F8 / F9）——reference 条目模板迁入本页「模板」单一出处，各域参考页改为指针；`contract.md` 的 `FrontmatterField` 子条目改为指向 yaml.md 的 gloss；`assembly.md` / `resolve.md` 的覆盖符号表与 `contract.md` 的覆盖口径移除；本页 SOP 改指 `scripts/` 守卫实现；根 README 移除与 `steps.mjs` 漂移的步骤清单；新增写法约定（中文正文、源码真相）；document links 守卫新增 heading 锚点校验（断 `#fragment` 报错）。
 
 ## 本页不做的事

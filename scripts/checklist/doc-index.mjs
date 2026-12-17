@@ -4,7 +4,8 @@
  * 判定三件事：
  *   1. 索引登记的表行指向的文档必须存在（索引漂移 / 断链）；
  *   2. 磁盘上的现行文档必须逐篇登记（漏登记：根入口 / 模块 AGENTS / reference /
- *      agents / ADR / archive；能力域表与 src↔docs 双向由 doc-domains 守卫）；
+ *      agents / ADR / archive / quick starts / learn / guides；能力域表与
+ *      src↔docs 双向由 doc-domains 守卫）；
  *   3. 状态合法：reference 专题为「现行专题（日期）」，归档文档为「归档（日期）」
  *      且与索引归档日期一致；能力域状态由 doc-sections 校验、与索引一致性由
  *      doc-domains 校验。
@@ -34,6 +35,27 @@ const listMarkdown = (root, relativeDir) => {
 }
 
 const CATEGORIES = [
+  {
+    key: 'quickStarts',
+    label: '快速开始',
+    heading: '## 快速开始（`docs/guides/quick-starts/`）',
+    disk: (root) => listMarkdown(root, 'docs/guides/quick-starts'),
+    checkPath: (rel) => rel.startsWith('docs/guides/quick-starts/'),
+  },
+  {
+    key: 'learn',
+    label: 'Learn',
+    heading: '## Learn（`docs/learn/`）',
+    disk: (root) => listMarkdown(root, 'docs/learn'),
+    checkPath: (rel) => rel.startsWith('docs/learn/'),
+  },
+  {
+    key: 'guides',
+    label: 'Guides',
+    heading: '## Guides（`docs/guides/`）',
+    disk: (root) => listMarkdown(root, 'docs/guides').filter((file) => !file.startsWith('docs/guides/quick-starts/')),
+    checkPath: (rel) => rel.startsWith('docs/guides/') && !rel.startsWith('docs/guides/quick-starts/'),
+  },
   {
     key: 'root',
     label: '根入口',
@@ -119,10 +141,10 @@ export function analyzeDocIndex(root = ROOT) {
   try {
     indexText = readFileSync(join(root, INDEX_PATH), 'utf8')
   } catch {
-    return { counts: { documents: 0, root: 0, domains: 0, moduleAgents: 0, reference: 0, agents: 0, adr: 0 }, problems: [`读不到 ${INDEX_PATH}`] }
+    return { counts: { documents: 0, quickStarts: 0, learn: 0, guides: 0, root: 0, domains: 0, moduleAgents: 0, reference: 0, agents: 0, adr: 0 }, problems: [`读不到 ${INDEX_PATH}`] }
   }
   const lines = indexText.split(/\r?\n/)
-  const counts = { documents: 0, root: 0, domains: 0, moduleAgents: 0, reference: 0, agents: 0, adr: 0 }
+  const counts = { documents: 0, quickStarts: 0, learn: 0, guides: 0, root: 0, domains: 0, moduleAgents: 0, reference: 0, agents: 0, adr: 0 }
   const indexDir = join(root, 'docs')
 
   for (const category of CATEGORIES) {
@@ -216,7 +238,7 @@ export const docIndexGuard = defineDocGuard({
   measure: (scan) => ({ ...scan.counts }),
   detail: ({ scan, problems }) => problems.length > 0
     ? `${problems.length} 处问题（索引 ${scan.counts.documents} 篇现行文档）`
-    : `${scan.counts.documents} 篇现行文档全登记：根入口 ${scan.counts.root} · 能力域 ${scan.counts.domains} · 模块 AGENTS ${scan.counts.moduleAgents} · 专题 ${scan.counts.reference} · 协作 ${scan.counts.agents} · ADR ${scan.counts.adr}`,
+    : `${scan.counts.documents} 篇现行文档全登记：快速开始 ${scan.counts.quickStarts} · Learn ${scan.counts.learn} · Guides ${scan.counts.guides} · 根入口 ${scan.counts.root} · 能力域 ${scan.counts.domains} · 模块 AGENTS ${scan.counts.moduleAgents} · 专题 ${scan.counts.reference} · 协作 ${scan.counts.agents} · ADR ${scan.counts.adr}`,
   writeDetail: (scan) => `文档索引基线已重写（${scan.counts.documents} 篇现行文档${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）`,
 })
 

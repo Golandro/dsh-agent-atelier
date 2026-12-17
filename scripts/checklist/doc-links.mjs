@@ -3,7 +3,7 @@
  * `#fragment` / `file.md#fragment` 的目标 heading 必须存在。
  *
  * 扫描范围见 `doc-utils.mjs`：根入口 + docs/README.md + 能力域 README +
- * docs/reference + docs/agents + docs/adr + src/<domain>/AGENTS.md。
+ * docs/reference + docs/agents + docs/adr + docs/learn + docs/guides + src/<domain>/AGENTS.md。
  * 外部 URL 与围栏 / 行内代码不算链接断言；页内锚点不计数入基线但仍校验标题。
  */
 import { existsSync, readFileSync } from 'node:fs'

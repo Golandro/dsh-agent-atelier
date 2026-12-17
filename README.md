@@ -7,6 +7,16 @@ served as registry services, and edited through a sidebar panel. The bundle owns
 session-start parameters (persona / model chain / tool filter / prompt assembly /
 first message) and deliberately delegates runtime orchestration to native DSH.
 
+## Start here
+
+| Use Agent Atelier… | Quick start |
+| --- | --- |
+| as an installable DSH bundle | [DSH bundle](docs/guides/quick-starts/dsh-bundle.md) |
+| as Cordis plugin rows in your own profile | [Cordis rows](docs/guides/quick-starts/cordis-rows.md) |
+| from a Node.js ≥ 24 program | [Library API](docs/guides/quick-starts/library-api.md) |
+
+New to the concepts? Read [Learn](docs/learn/README.md) in order. Task recipes live in [Guides](docs/guides/README.md); the full document index is [docs/README.md](docs/README.md).
+
 ## What it provides
 
 | Item | Value |
