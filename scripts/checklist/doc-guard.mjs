@@ -1,9 +1,9 @@
 /**
- * 文档守卫 harness：收拢四份文档守卫共用的基线协议壳。
+ * 文档守卫 harness：收拢文档守卫共用的基线协议壳。
  *
  * 一份文档守卫只声明自己的领域事实（analyze / measure / detail / writeDetail），
  * 基线载入、构建、漂移判定、check 结果形状与 `--write-*` 写回都在这里；
- * 四份守卫不再各复制一套 load / build / judge / run 壳。
+ * 文档守卫不再各复制一套 load / build / judge / run 壳。
  *
  * 协议不变量（ADR-0011）：
  * - 一份守卫一份入库只读基线 JSON（`scripts/checklist/<guard>-baseline.json`），
@@ -27,7 +27,10 @@ import { bold, red } from './ui.mjs'
  * 用守卫 spec 生成统一的基线协议 API。
  *
  * `measure(scan)` 提取被基线追踪的计数对象（写入 `values`、用于漂移判定）；
- * `detail({ scan, problems, scanProblems, driftProblems })` 返回步骤 detail 文案；
+ * 可选的 `extraBaseline(scan)` 提供 `version` / `command` / `values` 之外的
+ * 清单字段（如 doc-urls 的 URL / redirect / alias 映射）；
+ * `analyze(root, { baseline })` 拿到本次判定使用的基线（缺省 undefined 表示
+ * 由守卫自行读盘，`null` 表示基线缺失）；`detail(...)` 返回步骤 detail 文案；
  * `writeDetail(scan)` 返回 `--write-*` 摘要（不含 `check:` 前缀与路径）。
  */
 export function defineDocGuard({
@@ -38,6 +41,7 @@ export function defineDocGuard({
   version = 1,
   analyze,
   measure,
+  extraBaseline,
   detail,
   writeDetail,
 }) {
@@ -45,6 +49,7 @@ export function defineDocGuard({
     version,
     command: writeCommand,
     values: { ...measure(scan) },
+    ...(extraBaseline ? extraBaseline(scan) : {}),
   })
 
   const judge = (scan, baseline) => {
@@ -69,8 +74,8 @@ export function defineDocGuard({
   }
 
   const run = ({ root = ROOT, baseline } = {}) => {
-    const scan = analyze(root)
     const loaded = baseline === undefined ? loadBaseline(root) : baseline
+    const scan = analyze(root, { baseline: loaded })
     const verdict = judge(scan, loaded)
     const failed = verdict.problems.length > 0
     const scanProblems = scan.problems.length

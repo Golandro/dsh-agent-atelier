@@ -176,12 +176,13 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 
 `pnpm run check` 的静态守卫由 `scripts/check.mjs` 编排：`self-test` 固定首位，其余步骤表、可选开关（`--scratch`）与执行顺序以 `scripts/checklist/steps.mjs` 为准；失败提示与 `--write-*` 命令以 `scripts/check.mjs` 头部与 `scripts/checklist/report.mjs` 为准；不新增 CI。
 
-七项文档守卫（doc-coverage / doc-examples / doc-crosslinks / doc-links / doc-domains / doc-index / doc-sections）共享 `scripts/checklist/doc-guard.mjs` 的基线协议：守卫只提供扫描（`analyze`）与计数 / 文案，基线载入、构建、漂移判定、结果形状与 `--write-*` 写回由该模块统一实现；基线仍是一份守卫一份只读 JSON，不合并。文档覆盖守卫按 Tier A/B 公共导出与 `docs/reference/` 条目双向核对：公共导出必须有唯一条目，条目必须绑定公共导出或列入显式白名单，同名符号按所属域 / 导出页消歧义；`scripts/checklist/coverage-matrix.mjs` 保留为独立只读报表 CLI。文档示例守卫要求每个 fenced code block 显式分类：`ts` / `tsx` / `js` 块由 TypeScript 按当前源码检查（不得标 `not-code`），其余语言块必须带 `not-code`。文档交叉链接守卫要求 `docs/learn/` 与 `docs/guides/` 围栏外的每个公共导出 inline-code 提及都链接到其绑定条目，且每个 Reference 条目至少链接一个真实存在的 Learn heading 锚点。基线管理遵循 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。日常做法：
+八项文档守卫（doc-coverage / doc-examples / doc-crosslinks / doc-links / doc-urls / doc-domains / doc-index / doc-sections）共享 `scripts/checklist/doc-guard.mjs` 的基线协议：守卫只提供扫描（`analyze`）与计数 / 文案，基线载入、构建、漂移判定、结果形状与 `--write-*` 写回由该模块统一实现；基线仍是一份守卫一份只读 JSON，不合并。文档覆盖守卫按 Tier A/B 公共导出与 `docs/reference/` 条目双向核对：公共导出必须有唯一条目，条目必须绑定公共导出或列入显式白名单，同名符号按所属域 / 导出页消歧义；`scripts/checklist/coverage-matrix.mjs` 保留为独立只读报表 CLI。文档示例守卫要求每个 fenced code block 显式分类：`ts` / `tsx` / `js` 块由 TypeScript 按当前源码检查（不得标 `not-code`），其余语言块必须带 `not-code`。文档交叉链接守卫要求 `docs/learn/` 与 `docs/guides/` 围栏外的每个公共导出 inline-code 提及都链接到其绑定条目，且每个 Reference 条目至少链接一个真实存在的 Learn heading 锚点。文档 URL 守卫维护现行文档的已发布 URL 清单（每页与每个 heading anchor，均写仓库相对路径、不写 base URI）：页面离开清单必须在基线 `redirects` 声明新页面，锚点离开清单必须在 `aliases` 声明新锚点或父页（永久保留，目标须存在、可链式解析且不得成环）；同时禁止文档与清单出现 base URI、带 scheme 的 URI、机器绝对路径或允许根之外的路径根，允许的根只有开发根、DSH 参考根（默认 `.vendor/deepseek-harness`）与运行时 `$DSH_HOME` 根。基线管理遵循 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。日常做法：
 
 1. 改动文档、增删能力域、增删链接或登记新文档后，按守卫失败提示运行对应的 `node scripts/check.mjs --write-<guard>-baseline`；一次只重写一份，不手改 JSON。
 2. 审阅基线 diff：`values` 只应反映本次改动带来的计数变化；出现意外变化先查漏登记或断链。
 3. 基线 JSON 与触发改动的文档 / 代码同提交，commit 说明写清为什么变化；不为让守卫变绿而放宽扫描或删除守卫。
 4. 带日期的 `docs/research/` 与 `docs/archive/` 是冻结快照，不参与链接扫描与基线。
+5. 文档 URL 基线：`--write-doc-urls-baseline` 只重写 `urls` / `values`，保留既有 `redirects` / `aliases`；离开清单的页面 / 锚点缺声明或目标漂移时拒绝写回，先补声明再重写。
 
 ## 维护约定
 
@@ -200,6 +201,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - **源码真相**：符号签名与字段形状只在源码（ADR-0011）；文档只描述数据模式、契约与行为，不复制签名、不内嵌由编译器检查的签名代码块；代码检索与跳转由 LSP 承担。
 - **代码块**：每个 fenced code block 必须显式分类。`ts` / `tsx` / `js` 块由「文档示例」守卫按当前源码做类型检查，不得标 `not-code`；shell 命令、程序输出、Markdown 模板、配置清单等非代码块在 fence info 追加 `not-code`（如 `bash not-code`、`text not-code`、`markdown not-code`）。
 - **交叉链接**：`docs/learn/` 与 `docs/guides/`（含 quick-starts）围栏外的公共导出 inline-code 提及必须链接到其绑定 Reference 条目；每个 Reference 条目至少链接一个真实存在的 Learn heading 锚点。公共导出按域绑定条目，同名符号按所属域 / 导出页消歧义。
+- **URL 与路径根**：链接与清单只写仓库相对路径或允许根（开发根、DSH 参考根（默认 `.vendor/deepseek-harness`）、运行时 `$DSH_HOME` 根）；不写 base URI、带 scheme 的 URI 或机器绝对路径；已发布页面 / 锚点离开清单时在 `doc-urls` 基线的 `redirects` / `aliases` 声明。
 
 ## 模板
 
@@ -303,6 +305,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：文档守卫分层覆盖（审计 F3）——新增文档覆盖守卫（`scripts/checklist/doc-coverage.mjs` 与基线），按 Tier A/B 公共导出 ↔ `docs/reference/` 条目双向核对：公共导出必须有唯一条目，条目必须绑定公共导出或列入显式白名单，同名符号按所属域 / 导出页消歧义；覆盖矩阵改为独立只读报表 CLI，`pnpm run check` 的「覆盖矩阵」步骤替换为「文档覆盖」（静态守卫仍为 14 项）；五项文档守卫共享基线协议，自测补消歧义 / 缺条目 / 重复 / 白名单断言；`contract.md` 的 `FrontmatterField` 子条目由重复标题改为 gloss 段落。
 - 2026-12-17：文档示例全量分类与检查（审计 F4）——新增文档示例守卫（`scripts/checklist/doc-examples.mjs` 与基线）：现行文档每个 fenced code block 必须显式分类，`ts` / `tsx` / `js` 块由 TypeScript 按当前源码和 package 入口检查（不依赖 `lib/`），其余块追加 `not-code`；补全 `i18n.md` / `tsx.md` / `library-api.md` 的示例上下文，使全部 10 个 TS / TSX / JS 块可编译；静态守卫与说明统一为 15 项（`self-test` + 14 步），自测补分类 / 类型错误 / TSX / 基线断言。
 - 2026-12-17：文档交叉链接守卫（审计 F5）——新增 `scripts/checklist/doc-crosslinks.mjs` 与基线：Learn / Guides（含 quick-starts）围栏外公共导出 inline-code 提及必须链接到按域绑定的 Reference 条目，每个 Reference 条目至少链接一个真实 Learn heading 锚点；补 `contract.md` 的 `AssemblySection` 与 `resolve.md` 的 `DEGRADED_FAILURES` / `RATE_LIMIT_STREAK` 条目，为全部 140 个条目补 Learn 概念链接；静态守卫与说明统一为 16 项（`self-test` + 15 步），文档守卫共七项。
+- 2026-12-17：文档 URL 清单与路径根守卫（审计 F7）——新增 `scripts/checklist/doc-urls.mjs` 与基线 `doc-urls-baseline.json`：已发布 URL 清单覆盖现行文档每页与每个 heading anchor（仓库相对路径，不写 base URI），页面 / 锚点离开清单分别以 `redirects` / `aliases` 声明并永久保留（历史 `docs/reference/agent-assembly.md` / `docs/reference/core-design.md` 迁往 `docs/archive/` 与 `#9-预览读面` 锚点登记在内），目标须存在、可链式解析且不得成环；文档与清单禁止 base URI、带 scheme 的 URI、机器绝对路径与不在允许根内的路径根（只允许开发根、DSH 参考根与运行时 `$DSH_HOME` 根）；`paths.mjs` 的 `DSH_SOURCE` 默认值改为开发根 `.vendor/deepseek-harness`，清洗文档里的旧 home 与临时目录路径；静态守卫与说明统一为 17 项（`self-test` + 16 步），文档守卫共八项。
 
 ## 本页不做的事
 

@@ -3,7 +3,7 @@
 本仓是 DSH 的 bundle：宿主连接器在 `src/dsh/host/` 做**结构镜像**（ADR-0001，不 import 宿主包），宿主 API 改名时镜像不会编译失败，而是静默退化成 `undefined`。本 SOP 把「拿到新 DSH RC 后怎么升版」固定为可重复流程，适用于跨 minor 与 RC 内两种模式。
 
 - **真相源**：宿主版本以 gitlink 为准，即 `git ls-files --stage -- .vendor/deepseek-harness` 的 `160000 <commit>`。`.dsh-vendor-pin` 是物化标记，不是 pin 真相源。
-- **验收口径**：`pnpm run check`（静态守卫 16 项 + `tsc --noEmit` + `vitest`）。
+- **验收口径**：`pnpm run check`（静态守卫 17 项 + `tsc --noEmit` + `vitest`）。
 - **裁决来源**：#118（阶段划分）、#119（pin 守卫）、#120（平台口径）、#124（回退预案），实现见 #125 / #126 / #127。
 - **配套文档**：`docs/agents/harness-facts.md`（宿主 API 事实）、`docs/research/2026-12-15-dsh-upgrade-lessons.md`（#115 实践）、`docs/research/2026-12-15-silent-degradation-inventory.md`（静默退化 15 项）、`docs/research/2026-12-15-platform-regression-baseline.md`（平台基线）、`docs/research/2026-12-16-host-api-surface-diff.md`（采集通道）。
 
@@ -34,11 +34,11 @@ mkdir -p "$BACKUP_DIR/workspace-dsh" "$BACKUP_DIR/workspace-dotagents" "$BACKUP_
 printf 'backup: %s\n' "$BACKUP_DIR"
 ```
 
-解析目标 tag 到 commit（需要一台拥有 DSH 对象库的 checkout，例如 `~/repo/deepseek-harness`；不要对 farm 形态的 `.vendor/deepseek-harness` 跑 `git -C`，那会向上走到本仓并返回错误答案）：
+解析目标 tag 到 commit（需要一台拥有 DSH 对象库的源 checkout，例如该项目的 managed clone（`$DSH_HOME/.dsh-agent-atelier/vendor/deepseek-harness`）；不要对 farm 形态的 `.vendor/deepseek-harness` 跑 `git -C`，那会向上走到本仓并返回错误答案）：
 
 ```sh not-code
 TARGET_TAG=dsh-v0.3.0-rc.2
-DSH_REPO="${DSH_REPO:-$HOME/repo/deepseek-harness}"
+DSH_REPO="${DSH_REPO:-$DSH_HOME/.dsh-agent-atelier/vendor/deepseek-harness}"
 TARGET_PIN=$(git -C "$DSH_REPO" rev-parse --verify "${TARGET_TAG}^{commit}")
 TARGET_VERSION=${TARGET_TAG#dsh-v}
 printf 'target pin: %s\ntarget version: %s\n' "$TARGET_PIN" "$TARGET_VERSION"
@@ -250,7 +250,7 @@ echo "${DSH_SOURCE:-}"
 anchors 的判定读取 `pnpm run check` 输出中的 anchors 行：出现「全解析」记为真解析；出现「未判定」或「缺少 DSH 源码树」记为未判定。要让 anchors 走到真解析，先确认 DSH 源码树存在：
 
 ```sh not-code
-test -d "${DSH_SOURCE:-$HOME/repo/deepseek-harness}/packages" && echo resolvable || echo unverified
+test -d "${DSH_SOURCE:-.vendor/deepseek-harness}/packages" && echo resolvable || echo unverified
 ```
 
 ## 10. 已知限制

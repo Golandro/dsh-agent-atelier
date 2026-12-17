@@ -19,6 +19,7 @@ export const HINTS = {
   'doc-examples': '每个 fenced code block 必须显式分类：`ts` / `tsx` / `js` 块由 TypeScript 按当前源码检查（不得标 `not-code`）；其余语言块必须带 `not-code`。修完跑 `node scripts/check.mjs --write-doc-examples-baseline`。',
   'doc-crosslinks': 'Learn / Guides 围栏外的 inline-code 公共导出提及必须链到该导出绑定的 `docs/reference/` 条目（同名按域消歧义）；每个 reference 条目（h2–h4，含白名单）至少链一个 `docs/learn/` heading 锚点。修完跑 `node scripts/check.mjs --write-doc-crosslinks-baseline`。',
   'doc-links': '相对 Markdown 链接必须能解析（现行文档范围见 `scripts/checklist/doc-utils.mjs`；research / archive 冻结快照不扫）。修链接，或按 docs/README.md「守卫与基线更新 SOP」跑 `node scripts/check.mjs --write-doc-links-baseline` 并在同提交更新基线。',
+  'doc-urls': '已发布 URL 清单必须是仓库相对路径（不写 base URI），页面 / 锚点离开清单要分别补 `redirects` / `aliases`（永久保留，目标须存在可链式解析）；文档里的路径只用开发根、DSH 参考根（默认 `.vendor/deepseek-harness`）与 `$DSH_HOME` 根。修完跑 `node scripts/check.mjs --write-doc-urls-baseline`。',
   'doc-domains': '每个 `src/<domain>/` 必须有 `docs/<domain>/README.md` 且在 `docs/README.md` 能力域表登记一行（状态列与 README 状态行一致）；补齐后跑 `node scripts/check.mjs --write-doc-domains-baseline`。',
   'doc-index': '`docs/README.md` 是唯一显式索引：登记的表行必须存在，现行文档（根入口 / 模块 AGENTS / 专题 / 协作文档 / ADR）必须逐篇登记，reference 与归档状态行必须合法且与索引一致；修完跑 `node scripts/check.mjs --write-doc-index-baseline`。',
   'doc-sections': '能力域 README 必须紧接 H1 写合法状态行（写实 / 骨架 / 归档 + 日期），并按固定顺序包含「职责 / 概念地图 / 心智模型与不变量 / 何时用 / 何时不用 / 公共入口与链接」五个固定小节；修完跑 `node scripts/check.mjs --write-doc-sections-baseline`。',

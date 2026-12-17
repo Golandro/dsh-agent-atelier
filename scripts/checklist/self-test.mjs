@@ -14,6 +14,7 @@ import { collectCoverageMatrix, renderCoverageMatrix, runCoverageMatrix, tierFor
 import { analyzeDocCoverage, docCoverageGuard, ENTRY_ALLOWLIST } from './doc-coverage.mjs'
 import { analyzeDocCrosslinks, collectLearnGuideDocs, docCrosslinksGuard } from './doc-crosslinks.mjs'
 import { analyzeDocExamples, docExamplesGuard, extractFencedCodeBlocks } from './doc-examples.mjs'
+import { analyzeDocUrls, checkManifestEntry, collectPublishedUrls, docUrlsGuard, DOC_URLS_BASELINE_PATH, resolveRedirectChain, resolveUrlChain, writeDocUrlsBaseline } from './doc-urls.mjs'
 import { bindReferenceEntries, parseReferenceEntries } from './reference-entries.mjs'
 import { analyzeDocDomains, docDomainsGuard } from './doc-domains.mjs'
 import { analyzeDocIndex, docIndexGuard } from './doc-index.mjs'
@@ -1289,6 +1290,137 @@ function selfTest() {
       analyzeDocCrosslinks(dcx, { fresh: true }).problems.some((p) => p.includes('条目缺 Learn 链接') && p.includes('NestedThing')))
   } finally {
     rmSync(cxTree.dir, { recursive: true, force: true })
+  }
+
+  // 文档 URL 守卫（审计 F7）：已发布 URL 清单必须是仓库相对路径（不写 base URI），
+  // 页面 / 锚点离开清单分别需要 redirect / alias，目标必须存在可链式解析；
+  // 文档路径根只允许开发根、DSH 参考根与 $DSH_HOME 根。
+  const uTree = makeTree('check-doc-urls-')
+  try {
+    const { dir: dur, put } = uTree
+    const contractDoc = (extra = '') => `# Contract\n\n## Agent\n\n正文。${extra}\n`
+    put('docs/reference/contract.md', contractDoc())
+    put('docs/learn/README.md', '# Learn\n\n## 概念\n\n见 [Contract](../reference/contract.md#agent)。\n')
+    put(DOC_URLS_BASELINE_PATH, '')
+    const published = collectPublishedUrls(dur)
+    check('文档 URL：清单含页面与 heading anchor，全部仓库相对',
+      published.pages.includes('docs/reference/contract.md')
+      && published.urls.includes('docs/reference/contract.md')
+      && published.urls.includes('docs/reference/contract.md#agent')
+      && published.urls.every((url) => !url.includes('://') && !url.startsWith('/') && !url.startsWith('~')))
+    const cleanUrls = analyzeDocUrls(dur, { baseline: null })
+    check('文档 URL：首次扫描无基线时现行文档零问题且计数正确',
+      cleanUrls.problems.length === 0 && cleanUrls.pages === 2 && cleanUrls.urls === 6)
+    const firstUrls = writeDocUrlsBaseline(dur, { log: false })
+    check('文档 URL：写基线产出 version / command / values 与 URL / redirect / alias 清单',
+      firstUrls !== false
+      && firstUrls.baseline.version === 1
+      && firstUrls.baseline.command === 'node scripts/check.mjs --write-doc-urls-baseline'
+      && firstUrls.baseline.values.pages === 2 && firstUrls.baseline.values.urls === 6
+      && Array.isArray(firstUrls.baseline.urls) && firstUrls.baseline.urls.length === 6
+      && typeof firstUrls.baseline.redirects === 'object' && typeof firstUrls.baseline.aliases === 'object'
+      && JSON.parse(readFileSync(join(dur, DOC_URLS_BASELINE_PATH), 'utf8')).urls.length === 6)
+    check('文档 URL：基线一致后守卫 run 通过', docUrlsGuard.run({ root: dur }).status === 'ok')
+    check('文档 URL：清单条目出现 base URI / 根绝对路径必报',
+      checkManifestEntry('https://example.com/docs/a.md') !== null
+      && checkManifestEntry('/docs/reference/contract.md') !== null
+      && checkManifestEntry('~/repo/a.md') !== null
+      && checkManifestEntry('$HOME/a.md') !== null
+      && checkManifestEntry('docs/reference/contract.md#agent') === null)
+    const baseUriScan = analyzeDocUrls(dur, { baseline: { ...firstUrls.baseline, urls: [...firstUrls.baseline.urls, 'https://example.com/x.md'] } })
+    check('文档 URL：URL 清单含 base URI 必报', baseUriScan.problems.some((p) => p.includes('base URI')))
+    put('docs/reference/contract.md', contractDoc('\n见 `~/repo/deepseek-harness` 与 `/data/shared/x`。\n'))
+    const badRoots = analyzeDocUrls(dur, { baseline: firstUrls.baseline })
+    check('文档 URL：文档正文路径根不在允许范围必报',
+      badRoots.problems.some((p) => p.includes('禁止用户 home 路径根'))
+      && badRoots.problems.some((p) => p.includes('禁止机器绝对路径')))
+    put('docs/reference/contract.md', contractDoc('\n见 `file:///tmp/x` 与 [x](/docs/a.md)。\n'))
+    const uriAndRootLink = analyzeDocUrls(dur, { baseline: firstUrls.baseline })
+    check('文档 URL：file:// 与根绝对 Markdown 链接必报',
+      uriAndRootLink.problems.some((p) => p.includes('file:// URI'))
+      && uriAndRootLink.problems.some((p) => p.includes('禁止根绝对链接')))
+    put('docs/reference/contract.md', contractDoc('\n```text\n~/repo/x /data/foo\n```\n'))
+    check('文档 URL：围栏代码块内的路径样例不扫', analyzeDocUrls(dur, { baseline: firstUrls.baseline }).problems.length === 0)
+    put('docs/reference/contract.md', contractDoc('\n只用 `$DSH_HOME/.dsh/...`、`.vendor/deepseek-harness/packages` 与 `~/.dsh/sessions`。\n'))
+    check('文档 URL：允许的根不误报', analyzeDocUrls(dur, { baseline: firstUrls.baseline }).problems.length === 0)
+    put('docs/reference/contract.md', '# Contract\n\n## Agent\n\n## Old\n\n## Notes\n')
+    put('docs/reference/old.md', '# Old\n\n## Notes\n')
+    const withOld = writeDocUrlsBaseline(dur, { log: false })
+    check('文档 URL：写入含旧页面的基线', withOld !== false)
+    rmSync(join(dur, 'docs/reference/old.md'))
+    const noRedirect = analyzeDocUrls(dur, { baseline: withOld.baseline })
+    check('文档 URL：页面离开清单缺 redirect 必报',
+      noRedirect.problems.some((p) => p.includes('页面离开清单缺少 redirect') && p.includes('docs/reference/old.md')))
+    const withRedirectBaseline = { ...withOld.baseline, redirects: { 'docs/reference/old.md': 'docs/reference/contract.md' } }
+    const redirected = analyzeDocUrls(dur, { baseline: withRedirectBaseline })
+    check('文档 URL：补 redirect 且目标页保留同 slug 标题时按继承覆盖，只提示漂移',
+      !redirected.problems.some((p) => p.includes('缺少 redirect') || p.includes('缺少 alias'))
+      && redirected.problems.some((p) => p.includes('URL 清单漂移')))
+    const rawBeforeWrite = readFileSync(join(dur, DOC_URLS_BASELINE_PATH), 'utf8')
+    const refused = writeDocUrlsBaseline(dur, { log: false })
+    check('文档 URL：离开清单缺声明时 --write 拒绝写回且不改旧基线',
+      refused === false && readFileSync(join(dur, DOC_URLS_BASELINE_PATH), 'utf8') === rawBeforeWrite)
+    put(DOC_URLS_BASELINE_PATH, `${JSON.stringify(withRedirectBaseline, null, 2)}\n`)
+    const rewritten = writeDocUrlsBaseline(dur, { log: false })
+    const rewrittenBaseline = JSON.parse(readFileSync(join(dur, DOC_URLS_BASELINE_PATH), 'utf8'))
+    check('文档 URL：补 redirect 后 --write 重算清单并保留 redirects',
+      rewritten !== false
+      && rewrittenBaseline.redirects['docs/reference/old.md'] === 'docs/reference/contract.md'
+      && !rewrittenBaseline.urls.some((url) => url.startsWith('docs/reference/old.md'))
+      && JSON.stringify(rewrittenBaseline.urls) === JSON.stringify(rewritten.scan.urlList)
+      && analyzeDocUrls(dur).problems.length === 0)
+    put('docs/reference/contract.md', '# Contract\n\n## Agent\n\n## Old\n')
+    const anchorRemoved = analyzeDocUrls(dur)
+    check('文档 URL：锚点离开清单缺 alias 必报',
+      anchorRemoved.problems.some((p) => p.includes('锚点离开清单缺少 alias') && p.includes('docs/reference/contract.md#notes')))
+    const onDisk = JSON.parse(readFileSync(join(dur, DOC_URLS_BASELINE_PATH), 'utf8'))
+    const aliasedBaseline = { ...onDisk, aliases: { 'docs/reference/contract.md#notes': 'docs/reference/contract.md#agent' } }
+    const aliased = analyzeDocUrls(dur, { baseline: aliasedBaseline })
+    check('文档 URL：补 alias 指向现存锚点后缺 alias 问题消除（仅剩漂移提示）',
+      !aliased.problems.some((p) => p.includes('缺少 alias')) && aliased.problems.some((p) => p.includes('URL 清单漂移')))
+    const aliasDriftBaseline = { ...aliasedBaseline, aliases: { 'docs/reference/contract.md#notes': 'docs/reference/contract.md#gone' } }
+    check('文档 URL：alias 目标锚点不存在必报',
+      analyzeDocUrls(dur, { baseline: aliasDriftBaseline }).problems.some((p) => p.includes('alias 目标漂移')))
+    const ghostRedirectBaseline = {
+      ...aliasedBaseline,
+      redirects: { ...aliasedBaseline.redirects, 'docs/reference/ghost.md': 'docs/reference/missing.md' },
+    }
+    check('文档 URL：redirect 目标页面不存在必报',
+      analyzeDocUrls(dur, { baseline: ghostRedirectBaseline }).problems.some((p) => p.includes('redirect 目标漂移')))
+    check('文档 URL：redirect / alias 链式解析并识别循环',
+      resolveRedirectChain('docs/reference/old.md', { 'docs/reference/old.md': 'docs/reference/contract.md' }).page === 'docs/reference/contract.md'
+      && resolveRedirectChain('docs/reference/a.md', { 'docs/reference/a.md': 'docs/reference/b.md', 'docs/reference/b.md': 'docs/reference/a.md' }).error?.includes('循环') === true
+      && resolveUrlChain('docs/reference/contract.md#a', {}, {
+        'docs/reference/contract.md#a': 'docs/reference/contract.md#b',
+        'docs/reference/contract.md#b': 'docs/reference/contract.md#a',
+      }).error?.includes('alias 循环') === true)
+    const cycleBaseline = {
+      ...aliasedBaseline,
+      redirects: { 'docs/reference/a.md': 'docs/reference/b.md', 'docs/reference/b.md': 'docs/reference/a.md' },
+    }
+    check('文档 URL：清单 redirect 成环必报',
+      analyzeDocUrls(dur, { baseline: cycleBaseline }).problems.some((p) => p.includes('redirect 循环')))
+    const driftScan = analyzeDocUrls(dur, { baseline: aliasedBaseline })
+    const urlsBaseline = docUrlsGuard.buildBaseline(driftScan)
+    check('文档 URL：基线字段 version / command / values 与清单',
+      urlsBaseline.version === 1
+      && urlsBaseline.command === 'node scripts/check.mjs --write-doc-urls-baseline'
+      && typeof urlsBaseline.values.pages === 'number'
+      && Array.isArray(urlsBaseline.urls)
+      && urlsBaseline.redirects['docs/reference/old.md'] === 'docs/reference/contract.md'
+      && urlsBaseline.aliases['docs/reference/contract.md#notes'] === 'docs/reference/contract.md#agent')
+    check('文档 URL：基线漂移与缺失指引重跑写命令',
+      docUrlsGuard.judge(driftScan, { ...urlsBaseline, values: { ...urlsBaseline.values, urls: 999 } })
+        .problems.some((p) => p.includes('--write-doc-urls-baseline'))
+      && docUrlsGuard.judge(driftScan, null).problems.some((p) => p.includes('--write-doc-urls-baseline')))
+    put(DOC_URLS_BASELINE_PATH, `${JSON.stringify(aliasedBaseline, null, 2)}\n`)
+    const finalWrite = writeDocUrlsBaseline(dur, { log: false })
+    check('文档 URL：补 alias 后写回保留 alias 且守卫 run 转绿',
+      finalWrite !== false
+      && JSON.parse(readFileSync(join(dur, DOC_URLS_BASELINE_PATH), 'utf8')).aliases['docs/reference/contract.md#notes'] === 'docs/reference/contract.md#agent'
+      && docUrlsGuard.run({ root: dur }).status === 'ok')
+  } finally {
+    rmSync(uTree.dir, { recursive: true, force: true })
   }
 
   return { failures, total }

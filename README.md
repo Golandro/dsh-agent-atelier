@@ -144,7 +144,7 @@ The script probes before it acts and is safe to re-run:
 
 - an existing checkout is **reused**, never cloned again — `--source`, `$DSH_SOURCE`,
   this project's managed clone under `$DSH_HOME/.$ProjectName/vendor/`, then the
-  historical `~/repo/deepseek-harness`;
+  historical default checkout outside the workspace;
 - an already-correct farm or checkout (at the pin) is reported and left untouched,
   while a stale one is re-materialized;
 - a legacy symlink is replaced by a real directory (only the link is removed);

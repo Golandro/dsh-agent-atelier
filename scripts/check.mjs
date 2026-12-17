@@ -24,13 +24,15 @@
  *   覆盖矩阵   → checklist/coverage-matrix.mjs  Core API 导出符号分层与覆盖率只读报表
  *                                               （独立 CLI 报表，不在 check 步骤表内）
  *   文档链接   → checklist/doc-links.mjs        现行规范文档的相对 Markdown 链接必须可解析 + 基线（#144）
+ *   文档 URL   → checklist/doc-urls.mjs         已发布 URL / heading anchor 清单、redirect / alias、
+ *                                               路径根与 base URI 约束 + 基线（审计 F7）
  *   领域文档   → checklist/doc-domains.mjs      src/<domain> ↔ docs/<domain>/README.md 双向齐备 + 索引一致 + 基线（#144）
  *   文档索引   → checklist/doc-index.mjs        docs/README.md 索引登记存在、逐篇登记、状态合法 + 基线（#144）
  *   必备小节   → checklist/doc-sections.mjs     能力域 README 状态行 + 五个固定小节 + 基线（#144）
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
  *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
  *
- * 默认 16 项（self-test + 上表后 15 项）。`scratch` 是可选步骤（票 #112）：探针目录
+ * 默认 17 项（self-test + 上表后 16 项）。`scratch` 是可选步骤（票 #112）：探针目录
  * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
  * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
  *
@@ -55,6 +57,7 @@
  *   node scripts/check.mjs --write-doc-examples-baseline     重写文档示例基线
  *   node scripts/check.mjs --write-doc-crosslinks-baseline   重写文档交叉链接基线
  *   node scripts/check.mjs --write-doc-links-baseline        重写文档链接基线（与触发改动的文档同提交）
+ *   node scripts/check.mjs --write-doc-urls-baseline         重写文档 URL 基线（保留 redirect / alias）
  *   node scripts/check.mjs --write-doc-domains-baseline      重写领域文档基线
  *   node scripts/check.mjs --write-doc-index-baseline        重写文档索引基线
  *   node scripts/check.mjs --write-doc-sections-baseline     重写必备小节基线
@@ -76,6 +79,7 @@ import { docExamplesGuard } from './checklist/doc-examples.mjs'
 import { docIndexGuard } from './checklist/doc-index.mjs'
 import { docLinksGuard } from './checklist/doc-links.mjs'
 import { docSectionsGuard } from './checklist/doc-sections.mjs'
+import { docUrlsGuard } from './checklist/doc-urls.mjs'
 import { BASELINE_PATH as UI_COPY_BASELINE_PATH, buildBaseline as buildUiCopyBaseline, collectUiCopy, formatKeys, runUiCopy } from './checklist/ui-copy.mjs'
 import { bold, cyan, dim, green, red, reportStep } from './checklist/ui.mjs'
 
@@ -85,6 +89,7 @@ const DOC_GUARD_WRITES = new Map([
   ['--write-doc-examples-baseline', docExamplesGuard],
   ['--write-doc-crosslinks-baseline', docCrosslinksGuard],
   ['--write-doc-links-baseline', docLinksGuard],
+  ['--write-doc-urls-baseline', docUrlsGuard],
   ['--write-doc-domains-baseline', docDomainsGuard],
   ['--write-doc-index-baseline', docIndexGuard],
   ['--write-doc-sections-baseline', docSectionsGuard],
@@ -112,7 +117,8 @@ function main() {
   }
   for (const [flag, guard] of DOC_GUARD_WRITES) {
     if (ARGS.has(flag)) {
-      guard.writeBaseline(ROOT)
+      const written = guard.writeBaseline(ROOT)
+      if (written === false) return 1
       return 0
     }
   }

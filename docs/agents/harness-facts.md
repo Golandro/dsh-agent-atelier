@@ -6,16 +6,16 @@
 
 ## 路径
 
-- **DSH 源码**（核锚点、读实现）：`$ProjectRoot/.vendor/deepseek-harness`（真实目录，非软链——见「LSP 与 vendor 树」「worktree 的 vendor 三档」）。可用 `DSH_SOURCE` 覆盖；`scripts/checklist/paths.mjs` 的默认值是 `~/repo/deepseek-harness`。
+- **DSH 源码**（核锚点、读实现）：`$ProjectRoot/.vendor/deepseek-harness`（真实目录，非软链——见「LSP 与 vendor 树」「worktree 的 vendor 三档」）。可用 `DSH_SOURCE` 覆盖；`scripts/checklist/paths.mjs` 的默认值是开发根下的 `.vendor/deepseek-harness`。
 - **profile**：`$DSH_HOME/profiles/$DSH_PROFILE`（本机 `$DSH_HOME`、`$DSH_PROFILE` 由 DSH 注入）；装好的 bundle 在 `<profile>/node_modules/<包名>`。
-- **路径记法**：文档一律写 `$ProjectRoot`（向上最近的 `.git`，找不到回退 cwd）与 `$DSH_HOME/.$ProjectName/`（按项目隔离的 harness 数据目录）。不写绝对路径——它们不可移植，且随本机布局失效。
+- **路径记法**：文档只允许三类根——开发根（`$ProjectRoot`，向上最近的 `.git`，找不到回退 cwd；仓库内写相对路径）、DSH 参考根（默认 `.vendor/deepseek-harness`，可用 `DSH_SOURCE` 覆盖）与运行时 `$DSH_HOME` 根（按项目隔离的数据目录是 `$DSH_HOME/.$ProjectName/`；源码默认 dotdir 视作同一根）。不写机器绝对路径或 base URI——它们不可移植，且随本机布局失效。
 - 本插件装入后是**软链**指向本 workspace ⇒ harness 加载的是 `lib/`：**改完 `src/` 必须 `pnpm run build`**，没有自动重编译。静态守卫不读 `lib/`，不受此影响。
 
 ## 读回通道（`cordis_inspect_query`，免审批）
 
 Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listConfigs` / `Tool.listTools`。
 
-- 精确按 key 查是廉价路径；**无参 `Service.listService` ≈31.5KB**（会溢出到 `/tmp/dsh-spill-*`），只在需要 key 清单时用。
+- 精确按 key 查是廉价路径；**无参 `Service.listService` ≈31.5KB**（会溢出到系统临时目录的 `dsh-spill-*`），只在需要 key 清单时用。
 - **plain-object service 读不到，但可被 `inject` 消费**：目录只收录声明式契约的 service——原生 `webApp` 与本仓 `agentRegistry` 都不在目录里；2026-10-18 本仓探针验证 `ctx.provide('x', {…})` 后可被 `inject: ['x']` 的插件取到（仍不进目录）。要证明"注册点是活的"，用 loader entry（见下）＋真机单测，别在目录里找。
 - `Config.listConfigs {name}` 返回 entry：`id` 形如 `include:<包名>`，`packageDir` 是解析后的安装位置；**`status: "absent"` = 该 row 未声明 Config**（现网 deck 同样如此），不是"未挂载"。
 - 已占用的 service key（新服务勿撞）：`agents`、`agentTeams`、`agentPresets`、`agentDefaultModel`、`agentLoop`、`skills`、`tools`、`commands`、`systemPrompt`、`compaction`、`subagents`、`storage`、`web`、`webServer`、`workspaceFiles`。命名前先 `listService {service: "<key>"}` 确认。
@@ -35,11 +35,11 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 ## 工具链与沙箱
 
-- 沙箱只允许写本 workspace，所以包管理器的 cache/store 必须落在 workspace 内：`.npmrc` 已设 `cache=.npm-cache`。**pnpm 陷阱**（2026-10-17 迁移后发现）：pnpm 未使用 `.npmrc` 的相对 `store-dir`（`pnpm store path` 仍指全局 `~/.local/share/pnpm/store/v11`）⇒ **DSH 会话沙箱内跑 `pnpm install` 会 `ERR_SQLITE_ERROR`**（全局 store 在 `~` 下不可写）；改依赖的操作在沙箱外跑，或 `--store-dir "$PWD/.pnpm-store"` 落进 workspace。
+- 沙箱只允许写本 workspace，所以包管理器的 cache/store 必须落在 workspace 内：`.npmrc` 已设 `cache=.npm-cache`。**pnpm 陷阱**（2026-10-17 迁移后发现）：pnpm 未使用 `.npmrc` 的相对 `store-dir`（`pnpm store path` 仍指用户 home 下的全局 store）⇒ **DSH 会话沙箱内跑 `pnpm install` 会 `ERR_SQLITE_ERROR`**（全局 store 不在 workspace 内、不可写）；改依赖的操作在沙箱外跑，或 `--store-dir "$PWD/.pnpm-store"` 落进 workspace。
 - 包管理器 = **pnpm workspace**（2026-10-17 由 npm 迁移：`pnpm-lock.yaml` + `pnpm-workspace.yaml`，check 脚本走 `pnpm run typecheck && pnpm test`）。测试 = vitest（`pnpm test`）；类型 = `pnpm run typecheck`；构建 = `pnpm run build`（tsc → `lib/`）。
 - `.vendor/deepseek-harness` **必须是真实目录**，不能是软链——**两道互不相干的闸门都拒绝它**，指向哪里都一样。自检：`test -L .vendor/deepseek-harness && echo SYMLINK_BROKEN`。`vitest.config.ts` 已 exclude `.vendor/**`，防误拾上游测试套件。见下节「LSP 与 vendor 树」与「worktree 的 vendor 三档」。
 - Node 内置模块（`node:fs/promises`、`node:path`、`node:os`、`node:url`）的类型来自 devDependency `@types/node`（`^24`）。**运行时依赖纪律（2026-10-17 修订，维护者裁决「我们需要这些依赖」）**：第三方库**允许**进 `dependencies`（install_bundle 装入时随 pnpm add 进 profile，bundle entry 自身的 dependencies 进运行时解析——宿主 publish 纪律）；`@deepseek-ai/*` 宿主包仍**禁**（ADR-0001 import 边界；宿主共享实例走 peerDependencies + devDependencies）。守卫 `bundle` 项据此判定（`scripts/check.mjs` 的 `hostRuntimeDeps`）。
-- **守卫**：`pnpm run check`（**静态 16 项** = `self-test` + 15 步 + typecheck + 单测）。`scripts/check.mjs` 只读 `src/` 并用 TypeScript AST 判定 import 矩阵，**不要求 `lib/` 已构建**；其中**形状规则**步骤（`scripts/checklist/shape-rule.mjs`，扫 `src/dsh/host/` 的 `typeof x.method` 探测点，棘轮 `ALLOWLIST_CEILING = 10`）；文档七项守卫与基线更新 SOP 见 [docs/README.md](../README.md)。`.githooks/pre-commit` 依次跑 `node scripts/check.mjs --hook`、typecheck、单测。**本仓无 CI**（`.github/` 不存在）；`origin` 已存在（`Golandro/dsh-agent-atelier`）但**没有远端 CI**——`.githooks/pre-commit:2` 的「无远端」自述已过期（#132 收口记录，未改钩子）。守卫仍只挂在 `.githooks/pre-commit` 上，一次性接线：`git config core.hooksPath .githooks`。
+- **守卫**：`pnpm run check`（**静态 17 项** = `self-test` + 16 步 + typecheck + 单测）。`scripts/check.mjs` 只读 `src/` 并用 TypeScript AST 判定 import 矩阵，**不要求 `lib/` 已构建**；其中**形状规则**步骤（`scripts/checklist/shape-rule.mjs`，扫 `src/dsh/host/` 的 `typeof x.method` 探测点，棘轮 `ALLOWLIST_CEILING = 10`）；文档八项守卫与基线更新 SOP 见 [docs/README.md](../README.md)。`.githooks/pre-commit` 依次跑 `node scripts/check.mjs --hook`、typecheck、单测。**本仓无 CI**（`.github/` 不存在）；`origin` 已存在（`Golandro/dsh-agent-atelier`）但**没有远端 CI**——`.githooks/pre-commit:2` 的「无远端」自述已过期（#132 收口记录，未改钩子）。守卫仍只挂在 `.githooks/pre-commit` 上，一次性接线：`git config core.hooksPath .githooks`。
 - **残余检查（scratch）默认不跑，是可选步骤**（票 #112）：它扫 `.probe/` 这类被 `.gitignore` 隐藏的探针目录。默认不跑**不是因为它不重要**——它仍是唯一看得见那些目录的闸门——而是因为**探针目录在本地留存是常态**，主分支系列的守卫不该被它挡住（`c335d7a` 就是在 `.probe/` 残留时落地的）。显式 `node scripts/check.mjs --scratch` 才入选并参与退出码；`--hook` 同样默认不含它（pre-commit 每次提交都跑，带上它等于没分离），`--hook --scratch` 同时给时照跑。跳过时汇总行下方会明说「scratch 未启用」，不冒充跑过。步骤表与开关口径在 `scripts/checklist/steps.mjs`。
 
 ## LSP 与 vendor 树
@@ -77,9 +77,9 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 - **共享克隆是唯一能在只读源上工作的档。** 规范 checkout 在只读挂载上时，`git worktree add` 建不了 `.git/worktrees/<name>`、原地 `checkout` 拿不到 `index.lock`，两条都必失败；`git clone --shared` 只往工作区内写，对象走 `objects/info/alternates` 借用。代价是**真依赖源仓库**：源被 prune 或删除后，这份 checkout 会失去它不拥有的对象。要强制走注册 worktree 就加 `--worktree`（需可写源）。
 
-- **第 2 档真的可用**（实测 `.agents/worktrees/research/host-observability` 无 `.vendor`）：`check` 8/8 通过，anchors 走 `paths.mjs` 的 `DSH_SOURCE`（默认 `~/repo/deepseek-harness`）解析全部 `path:line`。只有指向 `.vendor` 内文件的锚点（本仓 1 处：`docs/adr/0009-prompt-preview-data-source.md`）会漂移。
+- **第 2 档真的可用**（实测 `.agents/worktrees/research/host-observability` 无 `.vendor`）：`check` 8/8 通过，anchors 走 `paths.mjs` 的 `DSH_SOURCE`（默认 `.vendor/deepseek-harness`）解析全部 `path:line`。只有指向 `.vendor` 内文件的锚点（本仓 1 处：`docs/adr/0009-prompt-preview-data-source.md`）会漂移。
 
-- **硬链接农场必须摘掉 `.git` 指针。** 带着它能过 `git status`，但它和主工作区**共用一个 gitdir**（`git -C <wt>/.vendor/... rev-parse --git-dir` 两边都是 `~/repo/deepseek-harness/.git/worktrees/deepseek-harness`），两个 checkout 共用 index，并发 git 会抢同一把锁。摘掉后 `git -C` 在该 vendor 里失效，但仓内没有脚本依赖它（`scripts/checklist/paths.mjs:12` 用的是 `DSH_SOURCE`）。
+- **硬链接农场必须摘掉 `.git` 指针。** 带着它能过 `git status`，但它和主工作区**共用一个 gitdir**（`git -C <wt>/.vendor/... rev-parse --git-dir` 两边都是源 checkout 的 `.git/worktrees/deepseek-harness`），两个 checkout 共用 index，并发 git 会抢同一把锁。摘掉后 `git -C` 在该 vendor 里失效，但仓内没有脚本依赖它（`scripts/checklist/paths.mjs:12` 用的是 `DSH_SOURCE`）。
 
 - **农场的写穿透是真风险。** 硬链接是「写时共享」：原地写（`>>` 追加等）**会改到主工作区那份**；`rm` 只摘一条链接（主工作区仍在）。vendor 是只读参考源，正常流程没人往里写，但**别把它当沙箱**：要改 DSH 源码先 `--copy` 或 `cp` 一份。
 
@@ -89,7 +89,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 - **平台差异**：NTFS 没有目录硬链接，农场在 Windows 上靠逐文件 `fs.linkSync`（同卷可用）。NTFS 的重解析点（junction / 目录符号链接）是软链语义，过不了上面两道闸门。Windows 上优先第 2 档，要 LSP 才用逐文件农场；跨卷（`EXDEV`）只能 `--copy`。
 
-- **`git worktree add` 在只读源仓库上会失败**（本机 `~/repo/deepseek-harness/.git` 只读：`不能创建目录 .git/worktrees/deepseek-harness1: 只读文件系统`）。脚本据此把农场设为默认，worktree 只作回退。
+- **`git worktree add` 在只读源仓库上会失败**（本机源 checkout 的 `.git` 只读：`不能创建目录 .git/worktrees/deepseek-harness1: 只读文件系统`）。脚本据此把农场设为默认，worktree 只作回退。
 
 ## Web GUI 认证与真机 HTTP 验证（2026-10-19）
 
