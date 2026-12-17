@@ -25,8 +25,8 @@
 | 段内块（Part） | 一个节内部的子块（工具说明打包） | `PromptPart` / `PromptSegmentParts`（`src/contract/prompt-preview.ts`）；`promptSegmentParts` | 已实现（投影侧） |
 | 分段视图 | 宿主装配产物 + 账本 → 按来源分组 | `PromptSegmentsView` / `PromptSegment` / `PromptSourceGroup`（`src/contract/prompt-preview.ts`）；`buildPromptSegments`（`src/assembly/segments.ts`） | 已实现（票 84） |
 | 注册侧账本 | 注册方自己记「注册了哪些节、每节有哪些子块」 | `PromptLedger` / `createPromptLedger`（`src/assembly/ledger.ts`）；记录形状 `PromptSectionLedgerEntry` | 已实现（票 84，只记 executable 行） |
-| 预览读面 | 只读 route，跑一次真实 `assemble()` | `PromptPreviewResponse`（`src/contract/prompt-preview-route.ts`）；`createPromptPreview()`（`src/dsh/host/prompt-preview.ts:119`） | 已实现（票 83） |
-| 降级矩阵 | 4 档：完整 / 链耗尽 / 静态回退 / 空态 | `PromptPreviewTier` / `PromptPreviewDegradation`；`previewTierOf`（`src/client/chunks/registry/prompt-preview-model.ts`） | 已实现（票 83/85） |
+| 预览读面 | 只读 route，跑一次真实 `assemble()` | `PromptPreviewResponse`（`src/contract/prompt-preview-route.ts`）；`createPromptPreview()`（`src/dsh/host/prompt-preview.ts:139`） | 已实现（票 83） |
+| 降级矩阵 | 5 档：完整 / 链耗尽 / 静态回退 / 空态 / 规划失败 | `PromptPreviewTier` / `PromptPreviewDegradation`；`previewTierOf`（`src/client/chunks/registry/prompt-preview-model.ts`） | 已实现（票 83/85；第 5 档 #137） |
 | 渲染信封 | 客户端只渲染已投影好的分段 | `PromptPreviewView` / `PromptPreviewHandler`（`src/contract/prompt-preview-route.ts`） | 已实现（票 85） |
 
 ## 3. 与装配的关系
@@ -44,3 +44,4 @@
 2. **不事后归因**：贡献者只能来自注册侧账本。
 3. **只增不改**：完全模式的扩展是宽子类型，基础成员语义不变。
 4. **不撒谎**：被 waterfall 改写的段必须标注；遮蔽关系不可见时必须说「不可见」。
+5. **降级要有档位，不要有默认值**（#132 判据）：返回值必须能表达三态。第 5 档 `plan-failed` 就是这条的产物——装配成功但规划抛错时，`plan` 缺席原本只有「链耗尽」「服务缺席」两种解释，第三种必须能被消费侧区分（见 `docs/research/2026-12-15-silent-degradation-inventory.md` 第 13 项）。同理，账本服务缺席（`notes` 的 `noPromptLedger`）与「账本读到了但为空」（`noAtelierSections`）必须分开说（第 11 项）。
