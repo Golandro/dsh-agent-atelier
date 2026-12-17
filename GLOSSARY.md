@@ -289,3 +289,17 @@ _Owner_: dsh
 **slots 注册（slots registration）**:
 DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），并懒加载本包 chunk；泛 UI 组件由 client 公共入口注入。
 _Owner_: dsh
+
+### 文档守卫与基线
+
+**文档守卫（doc guard）**:
+约束现行规范文档结构、链接与索引的四份静态守卫（doc-links / doc-domains / doc-index / doc-sections），共享同一套基线协议。
+_Owner_: 专题
+
+**基线漂移（baseline drift）**:
+守卫实测计数，或基线的 version / command，与入库只读基线不一致；文档守卫遇到即阻断并提示重跑对应的 `--write-*` 重写命令。
+_Owner_: 专题
+
+**文档守卫 harness（doc-guard harness）**:
+收拢文档守卫基线载入、构建、漂移判定、结果形状与写回入口的共享协议实现，落点为 `scripts/checklist/doc-guard.mjs`；一份守卫一份只读基线 JSON，不合并基线。
+_Owner_: 专题

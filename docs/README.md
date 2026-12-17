@@ -151,6 +151,8 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 | 概念指标（concept-metrics） | 九域 C/K/H/S 报表与拆模块评审阈值（只报表不阻断） | `scripts/checklist/concept-metrics-baseline.json` | `node scripts/check.mjs --write-concept-metrics-baseline` |
 | 覆盖矩阵（coverage-matrix） | Core API 导出符号分层（Tier A / B / C）与现行文档覆盖矩阵（只读报表不阻断） | 无（生成物默认不入库） | `node scripts/checklist/coverage-matrix.mjs --out <path>` |
 
+四项文档守卫共享 `scripts/checklist/doc-guard.mjs` 的基线协议：新增文档守卫只提供扫描（`analyze`）与各自的计数 / 文案，基线载入、构建、漂移判定、结果形状与 `--write-*` 写回由该模块统一实现；基线仍是一份守卫一份只读 JSON，不合并。
+
 基线是只读入库 JSON（最小字段 `version` / `command` / `values`），不手改；四项文档守卫的基线漂移、缺失、版本或 `command` 不符都会阻断，并提示重跑对应 `--write-*` 命令。维护 SOP：
 
 1. 改动文档、增删能力域、增删链接或登记新文档后，按守卫失败提示运行对应的 `node scripts/check.mjs --write-<guard>-baseline`；一次只重写一份，不手改 JSON。
@@ -256,6 +258,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：核心 API reference 合入域参考页（3/5）——新增 [catalog.md](reference/catalog.md)（读面端口、文档解析、registry、别名与 roots）、[providers.md](reference/providers.md)（成员注册表与文件系统适配器）与 [yaml.md](reference/yaml.md)（frontmatter 字段表与 `FrontmatterField`），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
 - 2026-12-17：核心 API reference 合入域参考页（4/5）——新增 [dsh.md](reference/dsh.md)（Tier A/B 全部 11 个导出符号：翻译器、宿主路由与 summon），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
 - 2026-12-17：核心 API reference 合入域参考页（5/5）——新增 [client.md](reference/client.md)（Tier A/B 主条目、三个导出 class 与 `dsh/client` 接线恢复 C1–C5），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
+- 2026-12-17：文档守卫 harness 收拢——四份文档守卫共用 `scripts/checklist/doc-guard.mjs` 的共享基线协议（只保留 `analyze` 与计数 / 文案，基线仍一守卫一份只读 JSON）；不改变守卫 CLI、基线 JSON 与输出。
 
 ## 本页不做的事
 

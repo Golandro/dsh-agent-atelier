@@ -5,12 +5,9 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from './paths.mjs'
-import { collectDomainLayout, DOMAIN_STATUS, findStatusLine, judgeBaselineDrift } from './doc-utils.mjs'
-import { red } from './ui.mjs'
+import { collectDomainLayout, DOMAIN_STATUS, findStatusLine } from './doc-utils.mjs'
+import { defineDocGuard } from './doc-guard.mjs'
 
-export const BASELINE_PATH = 'scripts/checklist/doc-domains-baseline.json'
-export const BASELINE_VERSION = 1
-export const WRITE_COMMAND = 'node scripts/check.mjs --write-doc-domains-baseline'
 export const INDEX_PATH = 'docs/README.md'
 
 /** 解析 docs/README.md 的 `## 能力域` 表（5 列：能力域 / 状态 / 公共入口 / 一句职责 / 文档）。 */
@@ -116,47 +113,17 @@ export function analyzeDocDomains(root = ROOT) {
   }
 }
 
-export function buildBaseline(scan) {
-  return {
-    version: BASELINE_VERSION,
-    command: WRITE_COMMAND,
-    values: { ...scan.counts },
-  }
-}
+export const docDomainsGuard = defineDocGuard({
+  kind: 'doc-domains',
+  label: '领域文档',
+  baselinePath: 'scripts/checklist/doc-domains-baseline.json',
+  writeCommand: 'node scripts/check.mjs --write-doc-domains-baseline',
+  analyze: analyzeDocDomains,
+  measure: (scan) => ({ ...scan.counts }),
+  detail: ({ scan, problems }) => problems.length > 0
+    ? `${problems.length} 处问题（src ${scan.srcDirs.length} 域 / docs ${scan.docsPages.length} 页 / 索引 ${scan.rows.length} 行）`
+    : `${scan.srcDirs.length} 域 src ↔ docs 双向齐备 · 能力域表 ${scan.rows.length} 行一致`,
+  writeDetail: (scan) => `领域文档基线已重写（src ${scan.counts.srcDirs} · docs ${scan.counts.docsPages} · 索引 ${scan.counts.indexRows}${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）`,
+})
 
-export function judgeDocDomains(scan, baseline, { path = BASELINE_PATH, version = BASELINE_VERSION, command = WRITE_COMMAND } = {}) {
-  const problems = [...scan.problems]
-  problems.push(...judgeBaselineDrift({
-    baseline,
-    path,
-    version,
-    command,
-    measured: scan.counts,
-    label: '领域文档',
-  }))
-  return { problems }
-}
-
-export function runDocDomains({ root = ROOT, baseline } = {}) {
-  const scan = analyzeDocDomains(root)
-  let loaded = baseline
-  if (loaded === undefined) {
-    try {
-      loaded = JSON.parse(readFileSync(join(root, BASELINE_PATH), 'utf8'))
-    } catch {
-      loaded = null
-    }
-  }
-  const verdict = judgeDocDomains(scan, loaded)
-  const failed = verdict.problems.length > 0
-  const detail = failed
-    ? `${verdict.problems.length} 处问题（src ${scan.srcDirs.length} 域 / docs ${scan.docsPages.length} 页 / 索引 ${scan.rows.length} 行）`
-    : `${scan.srcDirs.length} 域 src ↔ docs 双向齐备 · 能力域表 ${scan.rows.length} 行一致`
-  return {
-    kind: 'doc-domains',
-    status: failed ? 'fail' : 'ok',
-    detail,
-    problems: verdict.problems.map((text) => ({ kind: 'doc-domains', text })),
-    errors: verdict.problems.map((text) => `${red('✗')} ${text}`),
-  }
-}
+export const runDocDomains = docDomainsGuard.run

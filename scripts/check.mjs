@@ -60,14 +60,20 @@ import { gitContext, reportHookContext, reportHookFailure } from './checklist/re
 import { runSelfTest } from './checklist/self-test.mjs'
 import { selectSteps, skippedNotes } from './checklist/steps.mjs'
 import { BASELINE_PATH, buildBaseline, collectConceptMetrics, loadThresholds } from './checklist/concept-metrics.mjs'
-import { analyzeDocDomains, buildBaseline as buildDocDomainsBaseline, BASELINE_PATH as DOC_DOMAINS_BASELINE_PATH } from './checklist/doc-domains.mjs'
-import { analyzeDocIndex, buildBaseline as buildDocIndexBaseline, BASELINE_PATH as DOC_INDEX_BASELINE_PATH } from './checklist/doc-index.mjs'
-import { analyzeDocLinks, buildBaseline as buildDocLinksBaseline, BASELINE_PATH as DOC_LINKS_BASELINE_PATH } from './checklist/doc-links.mjs'
-import { analyzeDocSections, buildBaseline as buildDocSectionsBaseline, BASELINE_PATH as DOC_SECTIONS_BASELINE_PATH } from './checklist/doc-sections.mjs'
+import { docDomainsGuard } from './checklist/doc-domains.mjs'
+import { docIndexGuard } from './checklist/doc-index.mjs'
+import { docLinksGuard } from './checklist/doc-links.mjs'
+import { docSectionsGuard } from './checklist/doc-sections.mjs'
 import { BASELINE_PATH as UI_COPY_BASELINE_PATH, buildBaseline as buildUiCopyBaseline, collectUiCopy, formatKeys, runUiCopy } from './checklist/ui-copy.mjs'
 import { bold, cyan, dim, green, red, reportStep } from './checklist/ui.mjs'
 
 const ARGS = new Set(process.argv.slice(2))
+const DOC_GUARD_WRITES = new Map([
+  ['--write-doc-links-baseline', docLinksGuard],
+  ['--write-doc-domains-baseline', docDomainsGuard],
+  ['--write-doc-index-baseline', docIndexGuard],
+  ['--write-doc-sections-baseline', docSectionsGuard],
+])
 
 function main() {
   const hook = ARGS.has('--hook')
@@ -89,33 +95,11 @@ function main() {
     console.log(`${bold('check:')} 概念指标基线已重写（九域 · 阈值 S > ${baseline.values.thresholds.maxS}${scan.issues.length > 0 ? ` · ${scan.issues.length} 条口径提示` : ''}）→ ${BASELINE_PATH}`)
     return 0
   }
-  if (ARGS.has('--write-doc-links-baseline')) {
-    const scan = analyzeDocLinks(ROOT)
-    const baseline = buildDocLinksBaseline(scan)
-    writeFileSync(join(ROOT, DOC_LINKS_BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
-    console.log(`${bold('check:')} 文档链接基线已重写（${scan.files} 个现行文档 · ${scan.links} 处相对链接${scan.problems.length > 0 ? ` · ${scan.problems.length} 处断链` : ''}）→ ${DOC_LINKS_BASELINE_PATH}`)
-    return 0
-  }
-  if (ARGS.has('--write-doc-domains-baseline')) {
-    const scan = analyzeDocDomains(ROOT)
-    const baseline = buildDocDomainsBaseline(scan)
-    writeFileSync(join(ROOT, DOC_DOMAINS_BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
-    console.log(`${bold('check:')} 领域文档基线已重写（src ${scan.counts.srcDirs} · docs ${scan.counts.docsPages} · 索引 ${scan.counts.indexRows}${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）→ ${DOC_DOMAINS_BASELINE_PATH}`)
-    return 0
-  }
-  if (ARGS.has('--write-doc-index-baseline')) {
-    const scan = analyzeDocIndex(ROOT)
-    const baseline = buildDocIndexBaseline(scan)
-    writeFileSync(join(ROOT, DOC_INDEX_BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
-    console.log(`${bold('check:')} 文档索引基线已重写（${scan.counts.documents} 篇现行文档${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）→ ${DOC_INDEX_BASELINE_PATH}`)
-    return 0
-  }
-  if (ARGS.has('--write-doc-sections-baseline')) {
-    const scan = analyzeDocSections(ROOT)
-    const baseline = buildDocSectionsBaseline(scan)
-    writeFileSync(join(ROOT, DOC_SECTIONS_BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
-    console.log(`${bold('check:')} 必备小节基线已重写（${scan.counts.domains} 域 · 状态行 ${scan.counts.statusLines} · 固定小节 ${scan.counts.headings}${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）→ ${DOC_SECTIONS_BASELINE_PATH}`)
-    return 0
+  for (const [flag, guard] of DOC_GUARD_WRITES) {
+    if (ARGS.has(flag)) {
+      guard.writeBaseline(ROOT)
+      return 0
+    }
   }
   // self-test 固定首位：`--self-test` 在它跑完后早退，可选步骤与它无关。
   const steps = [{ label: 'self-test', run: runSelfTest }, ...selectSteps(ARGS)]

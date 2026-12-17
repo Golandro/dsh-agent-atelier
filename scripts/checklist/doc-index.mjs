@@ -14,7 +14,6 @@ import { join, resolve } from 'node:path'
 import { ROOT } from './paths.mjs'
 import {
   findStatusLine,
-  judgeBaselineDrift,
   listTopLevelDirs,
   repoRelative,
   ROOT_ENTRY_DOCS,
@@ -22,11 +21,8 @@ import {
 } from './doc-utils.mjs'
 import { listFiles } from './files.mjs'
 import { parseDomainTable } from './doc-domains.mjs'
-import { red } from './ui.mjs'
+import { defineDocGuard } from './doc-guard.mjs'
 
-export const BASELINE_PATH = 'scripts/checklist/doc-index-baseline.json'
-export const BASELINE_VERSION = 1
-export const WRITE_COMMAND = 'node scripts/check.mjs --write-doc-index-baseline'
 export const INDEX_PATH = 'docs/README.md'
 
 const listMarkdown = (root, relativeDir) => {
@@ -211,47 +207,17 @@ export function analyzeDocIndex(root = ROOT) {
   return { counts, problems }
 }
 
-export function buildBaseline(scan) {
-  return {
-    version: BASELINE_VERSION,
-    command: WRITE_COMMAND,
-    values: { ...scan.counts },
-  }
-}
+export const docIndexGuard = defineDocGuard({
+  kind: 'doc-index',
+  label: '文档索引',
+  baselinePath: 'scripts/checklist/doc-index-baseline.json',
+  writeCommand: 'node scripts/check.mjs --write-doc-index-baseline',
+  analyze: analyzeDocIndex,
+  measure: (scan) => ({ ...scan.counts }),
+  detail: ({ scan, problems }) => problems.length > 0
+    ? `${problems.length} 处问题（索引 ${scan.counts.documents} 篇现行文档）`
+    : `${scan.counts.documents} 篇现行文档全登记：根入口 ${scan.counts.root} · 能力域 ${scan.counts.domains} · 模块 AGENTS ${scan.counts.moduleAgents} · 专题 ${scan.counts.reference} · 协作 ${scan.counts.agents} · ADR ${scan.counts.adr}`,
+  writeDetail: (scan) => `文档索引基线已重写（${scan.counts.documents} 篇现行文档${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）`,
+})
 
-export function judgeDocIndex(scan, baseline, { path = BASELINE_PATH, version = BASELINE_VERSION, command = WRITE_COMMAND } = {}) {
-  const problems = [...scan.problems]
-  problems.push(...judgeBaselineDrift({
-    baseline,
-    path,
-    version,
-    command,
-    measured: scan.counts,
-    label: '文档索引',
-  }))
-  return { problems }
-}
-
-export function runDocIndex({ root = ROOT, baseline } = {}) {
-  const scan = analyzeDocIndex(root)
-  let loaded = baseline
-  if (loaded === undefined) {
-    try {
-      loaded = JSON.parse(readFileSync(join(root, BASELINE_PATH), 'utf8'))
-    } catch {
-      loaded = null
-    }
-  }
-  const verdict = judgeDocIndex(scan, loaded)
-  const failed = verdict.problems.length > 0
-  const detail = failed
-    ? `${verdict.problems.length} 处问题（索引 ${scan.counts.documents} 篇现行文档）`
-    : `${scan.counts.documents} 篇现行文档全登记：根入口 ${scan.counts.root} · 能力域 ${scan.counts.domains} · 模块 AGENTS ${scan.counts.moduleAgents} · 专题 ${scan.counts.reference} · 协作 ${scan.counts.agents} · ADR ${scan.counts.adr}`
-  return {
-    kind: 'doc-index',
-    status: failed ? 'fail' : 'ok',
-    detail,
-    problems: verdict.problems.map((text) => ({ kind: 'doc-index', text })),
-    errors: verdict.problems.map((text) => `${red('✗')} ${text}`),
-  }
-}
+export const runDocIndex = docIndexGuard.run

@@ -11,10 +11,11 @@ import { analyzeBarePaths, parseAnchors, parseBarePaths, resolveAnchor } from '.
 import { hostRuntimeDeps } from './bundle.mjs'
 import { buildBaseline as buildConceptMetricsBaseline, DOMAINS as CONCEPT_DOMAINS, judgeConceptMetrics, parseConceptMap, parseGlossary } from './concept-metrics.mjs'
 import { collectCoverageMatrix, renderCoverageMatrix, runCoverageMatrix, tierForRank } from './coverage-matrix.mjs'
-import { analyzeDocDomains, buildBaseline as buildDocDomainsBaseline, judgeDocDomains } from './doc-domains.mjs'
-import { analyzeDocIndex, buildBaseline as buildDocIndexBaseline, judgeDocIndex } from './doc-index.mjs'
-import { analyzeDocLinks, buildBaseline as buildDocLinksBaseline, judgeDocLinks } from './doc-links.mjs'
-import { analyzeDocSections, buildBaseline as buildDocSectionsBaseline, judgeDocSections } from './doc-sections.mjs'
+import { analyzeDocDomains, docDomainsGuard } from './doc-domains.mjs'
+import { analyzeDocIndex, docIndexGuard } from './doc-index.mjs'
+import { analyzeDocLinks, docLinksGuard } from './doc-links.mjs'
+import { analyzeDocSections, docSectionsGuard } from './doc-sections.mjs'
+import { defineDocGuard } from './doc-guard.mjs'
 import { extractMarkdownLinks, findStatusLine } from './doc-utils.mjs'
 import { analyzeUiCopy, DICTIONARY_EXPORT, extractDictionaryKeys, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
 import { checkImportMatrix, scanImports } from './matrix.mjs'
@@ -657,20 +658,58 @@ function selfTest() {
     check('doc-links：合法相对链接零问题，research / archive 冻结快照不扫', linksGood.problems.length === 0)
     check('doc-links：抽取链接时跳过围栏与行内代码', extractMarkdownLinks('a [x](b.md) `[y](gone.md)`\n```\n[z](gone2.md)\n```\n').map((l) => l.target).join(',') === 'b.md')
     check('doc-links：计数进入基线（version / command / values）', (() => {
-      const built = buildDocLinksBaseline(linksGood)
+      const built = docLinksGuard.buildBaseline(linksGood)
       return built.version === 1 && built.command === 'node scripts/check.mjs --write-doc-links-baseline'
         && built.values.files === linksGood.files && built.values.links === linksGood.links && built.values.links >= 4
     })())
-    check('doc-links：基线缺失要报且指引重跑命令', judgeDocLinks(linksGood, null).problems.some((p) => p.includes('--write-doc-links-baseline')))
-    check('doc-links：基线版本不符要报', judgeDocLinks(linksGood, { ...buildDocLinksBaseline(linksGood), version: 99 }).problems.some((p) => p.includes('版本')))
+    check('doc-links：基线缺失要报且指引重跑命令', docLinksGuard.judge(linksGood, null).problems.some((p) => p.includes('--write-doc-links-baseline')))
+    check('doc-links：基线版本不符要报', docLinksGuard.judge(linksGood, { ...docLinksGuard.buildBaseline(linksGood), version: 99 }).problems.some((p) => p.includes('版本')))
     check('doc-links：基线漂移要报且指引重跑命令', (() => {
-      const built = buildDocLinksBaseline(linksGood)
-      return judgeDocLinks(linksGood, { ...built, values: { ...built.values, links: built.values.links + 1 } }).problems
+      const built = docLinksGuard.buildBaseline(linksGood)
+      return docLinksGuard.judge(linksGood, { ...built, values: { ...built.values, links: built.values.links + 1 } }).problems
         .some((p) => p.includes('实测计数与基线不一致') && p.includes('--write-doc-links-baseline'))
     })())
     put('docs/reference/topic.md', '# topic\n\n状态：**现行专题（2026-12-17）**。\n\n断 [gone](../missing.md)\n')
     const linksBroken = analyzeDocLinks(ldir)
     check('doc-links：断链必报（规格 §4 断链样例）', linksBroken.problems.some((p) => p.includes('docs/reference/topic.md') && p.includes('../missing.md')))
+
+    // doc-guard harness：共享基线壳自身的判定、结果形状与 baseline 注入语义。
+    const synthetic = defineDocGuard({
+      kind: 'synthetic-guard',
+      label: '合成守卫',
+      baselinePath: 'synthetic-baseline.json',
+      writeCommand: 'node scripts/check.mjs --write-synthetic-baseline',
+      analyze: () => ({ count: 1, problems: [] }),
+      measure: (scan) => ({ count: scan.count }),
+      detail: ({ scan, problems }) => problems.length > 0 ? `${problems.length} 处问题` : `${scan.count} 项`,
+      writeDetail: (scan) => `合成守卫基线已重写（${scan.count} 项）`,
+    })
+    const syntheticScan = synthetic.analyze(ldir)
+    const syntheticBaseline = synthetic.buildBaseline(syntheticScan)
+    check('doc-guard：基线带 version / command / values', syntheticBaseline.version === 1
+      && syntheticBaseline.command === 'node scripts/check.mjs --write-synthetic-baseline'
+      && syntheticBaseline.values.count === 1)
+    check('doc-guard：基线缺失指引重跑命令', synthetic.judge(syntheticScan, null).problems.some((p) => p.includes('缺少合成守卫基线') && p.includes('--write-synthetic-baseline')))
+    check('doc-guard：基线版本不符必报', synthetic.judge(syntheticScan, { ...syntheticBaseline, version: 99 }).problems.some((p) => p.includes('版本')))
+    check('doc-guard：计数漂移指引重写基线', synthetic.judge(syntheticScan, { ...syntheticBaseline, values: { count: 2 } }).problems
+      .some((p) => p.includes('实测计数与基线不一致') && p.includes('--write-synthetic-baseline')))
+    check('doc-guard：run 返回 check 结果形状且通过时无错误', (() => {
+      const result = synthetic.run({ root: ldir, baseline: syntheticBaseline })
+      return result.kind === 'synthetic-guard' && result.status === 'ok' && result.detail === '1 项'
+        && Array.isArray(result.problems) && result.problems.length === 0
+        && Array.isArray(result.errors) && result.errors.length === 0
+    })())
+    check('doc-guard：run 失败时 problems 带 kind、errors 带 ✗ 前缀', (() => {
+      const result = synthetic.run({ root: ldir, baseline: { ...syntheticBaseline, values: { count: 2 } } })
+      return result.status === 'fail' && result.problems.length === 1 && result.problems[0].kind === 'synthetic-guard'
+        && result.errors.length === 1 && result.errors[0].includes('✗') && result.errors[0].includes('实测计数与基线不一致')
+    })())
+    check('doc-guard：run 显式 baseline:null 视为缺失且不回退读盘', (() => {
+      put('synthetic-baseline.json', JSON.stringify(syntheticBaseline))
+      const result = synthetic.run({ root: ldir, baseline: null })
+      return result.status === 'fail' && result.problems.some((problem) => problem.text.includes('缺少合成守卫基线'))
+    })())
+    check('doc-guard：run 默认从磁盘读基线并判定通过', synthetic.run({ root: ldir }).status === 'ok')
   } finally {
     rmSync(linkTree.dir, { recursive: true, force: true })
   }
@@ -696,9 +735,9 @@ function selfTest() {
     writeIndex(indexRow('alpha'), indexRow('ghost'))
     check('doc-domains：索引表登记不存在的域必报', analyzeDocDomains(ddir).problems.some((p) => p.includes('索引漂移') && p.includes('ghost')))
     check('doc-domains：基线漂移与缺失指引重跑命令', (() => {
-      const built = buildDocDomainsBaseline(domainsGood)
-      return judgeDocDomains(domainsGood, { ...built, values: { ...built.values, indexRows: 99 } }).problems.some((p) => p.includes('--write-doc-domains-baseline'))
-        && judgeDocDomains(domainsGood, null).problems.some((p) => p.includes('--write-doc-domains-baseline'))
+      const built = docDomainsGuard.buildBaseline(domainsGood)
+      return docDomainsGuard.judge(domainsGood, { ...built, values: { ...built.values, indexRows: 99 } }).problems.some((p) => p.includes('--write-doc-domains-baseline'))
+        && docDomainsGuard.judge(domainsGood, null).problems.some((p) => p.includes('--write-doc-domains-baseline'))
     })())
   } finally {
     rmSync(domainTree.dir, { recursive: true, force: true })
@@ -722,9 +761,9 @@ function selfTest() {
     put('docs/alpha/README.md', domainReadme('alpha', '状态：**写实**（2026-12-17）。', ['## 职责', '## 心智模型与不变量', '## 概念地图', '## 何时用 / 何时不用', '## 公共入口与链接']))
     check('doc-sections：固定小节顺序不符必报', analyzeDocSections(sdir).problems.some((p) => p.includes('小节顺序不符')))
     check('doc-sections：基线漂移与缺失指引重跑命令', (() => {
-      const built = buildDocSectionsBaseline(sectionsGood)
-      return judgeDocSections(sectionsGood, { ...built, values: { ...built.values, headings: 0 } }).problems.some((p) => p.includes('--write-doc-sections-baseline'))
-        && judgeDocSections(sectionsGood, null).problems.some((p) => p.includes('--write-doc-sections-baseline'))
+      const built = docSectionsGuard.buildBaseline(sectionsGood)
+      return docSectionsGuard.judge(sectionsGood, { ...built, values: { ...built.values, headings: 0 } }).problems.some((p) => p.includes('--write-doc-sections-baseline'))
+        && docSectionsGuard.judge(sectionsGood, null).problems.some((p) => p.includes('--write-doc-sections-baseline'))
     })())
   } finally {
     rmSync(sectionTree.dir, { recursive: true, force: true })
@@ -809,10 +848,10 @@ function selfTest() {
     writeIndexFixture(goodDir)
     const indexGood = analyzeDocIndex(goodDir)
     check('doc-index：完整索引树零问题且计数入基线', indexGood.problems.length === 0 && indexGood.counts.documents === 8 && indexGood.counts.reference === 1 && indexGood.counts.archive === undefined)
-    const built = buildDocIndexBaseline(indexGood)
+    const built = docIndexGuard.buildBaseline(indexGood)
     check('doc-index：基线字段 version / command / values', built.version === 1 && built.command === 'node scripts/check.mjs --write-doc-index-baseline' && built.values.documents === 8)
-    check('doc-index：基线漂移与缺失指引重跑命令', judgeDocIndex(indexGood, { ...built, values: { ...built.values, adr: 0 } }).problems.some((p) => p.includes('--write-doc-index-baseline'))
-      && judgeDocIndex(indexGood, null).problems.some((p) => p.includes('--write-doc-index-baseline')))
+    check('doc-index：基线漂移与缺失指引重跑命令', docIndexGuard.judge(indexGood, { ...built, values: { ...built.values, adr: 0 } }).problems.some((p) => p.includes('--write-doc-index-baseline'))
+      && docIndexGuard.judge(indexGood, null).problems.some((p) => p.includes('--write-doc-index-baseline')))
     const unregisteredDir = join(idir, 'unregistered')
     writeIndexFixture(unregisteredDir)
     writeFileSync(join(unregisteredDir, 'docs/reference/extra.md'), '# extra\n')

@@ -6,12 +6,9 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from './paths.mjs'
-import { collectDomainLayout, DOMAIN_STATUS, findStatusLine, judgeBaselineDrift } from './doc-utils.mjs'
-import { red } from './ui.mjs'
+import { collectDomainLayout, DOMAIN_STATUS, findStatusLine } from './doc-utils.mjs'
+import { defineDocGuard } from './doc-guard.mjs'
 
-export const BASELINE_PATH = 'scripts/checklist/doc-sections-baseline.json'
-export const BASELINE_VERSION = 1
-export const WRITE_COMMAND = 'node scripts/check.mjs --write-doc-sections-baseline'
 export const REQUIRED_HEADINGS = ['## 职责', '## 概念地图', '## 心智模型与不变量', '## 何时用 / 何时不用', '## 公共入口与链接']
 
 export function analyzeDocSections(root = ROOT) {
@@ -55,47 +52,17 @@ export function analyzeDocSections(root = ROOT) {
   }
 }
 
-export function buildBaseline(scan) {
-  return {
-    version: BASELINE_VERSION,
-    command: WRITE_COMMAND,
-    values: { ...scan.counts },
-  }
-}
+export const docSectionsGuard = defineDocGuard({
+  kind: 'doc-sections',
+  label: '必备小节',
+  baselinePath: 'scripts/checklist/doc-sections-baseline.json',
+  writeCommand: 'node scripts/check.mjs --write-doc-sections-baseline',
+  analyze: analyzeDocSections,
+  measure: (scan) => ({ ...scan.counts }),
+  detail: ({ scan, problems }) => problems.length > 0
+    ? `${problems.length} 处问题（${scan.domains} 个能力域 README）`
+    : `${scan.domains} 域 README 六件齐备（状态行 ${scan.counts.statusLines} + 固定小节 ${scan.counts.headings}）`,
+  writeDetail: (scan) => `必备小节基线已重写（${scan.counts.domains} 域 · 状态行 ${scan.counts.statusLines} · 固定小节 ${scan.counts.headings}${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）`,
+})
 
-export function judgeDocSections(scan, baseline, { path = BASELINE_PATH, version = BASELINE_VERSION, command = WRITE_COMMAND } = {}) {
-  const problems = [...scan.problems]
-  problems.push(...judgeBaselineDrift({
-    baseline,
-    path,
-    version,
-    command,
-    measured: scan.counts,
-    label: '必备小节',
-  }))
-  return { problems }
-}
-
-export function runDocSections({ root = ROOT, baseline } = {}) {
-  const scan = analyzeDocSections(root)
-  let loaded = baseline
-  if (loaded === undefined) {
-    try {
-      loaded = JSON.parse(readFileSync(join(root, BASELINE_PATH), 'utf8'))
-    } catch {
-      loaded = null
-    }
-  }
-  const verdict = judgeDocSections(scan, loaded)
-  const failed = verdict.problems.length > 0
-  const detail = failed
-    ? `${verdict.problems.length} 处问题（${scan.domains} 个能力域 README）`
-    : `${scan.domains} 域 README 六件齐备（状态行 ${scan.counts.statusLines} + 固定小节 ${scan.counts.headings}）`
-  return {
-    kind: 'doc-sections',
-    status: failed ? 'fail' : 'ok',
-    detail,
-    problems: verdict.problems.map((text) => ({ kind: 'doc-sections', text })),
-    errors: verdict.problems.map((text) => `${red('✗')} ${text}`),
-  }
-}
+export const runDocSections = docSectionsGuard.run

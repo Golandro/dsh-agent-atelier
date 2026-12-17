@@ -8,12 +8,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from './paths.mjs'
-import { collectCurrentDocs, extractMarkdownLinks, isExternalLink, judgeBaselineDrift, linkFilePart, resolveLinkTarget } from './doc-utils.mjs'
-import { red } from './ui.mjs'
-
-export const BASELINE_PATH = 'scripts/checklist/doc-links-baseline.json'
-export const BASELINE_VERSION = 1
-export const WRITE_COMMAND = 'node scripts/check.mjs --write-doc-links-baseline'
+import { collectCurrentDocs, extractMarkdownLinks, isExternalLink, linkFilePart, resolveLinkTarget } from './doc-utils.mjs'
+import { defineDocGuard } from './doc-guard.mjs'
 
 /** 实测：扫描现行文档，数相对链接并收集断链。 */
 export function analyzeDocLinks(root = ROOT) {
@@ -36,49 +32,17 @@ export function analyzeDocLinks(root = ROOT) {
   return { files: files.length, links, problems, scanned: files }
 }
 
-export function buildBaseline(scan) {
-  return {
-    version: BASELINE_VERSION,
-    command: WRITE_COMMAND,
-    values: { files: scan.files, links: scan.links },
-  }
-}
+export const docLinksGuard = defineDocGuard({
+  kind: 'doc-links',
+  label: '文档链接',
+  baselinePath: 'scripts/checklist/doc-links-baseline.json',
+  writeCommand: 'node scripts/check.mjs --write-doc-links-baseline',
+  analyze: analyzeDocLinks,
+  measure: (scan) => ({ files: scan.files, links: scan.links }),
+  detail: ({ scan, problems, scanProblems, driftProblems }) => problems.length > 0
+    ? `${problems.length} 处问题（断链 ${scanProblems} / 基线 ${driftProblems}；扫描 ${scan.files} 个现行文档）`
+    : `${scan.links} 处相对链接全解析（扫描 ${scan.files} 个现行文档）`,
+  writeDetail: (scan) => `文档链接基线已重写（${scan.files} 个现行文档 · ${scan.links} 处相对链接${scan.problems.length > 0 ? ` · ${scan.problems.length} 处断链` : ''}）`,
+})
 
-export function judgeDocLinks(scan, baseline, { path = BASELINE_PATH, version = BASELINE_VERSION, command = WRITE_COMMAND } = {}) {
-  const problems = [...scan.problems]
-  problems.push(...judgeBaselineDrift({
-    baseline,
-    path,
-    version,
-    command,
-    measured: { files: scan.files, links: scan.links },
-    label: '文档链接',
-  }))
-  return { problems }
-}
-
-export function runDocLinks({ root = ROOT, baseline } = {}) {
-  const scan = analyzeDocLinks(root)
-  let loaded = baseline
-  if (loaded === undefined) {
-    try {
-      loaded = JSON.parse(readFileSync(join(root, BASELINE_PATH), 'utf8'))
-    } catch {
-      loaded = null
-    }
-  }
-  const verdict = judgeDocLinks(scan, loaded)
-  const failed = verdict.problems.length > 0
-  const broken = scan.problems.length
-  const drift = verdict.problems.length - broken
-  const detail = failed
-    ? `${verdict.problems.length} 处问题（断链 ${broken} / 基线 ${drift}；扫描 ${scan.files} 个现行文档）`
-    : `${scan.links} 处相对链接全解析（扫描 ${scan.files} 个现行文档）`
-  return {
-    kind: 'doc-links',
-    status: failed ? 'fail' : 'ok',
-    detail,
-    problems: verdict.problems.map((text) => ({ kind: 'doc-links', text })),
-    errors: verdict.problems.map((text) => `${red('✗')} ${text}`),
-  }
-}
+export const runDocLinks = docLinksGuard.run
