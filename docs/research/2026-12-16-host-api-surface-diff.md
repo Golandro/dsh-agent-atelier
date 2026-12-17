@@ -195,16 +195,16 @@ subagentModelSelection  subagents  systemPrompt  tools  webServer  workingDirect
 | --- | --- | --- |
 | `src/dsh/host/core.ts:163` | `allowedRoutes` | `subagentModelSelection` |
 | `src/dsh/host/core.ts:233` | `currentSelection` | `agentDefaultModel` |
-| `src/dsh/host/prompt-preview.ts:470` | `composedPreset` | `agentPresets` |
+| `src/dsh/host/prompt-preview.ts:480` | `composedPreset` | `agentPresets` |
 | `src/dsh/host/ui-host.ts:244` | `admit` | `connection` |
 | `src/dsh/host/core.ts:215` | `plan` / `registerAssemblySections` | **解析不到**（键是 `AGENT_ASSEMBLY_SERVICE` 常量，且该服务是**本仓自有**） |
-| `src/dsh/host/prompt-preview.ts:430` | `entries` | **解析不到**（`ctx.get('loader')` 在上一层函数 `readStaticConfig`，探测在内层） |
-| `src/dsh/host/prompt-preview.ts:518` | `plan` | **解析不到**（服务键是常量 `AGENT_ASSEMBLY_SERVICE`） |
-| `src/dsh/host/prompt-preview.ts:535` | `get` | **解析不到**（探测的是 context 自身形状） |
-| `src/dsh/host/prompt-preview.ts:539` | `current` | **解析不到**（`agent.model.current`，不是服务） |
+| `src/dsh/host/prompt-preview.ts:440` | `entries` | **解析不到**（`ctx.get('loader')` 在上一层函数 `readStaticConfig`，探测在内层） |
+| `src/dsh/host/prompt-preview.ts:528` | `plan` | **解析不到**（服务键是常量 `AGENT_ASSEMBLY_SERVICE`） |
+| `src/dsh/host/prompt-preview.ts:545` | `get` | **解析不到**（探测的是 context 自身形状） |
+| `src/dsh/host/prompt-preview.ts:549` | `current` | **解析不到**（`agent.model.current`，不是服务） |
 | `src/dsh/host/providers.ts:64` | `registerAgentProvider` | **解析不到**（结构守卫，不是服务读） |
-| `src/dsh/host/summon.ts:480` | `restrict` | **解析不到**（`agent.ctx.tools`，走 Agent 而非 `ctx.get`） |
-| `src/dsh/host/summon.ts:505` | `ensure` | **解析不到**（`ctx.get('workingDirectory')` 在同函数，但探测写作 `workingDirectory !== undefined && typeof workingDirectory.ensure === 'function'`，左操作数是标识符不是成员表达式） |
+| `src/dsh/host/summon.ts:528` | `restrict` | **解析不到**（`agent.ctx.tools`，走 Agent 而非 `ctx.get`） |
+| `src/dsh/host/summon.ts:577` | `ensure` | **解析不到**（`ctx.get('workingDirectory')` 在同函数，但探测写作 `workingDirectory !== undefined && typeof workingDirectory.ensure === 'function'`，左操作数是标识符不是成员表达式） |
 
 根因有三类，都不是「脚本写糙了」：
 
@@ -404,7 +404,7 @@ AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 
 | --- | --- | --- |
 | 成员表达式 `typeof obj.prop` | 11 | 与 #117 文档的「11 个探测点」吻合 |
 | 下标表达式 `typeof obj[method]` | 1 | `src/dsh/host/catalog.ts:391` 的 `callableService`（动态方法名） |
-| 裸标识符 `typeof name` | 2 | `src/dsh/host/prompt-preview.ts:470`（`composedPreset`）、`src/dsh/host/prompt-preview.ts:539`（`current`） |
+| 裸标识符 `typeof name` | 2 | `src/dsh/host/prompt-preview.ts:480`（`composedPreset`）、`src/dsh/host/prompt-preview.ts:549`（`current`） |
 
 用 `if` 分支是否含 `throw` 判定（同一分支内 = 严格口径；同一函数内 = 宽松口径）：
 
@@ -413,11 +413,11 @@ AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 
 | 严格（探测所在的 `if` 分支本身抛错） | **1 / 11** | 10 |
 | 宽松（同一函数内任一处 `throw`） | **2 / 11** | 9 |
 
-落地时的实测：只有 `src/dsh/host/summon.ts:505`（`workingDirectory.ensure` 探测，分支内 `throw`）在严格口径下过关；`src/dsh/host/summon.ts:480`（`restrict`）只在宽松口径下过关（它的 `throw` 在同一个函数的 assembly 分支里，与掩码分支无关——宽松口径在这里其实是**误判为合规**）。
+落地时的实测：只有 `src/dsh/host/summon.ts:577`（`workingDirectory.ensure` 探测，分支内 `throw`）在严格口径下过关；`src/dsh/host/summon.ts:528`（`restrict`）只在宽松口径下过关（它的 `throw` 在同一个函数的 assembly 分支里，与掩码分支无关——宽松口径在这里其实是**误判为合规**）。
 
-**批一（M4 / #136）之后的复测**：`13 行 / 14 处探测 · 严格合规 3 · 名单 10 条（覆盖 11 处）`。第 1 项（`src/dsh/host/core.ts:163` 的 `allowedRoutes`）与第 4 项（`src/dsh/host/summon.ts:480` 的 `restrict`）改成抛错后进入严格口径，`SHAPE_ALLOWLIST` 同步删掉这两条、`ALLOWLIST_CEILING` 从 12 收紧到 10。剩下 10 条名单里最值得下一轮盯的是第 3 项（`src/dsh/host/ui-host.ts:244` 的 `admit`）：它的正解是「返回恒拒围栏」而不是抛错，所以**永远不会**变成严格合规——那是裁决，不是漏报。
+**批一（M4 / #136）之后的复测**：`13 行 / 14 处探测 · 严格合规 3 · 名单 10 条（覆盖 11 处）`。第 1 项（`src/dsh/host/core.ts:163` 的 `allowedRoutes`）与第 4 项（`src/dsh/host/summon.ts:528` 的 `restrict`）改成抛错后进入严格口径，`SHAPE_ALLOWLIST` 同步删掉这两条、`ALLOWLIST_CEILING` 从 12 收紧到 10。剩下 10 条名单里最值得下一轮盯的是第 3 项（`src/dsh/host/ui-host.ts:244` 的 `admit`）：它的正解是「返回恒拒围栏」而不是抛错，所以**永远不会**变成严格合规——那是裁决，不是漏报。
 
-**批二 2b（M5 / #137）之后的复测**：数字**一个字没变**——`13 行 / 14 处探测 · 严格合规 3 · 名单 10 条（覆盖 11 处）`。这是本轮唯一一条「什么都没动」的守卫：第 10–13 项都不新增 throw，第 12 项动的 `src/dsh/host/prompt-preview.ts:470` 探测点本来就在名单里（改的是它**返回什么**，不是它在不在名单）。棘轮只许降，不因为「这批没动」而放宽。
+**批二 2b（M5 / #137）之后的复测**：数字**一个字没变**——`13 行 / 14 处探测 · 严格合规 3 · 名单 10 条（覆盖 11 处）`。这是本轮唯一一条「什么都没动」的守卫：第 10–13 项都不新增 throw，第 12 项动的 `src/dsh/host/prompt-preview.ts:480` 探测点本来就在名单里（改的是它**返回什么**，不是它在不在名单）。棘轮只许降，不因为「这批没动」而放宽。
 
 ### 5.2 误报率估计
 
@@ -463,7 +463,7 @@ AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 
 | 注入链变化 | catalog 不记 `static inject`；表现是「服务 undefined」而非「API 不在」 | `SystemPrompt` 新增 `inject: ['sessionProjections']`（#115 教训 §2） |
 | 服务条目的 `methods` 为空 | 服务存在但 catalog 没登记方法（实测 `subagentModelSelection` 在 rc.1 就是这样） | `src/dsh/host/core.ts:163` |
 | 事件负载字段增删 | `EVENT_API` 只有监听签名，负载类型要跳 `TYPE_API` | 清单第 15 项（finish chunk 形状） |
-| 类的成员方法 | `SERVICE_API` 只收服务；`TYPE_API` 收类型声明且不全（`Agent` 只有 `readonly id`） | `src/dsh/host/failures.ts:55` 的 `HostSession.requestContext`、`src/dsh/host/prompt-preview.ts:539` 的 `agent.model.current` |
+| 类的成员方法 | `SERVICE_API` 只收服务；`TYPE_API` 收类型声明且不全（`Agent` 只有 `readonly id`） | `src/dsh/host/failures.ts:55` 的 `HostSession.requestContext`、`src/dsh/host/prompt-preview.ts:549` 的 `agent.model.current` |
 | 枚举/常量值变化 | 签名不变，值变了 | 未实测，但 `SERVICE_API_VERSION` 这类常量（`src/dsh/host/providers.ts:64` 附近）属于此类 |
 
 ### 6.2 需要「跑起来」才知道的
