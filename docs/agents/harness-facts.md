@@ -39,7 +39,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 - 包管理器 = **pnpm workspace**（2026-10-17 由 npm 迁移：`pnpm-lock.yaml` + `pnpm-workspace.yaml`，check 脚本走 `pnpm run typecheck && pnpm test`）。测试 = vitest（`pnpm test`）；类型 = `pnpm run typecheck`；构建 = `pnpm run build`（tsc → `lib/`）。
 - `.vendor/deepseek-harness` **必须是真实目录**，不能是软链——**两道互不相干的闸门都拒绝它**，指向哪里都一样。自检：`test -L .vendor/deepseek-harness && echo SYMLINK_BROKEN`。`vitest.config.ts` 已 exclude `.vendor/**`，防误拾上游测试套件。见下节「LSP 与 vendor 树」与「worktree 的 vendor 三档」。
 - Node 内置模块（`node:fs/promises`、`node:path`、`node:os`、`node:url`）的类型来自 devDependency `@types/node`（`^24`）。**运行时依赖纪律（2026-10-17 修订，维护者裁决「我们需要这些依赖」）**：第三方库**允许**进 `dependencies`（install_bundle 装入时随 pnpm add 进 profile，bundle entry 自身的 dependencies 进运行时解析——宿主 publish 纪律）；`@deepseek-ai/*` 宿主包仍**禁**（ADR-0001 import 边界；宿主共享实例走 peerDependencies + devDependencies）。守卫 `bundle` 项据此判定（`scripts/check.mjs` 的 `hostRuntimeDeps`）。
-- **守卫**：`pnpm run check`（静态卫生 + typecheck + 单测）。`scripts/check.mjs` 只读 `src/` 并用 TypeScript AST 判定 import 矩阵，**不要求 `lib/` 已构建**；`.githooks/pre-commit` 依次跑 `node scripts/check.mjs --hook`、typecheck、单测。本仓无 CI、无远端，守卫挂在 `.githooks/pre-commit` 上，一次性接线：`git config core.hooksPath .githooks`。
+- **守卫**：`pnpm run check`（**静态 8 项** + typecheck + 单测）。`scripts/check.mjs` 只读 `src/` 并用 TypeScript AST 判定 import 矩阵，**不要求 `lib/` 已构建**；第 8 项是**形状规则**（`scripts/checklist/shape-rule.mjs`，扫 `src/dsh/host/` 的 `typeof x.method` 探测点，棘轮 `ALLOWLIST_CEILING = 10`）。`.githooks/pre-commit` 依次跑 `node scripts/check.mjs --hook`、typecheck、单测。**本仓无 CI**（`.github/` 不存在）；`origin` 已存在（`Golandro/dsh-agent-atelier`）但**没有远端 CI**——`.githooks/pre-commit:2` 的「无远端」自述已过期（#132 收口记录，未改钩子）。守卫仍只挂在 `.githooks/pre-commit` 上，一次性接线：`git config core.hooksPath .githooks`。
 - **残余检查（scratch）默认不跑，是可选步骤**（票 #112）：它扫 `.probe/` 这类被 `.gitignore` 隐藏的探针目录。默认不跑**不是因为它不重要**——它仍是唯一看得见那些目录的闸门——而是因为**探针目录在本地留存是常态**，主分支系列的守卫不该被它挡住（`c335d7a` 就是在 `.probe/` 残留时落地的）。显式 `node scripts/check.mjs --scratch` 才入选并参与退出码；`--hook` 同样默认不含它（pre-commit 每次提交都跑，带上它等于没分离），`--hook --scratch` 同时给时照跑。跳过时汇总行下方会明说「scratch 未启用」，不冒充跑过。步骤表与开关口径在 `scripts/checklist/steps.mjs`。
 
 ## LSP 与 vendor 树
@@ -147,7 +147,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 - **`llm/stream` 不被 scope 滤掉**：`this: LlmRuntime` 只是类型位；Cordis 只在 emitter 带 `Context.filter` 时过滤（`cordis src/events.ts:162-171`），`Service` 级 filter 只比 **`llm` 服务隔离标签**（`cordis src/service.ts:61`），bundle 行与 runtime 同域 ⇒ 收到。若未来某插件 `isolate('llm')` 另供 runtime，行监听者收不到那份实例的事件。
 - **`agent/request-error` 的 scope filter 放行未打标签的 ctx**：carrier 由 `dsh-scope` 的 `scopeTarget` 构造（`dsh-agent lib/types/dispatch.js:19-42`），规则为「未打标签 ⇒ 全局；打标签 ⇒ 同键或祖先键」（`dsh-scope lib/types/index.js:327-335`）。bundle 行 ctx 无标签 ⇒ 收所有 Agent 的失败；挂在 Agent scope 里则只收该 Agent 及其子。
-- **失败请求的 model**：`session.requestContext()`（最近一条 `request/context` 折叠，在 stream 之前追加，`dsh-agent-loop lib/index.js:1075`）；`agent.model.current()` 是「下一步」选择（`pending ?? lastUsed`），不能当失败路由；`turn/end.reason.error` 只有 `LlmFailure`、无 route。
+- **失败请求的 model**：`session.requestContext()`（最近一条 `request/context` 折叠，在 stream 之前追加，`dsh-agent-loop lib/index.js:1075`）；`agent.model.current()` 是「下一步」选择（`pending ?? lastUsed`），不能当失败路由；`turn/end.reason.error` 只有 `LlmFailure`、无 route。方法**缺席**（宿主改名/删成员）与「方法返回 `undefined`」必须分开：前者是形状漂移，`src/dsh/host/failures.ts` warn 一次（每账本一次）——否则整条腿失明而日志一句没有（清单第 14 项）。
 - **腿 B 的 route 最权威**：`llm/stream` 的 `GenerateOptions` 自带本次尝试 `provider/model`，且 waterfall 同样包住 `preparedCall.stream` 路径；但终局判定（是否会重试）只能由腿 A 的 `next()` 返回值给出。
 - **证据与复现**：`test/host-llm-events.test.ts`（真实 LlmRuntime/AgentLoop/Session + 假 adapter，2 例）；完整结论见 `docs/research/2026-11-09-07a-llm-stream-scope.md`。
 
@@ -156,8 +156,8 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 - **口径**：`failures` 只计「请求终局」的 transient 类（server/timeout/transport/empty-response），按 `(sessionId, turn, step)` 去重，一个请求记 1 次；`RATE_LIMIT` 不进 `failures`（否则两次限流就绕过 `rateLimitStreak ≥ 3` 的门槛），只喂请求级、窗口内的 streak。
 - **不入账**：`UNKNOWN`、未知码（`transient-unknown`）、`INVALID_REQUEST`、`CONTEXT_WINDOW_EXCEEDED`。`AUTH`/`QUOTA` 只写展示字段，不写计数器（v1 投影没有 provider 级计数）。
 - **腿 A 顺序**：`await next()` 原样返回后再记录；`terminal = action === undefined`；route 取 `session.requestContext()`，取不到就不记（不 fallback 到 `agent.model.current()`）。
-- **腿 B 只记尝试**：`finish{reason:{kind:'error'}}` 记 `terminal:false`，只更新展示字段；非 Agent 调用（compaction/title）没有 request 身份，不伪造归属。记录异常吞进 warn，绝不打断被观察的流。
+- **腿 B 只记尝试**：`finish{reason:{kind:'error'}}` 记 `terminal:false`，只更新展示字段；非 Agent 调用（compaction/title）没有 request 身份，不伪造归属。记录异常吞进 warn，绝不打断被观察的流。chunk 形状漂移单独区分：`type==='finish'` 且 `reason.kind==='error'` 却拿不到 `failure`/`code` 是宿主形状变了，warn 一次（清单第 15 项）；`type`/`kind` 不匹配仍是正常流量，静默。
 - **接线**：summon 行内 `ctx.effect(() => mountFailureLedger(ctx, recorder, { now: clock }))`；`composeSession` 新增可选 `observations`/`now`，空 ledger 不传（保持无台账时的报告形状）。
-- **证据**：`test/failures.test.ts`（16 例）、`test/failures-wiring.test.ts`（8 例）、`test/control-failures.test.ts`（3 例，阈值+窗口）、`test/host-failures.test.ts`（2 例真机：两条腿合流后一个请求只记一次）。
+- **证据**：`test/failures.test.ts`（16 例）、`test/failures-wiring.test.ts`（11 例）、`test/control-failures.test.ts`（3 例，阈值+窗口）、`test/host-failures.test.ts`（2 例真机：两条腿合流后一个请求只记一次）。
 - **工作树副本**：vitest 会把 `.agents/`、`.dsh/`、`.trae/` 下的 worktree 测试当成本包套件收集（重复且易因内部构建状态失败）；`vitest.config.ts` 需显式排除。
 

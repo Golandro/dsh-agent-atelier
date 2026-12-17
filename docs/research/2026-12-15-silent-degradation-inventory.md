@@ -1,6 +1,6 @@
 # 静默退化清单（枚举）
 
-> 日期：2026-12-15。范围：`src/dsh/host/` 全部 13 个文件（3051 行）。
+> 日期：2026-12-15。范围：`src/dsh/host/` 全部 13 个文件（3051 行）。**M6 复测（2026-12-17）**：14 个文件 / 3522 行——多出的 `src/dsh/host/summon-health.ts` 是 R2 返修新增的掩码失败台账（清单第 4、5 项的读面），不是新的探测面。
 > 背景：`0.2.2-rc.1` → `0.3.0-rc.2` 升版（commit `21a6fff`）修了九项连接器漂移，其中两项是**静默退化**——改名之后代码不报错，只是「拿不到能力就当没有」，于是产品悄悄少了一条保证。本文把这一类分支一次枚举完，不靠下次升版时再撞一遍。
 > 性质：**枚举与判据**，不是 API 事实。API 事实在 `docs/agents/harness-facts.md`；过程经验在 `docs/research/2026-12-15-dsh-upgrade-lessons.md`。
 
@@ -21,15 +21,15 @@
 
 ## 共同形状：能力探测即降级
 
-`src/dsh/host/` 里共 11 个 `typeof x.method !== 'function'` 探测点，全部走同一个形状：
+`src/dsh/host/` 里共 11 个 `typeof x.method !== 'function'` 探测点，全部走同一个形状（**M6 复测口径**：`check` 第 8 项按 `===`/`!==` 两种比较与下标形式一起扫，实测 **13 行 / 14 处探测**；本节这 11 个是写作当时的 `!==` 计数，两个数字不要混用）：
 
 ```ts
 if (typeof service.someMethod !== 'function') return undefined
 ```
 
-`src/dsh/host/catalog.ts:391` 把它抽成了 `callableService`（一个探测点服务四处调用：`src/dsh/host/catalog.ts:284` 的 workingDirectory、`src/dsh/host/catalog.ts:317` 的 tools、`src/dsh/host/catalog.ts:331` 的 skills、`src/dsh/host/catalog.ts:356` 的 agentPresets），注释是「absent reads as undefined」——**「方法名不对」被读成「服务不存在」**。其余内联出现：`src/dsh/host/core.ts:163`（`allowedRoutes`）、`src/dsh/host/core.ts:215`（`plan`/`registerAssemblySections`）、`src/dsh/host/core.ts:233`（`currentSelection`）、`src/dsh/host/ui-host.ts:244`（`admit`）、`src/dsh/host/prompt-preview.ts:440`（`entries`）、`src/dsh/host/prompt-preview.ts:480`（`composedPreset`）、`src/dsh/host/prompt-preview.ts:528`（`plan`）、`src/dsh/host/prompt-preview.ts:549`（`model.current`）、`src/dsh/host/summon.ts:528`（`tools.restrict`）、`src/dsh/host/summon.ts:577`（`workingDirectory.ensure`）。
+`src/dsh/host/catalog.ts:394` 把它抽成了 `callableService`（一个探测点服务四处调用：`src/dsh/host/catalog.ts:284` 的 workingDirectory、`src/dsh/host/catalog.ts:317` 的 tools、`src/dsh/host/catalog.ts:331` 的 skills、`src/dsh/host/catalog.ts:356` 的 agentPresets），注释是「absent reads as undefined」——**「方法名不对」被读成「服务不存在」**。其余内联出现：`src/dsh/host/core.ts:163`（`allowedRoutes`）、`src/dsh/host/core.ts:215`（`plan`/`registerAssemblySections`）、`src/dsh/host/core.ts:233`（`currentSelection`）、`src/dsh/host/ui-host.ts:244`（`admit`）、`src/dsh/host/prompt-preview.ts:440`（`entries`）、`src/dsh/host/prompt-preview.ts:480`（`composedPreset`）、`src/dsh/host/prompt-preview.ts:528`（`plan`）、`src/dsh/host/prompt-preview.ts:550`（`model.current`）、`src/dsh/host/summon.ts:528`（`tools.restrict`）、`src/dsh/host/summon.ts:577`（`workingDirectory.ensure`）。
 
-按判据分：**清单内 5 个探测点**（第 1、3、4、8/9、12 项，其中第 8、9 项共用 `callableService`），**第 13 项的触发点 1 个**（`src/dsh/host/prompt-preview.ts:528`），**已排除 5 个**（`src/dsh/host/core.ts:215`、`src/dsh/host/core.ts:233`、`src/dsh/host/prompt-preview.ts:440`、`src/dsh/host/prompt-preview.ts:549`、`src/dsh/host/summon.ts:577`）——它们的结果都是「功能不可用」，不是「保证消失」。`callableService` 那一个探测点服务四处调用，按调用点分：tools/skills 进清单（第 8、9 项），workingDirectory/agentPresets 属「已排除」。
+按判据分：**清单内 5 个探测点**（第 1、3、4、8/9、12 项，其中第 8、9 项共用 `callableService`），**第 13 项的触发点 1 个**（`src/dsh/host/prompt-preview.ts:528`），**已排除 5 个**（`src/dsh/host/core.ts:215`、`src/dsh/host/core.ts:233`、`src/dsh/host/prompt-preview.ts:440`、`src/dsh/host/prompt-preview.ts:550`、`src/dsh/host/summon.ts:577`）——它们的结果都是「功能不可用」，不是「保证消失」。`callableService` 那一个探测点服务四处调用，按调用点分：tools/skills 进清单（第 8、9 项），workingDirectory/agentPresets 属「已排除」。
 
 这个形状本身不是错——ADR-0001 决定了只能结构探测。错的是**探测失败后的默认值选成了「没有这项能力」**，而不是「拒绝工作」。升版时宿主改一个方法名，这些点会同时安静地退回默认值，而 `pnpm run check` 全绿。清单要盯的正是那 6 处（5 个探测点 + 第 13 项的触发点）：它们的默认值恰好等于「边界不存在」。
 
@@ -95,9 +95,9 @@ if (typeof service.someMethod !== 'function') return undefined
 
 - **位置**：`src/dsh/host/summon.ts:407`
 - **当前行为**（**已修，#136 批一**）：修复前，`provider.continuable === true` 之外的一切 provider → 没有本地子 Agent → 只 warn 一句「the persona and child tool mask are not applied」，然后**照常启动**，模型收到「started subagent ...」的成功回执。现在同一形状**拒绝召唤**（`src/dsh/host/summon.ts:407` 抛错），工具调用返回错误。
-- **被削弱的保证**：隔离 + 承诺。工具描述（`src/dsh/host/summon.ts:283` 起）对模型说的是「The expert runs as a separate agent with its own persona, model chain and tool composition」——外部后端 provider 上这句话不成立，但工具照样返回成功。
+- **被削弱的保证**：隔离 + 承诺。工具描述（`src/dsh/host/summon.ts:306`）对模型说的是「The expert runs as a separate agent with its own persona, model chain and tool composition」——外部后端 provider 上这句话不成立，但工具照样返回成功。
 - **正确的 fail-closed 行为**：`summon_agent` 只在能施加 persona 与掩码的 provider 上工作。其他 provider → 工具调用返回错误（「该后端无法承载 atelier 专家」），而不是降级成一个裸委派。这是「承诺了什么就必须做到，做不到就拒绝」，而不是「做不到就少做一点」。
-- **负面断言形状**：`provider.continuable` 为 `false`/缺失时，`summon_agent` 的 `execute` 抛错；正对照是 continuable 为 `true` 时返回 `{kind:'activation'}` 且子 Agent 的 persona 节已注册。已钉：`test/summon.test.ts:360`（单元层，含正对照）与 `test/host-tools.test.ts:182`（真机工具注册表 + 执行器，`isError: true` 且 `starts` 为空）。
+- **负面断言形状**：`provider.continuable` 为 `false`/缺失时，`summon_agent` 的 `execute` 抛错；正对照是 continuable 为 `true` 时返回 `{kind:'activation'}` 且子 Agent 的 persona 节已注册。已钉：`test/summon.test.ts:381`（单元层，含正对照）与 `test/host-tools.test.ts:182`（真机工具注册表 + 执行器，`isError: true` 且 `starts` 为空）。
 
 #### 7. 深度上限：provider 不能执行即放弃上限
 
@@ -136,7 +136,7 @@ if (typeof service.someMethod !== 'function') return undefined
 #### 11. 预览：账本读不到被呈现成「本仓没注册任何节」
 
 - **位置**：`src/dsh/host/prompt-preview.ts:498`
-- **当前行为**（**已修，#137 批二 2b**）：修复前，`ctx.get(PROMPT_LEDGER_SERVICE)` 拿不到（原 `src/dsh/host/prompt-preview.ts:446`）→ `return []` → 原来的 `ledger.length === 0` 成立 → 附上 `NO_ATELIER_SECTIONS_NOTE`，其原文是「本次装配的 scope 上没有本仓注册的节」（`src/dsh/host/prompt-preview.ts:598`）。现在 `ledgerOf`（`src/dsh/host/prompt-preview.ts:498`）返回 `readonly Entry[] | undefined`：`undefined` 是「服务没挂载」，与「读到了但为空」分开。`notes` 的三分支在 `src/dsh/host/prompt-preview.ts:287`：服务缺席 → `NO_LEDGER_SERVICE_NOTE`（`src/dsh/host/prompt-preview.ts:633`，键 `diagnostic.preview.notes.noPromptLedger`）；读到了且为空 → `NO_ATELIER_SECTIONS_NOTE`；读到了且有内容 → 都不加。
+- **当前行为**（**已修，#137 批二 2b**）：修复前，`ctx.get(PROMPT_LEDGER_SERVICE)` 拿不到（原 `src/dsh/host/prompt-preview.ts:446`）→ `return []` → 原来的 `ledger.length === 0` 成立 → 附上 `NO_ATELIER_SECTIONS_NOTE`，其原文是「本次装配的 scope 上没有本仓注册的节」（`src/dsh/host/prompt-preview.ts:598`）。现在 `ledgerOf`（`src/dsh/host/prompt-preview.ts:498`）返回 `readonly Entry[] | undefined`：`undefined` 是「服务没挂载」，与「读到了但为空」分开。`notes` 的三分支在 `src/dsh/host/prompt-preview.ts:287`：服务缺席 → `NO_LEDGER_SERVICE_NOTE`（`src/dsh/host/prompt-preview.ts:649`，键 `diagnostic.preview.notes.noPromptLedger`）；读到了且为空 → `NO_ATELIER_SECTIONS_NOTE`；读到了且有内容 → 都不加。
 - **被削弱的保证**：可观测性，且是**主动撒谎**：把「读不到账本」呈现成「本仓没注册节」。这两件事在 UI 上是完全不同的结论——后者说明装配配置错了，前者说明读取通路断了。装配行与读面是两个 bundle row（`src/dsh/host/assembly.ts:25` 的键就是这条交接），漏挂一行完全可能。
 - **正确的 fail-closed 行为**：账本服务缺席 → 单独的说明（本次落地用 `notes` 的 `noPromptLedger` 而不是 `missing` 的缺口项，理由见下），文案说「账本服务未挂载，本仓的归因不可用」；`NO_ATELIER_SECTIONS_NOTE` 只在账本**读到了且为空**时使用。**为什么走 notes 而不是 missing**：账本缺席不影响装配成功，硬塞进 `missing` 就得连带挑一个降级档，而 ①②③④ 没有一个说的是「装配好了但归因读不到」——为它新开一档的代价（UI 三处 switch + 契约注 + 四档口径）远大于收益；`notes` 本来就是「其余事实」的容器，两条互斥的说明放这里最贴合。
 - **负面断言形状**：不提供 `PROMPT_LEDGER_SERVICE` 时，响应的 `notes` 里出现账本缺口项、**不出现** `noAtelierSections` 键。已钉：`test/host-prompt-preview.test.ts:660`（负面）、`test/host-prompt-preview.test.ts:677`（正对照：账本在但为空 → `noAtelierSections`）、`test/host-prompt-preview.test.ts:690`（正对照：账本有内容 → 两条都不出现）。
@@ -261,7 +261,7 @@ if (typeof service.someMethod !== 'function') return undefined
 - **reserved 子 Agent**（`pending` 命中）：这次调用就是它的创建，抛错 = 创建失败 = 那个不受限的 Agent 从来不存在。仍然抛错。
 - **其它 Agent**（根 Agent、原生委派、别的插件的 Agent）：已经创建并在跑，「创建失败」不是可选项；抛错只会连带拿掉工具与监听器。改为记录进 `AGENT_SUMMON_HEALTH_SERVICE`（新模块 `src/dsh/host/summon-health.ts`，与 `live-agents.ts` 同形状）+ 行级 warn 一次。
 
-**为什么选「行级降级信号」而不是「真的让行 FAILED」**：让行 FAILED 不能撤销一个已存在的 Agent 的掩码，只会连带拿掉 `summon_agent` 与 `agent/created`——那正是 F1 实测到的更糟的静默。可读性必须由读面提供：`prompt-preview` 的 `notes` 新增 `diagnostic.preview.notes.summonMaskUnapplied`（带 `params.reason`），`src/dsh/host/prompt-preview.ts:615` 的 `maskUnappliedNote`。**只写 `logger.error` 不算可见**，这条 note 才算。
+**为什么选「行级降级信号」而不是「真的让行 FAILED」**：让行 FAILED 不能撤销一个已存在的 Agent 的掩码，只会连带拿掉 `summon_agent` 与 `agent/created`——那正是 F1 实测到的更糟的静默。可读性必须由读面提供：`prompt-preview` 的 `notes` 新增 `diagnostic.preview.notes.summonMaskUnapplied`（带 `params.count` / `params.affected`），`src/dsh/host/prompt-preview.ts:629` 的 `maskUnappliedNote`。**只写 `logger.error` 不算可见**，这条 note 才算。
 
 顺带修正 `src/dsh/host/summon.ts:273`：工具注册与 `agent/created` 监听器移到 sweep 之前，这样无论 sweep 怎么失败，回滚拿掉的都是同一组东西，不会出现「工具在、监听器不在」的半截状态。原注释「must fail the row's load」与实测不符，已改成两条路径的真实语义。
 
@@ -282,3 +282,28 @@ if (typeof service.someMethod !== 'function') return undefined
 变异验证：把 F2 的分叉删掉（恢复「一律抛错」）后 `test/summon.test.ts:421` 与 `test/summon.test.ts:451` 同时变红，恢复即绿。
 
 **F3 / F4 / F5（文档）**：逐条读目标行内容核对锚点（`anchors.mjs` 只查范围不查内容，497bda1 声称的「648 处全解析」并不等于指对了），修正 `prompt-preview.ts` 与 `catalog.ts` 的偏移；`docs/reference/i18n.md` 的 71 键 / 61 已发射 / notes（6）同步到 73 / 61 / notes（8）；第 8、9、14、15 项补「已修 / 已钉」标记，与其余 11 项同口径。
+
+### M6 收口核对（2026-12-17，#138）
+
+一次全量 `pnpm run check` 绿（静态 **8/8**、`tsc --noEmit` 绿、vitest **1156 passed / 4 skipped**，71 passed / 1 skipped 文件）后逐项复核：每项**读源码确认改法在位**、**读断言所在行确认它钉的是「非法输入被拒绝」**、**并确认同组有一条正对照**。下表的三列就是验收口径（#132 §10 第 1 条）。
+
+| 项 | 源码已改 | 负面断言 | 正对照 |
+| --- | --- | --- | --- |
+| 1 允许列表方法名 | `src/dsh/host/core.ts:163` 抛错 | `test/host-wiring.test.ts:623`（两个 fixture：旧名残留、成员存在但不可调用） | `test/host-wiring.test.ts:620`：服务完全缺席 → `undefined` |
+| 2 允许列表返回形状 | `src/dsh/host/core.ts:180`（非数组）、`:190` / `:194`（畸形项）抛错；`:202` 空数组 → `{routes: []}` | `test/host-wiring.test.ts:638`（四种非数组答案 + 六种畸形项） | `test/host-wiring.test.ts:605`：`allowed = []` → `{routes: []}` |
+| 3 认证围栏 | `src/dsh/host/ui-host.ts:244` 恒拒 403 的围栏 + warn 一次 | `test/host-wiring.test.ts:723`（旧名 `requestRejection` 残留走完整挂载路径）、`:751`（`admit()` 抛错） | `test/host-wiring.test.ts:706`：服务完全缺席 → 200 |
+| 4 工具掩码不可用 | `src/dsh/host/summon.ts:529` 抛错（reserved 子 Agent）；非 reserved 记录进 `summon-health` | `test/summon.test.ts:404`（`childTools: 'missing'` → 召唤 reject） | `test/summon.test.ts:341`：正常路径掩码 `{deny: [...]}` |
+| 5 工具面异常即放行 | `src/dsh/host/summon.ts:549`：`catch` 已删，`restrict()` 抛错上抛 | `test/summon.test.ts:477`（`childTools: 'throwing'` → reject） | `test/summon.test.ts:474`：正常路径子 Agent 掩码为 `{deny: [...]}` |
+| 6 非 continuable provider | `src/dsh/host/summon.ts:407` 拒绝召唤 | `test/summon.test.ts:381`（`rejects.toThrow`）、`test/host-tools.test.ts:182`（真机执行器 `isError: true` 且 `starts` 为空） | `test/summon.test.ts:398`：continuable provider 正常启动且 persona 节已注册 |
+| 7 深度上限 | `src/control/summon.ts:106` 抛错 | `test/summon.test.ts:126`（`toThrow(/cannot enforce maxDepth/)`） | `test/summon.test.ts:136`：未配上限时计划不变；`:123`：`depthLimit: true` 带 `maxDepth: 2` |
+| 8 tools 服务缺席 | `src/dsh/host/catalog.ts:318` → `incomplete = true` | `test/agent-catalog.test.ts:793`（快照 `incomplete === true` 且文本含 `Discovery is incomplete`） | `test/agent-catalog.test.ts:805`：两个面都读得到时目录完整 |
+| 9 skills 服务缺席 | `src/dsh/host/catalog.ts:332` → `incomplete = true` | `test/agent-catalog.test.ts:778`（同一口径） | `test/agent-catalog.test.ts:805`（同上） |
+| 10 目录发布失败 | `src/dsh/host/catalog.ts:170` → `withStaleNotice`（`:182`），独立来源 `agents-catalog-stale` | `test/agent-catalog.test.ts:657`（说明消息在，失败原因原样带出） | `test/agent-catalog.test.ts:680`：正常发布不出现；`:690`：一个失败 step 只加一条 |
+| 11 账本读不到 | `src/dsh/host/prompt-preview.ts:498` `ledgerOf` 返回 `Entry[] \| undefined`，`:287` 三分支 | `test/host-prompt-preview.test.ts:660`（`noPromptLedger` 在、`noAtelierSections` 不在） | `test/host-prompt-preview.test.ts:677`（空表 → `noAtelierSections`）、`:690`（有内容 → 两条都没有） |
+| 12 preset 观测抛错 | `src/dsh/host/prompt-preview.ts:476` 返回 `boolean \| undefined`（`:486` 只在 `catch`）；`src/assembly/segments.ts:159` `presetShadowOpaque` | `test/host-prompt-preview.test.ts:619`（`shadowedBy = {visibility:'opaque'}`） | `test/host-prompt-preview.test.ts:642`（服务不在场不标）、`:604`（返回 `undefined` 不标） |
+| 13 规划抛错 | `src/dsh/host/prompt-preview.ts:511` `PlanAttempt`，`:299` 折成 `plan-failed`；契约 `src/contract/prompt-preview-route.ts:99` / `:121` | `test/host-prompt-preview.test.ts:704`（`tier === 'plan-failed'` + `missing` 含 `plan` + `assembly` 仍在） | `test/host-prompt-preview.test.ts:723`：正常规划无该缺口 |
+| 14 `requestContext` 缺席 | `src/dsh/host/failures.ts:164`：成员不存在 → warn 一次（每账本一次） | `test/failures-wiring.test.ts:138`（两次失败只 warn 一次，消息含 `requestContext`） | `test/failures-wiring.test.ts:155`：成员在但返回 `undefined` → 不 warn、不入账 |
+| 15 finish 形状漂移 | `src/dsh/host/failures.ts:276` `ErrorFinishRead` 三态（`:265` `errorFinishOf`） | `test/failures-wiring.test.ts:210`（`{failure:{}}` → warn 一次，点明缺 `code`） | `test/failures-wiring.test.ts:195`：非 error finish 静默通过、不 warn |
+
+**核对时发现并当场修掉的文档漂移（守卫看不见的部分）**：`anchors.mjs` 只查范围不查内容，所以逐条读了目标行。本轮修了 6 处指错内容的锚点——`catalog.ts:391 → :394`（`callableService` 的探测行本体）、`prompt-preview.ts:549 → :550`（`modelSelectionOf` 的 `typeof current` 在下一行，`:549` 只是取值）、第 6 项工具描述 `summon.ts:283 → :306`、第 6 项断言 `summon.test.ts:360 → :381`（`:360` 是 `keepNative` 那条）、第 11 项 `prompt-preview.ts:633 → :649`（`NO_LEDGER_SERVICE_NOTE` 的常量声明行）、R2 段的 `prompt-preview.ts:615 → :629`（`maskUnappliedNote` 的函数行）并同步参数名 `params.reason → params.count / params.affected`。`docs/research/2026-12-16-host-api-surface-diff.md` 的 `:549` / `:391` 两处同源漂移也已改准。
+

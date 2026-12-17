@@ -82,7 +82,7 @@ pnpm run check
 
 修复顺序固化在 **P2 而不是 P3**：P2 采集时必须先把静默退化挑出来，`docs/research/2026-12-15-silent-degradation-inventory.md` 的 15 项是枚举输入；P3 再按以下批次处理：
 
-1. **静默退化**：逐项核对 15 项清单，并在 P3 每修一项补一条负面断言（判据是「一条非法输入会不会被拒绝」，不是「函数返回什么」）。15 项**已全部修完并各配正对照**，清单从「待修列表」变成了「回归枚举」——RC 内升版时它是回归清单，不是待办清单。改到 `src/dsh/host/` 的探测点时，`check` 第 8 项形状规则会立刻报新出现的裸探测点；修法要么 fail-closed，要么按 §2.1 走裁决。
+1. **静默退化**：逐项核对 15 项清单，并在 P3 每修一项补一条负面断言（判据是「一条非法输入会不会被拒绝」，不是「函数返回什么」）。15 项**已全部修完并各配正对照**，清单从「待修列表」变成了「回归枚举」——RC 内升版时它是回归清单，不是待办清单。改到 `src/dsh/host/` 的探测点时，`check` 第 8 项形状规则会立刻报新出现的裸探测点；修法要么 fail-closed，要么按 §2.1 走裁决。**fail-closed 的边界**：只有「这次创建仍然是我们的」时抛错才等于 fail-closed；对已存在的 Agent 抛错会连带拿掉工具与监听器（更糟的静默），改记录 + 读面呈现——见「回退记录」2026-12-17 条。
 2. **机械改名**：`tsc` 直接报错的签名/改名漂移。
 3. **测试 fixture**：挂载链、provider 形状、chunk 装载等测试基建适配。
 
@@ -344,4 +344,12 @@ done
 
 ## 回退记录
 
-（暂无记录。每条格式：现象 → 归类（甲/乙）→ 动了哪几面 → 验证结果。）
+（格式：现象 → 归类（甲/乙）→ 动了哪几面 → 验证结果。升版过程回退见 §4，升版后回退见 §11。）
+
+### 2026-12-17 · P3「fail-closed」的边界：不是所有探测点都能用抛错收口（非升版回退，SOP 与实现不符）
+
+- **现象**：按 §2 第 1 条「探测点要么 fail-closed（分支里紧邻 `throw`）」直接实施第 4、5 项时，把 `summon.ts` 的掩码失败一律改成抛错，实测出**更糟的静默**：抛错发生在 `agent/created` 注入回调里时，只让子 fiber FAILED，bundle 行仍 ACTIVE；回滚把 `summon_agent` 工具注册、`agent/created` 监听器与同一轮已施加的掩码一起拿掉，全程只剩一条 `logger.error`。另有一次实测：`summonRestriction` 在正常部署恒返回掩码，于是 `scoped tools` 形状漂移会让**每一次**创建（含根 Agent）reject，会话直接起不来。
+- **归类**：**乙类**（记录不阻塞）。不改 SOP 结构；P3 的退出条件（`typecheck` + 定向用例 + 第 8 项形状规则绿）不变。
+- **修正**：fail-closed 的判据补一句——**只有当「这次创建仍然是我们的」时，抛错才等于 fail-closed**。本仓召唤出来的子 Agent（`pending` 命中）抛错；已存在的 Agent（根 Agent、原生委派、别的插件的 Agent）改为「记录进 `AGENT_SUMMON_HEALTH_SERVICE` + warn 一次」，并由读面（`prompt-preview` 的 `notes.summonMaskUnapplied`）呈现。落在 `src/dsh/host/summon.ts` 的 `installRestrictions` 两条路径说明里，形状规则名单不受影响（第 4 项仍因 reserved 分支的 `throw` 进严格口径）。
+- **动了哪几面**：只动 `src/dsh/host/summon.ts`（新增 `src/dsh/host/summon-health.ts`）与 `src/dsh/host/prompt-preview.ts` 的读面，未动物化树 / pin / `lib/` / 已装 bundle。
+- **验证结果**：`pnpm run typecheck` 绿；`test/summon.test.ts` 23 例、`test/host-prompt-preview.test.ts` 29 例绿（含端到端：真 `applySummon` + 真读面）；全量 `pnpm run check` 绿（静态 8/8、vitest 1156 passed / 4 skipped）。变异验证：删掉分叉后两条断言变红，恢复即绿。

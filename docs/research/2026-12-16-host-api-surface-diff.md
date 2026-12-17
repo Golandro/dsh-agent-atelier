@@ -201,7 +201,7 @@ subagentModelSelection  subagents  systemPrompt  tools  webServer  workingDirect
 | `src/dsh/host/prompt-preview.ts:440` | `entries` | **解析不到**（`ctx.get('loader')` 在上一层函数 `readStaticConfig`，探测在内层） |
 | `src/dsh/host/prompt-preview.ts:528` | `plan` | **解析不到**（服务键是常量 `AGENT_ASSEMBLY_SERVICE`） |
 | `src/dsh/host/prompt-preview.ts:545` | `get` | **解析不到**（探测的是 context 自身形状） |
-| `src/dsh/host/prompt-preview.ts:549` | `current` | **解析不到**（`agent.model.current`，不是服务） |
+| `src/dsh/host/prompt-preview.ts:550` | `current` | **解析不到**（`agent.model.current`，不是服务；探测写作 `typeof current`，取值在 `:549`） |
 | `src/dsh/host/providers.ts:64` | `registerAgentProvider` | **解析不到**（结构守卫，不是服务读） |
 | `src/dsh/host/summon.ts:528` | `restrict` | **解析不到**（`agent.ctx.tools`，走 Agent 而非 `ctx.get`） |
 | `src/dsh/host/summon.ts:577` | `ensure` | **解析不到**（`ctx.get('workingDirectory')` 在同函数，但探测写作 `workingDirectory !== undefined && typeof workingDirectory.ensure === 'function'`，左操作数是标识符不是成员表达式） |
@@ -403,8 +403,8 @@ AST 扫一遍 `src/dsh/host/` 13 个文件：**14 处 `typeof X === 'function'` 
 | 形状 | 数量 | 说明 |
 | --- | --- | --- |
 | 成员表达式 `typeof obj.prop` | 11 | 与 #117 文档的「11 个探测点」吻合 |
-| 下标表达式 `typeof obj[method]` | 1 | `src/dsh/host/catalog.ts:391` 的 `callableService`（动态方法名） |
-| 裸标识符 `typeof name` | 2 | `src/dsh/host/prompt-preview.ts:480`（`composedPreset`）、`src/dsh/host/prompt-preview.ts:549`（`current`） |
+| 下标表达式 `typeof obj[method]` | 1 | `src/dsh/host/catalog.ts:394` 的 `callableService`（动态方法名） |
+| 裸标识符 `typeof name` | 2 | `src/dsh/host/prompt-preview.ts:480`（`composedPreset`）、`src/dsh/host/prompt-preview.ts:550`（`current`） |
 
 用 `if` 分支是否含 `throw` 判定（同一分支内 = 严格口径；同一函数内 = 宽松口径）：
 
