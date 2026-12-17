@@ -315,6 +315,8 @@ export const zh = {
     '本次装配的 scope 上没有本仓注册的节：产物里的节来自别的插件，它们不写本仓账本，因此不归因。',
   'diagnostic.preview.notes.noPromptLedger':
     '账本服务没有挂载：本仓的分段归因读不到，所以这里不判断「有没有本仓注册的节」。装配行与读面是两个 bundle row，漏挂一行就会这样。',
+  'diagnostic.preview.notes.summonMaskUnapplied':
+    '这个 Agent 的工具掩码没能施加（原因：{reason}）：它仍能用原生 subagent 入口（含 summon_agent 自己），而本仓的深度护栏对它是空的。已存在的 Agent 无法靠「创建失败」拦下，所以只记录不打断；这条说明就是那份记录。',
   'diagnostic.preview.notes.tierChainExhausted': '档位 ②：装配没有发生，因此没有 assembly；report 是链解析引擎的原样输出。',
   'diagnostic.preview.notes.tierEmpty': '档位 ④：空态。错误原文在 degraded.reason，未改写。',
   'diagnostic.preview.notes.tierStatic': '档位 ③：这不是宿主装配结果——没有跑 assemble()，没有 waterfall，也没有工具声明。',

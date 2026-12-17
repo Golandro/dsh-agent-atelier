@@ -40,6 +40,7 @@ import {
 } from '../../control/index.ts'
 import { PROMPT_LEDGER_SERVICE } from './assembly.ts'
 import { AGENT_LIVE_AGENTS_SERVICE } from './live-agents.ts'
+import { AGENT_SUMMON_HEALTH_SERVICE } from './summon-health.ts'
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { PromptPreviewNote } from '../../contract/index.ts'
@@ -58,6 +59,7 @@ import type {
 } from '../../contract/index.ts'
 import type { ComposedAgentSession } from '../../control/index.ts'
 import type { HostLiveAgent, HostModelSelection, LiveAgents } from './live-agents.ts'
+import type { SummonHealth } from './summon-health.ts'
 
 /** 一次预览请求：wire 已校验过 `agentName` 与 `cwd`。 */
 export interface PromptPreviewRequest {
@@ -256,6 +258,7 @@ async function previewOnce(ctx: Context, request: PromptPreviewRequest): Promise
   // 账本缺席与「账本空」是两个事实（清单第 11 项）：前者是读取通路断了，后者才是
   // 「本仓这次没注册节」。只有后者能用 NO_ATELIER_SECTIONS_NOTE。
   const ledger = ledgerOf(ctx, agentCtx)
+  const maskNote = maskUnappliedNote(ctx, agent.id)
   // 上面那次 `safePlan` 的结果这里复用：纯函数，同一个 session 只有一个答案。
   // 它决定本档是否再加一条缺口（清单第 13 项）。
   const response: PromptPreviewResponse = {
@@ -284,6 +287,10 @@ async function previewOnce(ctx: Context, request: PromptPreviewRequest): Promise
       ...ledger === undefined
         ? [NO_LEDGER_SERVICE_NOTE]
         : ledger.length === 0 ? [NO_ATELIER_SECTIONS_NOTE] : [],
+      // R2 F1：掩码没能施加的 Agent 也要在这里说出来。summon 行对「已存在的
+      // Agent」不抛错（抛错只会连带拿掉工具与监听器，那是更糟的静默），
+      // 所以可读性必须由读面提供——只写 logger.error 不算可见。
+      ...maskNote === undefined ? [] : [maskNote],
     ],
   }
   // 装配成功了，只有本仓规划算不出来：这不是 ②③④ 任何一档，给它自己的一档
@@ -591,6 +598,29 @@ function keyedMissing(
 const NO_ATELIER_SECTIONS_NOTE: PromptPreviewNote = {
   message: '本次装配的 scope 上没有本仓注册的节：产物里的节来自别的插件，它们不写本仓账本，因此不归因。',
   messageKey: 'diagnostic.preview.notes.noAtelierSections',
+}
+
+/**
+ * 这个 Agent 的工具掩码没能施加时那条说明（R2 F1 的读侧）。
+ *
+ * 为什么它必须存在：summon 行对「已经存在的 Agent」不抛错——把行加载失败
+ * 并不能撤销一个已存在的 Agent，只会连带拿掉 `summon_agent` 与
+ * `agent/created` 监听器，那是 R2 实测到的更糟的静默 fail-open。于是那条
+ * 路径把失败记进 `AGENT_SUMMON_HEALTH_SERVICE`，由这里呈现。只写
+ * `logger.error` 不算「可见」，这条 note 才算。
+ *
+ * 表不在场（summon 行没挂）时返回 `undefined`：没有表就没有记录，不能把
+ * 「没记录」说成「没失败」——但也不能反过来说失败过，所以什么都不说。
+ */
+function maskUnappliedNote(ctx: Context, agentId: string): PromptPreviewNote | undefined {
+  const health = ctx.get(AGENT_SUMMON_HEALTH_SERVICE) as SummonHealth | undefined
+  const reason = health?.of(agentId)
+  if (reason === undefined) return undefined
+  return {
+    message: '这个 Agent 的工具掩码没能施加（原因：' + reason + '）：它仍能用原生 subagent 入口，本仓的深度护栏对它是空的。已存在的 Agent 无法靠「创建失败」拦下，所以只记录不打断。',
+    messageKey: 'diagnostic.preview.notes.summonMaskUnapplied',
+    params: { reason },
+  }
 }
 
 /**

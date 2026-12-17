@@ -23,6 +23,8 @@ export { createPromptPreview } from './prompt-preview.ts'
 export type { PromptPreview, PromptPreviewRequest } from './prompt-preview.ts'
 export { AGENT_LIVE_AGENTS_SERVICE, createLiveAgents } from './live-agents.ts'
 export type { HostLiveAgent, HostModelSelection, LiveAgents } from './live-agents.ts'
+export { AGENT_SUMMON_HEALTH_SERVICE, createSummonHealth } from './summon-health.ts'
+export type { SummonHealth, SummonMaskFailure } from './summon-health.ts'
 export {
   CLIENT_MARKER_HEADER,
   CLIENT_MARKER_VALUE,

@@ -203,6 +203,7 @@ export interface DiagnosticKeyTable {
       | 'freshness'
       | 'noAtelierSections'
       | 'noPromptLedger'
+      | 'summonMaskUnapplied'
       | 'tierChainExhausted'
       | 'tierEmpty'
       | 'tierStatic'

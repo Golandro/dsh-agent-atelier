@@ -9,6 +9,7 @@ import {
   readSummonArguments,
   summonRestriction,
 } from '../src/control/index.ts'
+import { AGENT_SUMMON_HEALTH_SERVICE } from '../src/dsh/host/summon-health.ts'
 import { DEFAULT_NATIVE_SUBAGENT_TOOLS, SUMMON_TOOL_NAME, applySummon } from '../src/dsh/host/summon.ts'
 
 import type { ComposedAgentSession } from '../src/control/index.ts'
@@ -246,6 +247,14 @@ describe('applySummon integration', () => {
     readonly composeError?: Error
     /** How the summoned CHILD's scoped tool surface is shaped (items 4 and 5). */
     readonly childTools?: ScopedTools
+    /**
+     * How the ROOT Agent's scoped tool surface is shaped (R2 F1/F2).
+     *
+     * The root is the case where "fail the creation" is not available: it
+     * already exists, and it is the Agent whose creation failure would mean the
+     * session never starts.
+     */
+    readonly rootTools?: ScopedTools
     /** `false` models an external provider (item 6); defaults to a local one. */
     readonly continuable?: boolean
   } = {}): Promise<{
@@ -255,14 +264,19 @@ describe('applySummon integration', () => {
     readonly rootMasks: unknown[]
     readonly childSections: Map<string, PromptSection>
     readonly starts: unknown[]
+    /** The readable mask-failure record (R2 F1); the row provides the service. */
+    readonly health: { of(agentId: string): string | undefined; all(): readonly unknown[] }
+    /** Every line the row sent to its logger, in order. */
+    readonly warnings: string[]
   }> {
     const ctx = new Context()
     const rootMasks: unknown[] = []
     const childMasks: unknown[] = []
     const childSections = new Map<string, PromptSection>()
     const starts: unknown[] = []
+    const warnings: string[] = []
     let tool: { execute(args: unknown, exec: unknown): Promise<unknown> } | undefined
-    const root = fakeAgent('root', undefined, rootMasks, new Map())
+    const root = fakeAgent('root', undefined, rootMasks, new Map(), options.rootTools ?? 'ok')
     const session = options.session ?? composed()
     const capabilities = options.capabilities ?? { agentOptions: true, depthLimit: true }
 
@@ -295,6 +309,9 @@ describe('applySummon integration', () => {
         return { childId, result: Promise.resolve(undefined), dispose: async () => {} }
       },
     })
+    // The row logs through its own context; capturing them lets a test tell
+    // "warned once" apart from "recorded" (R2 F1 requires the second).
+    ctx.logger.warn = ((...args: unknown[]) => { warnings.push(args.map(String).join(' ')) }) as never
     ctx.provide('agentControl', {
       composeSession: async () => {
         if (options.composeError !== undefined) throw options.composeError
@@ -309,7 +326,11 @@ describe('applySummon integration', () => {
     await Promise.resolve()
     await Promise.resolve()
     if (tool === undefined) throw new Error('summon tool was not registered')
-    return { ctx, tool, childMasks, rootMasks, childSections, starts }
+    const health = ctx.get(AGENT_SUMMON_HEALTH_SERVICE) as unknown as {
+      of(agentId: string): string | undefined
+      all(): readonly unknown[]
+    }
+    return { ctx, tool, childMasks, rootMasks, childSections, starts, health, warnings }
   }
 
   it('hides the native entry points on the root agent', async () => {
@@ -395,6 +416,62 @@ describe('applySummon integration', () => {
     const masked = await mount()
     await masked.tool.execute({ agent: 'atlas', description: 'review', prompt: 'read it' }, { agent: { id: 'root' }, signal: new AbortController().signal })
     expect(masked.childMasks).toEqual([{ deny: ['subagent', 'subagent_fork', 'summon_agent'] }])
+  })
+
+  it('records the failure instead of failing the row when an EXISTING Agent cannot be masked (R2 F1)', async () => {
+    // THE REGRESSION R2 FOUND. The root Agent is already created, so failing
+    // its creation is not available; throwing out of the inject callback only
+    // fails the child fiber, which rolls back the tool registration, the
+    // agent/created listener AND any mask the sweep had already applied — while
+    // the row still reports ACTIVE. The unmasked Agent keeps running and the
+    // only trace is one logger.error.
+    //
+    // So this path must NOT throw, and the failure must be READABLE. Both halves
+    // are asserted here: no rejection, and a record the read face can show.
+    const mounted = await mount({ rootTools: 'missing' })
+
+    // The tool still exists: the row did not roll itself back.
+    expect(mounted.tool).toBeDefined()
+    // The root got no mask (it could not), and the reason is on the record.
+    expect(mounted.rootMasks).toEqual([])
+    expect(mounted.health.of('root')).toMatch(/no scoped tools service/)
+    // The record is the visible half; the warning is only the noisy one.
+    expect(mounted.warnings.filter(line => line.includes('no scoped tools service'))).toHaveLength(1)
+  })
+
+  it('records a throwing restrict() on an existing Agent instead of failing the row (R2 F1)', async () => {
+    // Same rule for the other drift shape: `restrict()` exists and throws.
+    const mounted = await mount({ rootTools: 'throwing' })
+
+    expect(mounted.tool).toBeDefined()
+    expect(mounted.rootMasks).toEqual([])
+    expect(mounted.health.of('root')).toMatch(/restrict\(\) failed/)
+  })
+
+  it('does not reject a non-reserved Agent when its scoped tools are missing (R2 F2)', async () => {
+    // F2: the throw must be scoped to the summon's OWN child. In a normal
+    // deployment the mask is always computed, so an unscoped throw would reject
+    // EVERY creation — including the root Agent, i.e. the session never starts.
+    // The root here is exactly that case: it must survive.
+    const mounted = await mount({ rootTools: 'missing' })
+    expect(mounted.health.of('root')).toBeDefined()
+
+    // Positive control: the reserved child in the same shape DOES fail its
+    // creation, because that creation is still ours to fail.
+    const child = await mount({ childTools: 'missing' })
+    await expect(
+      child.tool.execute({ agent: 'atlas', description: 'review', prompt: 'read it' }, { agent: { id: 'root' }, signal: new AbortController().signal }),
+    ).rejects.toThrow(/no scoped tools service/)
+    expect(child.childMasks).toEqual([])
+  })
+
+  it('leaves a healthy Agent masked while another Agent is unmaskable (R2 F1: no rollback)', async () => {
+    // The sweep must not take down the masks it already applied. With a
+    // throwing root the previous behaviour rolled back the whole child fiber;
+    // now the loop continues, so the summoned child is still masked.
+    const mounted = await mount({ rootTools: 'throwing' })
+    await mounted.tool.execute({ agent: 'atlas', description: 'review', prompt: 'read it' }, { agent: { id: 'root' }, signal: new AbortController().signal })
+    expect(mounted.childMasks).toEqual([{ deny: ['subagent', 'subagent_fork', 'summon_agent'] }])
   })
 
   it('fails the child creation when applying the mask throws', async () => {

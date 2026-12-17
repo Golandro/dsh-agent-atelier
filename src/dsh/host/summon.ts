@@ -36,8 +36,10 @@ import {
 } from '../../control/index.ts'
 import { mountFailureLedger } from './failures.ts'
 import { AGENT_LIVE_AGENTS_SERVICE, createLiveAgents } from './live-agents.ts'
+import { AGENT_SUMMON_HEALTH_SERVICE, createSummonHealth } from './summon-health.ts'
 
 import type { HostLiveAgent, LiveAgents } from './live-agents.ts'
+import type { SummonHealth } from './summon-health.ts'
 
 import type { ComposedAgentSession, FailureRecorder } from '../../control/index.ts'
 import type { AgentAssembly, AssemblyScope, AssemblySession, ChainObservations } from '../../contract/index.ts'
@@ -241,7 +243,15 @@ export function applySummon(ctx: Context, config: SummonPluginConfig = {}): void
   // writer, and one row-level listener drops entries on disposal.
   const liveAgents = createLiveAgents()
   ctx.effect(() => ctx.provide(AGENT_LIVE_AGENTS_SERVICE, liveAgents))
-  ctx.effect(() => ctx.on('agent/disposed', (payload) => { liveAgents.forget(payload.agent as unknown as HostLiveAgent) }))
+  // The mask-failure record (R2 F1): the readable half of "the mask could not be
+  // applied to an Agent that already exists". Written here, read by the preview.
+  const summonHealth = createSummonHealth()
+  ctx.effect(() => ctx.provide(AGENT_SUMMON_HEALTH_SERVICE, summonHealth))
+  ctx.effect(() => ctx.on('agent/disposed', (payload) => {
+    const agent = payload.agent as unknown as HostLiveAgent
+    liveAgents.forget(agent)
+    summonHealth.forget(agent.id)
+  }))
   ctx.inject(['tools', 'subagents', 'agents'], async (scope) => {
     const tools = scope.get('tools') as unknown as HostTools | undefined
     const agents = scope.get('agents') as unknown as HostAgents | undefined
@@ -250,20 +260,33 @@ export function applySummon(ctx: Context, config: SummonPluginConfig = {}): void
       scope.logger.warn('summon_agent: host tools/subagents/agents services are unavailable; the row stays inert')
       return
     }
-    // Registering the tool first means the replacement only ever hides the
+    // Register the tool AND the creation listener before the sweep, not after
+    // (R2 F1). Order matters because of what happens when the sweep fails:
+    // a throw inside this callback fails the injected child fiber, and a failed
+    // fiber rolls back every effect it collected — including the registration
+    // and the masks applied earlier in the loop. Registering first means the
+    // rollback takes down the same set either way, and it keeps the failure
+    // visible instead of leaving a live tool next to no listener.
+    //
+    // Registering the tool first also means the replacement only ever hides the
     // native entries once the bundle's own entry exists.
     scope.effect(() => tools.register(createSummonTool(scope, subagents, pending, config, failures, clock)))
-    // Mount on every Agent this row sees: existing Agents (a hot-reloaded row)
-    // and every later creation, including the summons this tool starts. The
-    // loop is awaited, not fired and forgotten: a mask that cannot be applied
-    // must fail the row's load (and the creation, on the event path) instead of
-    // becoming an unhandled rejection next to an unrestricted Agent.
-    for (const agent of agents.list()) {
-      await installRestrictions(scope, tools, agent, nativeToolNames, keepNative, pending)
-    }
+    // One warning per row for the non-reserved path: the durable signal is
+    // {@link SummonHealth}, and repeating the same line for every Agent a
+    // session creates would bury it in noise.
+    const warnMaskOnce = warnOnce((message) => { scope.logger.warn(message) })
     scope.effect(() => scope.on('agent/created', async (payload) => {
-      await installRestrictions(scope, tools, payload.agent, nativeToolNames, keepNative, pending)
+      await installRestrictions(scope, tools, payload.agent, nativeToolNames, keepNative, pending, summonHealth, warnMaskOnce)
     }))
+    // Sweep the Agents that already exist (a hot-reloaded row). This loop is
+    // awaited so a failure is not an unhandled rejection, but it deliberately
+    // does NOT throw: these Agents are already created, so failing the row
+    // cannot unmask them — it would only take the tool and the listener down
+    // with it, which is the silent fail-open R2 found. See
+    // {@link installRestrictions} for the two-path rule.
+    for (const agent of agents.list()) {
+      await installRestrictions(scope, tools, agent, nativeToolNames, keepNative, pending, summonHealth, warnMaskOnce)
+    }
   })
 }
 
@@ -423,6 +446,28 @@ function createSummonTool(
  * The pending entry only exists for children this bundle summoned. Anything
  * else (a native delegation, another plugin's Agent) gets the tool mask alone,
  * so this row never rewrites an unrelated Agent's prompt.
+ *
+ * ## Two failure paths, not one (R2 F1 + F2)
+ *
+ * Whether a mask failure may propagate depends on **whose creation this is**,
+ * and the two answers are opposite:
+ *
+ * - **Reserved child** (`pending` hit): this call is the child's creation.
+ *   Throwing fails the creation, so the unmasked Agent never exists — the
+ *   restriction is enforced by refusing to run. Propagate.
+ * - **Anything else** (the root Agent, a native delegation, another plugin's
+ *   Agent): the Agent is already created and running. Failing the creation is
+ *   not available, and throwing here would take down `summon_agent` and the
+ *   `agent/created` listener with it — leaving every later Agent unmasked and
+ *   the row looking healthy. That is the silent fail-open R2 measured. So this
+ *   path **records** the failure in {@link SummonHealth} and warns once; the
+ *   read face reports it, and the Agent keeps running as a plain Agent.
+ *
+ * F2's scope rule lives here too: `summonRestriction` returns a mask in a
+ * normal deployment (the native entries exist and `keepNative` is off), so a
+ * single scoped-tools shape drift would otherwise reject EVERY Agent creation
+ * including the root — the session would not start. A non-reserved Agent is
+ * exactly the case where that trade is wrong.
  */
 async function installRestrictions(
   scope: Context,
@@ -431,6 +476,8 @@ async function installRestrictions(
   nativeToolNames: readonly string[],
   keepNative: boolean,
   pending: Map<string, PendingSummon>,
+  health: SummonHealth,
+  warn: (message: string) => void,
 ): Promise<void> {
   const reserved = pending.get(agent.id)
   pending.delete(agent.id)
@@ -460,9 +507,10 @@ async function installRestrictions(
   // advisory (#132 §3.1 items 4 and 5). An Agent whose mask could not be
   // applied keeps BOTH delegation entry points visible and can re-enter
   // `summon_agent` without a depth guard — a silently unrestricted child is
-  // worse than a failed summon, because the caller cannot see it. Every
-  // failure below therefore propagates out of `agent/created`, which fails the
-  // creation instead of letting an unmasked Agent run.
+  // worse than a failed summon, because the caller cannot see it.
+  //
+  // What "fail" means depends on whether this Agent's creation is still ours
+  // to fail; see the two-path rule in this function's doc comment.
   const origin = agent.session.header.origin
   const globalNames = new Set(tools.getAll().map(schema => schema.name))
   const mask = summonRestriction({
@@ -478,14 +526,38 @@ async function installRestrictions(
     // drift, not a minimal deployment: the mask was computed and cannot be
     // applied, so the restriction this row exists to enforce is gone.
     if (scoped === undefined || typeof scoped.restrict !== 'function') {
-      throw new Error('summon_agent: agent "' + agent.id + '" has no scoped tools service; its tool mask cannot be applied')
+      const reason = 'agent "' + agent.id + '" has no scoped tools service; its tool mask cannot be applied'
+      if (reserved === undefined) {
+        // F2: not our creation. The root Agent reaching here means the session
+        // itself would not start; the mask stays unapplied and is reported.
+        health.record(agent.id, reason)
+        warn('summon_agent: ' + reason)
+        return
+      }
+      throw new Error('summon_agent: ' + reason)
     }
     // Tie the mask to this row's lifetime: a disposer the row keeps means
     // an unload/reload lifts the restriction instead of leaving a stale
     // mask on a still-live Agent (which would defeat keepNativeSubagentTools
-    // after HMR). A `restrict()` that throws is a failed mask too, so it is
-    // deliberately not wrapped: the error reaches the caller of the creation.
-    scope.effect(() => scoped.restrict(mask))
+    // after HMR).
+    if (reserved === undefined) {
+      // F1: a throwing `restrict()` on an Agent we did not create must not
+      // fail the row — that rollback is what took the tool and the listener
+      // down. Record it and carry on; the Agent stays usable and the failure
+      // is readable.
+      try {
+        scope.effect(() => scoped.restrict(mask))
+      } catch (error) {
+        const reason = 'restrict() failed on agent "' + agent.id + '": ' + errorMessage(error)
+        health.record(agent.id, reason)
+        warn('summon_agent: ' + reason)
+      }
+    } else {
+      // Our child: propagate. A `restrict()` that throws is a failed mask too,
+      // so it is deliberately not wrapped: the error reaches the caller of the
+      // creation, which fails it.
+      scope.effect(() => scoped.restrict(mask))
+    }
   }
   if (reserved !== undefined) {
     // Advisory by design (D9): a declared-but-invisible tool does not weaken a
@@ -513,6 +585,16 @@ async function resolveParentCwd(ctx: Context, parent: HostAgent, signal: AbortSi
   }
   const cwd = parent.session.header.cwd
   return typeof cwd === 'string' && cwd !== '' ? cwd : undefined
+}
+
+/** Forward the first warning only: one shape drift must not log once per Agent. */
+function warnOnce(sink: (message: string) => void): (message: string) => void {
+  let warned = false
+  return (message) => {
+    if (warned) return
+    warned = true
+    sink(message)
+  }
 }
 
 /** Normalise the configured native tool names; defaults when absent or empty. */

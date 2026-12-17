@@ -88,11 +88,12 @@ describe('诊断键与字典', () => {
     expect(subsetComplete).toBe(true)
   })
 
-  it('字典覆盖闭集全部 72 个键，且英文一份同样齐（不靠 as const satisfies 单保险）', () => {
-    // 72 = agent 6 + alias 15 + finding 7 + write 22 + segment 2 + lint 1 + preview 19。
-    // preview 从 18 涨到 19 是清单第 11 项：账本服务缺席（noPromptLedger）与
-    // 「账本读到了但为空」（noAtelierSections）是两件事，必须分开说。
-    expect(diagnosticKeys).toHaveLength(72)
+  it('字典覆盖闭集全部 73 个键，且英文一份同样齐（不靠 as const satisfies 单保险）', () => {
+    // 73 = agent 6 + alias 15 + finding 7 + write 22 + segment 2 + lint 1 + preview 20。
+    // preview 的两次增长：18 → 19 是清单第 11 项（noPromptLedger，账本服务缺席
+    // 与「账本读到了但为空」必须分开说）；19 → 20 是 R2 F1（summonMaskUnapplied，
+    // 已存在 Agent 的掩码失败只能记录、必须可读）。
+    expect(diagnosticKeys).toHaveLength(73)
     for (const key of diagnosticKeys) {
       expect(Object.hasOwn(en, key), key).toBe(true)
       expect((en as Record<string, string>)[key], key).not.toBe((zh as Record<string, string>)[key])

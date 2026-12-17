@@ -29,6 +29,7 @@ import { createAssemblyService, createPromptLedger, planAssembly } from '../src/
 import { PROMPT_LEDGER_SERVICE, applyAssembly } from '../src/dsh/host/assembly.ts'
 import { AGENT_ASSEMBLY_SERVICE } from '../src/contract/service-keys.ts'
 import { AGENT_LIVE_AGENTS_SERVICE, createLiveAgents } from '../src/dsh/host/live-agents.ts'
+import { AGENT_SUMMON_HEALTH_SERVICE, createSummonHealth } from '../src/dsh/host/summon-health.ts'
 import { createPromptPreview } from '../src/dsh/host/prompt-preview.ts'
 import { applySummon } from '../src/dsh/host/summon.ts'
 import { mountStubAdapter } from './support/host.ts'
@@ -109,6 +110,8 @@ async function mountHost(options: {
    * - `absent`: no ledger service at all (the attribution path is unreadable).
    */
   readonly ledger?: 'real' | 'empty' | 'absent'
+  /** The summon row's mask-failure record, as the read face sees it. */
+  readonly maskFailure?: { readonly agentId: string; readonly reason: string }
 } = {}): Promise<Mounted> {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
@@ -146,6 +149,12 @@ async function mountHost(options: {
   const live = createLiveAgents()
   ctx.provide(AGENT_LIVE_AGENTS_SERVICE, live)
   if (options.withAgent !== false) live.record('atlas', agent)
+
+  // The summon row provides this in production; the fixture mounts the same
+  // table so the read face's reporting path is exercised, not mocked.
+  const health = createSummonHealth()
+  if (options.maskFailure !== undefined) health.record(options.maskFailure.agentId, options.maskFailure.reason)
+  ctx.provide(AGENT_SUMMON_HEALTH_SERVICE, health)
 
   // A real sink, writing into the same ledger the read face reads.
   const assembly = createAssemblyService({ ledger: ctx.get(PROMPT_LEDGER_SERVICE) as never })
@@ -635,6 +644,37 @@ describe('prompt-preview ①：规划抛错时说出来（清单第 13 项）', 
 
     expect(response.degraded).toBeUndefined()
     expect(response.plan?.sections.length).toBeGreaterThan(0)
+  })
+})
+
+describe('prompt-preview ①：掩码失败在响应里可见（R2 F1 的读侧）', () => {
+  it('这个 Agent 的掩码没能施加时 notes 里有一条可读记录', async () => {
+    // 这条钉的是「可见」而不是「静默」：summon 行对已存在的 Agent 不抛错
+    // （抛错只会连带拿掉工具与监听器），所以失败必须从读面出来。只写
+    // logger.error 的版本在这里会得到空的 notes —— 那就是返修前的行为。
+    const mounted = await mountHost({
+      maskFailure: { agentId: 'atlas-agent', reason: 'agent "atlas-agent" has no scoped tools service' },
+    })
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
+    expect(keys).toContain('diagnostic.preview.notes.summonMaskUnapplied')
+    const note = response.notes.find((n: { messageKey?: string }) => n.messageKey === 'diagnostic.preview.notes.summonMaskUnapplied')
+    expect(note?.params?.reason).toContain('no scoped tools service')
+    // 装配本身照常成功：这条记录不改变档位。
+    expect(response.degraded).toBeUndefined()
+  })
+
+  it('掩码施加成功时不出现这条记录（正对照）', async () => {
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
+    expect(keys).not.toContain('diagnostic.preview.notes.summonMaskUnapplied')
   })
 })
 
