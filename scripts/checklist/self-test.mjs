@@ -12,6 +12,7 @@ import { hostRuntimeDeps } from './bundle.mjs'
 import { buildBaseline as buildConceptMetricsBaseline, DOMAINS as CONCEPT_DOMAINS, judgeConceptMetrics, parseConceptMap, parseGlossary } from './concept-metrics.mjs'
 import { collectCoverageMatrix, renderCoverageMatrix, runCoverageMatrix, tierForRank } from './coverage-matrix.mjs'
 import { analyzeDocCoverage, docCoverageGuard, ENTRY_ALLOWLIST } from './doc-coverage.mjs'
+import { analyzeDocExamples, docExamplesGuard, extractFencedCodeBlocks } from './doc-examples.mjs'
 import { bindReferenceEntries, parseReferenceEntries } from './reference-entries.mjs'
 import { analyzeDocDomains, docDomainsGuard } from './doc-domains.mjs'
 import { analyzeDocIndex, docIndexGuard } from './doc-index.mjs'
@@ -1106,6 +1107,118 @@ function selfTest() {
     check('文档覆盖：真实仓库白名单每条都有非空理由', [...ENTRY_ALLOWLIST.values()].every((reason) => typeof reason === 'string' && reason.trim() !== ''))
   } finally {
     rmSync(covTree.dir, { recursive: true, force: true })
+  }
+
+  // 文档示例守卫（审计 F4）：围栏块显式分类、TS/TSX/JS 类型检查与 not-code 边界。
+  const exTree = makeTree('check-doc-examples-')
+  try {
+    const { dir: dex, put } = exTree
+    const parsedBlocks = extractFencedCodeBlocks('```ts\nconst a = 1\n```\n\n~~~bash not-code\npnpm run build\n~~~\n')
+    check('文档示例：围栏解析得到语言、内容起始行与 not-code 标记',
+      parsedBlocks.length === 2
+      && parsedBlocks[0].lang === 'ts' && parsedBlocks[0].notCode === false && parsedBlocks[0].contentStartLine === 2
+      && parsedBlocks[1].lang === 'bash' && parsedBlocks[1].notCode === true)
+    put('src/math.ts', 'export const add = (a: number, b: number): number => a + b\n')
+    put('src/index.ts', "export { add } from './math.ts'\n")
+    put('docs/reference/widget.md', [
+      '# Widget',
+      '',
+      '```ts',
+      "import { add } from 'dsh-agent-atelier'",
+      'export const total = add(1, 2)',
+      '```',
+      '',
+      '```bash not-code',
+      'pnpm run build',
+      '```',
+      '',
+    ].join('\n'))
+    const goodExamples = analyzeDocExamples(dex)
+    check('文档示例：TS 块按当前源码检查，not-code 块跳过并计数',
+      goodExamples.problems.length === 0 && goodExamples.blocks === 2
+      && goodExamples.checked === 1 && goodExamples.notCode === 1)
+    put('docs/reference/widget.md', [
+      '# Widget',
+      '',
+      '```ts',
+      "import { add } from 'dsh-agent-atelier'",
+      "export const total = add('one', 2)",
+      '```',
+      '',
+    ].join('\n'))
+    const brokenTs = analyzeDocExamples(dex)
+    check('文档示例：TS 类型错误报回原文档行号',
+      brokenTs.problems.some((p) => p.includes('docs/reference/widget.md:5') && p.includes('（ts）') && p.includes('string')))
+    put('docs/reference/widget.md', [
+      '# Widget',
+      '',
+      '```js',
+      "import { add } from 'dsh-agent-atelier'",
+      "export const total = add('one', 2)",
+      '```',
+      '',
+    ].join('\n'))
+    const brokenJs = analyzeDocExamples(dex)
+    check('文档示例：JS 块同样由类型检查器检查',
+      brokenJs.problems.some((p) => p.includes('docs/reference/widget.md:5') && p.includes('（js）')))
+    put('docs/reference/widget.md', [
+      '# Widget',
+      '',
+      '```bash',
+      'pnpm run build',
+      '```',
+      '',
+      '```',
+      '无语言块也不得跳过分类',
+      '```',
+      '',
+    ].join('\n'))
+    const unclassified = analyzeDocExamples(dex)
+    check('文档示例：未标 not-code 的非代码块与无语言块必报',
+      unclassified.problems.some((p) => p.includes('未分类') && p.includes('widget.md:3') && p.includes('bash'))
+      && unclassified.problems.some((p) => p.includes('未分类') && p.includes('widget.md:7') && p.includes('(无)')))
+    put('docs/reference/widget.md', [
+      '# Widget',
+      '',
+      '```ts not-code',
+      'export const skipped = 1',
+      '```',
+      '',
+    ].join('\n'))
+    check('文档示例：ts/tsx/js 块标 not-code 必报',
+      analyzeDocExamples(dex).problems.some((p) => p.includes('不得标 not-code') && p.includes('widget.md:3')))
+    put('docs/reference/widget.md', '# Widget\n\n```tsx\nexport const view = <div className="tag" />\n```\n')
+    put('node_modules/react/package.json', JSON.stringify({
+      name: 'react',
+      version: '0.0.0',
+      types: 'index.d.ts',
+      exports: { './jsx-runtime': './jsx-runtime.d.ts' },
+    }))
+    put('node_modules/react/index.d.ts', 'export {}\n')
+    put('node_modules/react/jsx-runtime.d.ts', [
+      'export namespace JSX {',
+      '  interface Element { readonly __jsx: unique symbol }',
+      '  interface IntrinsicElements { div: { className?: string } }',
+      '}',
+      'export function jsx(type: unknown, props: unknown, key?: unknown): JSX.Element',
+      'export function jsxs(type: unknown, props: unknown, key?: unknown): JSX.Element',
+      'export function Fragment(props: { children?: unknown }): JSX.Element',
+      '',
+    ].join('\n'))
+    const goodTsx = analyzeDocExamples(dex)
+    check('文档示例：TSX 块按 automatic runtime 检查',
+      goodTsx.problems.length === 0 && goodTsx.checked === 1)
+    const examplesBaseline = docExamplesGuard.buildBaseline(goodTsx)
+    check('文档示例：基线字段 version / command / values',
+      examplesBaseline.version === 1
+      && examplesBaseline.command === 'node scripts/check.mjs --write-doc-examples-baseline'
+      && examplesBaseline.values.blocks === 1 && examplesBaseline.values.checked === 1)
+    check('文档示例：基线漂移与缺失指引重跑命令',
+      docExamplesGuard.judge(goodTsx, { ...examplesBaseline, values: { ...examplesBaseline.values, checked: 9 } })
+        .problems.some((p) => p.includes('--write-doc-examples-baseline'))
+      && docExamplesGuard.judge(goodTsx, null).problems.some((p) => p.includes('--write-doc-examples-baseline')))
+  } finally {
+    rmSync(exTree.dir, { recursive: true, force: true })
   }
 
   return { failures, total }

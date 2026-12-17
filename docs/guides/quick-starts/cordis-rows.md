@@ -16,13 +16,13 @@
 
 1. 确认 `lib/` 已生成：
 
-   ```bash
+   ```bash not-code
    pnpm run build
    ```
 
 2. 在 profile 的 Cordis 补丁配置里插入下面五行，与包内 `cordis.patch.yml` 一致：
 
-   ```yaml
+   ```yaml not-code
    - insert:
        - id: agent-atelier-core
          name: 'dsh-agent-atelier/core'
@@ -67,7 +67,7 @@
 
 外部单行消费者只写裸包名 `dsh-agent-atelier`、不写 `config`（或写 `{}`）时，包根进入 all-in-one 兼容入口：挂 core ＋ assembly ＋ summon ＋ providers，**不**挂控制路由。
 
-```yaml
+```yaml not-code
 - insert:
     - id: agent-atelier
       name: 'dsh-agent-atelier'

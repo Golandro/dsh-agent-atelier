@@ -16,13 +16,13 @@ Agent Atelier 作为可安装 bundle 进入当前 DSH profile，侧栏出现「�
 
 1. 在仓库根构建发布产物。安装器加载 `lib/`，所以每次改过 `src/` 之后都要重跑这一步：
 
-   ```bash
+   ```bash not-code
    pnpm run build
    ```
 
 2. 用 `plugin_manager` 安装本仓库。`target` 传仓库的**绝对路径**，不传包名：
 
-   ```text
+   ```text not-code
    plugin_manager { action: "install_bundle", target: "<仓库绝对路径>" }
    ```
 
@@ -40,7 +40,7 @@ Agent Atelier 作为可安装 bundle 进入当前 DSH profile，侧栏出现「�
 
 要移除时用同一工具的 `remove_bundle`：
 
-```text
+```text not-code
 plugin_manager { action: "remove_bundle", target: "dsh-agent-atelier" }
 ```
 

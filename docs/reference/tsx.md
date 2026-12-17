@@ -28,14 +28,29 @@ JSX 编译口径（automatic runtime）见 `docs/client/README.md`；本文件�
 ### `<T k="…" />`：键 → 文本 + 一个语义元素
 
 ```tsx
-const T = createTransText(t)   // t 是组件作用域里的译者座位
+import { createTransText } from '../../src/client/ui-react/trans-text.tsx'
+import type { ChunkTranslator } from '../../src/dsh/client/chunk-contracts.ts'
+
+export function bindTranslator(t: ChunkTranslator) {
+  const T = createTransText(t)
+  return T
+}
 ```
 
 ```tsx
-// 前
-h('span', { className: 'dim' }, t('panel.editor.noDirty'))
-// 后
-<T k="panel.editor.noDirty" className="dim" />
+import { createElement as h } from 'react'
+import { createTransText } from '../../src/client/ui-react/trans-text.tsx'
+import type { ChunkTranslator } from '../../src/dsh/client/chunk-contracts.ts'
+
+export function renderNoDirty(t: ChunkTranslator) {
+  const T = createTransText(t)
+  return [
+    // 前
+    h('span', { className: 'dim' }, t('panel.editor.noDirty')),
+    // 后
+    <T k="panel.editor.noDirty" className="dim" />,
+  ]
+}
 ```
 
 `as` 决定元素，默认 `span`；允许的标签集见 `TransTextTag`（span / p / div / b /
@@ -50,8 +65,14 @@ th / h4 / h5 / summary——按实测调用点开，不按「以后可能要用�
 不满足条件就**直接写 TSX**，别硬套 `<T>`：
 
 ```tsx
+import { kindNoun } from '../../src/client/chunks/registry/model-links.ts'
+import type { RegistryRow } from '../../src/client/chunks/registry/registry-model.ts'
+import type { RegistryTranslator } from '../../src/dsh/client/chunk-contracts.ts'
+
 // 条件子节点、拼接、多子节点 → 普通 TSX
-<span className="tag tag-scope">{kindNoun(props.t, row.kind)}</span>
+export function ScopeTag(props: { readonly t: RegistryTranslator; readonly row: RegistryRow }) {
+  return <span className="tag tag-scope">{kindNoun(props.t, props.row.kind)}</span>
+}
 ```
 
 ### `<T>` 只在 `features/` 与 `ui-react/` 可用
@@ -64,8 +85,15 @@ th / h4 / h5 / summary——按实测调用点开，不按「以后可能要用�
 所以 chunk 里**只写普通 TSX**，不写 `<T k>`：
 
 ```tsx
+import { sourceTagClass } from '../../src/client/chunks/registry/model-links.ts'
+import { registryLayerLabel } from '../../src/client/chunks/registry/registry-model.ts'
+import type { RegistryRow } from '../../src/client/chunks/registry/registry-model.ts'
+import type { RegistryTranslator } from '../../src/dsh/client/chunk-contracts.ts'
+
 // chunks/registry/model-rows.tsx —— 合法
-<span className={`tag ${sourceTagClass(row.source)}`}>{registryLayerLabel(props.t, row.source)}</span>
+export function SourceTag(props: { readonly t: RegistryTranslator; readonly row: RegistryRow }) {
+  return <span className={`tag ${sourceTagClass(props.row.source)}`}>{registryLayerLabel(props.t, props.row.source)}</span>
+}
 ```
 
 这是刻意的边界，不是遗漏：chunk 是自包含浏览器产物，它和主壳只共享 `chunk-contracts`
@@ -112,11 +140,18 @@ th / h4 / h5 / summary——按实测调用点开，不按「以后可能要用�
 `h()` 里的字符串子节点原样保留；JSX 里跨行的裸空白会被**折叠成单个空格甚至删掉**。
 
 ```tsx
-// 前：标题与计数之间有一个空格
-h('h4', null, t('advisor.crossLayer.title'), ' ', h('span', { className: 'dim' }, n))
-// 后：必须显式写 {' '}
-<h4>{t('advisor.crossLayer.title')} <span className="dim">{n}</span></h4>
-//      ↑ 同一行内的单个空格是安全的；跨行就必须写成 {' '}
+import { createElement as h } from 'react'
+import type { ChunkTranslator } from '../../src/dsh/client/chunk-contracts.ts'
+
+export function renderCrossLayerTitle(props: { readonly t: ChunkTranslator; readonly n: number }) {
+  const { t, n } = props
+  // 前：标题与计数之间有一个空格
+  const before = h('h4', null, t('advisor.crossLayer.title'), ' ', h('span', { className: 'dim' }, n))
+  // 后：必须显式写 {' '}
+  const after = <h4>{t('advisor.crossLayer.title')} <span className="dim">{n}</span></h4>
+  //      ↑ 同一行内的单个空格是安全的；跨行就必须写成 {' '}
+  return [before, after]
+}
 ```
 
 规则：**同一行内**的单个空格可以留着；只要 `{' '}` 出现在换行边界上，就写成
@@ -128,7 +163,9 @@ h('h4', null, t('advisor.crossLayer.title'), ' ', h('span', { className: 'dim' }
 `<code>{{provider}}</code>` 会被当成「对象字面量子节点」而报错。
 
 ```tsx
-<code>{'{{provider}}'}</code>
+export function ProviderLiteral() {
+  return <code>{'{{provider}}'}</code>
+}
 ```
 
 同理：文本里出现 `{` `}` `<` `>` 时，整个字符串用 `{'…'}` 包起来。

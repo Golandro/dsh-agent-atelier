@@ -18,6 +18,7 @@ import { runConceptMetrics } from './concept-metrics.mjs'
 import { runDocCoverage } from './doc-coverage.mjs'
 import { runDeps } from './deps.mjs'
 import { runDocDomains } from './doc-domains.mjs'
+import { runDocExamples } from './doc-examples.mjs'
 import { runDocIndex } from './doc-index.mjs'
 import { runDocLinks } from './doc-links.mjs'
 import { runDocSections } from './doc-sections.mjs'
@@ -38,6 +39,7 @@ export const STEPS = [
   { label: 'ui-copy', run: runUiCopy },
   { label: '概念指标', run: runConceptMetrics },
   { label: '文档覆盖', run: runDocCoverage },
+  { label: '文档示例', run: runDocExamples },
   { label: '文档链接', run: runDocLinks },
   { label: '领域文档', run: runDocDomains },
   { label: '文档索引', run: runDocIndex },

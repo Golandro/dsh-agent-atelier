@@ -55,7 +55,7 @@ ever passed and which behaved exactly like omitting the field.)
 
 ## Commands
 
-```bash
+```bash not-code
 pnpm run build      # tsc + client bundles -> lib/ (must exist before install)
 pnpm test           # vitest run
 pnpm run test:hook  # vitest run --reporter=minimal (what the pre-commit hook runs)
@@ -104,7 +104,7 @@ Keep the canonical checkout outside the workspace — several working directorie
 can share it, it stays read-only by default, and it is reusable for secondary
 development. Materialize the in-workspace copy with the script:
 
-```bash
+```bash not-code
 node scripts/vendor-worktree.mjs --dry-run           # probe only; touches nothing
 node scripts/vendor-worktree.mjs                     # create or repair this workspace
 node scripts/vendor-worktree.mjs --root <worktree>   # repair another worktree
@@ -167,7 +167,7 @@ Cross-volume links fail with `EXDEV` — use `--copy` there.
 `.vendor/deepseek-harness` is a **submodule gitlink** in this repository's index,
 so a clone knows exactly which commit the LSP is supposed to see:
 
-```
+```text not-code
 160000 4b399c39a6... .vendor/deepseek-harness   # dsh-v0.2.3-alpha.2
 ```
 
@@ -193,7 +193,7 @@ and let the script materialize it.
 a read-only mount, nothing can be checked out *in* it and no worktree can be
 registered from it, so the pin moves like this instead:
 
-```sh
+```sh not-code
 # 1. point the index at the new commit (this IS the pin — content is not tracked)
 git update-index --cacheinfo 160000,<new-commit>,.vendor/deepseek-harness
 # 2. re-materialize this worktree from that pin
@@ -214,7 +214,7 @@ Never edit the profile's `package.json` or `cordis.patch.yml` by hand, and never
 run a package manager inside the profile directory. Build first, then go through
 the harness tool:
 
-```
+```text not-code
 plugin_manager { action: "install_bundle", target: "<absolute path of this repo>" }
 plugin_manager { action: "remove_bundle",  target: "dsh-agent-atelier" }
 ```

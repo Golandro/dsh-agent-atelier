@@ -18,13 +18,13 @@
 
 2. 建目录，目录名就是 agent-name（kebab-case，跨层去重键）：
 
-   ```bash
+   ```bash not-code
    mkdir -p .dsh/agents/code-reviewer
    ```
 
 3. 创建标准文档 `<发现根>/<agent-name>/<agent-name>.agent.md`，例如 `.dsh/agents/code-reviewer/code-reviewer.agent.md`：
 
-   ```markdown
+   ```markdown not-code
    ---
    name: 代码审查者
    description: 只读审查改动并列出风险
@@ -54,7 +54,7 @@
 
 磁盘上新增的文件：
 
-```text
+```text not-code
 .dsh/agents/code-reviewer/code-reviewer.agent.md
 ```
 

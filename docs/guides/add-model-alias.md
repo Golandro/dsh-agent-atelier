@@ -22,7 +22,7 @@
 
 2. 编辑该文件，在顶层只写 `models:` 与 `aliases:` 两个键。例如在用户层新增两个模型条目和两个别名：
 
-   ```yaml
+   ```yaml not-code
    models:
      ds-chat:
        provider: deepseek

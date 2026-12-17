@@ -17,6 +17,8 @@
  *                                               阈值提示（#143；只报表不阻断）
  *   文档覆盖   → checklist/doc-coverage.mjs    Tier A/B 公共导出 ↔ reference 条目双向覆盖
  *                                               （按域消歧义 + 显式白名单；阻断）
+ *   文档示例   → checklist/doc-examples.mjs    现行文档 fenced code block 显式分类；
+ *                                               ts/tsx/js 全部由类型检查器按当前源码检查（阻断）
  *   覆盖矩阵   → checklist/coverage-matrix.mjs  Core API 导出符号分层与覆盖率只读报表
  *                                               （独立 CLI 报表，不在 check 步骤表内）
  *   文档链接   → checklist/doc-links.mjs        现行规范文档的相对 Markdown 链接必须可解析 + 基线（#144）
@@ -26,7 +28,7 @@
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
  *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
  *
- * 默认 14 项（self-test + 上表后 13 项）。`scratch` 是可选步骤（票 #112）：探针目录
+ * 默认 15 项（self-test + 上表后 14 项）。`scratch` 是可选步骤（票 #112）：探针目录
  * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
  * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
  *
@@ -48,6 +50,7 @@
  *   node scripts/check.mjs --write-ui-copy-baseline  用实测值重写 ui-copy 基线（迁移批次改小它）
  *   node scripts/check.mjs --write-concept-metrics-baseline  用实测值重写九域概念指标基线（阈值随基线入库）
  *   node scripts/check.mjs --write-doc-coverage-baseline     重写文档覆盖基线
+ *   node scripts/check.mjs --write-doc-examples-baseline     重写文档示例基线
  *   node scripts/check.mjs --write-doc-links-baseline        重写文档链接基线（与触发改动的文档同提交）
  *   node scripts/check.mjs --write-doc-domains-baseline      重写领域文档基线
  *   node scripts/check.mjs --write-doc-index-baseline        重写文档索引基线
@@ -65,6 +68,7 @@ import { selectSteps, skippedNotes } from './checklist/steps.mjs'
 import { BASELINE_PATH, buildBaseline, collectConceptMetrics, loadThresholds } from './checklist/concept-metrics.mjs'
 import { docCoverageGuard } from './checklist/doc-coverage.mjs'
 import { docDomainsGuard } from './checklist/doc-domains.mjs'
+import { docExamplesGuard } from './checklist/doc-examples.mjs'
 import { docIndexGuard } from './checklist/doc-index.mjs'
 import { docLinksGuard } from './checklist/doc-links.mjs'
 import { docSectionsGuard } from './checklist/doc-sections.mjs'
@@ -74,6 +78,7 @@ import { bold, cyan, dim, green, red, reportStep } from './checklist/ui.mjs'
 const ARGS = new Set(process.argv.slice(2))
 const DOC_GUARD_WRITES = new Map([
   ['--write-doc-coverage-baseline', docCoverageGuard],
+  ['--write-doc-examples-baseline', docExamplesGuard],
   ['--write-doc-links-baseline', docLinksGuard],
   ['--write-doc-domains-baseline', docDomainsGuard],
   ['--write-doc-index-baseline', docIndexGuard],

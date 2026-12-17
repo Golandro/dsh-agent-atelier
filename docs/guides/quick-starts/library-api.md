@@ -16,7 +16,7 @@
 
 1. 在仓库根构建：
 
-   ```bash
+   ```bash not-code
    pnpm run build
    ```
 
@@ -25,7 +25,7 @@
    ```js
    import { inspectAliasRegistry } from 'dsh-agent-atelier'
 
-   const snapshot = {
+   const findings = inspectAliasRegistry({
      models: [
        {
          modelName: 'ds-chat',
@@ -36,21 +36,20 @@
        },
      ],
      aliases: [{ alias: 'fast', targets: ['ds-chat'], source: 'user-dsh' }],
-   }
+   })
 
-   const findings = inspectAliasRegistry(snapshot)
    console.log(findings)
    ```
 
 3. 在同一个目录运行：
 
-   ```bash
+   ```bash not-code
    node inspect.mjs
    ```
 
 4. 看到输出：
 
-   ```text
+   ```text not-code
    []
    ```
 
@@ -63,7 +62,7 @@
 ```js
 import { inspectAliasRegistry } from 'dsh-agent-atelier'
 
-const snapshot = {
+const findings = inspectAliasRegistry({
   models: [
     {
       modelName: 'ds-chat',
@@ -74,9 +73,8 @@ const snapshot = {
     },
   ],
   aliases: [{ alias: 'fast', targets: ['ds-chat'], source: 'user-dsh' }],
-}
+})
 
-const findings = inspectAliasRegistry(snapshot)
 console.log(findings)
 ```
 

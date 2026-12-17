@@ -20,7 +20,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 Multi-context repo:
 
-```
+```text not-code
 /
 ├── GLOSSARY.md                       ← repo-wide terms
 ├── GLOSSARY-MAP.md                   ← points at per-context glossaries

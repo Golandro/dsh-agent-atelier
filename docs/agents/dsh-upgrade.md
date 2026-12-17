@@ -3,7 +3,7 @@
 本仓是 DSH 的 bundle：宿主连接器在 `src/dsh/host/` 做**结构镜像**（ADR-0001，不 import 宿主包），宿主 API 改名时镜像不会编译失败，而是静默退化成 `undefined`。本 SOP 把「拿到新 DSH RC 后怎么升版」固定为可重复流程，适用于跨 minor 与 RC 内两种模式。
 
 - **真相源**：宿主版本以 gitlink 为准，即 `git ls-files --stage -- .vendor/deepseek-harness` 的 `160000 <commit>`。`.dsh-vendor-pin` 是物化标记，不是 pin 真相源。
-- **验收口径**：`pnpm run check`（静态守卫 14 项 + `tsc --noEmit` + `vitest`）。
+- **验收口径**：`pnpm run check`（静态守卫 15 项 + `tsc --noEmit` + `vitest`）。
 - **裁决来源**：#118（阶段划分）、#119（pin 守卫）、#120（平台口径）、#124（回退预案），实现见 #125 / #126 / #127。
 - **配套文档**：`docs/agents/harness-facts.md`（宿主 API 事实）、`docs/research/2026-12-15-dsh-upgrade-lessons.md`（#115 实践）、`docs/research/2026-12-15-silent-degradation-inventory.md`（静默退化 15 项）、`docs/research/2026-12-15-platform-regression-baseline.md`（平台基线）、`docs/research/2026-12-16-host-api-surface-diff.md`（采集通道）。
 
@@ -22,7 +22,7 @@
 
 先固定升级前状态并备份用户数据（#124：P1 必须备份 `agent.md` 根目录与 registry）：
 
-```sh
+```sh not-code
 OLD_PIN=$(git ls-files --stage -- .vendor/deepseek-harness | awk '/^160000/ {print $2}')
 printf 'old pin: %s\n' "$OLD_PIN"
 
@@ -36,7 +36,7 @@ printf 'backup: %s\n' "$BACKUP_DIR"
 
 解析目标 tag 到 commit（需要一台拥有 DSH 对象库的 checkout，例如 `~/repo/deepseek-harness`；不要对 farm 形态的 `.vendor/deepseek-harness` 跑 `git -C`，那会向上走到本仓并返回错误答案）：
 
-```sh
+```sh not-code
 TARGET_TAG=dsh-v0.3.0-rc.2
 DSH_REPO="${DSH_REPO:-$HOME/repo/deepseek-harness}"
 TARGET_PIN=$(git -C "$DSH_REPO" rev-parse --verify "${TARGET_TAG}^{commit}")
@@ -46,7 +46,7 @@ printf 'target pin: %s\ntarget version: %s\n' "$TARGET_PIN" "$TARGET_VERSION"
 
 把 gitlink 指向目标 commit 并重新物化（源只读时唯一可行的顺序；`git submodule status` 在农场上有假性前导 `-`，不作为判据）：
 
-```sh
+```sh not-code
 git update-index --cacheinfo "160000,${TARGET_PIN},.vendor/deepseek-harness"
 node scripts/vendor-worktree.mjs
 git ls-files --stage -- .vendor/deepseek-harness
@@ -57,7 +57,7 @@ cat .vendor/deepseek-harness/.dsh-vendor-pin
 
 安装并核对（DSH 会话沙箱内若全局 store 不可写，追加 `--store-dir "$PWD/.pnpm-store"`）：
 
-```sh
+```sh not-code
 pnpm install --no-frozen-lockfile
 TARGET_VERSION="$TARGET_VERSION" node --input-type=module -e '
 import { readFileSync } from "node:fs"
@@ -74,7 +74,7 @@ process.exit(bad.length ? 1 : 0)
 
 P1 末尾跑一次全量 `pnpm run check`（全套只在 P1 末与 P4 末各跑一次）：
 
-```sh
+```sh not-code
 pnpm run check
 ```
 
@@ -116,7 +116,7 @@ pnpm run check
 | P3 | `pnpm run typecheck` + 定向 `pnpm exec vitest run <file>` |
 | P4 末 | `pnpm run check`（全量一次） |
 
-```sh
+```sh not-code
 pnpm run typecheck
 pnpm exec vitest run test/platform/posix.test.ts
 ```
@@ -133,7 +133,7 @@ pnpm exec vitest run test/platform/posix.test.ts
 
 P1 回退命令（`OLD_PIN` 来自 §1.1 第一步）：
 
-```sh
+```sh not-code
 git checkout -- package.json pnpm-workspace.yaml pnpm-lock.yaml
 git update-index --cacheinfo "160000,${OLD_PIN},.vendor/deepseek-harness"
 node scripts/vendor-worktree.mjs --rebuild
@@ -156,14 +156,14 @@ RC 内的 P2 是**回归式采集**，不是省略采集：上一轮修过的东
 
 采集脚本在 #125 落地：`scripts/host-surface-diff.mjs`。在**主工作区**（或带 `--repo` 指向拥有对象库的 checkout）执行：
 
-```sh
+```sh not-code
 node scripts/host-surface-diff.mjs --old "$OLD_PIN" --new "$TARGET_PIN"
 node scripts/host-surface-diff.mjs --old "$OLD_PIN" --new "$TARGET_PIN" --json
 ```
 
 参数：`--old <rev>` / `--new <rev>` 必填，接受 pin（commit sha）或 tag 名；推荐传 pin（pin 不一定落在 tag 上）。`--repo <path>` 覆盖主工作区自动解析；`--json` 输出机器可读结果，schema 为：
 
-```json
+```json not-code
 { "old": "<sha>", "new": "<sha>",
   "services": { "removed": [], "added": [] },
   "methods":  { "removed": [], "added": [], "changed": [] },
@@ -218,7 +218,7 @@ P2 的硬层/软层判定按 §1 的退出条件执行：把清单逐条对照�
 
 平台命令（Linux 与 Windows 都只对 `pnpm test` 记录；Linux 额外跑全量 `check`）：
 
-```sh
+```sh not-code
 pnpm test
 pnpm exec vitest run test/platform/posix.test.ts
 pnpm exec vitest run test/platform/windows.test.ts
@@ -236,7 +236,7 @@ pnpm exec vitest run test/platform/windows.test.ts
 
 采集 provenance 的命令：
 
-```sh
+```sh not-code
 git rev-parse HEAD
 node -p "process.platform + ' ' + process.arch + ' ' + process.version"
 pnpm -v
@@ -249,7 +249,7 @@ echo "${DSH_SOURCE:-}"
 
 anchors 的判定读取 `pnpm run check` 输出中的 anchors 行：出现「全解析」记为真解析；出现「未判定」或「缺少 DSH 源码树」记为未判定。要让 anchors 走到真解析，先确认 DSH 源码树存在：
 
-```sh
+```sh not-code
 test -d "${DSH_SOURCE:-$HOME/repo/deepseek-harness}/packages" && echo resolvable || echo unverified
 ```
 
@@ -293,7 +293,7 @@ test -d "${DSH_SOURCE:-$HOME/repo/deepseek-harness}/packages" && echo resolvable
 
 回退命令：
 
-```sh
+```sh not-code
 # 1) 四面对齐：package.json / pnpm-workspace.yaml / pnpm-lock.yaml 恢复到旧版本
 git checkout <old-commit> -- package.json pnpm-workspace.yaml pnpm-lock.yaml
 
@@ -312,7 +312,7 @@ pnpm run build
 
 profile bundle 的重新安装只走文档约定的唯一通路：
 
-```text
+```text not-code
 plugin_manager { action: "install_bundle", target: "<workspace 绝对路径>" }
 ```
 
@@ -331,7 +331,7 @@ plugin_manager { action: "install_bundle", target: "<workspace 绝对路径>" }
 
 第 4 条的检查命令：
 
-```sh
+```sh not-code
 git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt; do
   printf '%s: ' "$wt"
   cat "$wt/.vendor/deepseek-harness/.dsh-vendor-pin" 2>/dev/null || echo MISSING
