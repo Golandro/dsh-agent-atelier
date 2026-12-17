@@ -48,6 +48,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -92,6 +93,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [src/contract/AGENTS.md](../../src/contract/AGENTS.md)、[ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -136,6 +138,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [i18n 索引](./i18n.md)、[ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -184,6 +187,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [i18n 索引](./i18n.md)、[TSX 写法规范](./tsx.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -231,6 +235,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[ADR-0011](../adr/0011-document-organization-and-reader-split.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -283,6 +288,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -329,6 +335,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -373,6 +380,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -417,6 +425,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
 
@@ -466,6 +475,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [control 核心接口参考](./control.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -511,6 +521,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [prompt-preview 专题](./prompt-preview.md)、[ADR-0009](../adr/0009-prompt-preview-data-source.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## PromptPreviewPanel
@@ -562,6 +573,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [prompt-preview 专题](./prompt-preview.md)、[ADR-0009](../adr/0009-prompt-preview-data-source.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## nsClass
@@ -604,6 +616,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [TSX 写法规范](./tsx.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## RegistrySpace
@@ -649,6 +662,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [control 核心接口参考](./control.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## sourceTagClass
@@ -692,6 +706,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[i18n 索引](./i18n.md)、[TSX 写法规范](./tsx.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## ModelRow
@@ -739,6 +754,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [control 核心接口参考](./control.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## PanelTab
@@ -784,6 +800,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[TSX 写法规范](./tsx.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## FrontmatterHeaderWidget
@@ -831,6 +848,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [TSX 写法规范](./tsx.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[i18n 索引](./i18n.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## RegionRailMarker
@@ -875,6 +893,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [TSX 写法规范](./tsx.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## UnregisteredTranslationKeyError
@@ -921,6 +940,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
 

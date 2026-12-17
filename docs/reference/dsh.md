@@ -55,6 +55,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [dsh README](../dsh/README.md)、[client README](../client/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [i18n 核心接口参考](./i18n.md)、[Control 核心接口参考](./control.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -107,6 +108,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [client README](../client/README.md)、[dsh README](../dsh/README.md)、[Control 核心接口参考](./control.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## RegistryWriteOutcome
@@ -167,6 +169,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [client README](../client/README.md)、[control README](../control/README.md)、[dsh README](../dsh/README.md)
 - [Control 核心接口参考](./control.md)、[i18n 核心接口参考](./i18n.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -232,6 +235,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [dsh README](../dsh/README.md)、[control README](../control/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [Control 核心接口参考](./control.md)、[Prompt Preview 核心接口参考](./prompt-preview.md)、[ADR-0001 结构化镜像而非 vendoring](../adr/0001-structural-copy-not-skills-delegation.md)、[ADR-0007 工作空间软边界](../adr/0007-workspace-scope-soft-fallback.md)、[dsh 升级说明](../agents/dsh-upgrade.md)
 
@@ -305,6 +309,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [dsh README](../dsh/README.md)、[control README](../control/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [Control 核心接口参考](./control.md)、[Prompt Preview 核心接口参考](./prompt-preview.md)、[ADR-0001 结构化镜像](../adr/0001-structural-copy-not-skills-delegation.md)、[ADR-0007 工作空间软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -356,6 +361,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [dsh README](../dsh/README.md)、[control README](../control/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
 - [Control 核心接口参考](./control.md)、[Prompt Preview 核心接口参考](./prompt-preview.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 
@@ -411,6 +417,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · slots-注册](../learn/host-and-panel.md#slots-注册)
 - [dsh README](../dsh/README.md)、[client README](../client/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [i18n 核心接口参考](./i18n.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -463,6 +470,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 面板-chunk](../learn/host-and-panel.md#面板-chunk)
 - [dsh README](../dsh/README.md)、[client README](../client/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [i18n 核心接口参考](./i18n.md)、[Control 核心接口参考](./control.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -513,6 +521,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [client README](../client/README.md)、[dsh README](../dsh/README.md)、[Control 核心接口参考](./control.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## AGENT_LIVE_AGENTS_SERVICE
@@ -566,6 +575,7 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
 - [dsh README](../dsh/README.md)、[control README](../control/README.md)、[Prompt Preview 核心接口参考](./prompt-preview.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[dsh 升级说明](../agents/dsh-upgrade.md)、[ADR-0009 提示词预览数据源](../adr/0009-prompt-preview-data-source.md)
 
 ## AGENT_SUMMON_HEALTH_SERVICE
@@ -620,4 +630,5 @@
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
 - [dsh README](../dsh/README.md)、[control README](../control/README.md)、[Prompt Preview 核心接口参考](./prompt-preview.md)、[i18n 核心接口参考](./i18n.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[ADR-0009 提示词预览数据源](../adr/0009-prompt-preview-data-source.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)

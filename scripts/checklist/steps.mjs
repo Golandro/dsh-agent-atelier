@@ -16,6 +16,7 @@ import { runAnchors } from './anchors.mjs'
 import { runBundle } from './bundle.mjs'
 import { runConceptMetrics } from './concept-metrics.mjs'
 import { runDocCoverage } from './doc-coverage.mjs'
+import { runDocCrosslinks } from './doc-crosslinks.mjs'
 import { runDeps } from './deps.mjs'
 import { runDocDomains } from './doc-domains.mjs'
 import { runDocExamples } from './doc-examples.mjs'
@@ -40,6 +41,7 @@ export const STEPS = [
   { label: '概念指标', run: runConceptMetrics },
   { label: '文档覆盖', run: runDocCoverage },
   { label: '文档示例', run: runDocExamples },
+  { label: '文档交叉链接', run: runDocCrosslinks },
   { label: '文档链接', run: runDocLinks },
   { label: '领域文档', run: runDocDomains },
   { label: '文档索引', run: runDocIndex },

@@ -59,7 +59,7 @@ Agent 文档的 `modelOrder` 写的不是某条写死的模型字符串，而是
 <details>
 <summary>健康度阈值与窗口细节</summary>
 
-`available: false` 的条目直接读作 `disabled`，不再查询台账。否则无记录为 `active`；同类失败达到 `DEGRADED_FAILURES`（2 次）记为 `degraded`；或者窗口内连续限流达到 `RATE_LIMIT_STREAK`（3 次）且 `now - rateLimitSince <= RATE_LIMIT_WINDOW_MS`（60 秒，含边界）记为 `degraded`。`now` 未注入时不判限流窗口。常量与判定同源于 `src/resolve/observations.ts`，记录器复用同一组值。
+`available: false` 的条目直接读作 `disabled`，不再查询台账。否则无记录为 `active`；同类失败达到 [`DEGRADED_FAILURES`](../reference/resolve.md#degradedfailures)（2 次）记为 `degraded`；或者窗口内连续限流达到 [`RATE_LIMIT_STREAK`](../reference/resolve.md#ratelimitstreak)（3 次）且 `now - rateLimitSince <= RATE_LIMIT_WINDOW_MS`（60 秒，含边界）记为 `degraded`。`now` 未注入时不判限流窗口。常量与判定同源于 `src/resolve/observations.ts`，记录器复用同一组值。
 
 </details>
 

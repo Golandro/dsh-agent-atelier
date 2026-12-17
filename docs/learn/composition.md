@@ -18,7 +18,7 @@
 
 ### 节
 
-组装结果里的一个具名内容单元：名字、放置次序、文本、变维度标注。系统侧的节进 system 消息。规划里的节是 `AssemblySection`；交给宿主的单节是原生 `PromptSection`。节是组装的计量单位，不是切片或段落。
+组装结果里的一个具名内容单元：名字、放置次序、文本、变维度标注。系统侧的节进 system 消息。规划里的节是 [`AssemblySection`](../reference/contract.md#assemblysection)；交给宿主的单节是原生 [`PromptSection`](../reference/contract.md#promptsection)。节是组装的计量单位，不是切片或段落。
 
 ### 通道
 
@@ -48,11 +48,11 @@
 
 ### 组装注册
 
-把一份组装规划里标记为可执行的 system 节以原生 `PromptSection` 挂进某个 Agent 的 scoped 上下文（`agent.ctx`）的运行时面：同名节遮蔽部署级同名节，全量替换（先撤销旧注册再注册全部），返回 disposer；disposer 是服务端重载的析构点。注册入口是 [`createAssemblyService`](../reference/assembly.md#createassemblyservice)，返回形状见 [`AgentAssembly`](../reference/contract.md#agentassembly)。
+把一份组装规划里标记为可执行的 system 节以原生 [`PromptSection`](../reference/contract.md#promptsection) 挂进某个 Agent 的 scoped 上下文（`agent.ctx`）的运行时面：同名节遮蔽部署级同名节，全量替换（先撤销旧注册再注册全部），返回 disposer；disposer 是服务端重载的析构点。注册入口是 [`createAssemblyService`](../reference/assembly.md#createassemblyservice)，返回形状见 [`AgentAssembly`](../reference/contract.md#agentassembly)。
 
 ### 宿主提示词面
 
-兼容模式直接 extend 的 DSH 原生注册面：方法名、参数、返回与 `ctx.systemPrompt` 一致。直接与宿主交互的数据用原生名（`PromptSection` 等），规划数据仍用 `Assembly*` 领域名；形状见 [`SystemPrompt`](../reference/contract.md#systemprompt)。
+兼容模式直接 extend 的 DSH 原生注册面：方法名、参数、返回与 `ctx.systemPrompt` 一致。直接与宿主交互的数据用原生名（[`PromptSection`](../reference/contract.md#promptsection) 等），规划数据仍用 `Assembly*` 领域名；形状见 [`SystemPrompt`](../reference/contract.md#systemprompt)。
 
 ### 兼容模式
 

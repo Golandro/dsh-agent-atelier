@@ -51,6 +51,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · 发现根](../learn/README.md#发现根)
 - [providers README](../providers/README.md)、[catalog README](../catalog/README.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0005 文本手术与序列化](../adr/0005-text-surgery-serialization.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -105,6 +106,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · provider](../learn/README.md#provider)
 - [providers README](../providers/README.md)、[contract README](../contract/README.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
 - [ADR-0004 运行期 Cordis Service 基类](../adr/0004-runtime-cordis-service-base.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -156,6 +158,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · agent-来源](../learn/README.md#agent-来源)
 - [providers README](../providers/README.md)、[catalog README](../catalog/README.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
 - [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -209,6 +212,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
 - [providers README](../providers/README.md)、[control README](../control/README.md)、[catalog README](../catalog/README.md)
 - [src/control/AGENTS.md](../../src/control/AGENTS.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
 - [ADR-0005 文本手术与序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)

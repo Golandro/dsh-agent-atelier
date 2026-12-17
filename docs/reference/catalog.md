@@ -50,6 +50,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · 发现根](../learn/README.md#发现根)
 - [catalog README](../catalog/README.md)、[providers README](../providers/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
 - [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[ADR-0005 文本手术](../adr/0005-text-surgery-serialization.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -103,6 +104,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · agent-文档](../learn/README.md#agent-文档)
 - [catalog README](../catalog/README.md)、[yaml README](../yaml/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)
 - [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[ADR-0005 文本手术与序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -156,6 +158,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
 - [catalog README](../catalog/README.md)、[providers README](../providers/README.md)、[control README](../control/README.md)
 - [src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
 - [ADR-0005 文本手术与序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
@@ -207,6 +210,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · 发现根](../learn/README.md#发现根)
 - [catalog README](../catalog/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)
 - [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[ADR-0007 工作空间范围软回退](../adr/0007-workspace-scope-soft-fallback.md)
 - [docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -257,6 +261,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · 用户全局](../learn/README.md#用户全局)
 - [catalog README](../catalog/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)
 - [ADR-0003 分层核心接缝](../adr/0003-layered-core-seams.md)、[ADR-0007 工作空间范围软回退](../adr/0007-workspace-scope-soft-fallback.md)
 - [docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -315,6 +320,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · agent-注册表](../learn/README.md#agent-注册表)
 - [catalog README](../catalog/README.md)、[providers README](../providers/README.md)、[contract README](../contract/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
 - [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[ADR-0007 工作空间范围软回退](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -370,6 +376,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 别名注册表](../learn/models.md#别名注册表)
 - [catalog README](../catalog/README.md)、[control README](../control/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)
 - [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[ADR-0007 工作空间范围软回退](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -419,6 +426,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · dsh-default](../learn/models.md#dsh-default)
 - [catalog README](../catalog/README.md)、[control README](../control/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)
 - [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -475,6 +483,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 发现](../learn/models.md#发现)
 - [catalog README](../catalog/README.md)、[control README](../control/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)
 - [ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)、[control 核心接口参考](control.md)
@@ -527,6 +536,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 层](../learn/models.md#层)
 - [catalog README](../catalog/README.md)、[yaml README](../yaml/README.md)、[control README](../control/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)
 - [ADR-0005 文本手术与序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -575,6 +585,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · agent-目录](../learn/README.md#agent-目录)
 - [catalog README](../catalog/README.md)、[providers README](../providers/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -624,6 +635,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · 诊断](../learn/README.md#诊断)
 - [catalog README](../catalog/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
 - [ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)

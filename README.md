@@ -69,7 +69,7 @@ and vitest in one pass. The pre-commit hook runs the same three, so a green
 `check` needs no hand re-run and no extra pass before committing.
 
 The static guard runs `self-test` plus the steps defined in
-`scripts/checklist/steps.mjs` (including the four doc guards and anchors).
+`scripts/checklist/steps.mjs` (including the doc guards and anchors).
 Guard baselines live in `scripts/checklist/<guard>-baseline.json`; rewrite one
 only with its `node scripts/check.mjs --write-<guard>-baseline` command and
 commit it with the change that moved it (SOP: [`docs/README.md`](docs/README.md)).

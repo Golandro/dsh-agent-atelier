@@ -74,6 +74,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 模型链](../learn/models.md#模型链)
 - [resolve README](../resolve/README.md)、[control README](../control/README.md)、[contract README](../contract/README.md)
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0007 工作空间范围](../adr/0007-workspace-scope-soft-fallback.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -122,6 +123,91 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 健康度](../learn/models.md#健康度)
+- [resolve README](../resolve/README.md)、[control README](../control/README.md)
+- [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## DEGRADED_FAILURES
+
+### 1. 一句话职责
+
+健康度投影的失败次数阈值常量（`2`）：同一路由累计失败达到该值即判 `degraded`；同时是记录器与投影共享的唯一阈值来源。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/resolve/observations.ts`；经 `src/resolve/index.ts`（域公共入口）值导出。
+- **消费**：`src/resolve/observations.ts` 的 `healthOf`（判定 `failures >= DEGRADED_FAILURES`）；`src/control/failures.ts` 的记录器共享同一语义。
+
+### 3. 行为契约
+
+- **值**：`2`。仅当路由 `available: true`（或未显式关闭）且台账中该路由 `failures >= 2` 时，`healthOf` / `withAvailability` 把该条目投影为 `degraded`。
+- **优先级**：`available: false` 先在 `healthOf` 判为 `disabled`，不查询台账；阈值不参与该分支。
+- **独立判定**：失败次数阈值与限流窗口判定互相独立，任一成立即 `degraded`；`failures` 小于阈值且未满足限流条件时为 `active`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 编译期常量、不可变；修改它同时改变投影与记录器行为。
+- 与 `RATE_LIMIT_STREAK`、`RATE_LIMIT_WINDOW_MS` 构成健康度阈值的唯一来源，不得在调用方另抄数值。
+
+### 5. 错误与失败语义
+
+- 常量本身不抛错；无台账或未知 route 行被忽略，读数不因缺失记录而升级为 `degraded`。
+
+### 6. 扩展点
+
+- 阈值调整只改 `src/resolve/observations.ts` 并同步 `test/observations.test.ts`、`test/failures.test.ts`；不要在 control 或 UI 再定义一份阈值。
+
+### 7. 示例或测试指针
+
+- 使用处：`src/resolve/observations.ts`（`healthOf`）、`src/control/failures.ts`（记录器）。
+- 测试：`test/observations.test.ts`（阈值边界与投影不变量）、`test/control-failures.test.ts`（记录器台账改变会话路径选择）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 健康度](../learn/models.md#健康度)
+- [resolve README](../resolve/README.md)、[control README](../control/README.md)
+- [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## RATE_LIMIT_STREAK
+
+### 1. 一句话职责
+
+窗口内连续限流次数阈值常量（`3`）：同一路由在限流窗口内连续命中达到该次数才判 `degraded`，单次限流不触发降级。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/resolve/observations.ts`；经 `src/resolve/index.ts`（域公共入口）值导出。
+- **消费**：`src/resolve/observations.ts` 的 `healthOf`；`src/control/failures.ts` 的记录器维护 `rateLimitStreak`。
+
+### 3. 行为契约
+
+- **值**：`3`。`healthOf` 要求 `rateLimitStreak >= RATE_LIMIT_STREAK`，且注入的 `now` 与记录中的 `rateLimitSince` 都存在，且 `now - rateLimitSince <= RATE_LIMIT_WINDOW_MS`（含等号），才把条目判为 `degraded`。
+- **缺失即不判**：`now` 或 `rateLimitSince` 缺席时整条限流条件不成立；`failures` 阈值分支仍独立生效。
+- **记录器共享**：`src/control/failures.ts` 复用同一常量与窗口，窗口外命中重新开 streak，不在别处复制 `3`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 编译期常量、不可变；与 `DEGRADED_FAILURES`、`RATE_LIMIT_WINDOW_MS` 同源。
+- 时间来源只有注入的 `now`；resolve 域不读系统时钟。
+
+### 5. 错误与失败语义
+
+- 常量本身不抛错；`rateLimitStreak` 未达阈值或时间信息缺失时只是不触发降级，不是错误。
+
+### 6. 扩展点
+
+- 阈值调整只改 `src/resolve/observations.ts` 并同步 `test/observations.test.ts`、`test/failures.test.ts`；不要在 control 或 UI 再定义一份阈值。
+
+### 7. 示例或测试指针
+
+- 使用处：`src/resolve/observations.ts`（`healthOf`）、`src/control/failures.ts`（记录器）。
+- 测试：`test/observations.test.ts`、`test/failures.test.ts`、`test/control-failures.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 健康度](../learn/models.md#健康度)
 - [resolve README](../resolve/README.md)、[control README](../control/README.md)
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -180,6 +266,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 模型链](../learn/models.md#模型链)
 - [resolve README](../resolve/README.md)、[control README](../control/README.md)、[src/contract/types.ts](../../src/contract/types.ts)
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -227,6 +314,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 失败台账](../learn/models.md#失败台账)
 - [resolve README](../resolve/README.md)、[control README](../control/README.md)
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -284,6 +372,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 健康度](../learn/models.md#健康度)
 - [resolve README](../resolve/README.md)、[control README](../control/README.md)
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -295,8 +384,6 @@
 | 符号 | 定义 | 要点 |
 | --- | --- | --- |
 | `routeKeyOf` | `src/resolve/model-chain.ts` | 路由能力表的键；直接委托 `routeKey`，与台账共享同一编码。`SupportedEfforts` 的键必须用它生成。 |
-| `DEGRADED_FAILURES` | `src/resolve/observations.ts` | `2`：同类失败达到两次记为 `degraded`（一次已是 llm-retry 的噪音）。 |
-| `RATE_LIMIT_STREAK` | `src/resolve/observations.ts` | `3`：窗口内连续限流达到三次才算 sustained。 |
 | `ChainItemEffort` | `src/resolve/model-chain.ts` | 按 registry model entry 名索引的只读 effort 覆盖表（值为字符串或 `undefined`）；缺项回退 agent 默认，不发明值。 |
 | `SupportedEfforts` | `src/resolve/model-chain.ts` | 按 `routeKeyOf` 索引的只读能力表（值为只读字符串数组或 `undefined`）；route 缺行 = 未知而非不支持。 |
 | `ProjectedModel` | `src/resolve/observations.ts` | `ModelDefinition` 加 `health: RouteHealth` 的投影行；不复制 / 不替换原快照。 |

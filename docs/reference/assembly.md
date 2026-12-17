@@ -59,6 +59,7 @@
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 组装注册](../learn/composition.md#组装注册)
 - [assembly README](../assembly/README.md)、[dsh README](../dsh/README.md)、[control README](../control/README.md)
 - [ADR-0006 兼容为基、替换为宽子类型](../adr/0006-compat-base-replacement-wide-subtype.md)、[ADR-0009 提示词预览的数据来源](../adr/0009-prompt-preview-data-source.md)
 - [prompt-preview.md](prompt-preview.md)、[GLOSSARY](../../GLOSSARY.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
@@ -115,6 +116,7 @@
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 组装规划](../learn/composition.md#组装规划)
 - [assembly README](../assembly/README.md)、[src/contract/assembly.ts](../../src/contract/assembly.ts)
 - [ADR-0009 提示词预览的数据来源](../adr/0009-prompt-preview-data-source.md)、[ADR-0006 双模接口](../adr/0006-compat-base-replacement-wide-subtype.md)
 - [prompt-preview.md](prompt-preview.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -174,6 +176,7 @@
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 段内块](../learn/composition.md#段内块)
 - [prompt-preview.md](prompt-preview.md)、[assembly README](../assembly/README.md)
 - [ADR-0009 提示词预览的数据来源](../adr/0009-prompt-preview-data-source.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
@@ -238,6 +241,7 @@
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 来源](../learn/composition.md#来源)
 - [prompt-preview.md](prompt-preview.md)、[assembly README](../assembly/README.md)、[contract README](../contract/README.md)
 - [ADR-0009 提示词预览的数据来源](../adr/0009-prompt-preview-data-source.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)
@@ -288,6 +292,7 @@
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 段内块](../learn/composition.md#段内块)
 - [prompt-preview.md](prompt-preview.md)、[assembly README](../assembly/README.md)、[dsh README](../dsh/README.md)
 - [ADR-0009 提示词预览的数据来源](../adr/0009-prompt-preview-data-source.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -334,6 +339,7 @@
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 段内块](../learn/composition.md#段内块)
 - [prompt-preview.md](prompt-preview.md)、[assembly README](../assembly/README.md)
 - [ADR-0009 提示词预览的数据来源](../adr/0009-prompt-preview-data-source.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -385,6 +391,7 @@
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 来源](../learn/composition.md#来源)
 - [prompt-preview.md](prompt-preview.md)、[contract README](../contract/README.md)、[assembly README](../assembly/README.md)
 - [ADR-0009 提示词预览的数据来源](../adr/0009-prompt-preview-data-source.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)

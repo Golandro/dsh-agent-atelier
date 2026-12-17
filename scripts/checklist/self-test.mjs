@@ -12,6 +12,7 @@ import { hostRuntimeDeps } from './bundle.mjs'
 import { buildBaseline as buildConceptMetricsBaseline, DOMAINS as CONCEPT_DOMAINS, judgeConceptMetrics, parseConceptMap, parseGlossary } from './concept-metrics.mjs'
 import { collectCoverageMatrix, renderCoverageMatrix, runCoverageMatrix, tierForRank } from './coverage-matrix.mjs'
 import { analyzeDocCoverage, docCoverageGuard, ENTRY_ALLOWLIST } from './doc-coverage.mjs'
+import { analyzeDocCrosslinks, collectLearnGuideDocs, docCrosslinksGuard } from './doc-crosslinks.mjs'
 import { analyzeDocExamples, docExamplesGuard, extractFencedCodeBlocks } from './doc-examples.mjs'
 import { bindReferenceEntries, parseReferenceEntries } from './reference-entries.mjs'
 import { analyzeDocDomains, docDomainsGuard } from './doc-domains.mjs'
@@ -1219,6 +1220,75 @@ function selfTest() {
       && docExamplesGuard.judge(goodTsx, null).problems.some((p) => p.includes('--write-doc-examples-baseline')))
   } finally {
     rmSync(exTree.dir, { recursive: true, force: true })
+  }
+
+  // 文档交叉链接守卫（审计 F5）：Learn / Guides 公共导出提及必须链到条目，
+  // Reference 条目必须链到 Learn heading；同名绑定复用 F3 的按域消歧义。
+  const cxTree = makeTree('check-doc-crosslinks-')
+  try {
+    const { dir: dcx, put } = cxTree
+    put('src/contract/types.ts', 'export interface AgentDefinition { readonly id: string }\nexport const Orphan = 1\n')
+    put('src/contract/index.ts', "export * from './types.ts'\n")
+    put('docs/learn/README.md', '# Learn\n\n## Agent\n\n[`AgentDefinition`](../reference/contract.md#agentdefinition) 的概念。\n')
+    put('docs/guides/quick-starts/start.md', '# Start\n\n[`AgentDefinition`](../../reference/contract.md#agentdefinition) 的快速开始。\n')
+    put('docs/reference/contract.md', '# Contract\n\n## AgentDefinition\n\n概念见 [Agent](../learn/README.md#agent)。\n')
+    check('文档交叉链接：Learn / Guides 文档范围含 quick-starts',
+      collectLearnGuideDocs(dcx).includes('docs/learn/README.md') && collectLearnGuideDocs(dcx).includes('docs/guides/quick-starts/start.md'))
+    const cxGood = analyzeDocCrosslinks(dcx, { fresh: true })
+    check('文档交叉链接：公共导出提及全部链到条目且条目链到 Learn heading 时零问题',
+      cxGood.problems.length === 0 && cxGood.files === 2 && cxGood.mentions === 2 && cxGood.linkedMentions === 2
+      && cxGood.entries === 1 && cxGood.entriesWithLearnLink === 1)
+    const cxBaseline = docCrosslinksGuard.buildBaseline(cxGood)
+    check('文档交叉链接：基线字段 version / command / values',
+      cxBaseline.version === 1 && cxBaseline.command === 'node scripts/check.mjs --write-doc-crosslinks-baseline'
+      && cxBaseline.values.mentions === 2 && cxBaseline.values.entriesWithLearnLink === 1)
+    check('文档交叉链接：基线漂移与缺失指引重跑命令',
+      docCrosslinksGuard.judge(cxGood, { ...cxBaseline, values: { ...cxBaseline.values, linkedMentions: 1 } })
+        .problems.some((p) => p.includes('--write-doc-crosslinks-baseline'))
+      && docCrosslinksGuard.judge(cxGood, null).problems.some((p) => p.includes('--write-doc-crosslinks-baseline')))
+    put('docs/learn/README.md', '# Learn\n\n## Agent\n\n规划里的 `AgentDefinition` 没有链接。\n')
+    const cxUnlinked = analyzeDocCrosslinks(dcx, { fresh: true })
+    check('文档交叉链接：公共导出提及未链接必报并给出绑定条目',
+      cxUnlinked.problems.some((p) => p.includes('公共导出提及未链接') && p.includes('docs/learn/README.md:5')
+        && p.includes('AgentDefinition') && p.includes('docs/reference/contract.md#agentdefinition')))
+    put('docs/learn/README.md', '# Learn\n\n## Agent\n\n[`AgentDefinition`](../reference/contract.md#wrong) 的链接。\n')
+    check('文档交叉链接：链接目标不是绑定条目必报',
+      analyzeDocCrosslinks(dcx, { fresh: true }).problems.some((p) => p.includes('交叉链接目标错误') && p.includes('#wrong')))
+    put('docs/learn/README.md', '# Learn\n\n## Agent\n\n```md\n`AgentDefinition`\n```\n')
+    put('docs/guides/quick-starts/start.md', '# Start\n\n无导出提及。\n')
+    const cxFence = analyzeDocCrosslinks(dcx, { fresh: true })
+    check('文档交叉链接：围栏代码块内的提及不扫', cxFence.mentions === 0 && cxFence.problems.length === 0)
+    put('docs/learn/README.md', '# Learn\n\n## Agent\n\n没有条目的 `Orphan` 提及。\n')
+    check('文档交叉链接：公共导出无 reference 条目必报',
+      analyzeDocCrosslinks(dcx, { fresh: true }).problems.some((p) => p.includes('公共导出无条目') && p.includes('Orphan')))
+    put('docs/learn/README.md', '# Learn\n\n## Agent\n\n[`AgentDefinition`](../reference/contract.md#agentdefinition) 的概念。\n')
+    put('docs/reference/contract.md', '# Contract\n\n## AgentDefinition\n\n没有 Learn 链接。\n')
+    check('文档交叉链接：reference 条目缺 Learn heading 链接必报',
+      analyzeDocCrosslinks(dcx, { fresh: true }).problems.some((p) => p.includes('条目缺 Learn 链接')
+        && p.includes('docs/reference/contract.md:3') && p.includes('AgentDefinition')))
+    put('docs/reference/contract.md', '# Contract\n\n## AgentDefinition\n\n见 [Agent](../learn/README.md#gone)。\n')
+    check('文档交叉链接：指向不存在 Learn 锚点的链接不算数',
+      analyzeDocCrosslinks(dcx, { fresh: true }).problems.some((p) => p.includes('条目缺 Learn 链接') && p.includes('AgentDefinition')))
+    put('docs/reference/contract.md', [
+      '# Contract',
+      '',
+      '## AgentDefinition',
+      '',
+      '概念见 [Agent](../learn/README.md#agent)。',
+      '',
+      '#### NestedThing',
+      '',
+      '子条目也有 [Agent](../learn/README.md#agent)。',
+      '',
+    ].join('\n'))
+    const cxNested = analyzeDocCrosslinks(dcx, { fresh: true })
+    check('文档交叉链接：h4 子条目计入条目总数并各自满足 Learn 链接',
+      cxNested.problems.length === 0 && cxNested.entries === 2 && cxNested.entriesWithLearnLink === 2)
+    put('docs/reference/contract.md', '# Contract\n\n## AgentDefinition\n\n概念见 [Agent](../learn/README.md#agent)。\n\n#### NestedThing\n\n没有链接。\n')
+    check('文档交叉链接：h4 子条目缺 Learn 链接同样必报',
+      analyzeDocCrosslinks(dcx, { fresh: true }).problems.some((p) => p.includes('条目缺 Learn 链接') && p.includes('NestedThing')))
+  } finally {
+    rmSync(cxTree.dir, { recursive: true, force: true })
   }
 
   return { failures, total }

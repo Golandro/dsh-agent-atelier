@@ -50,6 +50,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · frontmatter-字段表](../learn/writing.md#frontmatter-字段表)
 - [yaml README](../yaml/README.md)、[control README](../control/README.md)、[contract README](../contract/README.md)
 - [ADR-0005 文本手术与序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [src/contract/AGENTS.md](../../src/contract/AGENTS.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
@@ -100,6 +101,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · frontmatter-字段表](../learn/writing.md#frontmatter-字段表)
 - [contract README](../contract/README.md)、[yaml README](../yaml/README.md)、[control README](../control/README.md)
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0005 文本手术与序列化](../adr/0005-text-surgery-serialization.md)
 - [src/contract/AGENTS.md](../../src/contract/AGENTS.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)

@@ -80,6 +80,7 @@
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 组合会话](../learn/composition.md#组合会话)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [assembly README](../assembly/README.md)、[client README](../client/README.md)、[dsh README](../dsh/README.md)
 - [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
@@ -124,6 +125,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · 诊断](../learn/README.md#诊断)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [dsh README](../dsh/README.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
@@ -184,6 +186,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [catalog README](../catalog/README.md)、[yaml README](../yaml/README.md)、[dsh README](../dsh/README.md)
 - [ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
@@ -232,6 +235,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -274,6 +278,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [dsh README](../dsh/README.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -326,6 +331,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [contract README](../contract/README.md)、[ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -374,6 +380,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -421,6 +428,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · 诊断](../learn/README.md#诊断)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [i18n reference](i18n.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -484,6 +492,7 @@
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 组合会话](../learn/composition.md#组合会话)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [catalog README](../catalog/README.md)、[resolve README](../resolve/README.md)、[assembly README](../assembly/README.md)、[dsh README](../dsh/README.md)
 - [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
@@ -540,6 +549,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 组合文档](../learn/writing.md#组合文档)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [catalog README](../catalog/README.md)、[ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)
 - [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -586,6 +596,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 模型链](../learn/models.md#模型链)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [resolve README](../resolve/README.md)、[contract README](../contract/README.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -634,6 +645,7 @@
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 组合会话](../learn/composition.md#组合会话)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [resolve README](../resolve/README.md)、[assembly README](../assembly/README.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -681,6 +693,7 @@
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 - [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -724,6 +737,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [catalog README](../catalog/README.md)、[contract README](../contract/README.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -768,6 +782,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 块](../learn/writing.md#块)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
 - [ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -830,6 +845,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [client README](../client/README.md)、[dsh README](../dsh/README.md)
 - [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
@@ -882,6 +898,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[ADR-0005 文本手术式序列化](../adr/0005-text-surgery-serialization.md)
 - [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -925,6 +942,7 @@ agent 列表的一行数据：`AgentDefinition` 加该 agent 的错误与提示�
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · agent-注册表](../learn/README.md#agent-注册表)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [client README](../client/README.md)、[contract README](../contract/README.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -976,6 +994,7 @@ agent 列表的一行数据：`AgentDefinition` 加该 agent 的错误与提示�
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [dsh README](../dsh/README.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -1018,6 +1037,7 @@ mutation 标记头的唯一可接受值（`1`），与 `CLIENT_MARKER_HEADER` �
 
 ### 8. 相关链接
 
+- 概念：[编辑与写回 · 块](../learn/writing.md#块)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -1063,6 +1083,7 @@ mutation 标记头的唯一可接受值（`1`），与 `CLIENT_MARKER_HEADER` �
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · agent-注册表](../learn/README.md#agent-注册表)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [dsh README](../dsh/README.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -1104,6 +1125,7 @@ mutation 标记头的唯一可接受值（`1`），与 `CLIENT_MARKER_HEADER` �
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 草稿写管线](../learn/host-and-panel.md#草稿写管线)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -1144,6 +1166,7 @@ mutation 标记头的唯一可接受值（`1`），与 `CLIENT_MARKER_HEADER` �
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 草稿写管线](../learn/host-and-panel.md#草稿写管线)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -1192,6 +1215,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · agent-注册表](../learn/README.md#agent-注册表)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [contract README](../contract/README.md)、[client README](../client/README.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -1237,6 +1261,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 模型链](../learn/models.md#模型链)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [resolve README](../resolve/README.md)、[contract README](../contract/README.md)、[assembly README](../assembly/README.md)
 - [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[GLOSSARY](../../GLOSSARY.md)
@@ -1284,6 +1309,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 失败台账](../learn/models.md#失败台账)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [resolve README](../resolve/README.md)、[contract README](../contract/README.md)、[dsh README](../dsh/README.md)
 - [GLOSSARY](../../GLOSSARY.md)
@@ -1337,6 +1363,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [client README](../client/README.md)、[dsh README](../dsh/README.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
 - [ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)、[GLOSSARY](../../GLOSSARY.md)

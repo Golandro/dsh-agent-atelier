@@ -81,6 +81,7 @@
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · agent-文档](../learn/README.md#agent-文档)
 - [contract README](../contract/README.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)、[catalog README](../catalog/README.md)
 - [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -120,6 +121,8 @@
 
 单层文件里未合并的原始模型声明：`modelName`、`provider`、`model`、`sysPrompt?`、`available`、`modelGroup?`、`effort?`。没有 `source` / `path` / `synthesized`（层快照在层级携带 `source` 与 `path`），也不含分组折叠后的结果；`available` 缺省为 `true`，非法非布尔值使整层被拒。
 
+概念见 [模型与别名 · 模型条目](../learn/models.md#模型条目)。
+
 ### 4. 不变量与状态 / 生命周期
 
 - **每次 load 重读默认对**：没有 watcher；`invalidate()` 触发下一次 load 并重新调用 `readDefaultPair`。
@@ -144,6 +147,7 @@
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
 - [catalog README](../catalog/README.md)、[resolve README](../resolve/README.md)、[contract README](../contract/README.md)
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -175,6 +179,8 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 单层文件里未合并的原始别名声明，只有 `alias` 与 `targets` 两个字段；层级 `source` / `path` 由 `AliasRegistryLayerSnapshot` 携带。解析校验槽位：`aliasMustBeList`、`aliasMustNameOneModel`、`aliasDuplicateTarget`、`aliasDeclaredTwice`、`aliasNameReserved`，任一失败整层丢弃。
 
+概念见 [模型与别名 · 别名](../learn/models.md#别名)。
+
 ### 4. 不变量与状态 / 生命周期
 
 - 纯数据、无方法、无惰性；每次查询都来自同一份记忆化快照。
@@ -199,6 +205,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 别名](../learn/models.md#别名)
 - [catalog README](../catalog/README.md)、[resolve README](../resolve/README.md)、[control README](../control/README.md)
 - [ADR-0007 工作空间范围软边界](../adr/0007-workspace-scope-soft-fallback.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -249,6 +256,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · agent-来源](../learn/README.md#agent-来源)
 - [providers README](../providers/README.md)、[catalog README](../catalog/README.md)、[dsh README](../dsh/README.md)
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 
@@ -301,6 +309,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · agent-注册表](../learn/README.md#agent-注册表)
 - [catalog README](../catalog/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)、[control README](../control/README.md)
 - [ADR-0007 工作空间范围软边界](../adr/0007-workspace-scope-soft-fallback.md)
 
@@ -356,6 +365,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · 诊断](../learn/README.md#诊断)
 - [catalog README](../catalog/README.md)、[catalog AGENTS](../../src/catalog/AGENTS.md)
 - [ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[i18n 索引](i18n.md)
 
@@ -383,6 +393,8 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 - 缺失或被丢弃的层表现为空层（两数组皆空）；诊断留在 `AliasRegistry.diagnostics`，不在层快照里。
 - 不含每条的 `source` / `path`、折叠后的 `available`、内置指针或合成条目。
 
+概念见 [模型与别名 · 层](../learn/models.md#层)。
+
 ### 4. 不变量与状态 / 生命周期
 
 - `layers()` 与 `snapshot()` 从同一份记忆化加载结果读取，两面永远同一代数据。
@@ -404,6 +416,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 别名注册表](../learn/models.md#别名注册表)
 - [catalog README](../catalog/README.md)、[resolve README](../resolve/README.md)、[control README](../control/README.md)
 - [ADR-0007 工作空间范围软边界](../adr/0007-workspace-scope-soft-fallback.md)
 
@@ -456,6 +469,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 别名注册表](../learn/models.md#别名注册表)
 - [catalog README](../catalog/README.md)、[control README](../control/README.md)、[dsh README](../dsh/README.md)
 - [ADR-0004 运行期 Cordis 服务基类](../adr/0004-runtime-cordis-service-base.md)
 
@@ -498,6 +512,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 发现](../learn/models.md#发现)
 - [catalog README](../catalog/README.md)、[i18n 索引](i18n.md)
 - [ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 
@@ -524,9 +539,13 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 `{provider, model}` 的旧版写法，用于 frontmatter `model:` 兜底链与宿主默认对读取；字段与 `ModelRoute` 完全相同，匹配语义同为精确相等。raw 候选没有注册表 `modelName`，不参与 `itemEffort` 注入。
 
+概念见 [模型与别名 · 模型链](../learn/models.md#模型链)。
+
 #### ChainResolutionInput
 
 把 `AgentDefinition` 的解析相关字段投影成引擎输入：`agentName`、`modelOrder?`、`model?: AgentModelTarget[]`、`reasoningEffort?`、`body`、`requiredTools?`、`spawn?`。不包含策略、快照、时钟等注入上下文（它们由 resolve 域的 `ChainResolutionContext` 提供）。
+
+概念见 [模型与别名 · 模型链](../learn/models.md#模型链)。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -550,6 +569,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 模型链](../learn/models.md#模型链)
 - [resolve README](../resolve/README.md)、[control README](../control/README.md)、[assembly README](../assembly/README.md)
 - [GLOSSARY](../../GLOSSARY.md)
 
@@ -600,6 +620,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 模型链](../learn/models.md#模型链)
 - [resolve README](../resolve/README.md)、[dsh README](../dsh/README.md)、[control README](../control/README.md)
 
 ## ChainObservations
@@ -649,6 +670,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 失败台账](../learn/models.md#失败台账)
 - [resolve README](../resolve/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## ChainResolutionReport
@@ -700,6 +722,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[模型与别名 · 候选](../learn/models.md#候选)
 - [resolve README](../resolve/README.md)、[control README](../control/README.md)、[prompt-preview 专题](prompt-preview.md)
 
 ## AgentAssembly
@@ -748,8 +771,54 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 组装注册](../learn/composition.md#组装注册)
 - [assembly README](../assembly/README.md)、[dsh README](../dsh/README.md)
 - [ADR-0006 兼容基础包与替换模式宽子类型](../adr/0006-compat-base-replacement-wide-subtype.md)
+
+## AssemblySection
+
+### 1. 一句话职责
+
+组装规划里的一行节描述：名字、通道、放置次序、变维度依赖、文本与是否可执行；是 planner 输出与宿主注册之间的纯数据契约。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/contract/assembly.ts`（`AssemblySection`、`AssemblyChannel`、`AssemblyVariesWith` 等）；经 `src/contract/index.ts`（域公共入口）与 `src/index.ts`（bundle 兼容入口）导出。
+- **生产**：`src/assembly/planner.ts` 的 `planAssembly`；**消费**：`src/assembly/sink.ts`（`hostSectionOf`、注册）、`src/dsh/host/prompt-preview.ts`、客户端 advisor 面板。
+- **配套**：`AssemblyPlan`（同页条目）、`PromptSection`（交给宿主时的原生形状，同页条目）。
+
+### 3. 行为契约
+
+- 字段：`channel`（`'system' | 'tools' | 'digest' | 'first-message' | 'pre-step'`）、`name`、`order`（`system` 行宿主插入顺序、升序；非 system 行恒 0）、`variesWith`（依赖维度，空数组=自然尾部）、`text`、`interpolate?`、`executable`（只有本包 sink 注册的 system 行 `true`）、`cacheIsolated`（仅豁免顺序 lint）。
+- `executable: true` 的行会由 sink 转为原生 `PromptSection` 注册；非 executable 行只参与规划、缓存断点、顺序 lint 与面板呈现。
+- `sectionOrder` 覆盖只重排推荐行并重编号 `system` 行 `order`；未知/畸形/重复名字被忽略，不生成新行。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯值数据、可 JSON 序列化；每次 `planAssembly` 生成新对象，不共享可变引用。
+- 节本身没有生命周期；注册后的生命周期由 `AgentAssembly.registerAssemblySections` 的 disposer 管理。
+
+### 5. 错误与失败语义
+
+- 构造与消费 `AssemblySection` 不抛错；畸形规划输入由 `planAssembly` 的忽略规则吸收。
+- 唯一运行时失败点是 sink 调用宿主 `section()` 抛错（重复同名等），由 `AgentAssembly` 逆序回滚。
+
+### 6. 扩展点
+
+- 新增通道或变维度是契约变更：同步 `AssemblyChannel` / `AssemblyVariesWith`、planner 推荐行、sink 与测试；不要仅在消费方扩展字符串。
+- 新增节属性需同步 `src/contract/assembly.ts`、planner 构造与预览/面板投影。
+
+### 7. 示例或测试指针
+
+- 生产：`src/assembly/planner.ts`；消费：`src/assembly/sink.ts`。
+- 测试：`test/agent-assembly.test.ts`、`test/control-assemblies.test.ts`、`test/advisor-panel.test.ts`、`test/host-prompt-preview.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[组装与提示词 · 节](../learn/composition.md#节)
+- [assembly README](../assembly/README.md)、[contract README](../contract/README.md)
+- [ADR-0006 兼容基础包与替换模式宽子类型](../adr/0006-compat-base-replacement-wide-subtype.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
+- [GLOSSARY](../../GLOSSARY.md)
 
 ## AssemblyPlan
 
@@ -799,6 +868,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 组装规划](../learn/composition.md#组装规划)
 - [assembly README](../assembly/README.md)、[prompt-preview 专题](prompt-preview.md)、[ADR-0009 预览数据来源](../adr/0009-prompt-preview-data-source.md)
 
 ## AssemblySession
@@ -841,6 +911,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 组合会话](../learn/composition.md#组合会话)
 - [assembly README](../assembly/README.md)、[control README](../control/README.md)、[dsh README](../dsh/README.md)
 
 ## AssemblyScope
@@ -882,6 +953,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 组装注册](../learn/composition.md#组装注册)
 - [assembly README](../assembly/README.md)、[dsh README](../dsh/README.md)、[ADR-0006 兼容宽子类型](../adr/0006-compat-base-replacement-wide-subtype.md)
 
 ## SystemPrompt
@@ -909,6 +981,8 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 - `complete?`：原生 complete-prompt 标记；当前 compat sink 不设置，保留字段不分叉宿主类型。
 - `AssembleContext`：`scope?` 为不透明 scope（其 provider 与 waterfall listener 参与文本生成），`signal?` 为本次请求文本的显式取消信号。
 
+概念见 [组装与提示词 · 节](../learn/composition.md#节)。
+
 ### 4. 不变量与状态 / 生命周期
 
 - `section()` 注册在 scope 生命周期内有效；返回的 disposer 由 sink 收集并在 `dispose()` / 回滚时调用。
@@ -931,6 +1005,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 宿主提示词面](../learn/composition.md#宿主提示词面)
 - [assembly README](../assembly/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[ADR-0006 兼容宽子类型](../adr/0006-compat-base-replacement-wide-subtype.md)
 
 ## PromptSegmentsView
@@ -953,22 +1028,32 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 `{name, text}` 的段内块；仅用于可展开分段的 `parts`。
 
+概念见 [组装与提示词 · 段内块](../learn/composition.md#段内块)。
+
 #### PromptShadow
 
 `{visibility: 'visible', displaced: string}` 表示被顶替注册来自哪里；`{visibility: 'opaque'}` 表示只知道发生了遮蔽、被顶替者不可见（UI 必须说「遮蔽关系不可见」，不得猜测）。
+
+概念见 [组装与提示词 · 段内块](../learn/composition.md#段内块)。
 
 #### PromptSegmentBase
 
 - `name`（宿主二级键：section / context / tool 名）、`surface`（`'section' | 'context' | 'tool'`）、`text`（装配产物文本；工具声明用 description）；可选 `planName?`、`layer?`、`rewrittenByWaterfall?`、`shadowedBy?`、`parts?`。
 - **缺席 ≠ 否定**：`rewrittenByWaterfall` 缺席不是「未改写」，`shadowedBy` 缺席不是「未遮蔽」；缺席只表示未记录/不知道。
 
+概念见 [组装与提示词 · 段内块](../learn/composition.md#段内块)。
+
 #### PromptSegment
 
 在 `PromptSegmentBase` 上加必填 `source: PromptSourceId`。`UnattributedPromptSegment` 同样扩展基类但 `source` 缺席/`undefined`，只能进 `unattributed` 列表。
 
+概念见 [组装与提示词 · 段内块](../learn/composition.md#段内块)。
+
 #### PromptSegmentDiagnostic
 
 继承 `DiagnosticWire<SegmentDiagnosticKey>`：`code` 为 `'alias-mismatch' | 'missing-from-assembly'`、`name`（宿主名）、`message`。`alias-mismatch`：`planName` 存在且不等于 `name`；`missing-from-assembly`：账本记录名在 sections / contexts / tools 任一通道都找不到。
+
+概念见 [组装与提示词 · 段内块](../learn/composition.md#段内块)。
 
 #### PromptSegmentParts
 
@@ -979,6 +1064,8 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 - `rewrittenByWaterfall`：账本显式值优先；否则若记录了 `registeredText`，比较 `registeredText !== productText`；两者都无则缺席。
 - `shadowedBy`：账本显式值优先；否则若观测到 `presetComposed` 存在且为 `true` 或 `undefined`（观测抛错的未知态）且段名以 `deployment:persona-` 开头，则标 `{visibility: 'opaque'}`；`false` 或字段完全缺席不标。
 - `emptyPromptSegments()` 返回 7 个空组 + 空 `unattributed` + 空 `diagnostics`（所有降级档的空骨架）。
+
+概念见 [组装与提示词 · 段内块](../learn/composition.md#段内块)。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -1001,6 +1088,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 段内块](../learn/composition.md#段内块)
 - [prompt-preview 专题](prompt-preview.md)、[assembly README](../assembly/README.md)、[ADR-0009 预览数据来源](../adr/0009-prompt-preview-data-source.md)
 
 ## PromptSourceId
@@ -1030,6 +1118,8 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 冻结的 7 元数组，顺序为 `harness-identity` → `deployment-persona` → `preset-persona` → `atelier-section` → `tool-guidance` → `runtime-context` → `tool-declaration`。顺序是契约事实：宿主读面、降级档空骨架、UI 排序、投影函数都必须使用这一份常量，不得各自复制。
 
+概念见 [组装与提示词 · 来源](../learn/composition.md#来源)。
+
 ### 4. 不变量与状态 / 生命周期
 
 - 常量在模块加载时冻结，无生命周期/状态。
@@ -1050,6 +1140,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 来源](../learn/composition.md#来源)
 - [prompt-preview 专题](prompt-preview.md)、[assembly README](../assembly/README.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## PromptPreviewView
@@ -1105,6 +1196,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 段内块](../learn/composition.md#段内块)
 - [prompt-preview 专题](prompt-preview.md)、[control README](../control/README.md)、[client README](../client/README.md)
 
 ## PromptPreviewResponse
@@ -1157,6 +1249,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 来源](../learn/composition.md#来源)
 - [prompt-preview 专题](prompt-preview.md)、[dsh README](../dsh/README.md)、[ADR-0009 预览数据来源](../adr/0009-prompt-preview-data-source.md)
 
 ## PromptPreviewDegradation
@@ -1205,6 +1298,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 来源](../learn/composition.md#来源)
 - [prompt-preview 专题](prompt-preview.md)、[dsh README](../dsh/README.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 
 ## AgentProviders
@@ -1251,6 +1345,7 @@ agent 来源 provider 的注册中心接口——插件在宿主行注册/注销
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · provider](../learn/README.md#provider)
 - [providers README](../providers/README.md)、[providers fs 子入口](../../src/providers/fs/index.ts)、[dsh README](../dsh/README.md)
 
 ## AgentSourceProvider
@@ -1295,6 +1390,7 @@ agent 来源 provider 的注册中心接口——插件在宿主行注册/注销
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · provider](../learn/README.md#provider)
 - [providers README](../providers/README.md)、[catalog README](../catalog/README.md)、[providers fs 窄子入口](../../src/providers/fs/index.ts)
 
 ## SERVICE_API_VERSION
@@ -1333,6 +1429,7 @@ provider 服务契约的版本号——`AgentProviders` 与每个 `AgentSourcePr
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · provider](../learn/README.md#provider)
 - [providers README](../providers/README.md)、[dsh README](../dsh/README.md)、[contract README](../contract/README.md)
 
 ## AGENT_CONTROL_SERVICE
@@ -1360,17 +1457,25 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 `'agentRegistry'`：由 `src/dsh/host/core.ts` provide；`src/catalog/discovery.ts` 的 `createAgentRegistryService` 产出读面；刻意不叫 `'agents'`（那是宿主原生服务名，会冲突）。
 
+概念见 [宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)。
+
 #### ALIAS_REGISTRY_SERVICE
 
 `'aliasRegistry'`：由 `src/dsh/host/core.ts` provide 并注入 `readDefaultPair`；`src/catalog/alias-registry.ts` 的 `createAliasRegistryService` 产出读面。
+
+概念见 [宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)。
 
 #### AGENT_ASSEMBLY_SERVICE
 
 `'agentAssembly'`：由 `src/dsh/host/assembly.ts` 的宿主行 provide 并持有共享 `PromptLedger`；`optionalAssembly` 读取缺失时 `ControlSnapshot.assemblies` 为空映射、summon 警告并跳过装配。
 
+概念见 [宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)。
+
 #### AGENT_PROVIDERS_SERVICE
 
 `'agentProviders'`：由 `src/dsh/host/core.ts` provide；`src/providers/registry.ts` 的 `createAgentProviders` 实现；`applyProviders` 按它取注册中心，缺失直接抛错。
+
+概念见 [宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -1394,6 +1499,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
 - [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[contract README](../contract/README.md)
 
 ## AtelierT
@@ -1438,6 +1544,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 ### 8. 相关链接
 
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [i18n 索引](i18n.md)、[client README](../client/README.md)、[dsh README](../dsh/README.md)
 - [ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
 
@@ -1475,6 +1582,8 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 - **渲染**（`diagnosticText(t, diag, fallback)`）：用 `switch` + 字面量键做闭集判定与翻译（不用动态键查表）；`messageKey` 在闭集且字典有键 → 翻译 `params`；否则返回 `message`；不显示 key 名。
 - `notes` / `sideEffects` 不进 `diagnosticText` wire 通道，由渲染侧按 `messageKey + params` 直接查字典。
 
+概念见 [Agent Atelier 的核心概念 · 诊断](../learn/README.md#诊断)。
+
 ### 4. 不变量与状态 / 生命周期
 
 - 闭集是契约，运行期真相仍是 `zh.ts` 的 `AtelierKey`；`DiagnosticKey ⊆ AtelierKey` 由测试钉住。
@@ -1497,6 +1606,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 ### 8. 相关链接
 
+- 概念：[Agent Atelier 的核心概念 · 诊断](../learn/README.md#诊断)
 - [i18n 索引](i18n.md)、[contract README](../contract/README.md)
 - [ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
 
@@ -1526,6 +1636,8 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 - **notes 生成规则**：① `freshness` 恒有；无账本服务 → `noPromptLedger`，读到但为空 → `noAtelierSections`（互斥）；`maskUnappliedNote` 读 `AGENT_SUMMON_HEALTH_SERVICE` 的 `all()`，非空 → `summonMaskUnapplied`；② `[freshness, tierChainExhausted]`；③ `[freshness, tierStatic]`，`staticConfig` 可读再追加 `staticConfigSource`；④ `[freshness, tierEmpty]`；`plan-failed` 保持 ① 的 `notes` 不改写。
 - `notes` 与 `sideEffects` 不进 `diagnosticText` wire 通道：渲染侧按 `messageKey + params` 查字典，键缺席/未知回退 `message`。
 
+概念见 [组装与提示词 · 来源](../learn/composition.md#来源)。
+
 ### 4. 不变量与状态 / 生命周期
 
 - 每次 `PromptPreviewResponse.sideEffects` 都等于 `PROMPT_PREVIEW_SIDE_EFFECTS`（3 条）；UI 必须展示，不可省略或折叠掉。
@@ -1547,5 +1659,6 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 ### 8. 相关链接
 
+- 概念：[组装与提示词 · 来源](../learn/composition.md#来源)
 - [prompt-preview 专题](prompt-preview.md)、[i18n 索引](i18n.md)
 - [ADR-0009 预览数据来源](../adr/0009-prompt-preview-data-source.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
