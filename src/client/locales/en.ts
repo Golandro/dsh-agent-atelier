@@ -301,7 +301,7 @@ export const en = {
   'diagnostic.preview.notes.noPromptLedger':
     'The ledger service is not mounted: this repo\'s section attribution cannot be read, so nothing is claimed about whether any section was registered by this repo. The assembly row and the read face are two bundle rows, and mounting only one looks exactly like this.',
   'diagnostic.preview.notes.summonMaskUnapplied':
-    'This Agent\'s tool mask could not be applied (reason: {reason}): it can still reach the native delegation entries (including summon_agent itself), and this repo\'s depth guard is empty for it. An existing Agent cannot be stopped by failing a creation, so the failure is recorded rather than raised; this note is that record.',
+    '{count} existing host Agents in this deployment could not have their tool mask applied: {affected}. They can still reach the native delegation entries (including summon_agent itself), and this repo\'s depth guard is empty for them. An existing Agent cannot be stopped by failing a creation, so the failures are recorded rather than raised; this note is that record, and it stays as long as any such Agent does.',
   'diagnostic.preview.notes.tierChainExhausted': 'Tier 2: assembly never happened, so there is no assembly; report is the chain-resolution engine\'s own output.',
   'diagnostic.preview.notes.tierEmpty': 'Tier 4: empty state. The original error text is in degraded.reason, unrewritten.',
   'diagnostic.preview.notes.tierStatic': 'Tier 3: this is not a host assembly result — no assemble() ran, no waterfall, no tool declarations.',

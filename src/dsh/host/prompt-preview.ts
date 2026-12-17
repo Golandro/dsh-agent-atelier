@@ -258,7 +258,7 @@ async function previewOnce(ctx: Context, request: PromptPreviewRequest): Promise
   // 账本缺席与「账本空」是两个事实（清单第 11 项）：前者是读取通路断了，后者才是
   // 「本仓这次没注册节」。只有后者能用 NO_ATELIER_SECTIONS_NOTE。
   const ledger = ledgerOf(ctx, agentCtx)
-  const maskNote = maskUnappliedNote(ctx, agent.id)
+  const maskNote = maskUnappliedNote(ctx)
   // 上面那次 `safePlan` 的结果这里复用：纯函数，同一个 session 只有一个答案。
   // 它决定本档是否再加一条缺口（清单第 13 项）。
   const response: PromptPreviewResponse = {
@@ -601,25 +601,41 @@ const NO_ATELIER_SECTIONS_NOTE: PromptPreviewNote = {
 }
 
 /**
- * 这个 Agent 的工具掩码没能施加时那条说明（R2 F1 的读侧）。
+ * 掩码没能施加的那条说明（R2 F1 的读侧；R5 F1 修成**行级**）。
  *
- * 为什么它必须存在：summon 行对「已经存在的 Agent」不抛错——把行加载失败
- * 并不能撤销一个已存在的 Agent，只会连带拿掉 `summon_agent` 与
- * `agent/created` 监听器，那是 R2 实测到的更糟的静默 fail-open。于是那条
- * 路径把失败记进 `AGENT_SUMMON_HEALTH_SERVICE`，由这里呈现。只写
- * `logger.error` 不算「可见」，这条 note 才算。
+ * ## 为什么它必须存在
+ *
+ * summon 行对「已经存在的 Agent」不抛错——把行加载失败并不能撤销一个已存在的
+ * Agent，只会连带拿掉 `summon_agent` 与 `agent/created` 监听器，那是 R2 实测到
+ * 的更糟的静默 fail-open。于是那条路径把失败记进 `AGENT_SUMMON_HEALTH_SERVICE`，
+ * 由这里呈现。只写 `logger.error` 不算「可见」，这条 note 才算。
+ *
+ * ## 为什么读 `all()` 而不是按本 Agent 的 id 查
+ *
+ * R5 实测的 bug：两个键空间按构造不相交。健康表只对**非 reserved** Agent 写，键是
+ * 宿主 `agent.id`；活表只对 **reserved** 子 Agent 写，键是 atelier 的 `agentName`。
+ * 而这里拿到的是 `live.get(agentName)` 那个 Agent 的 id——它必然是 reserved 的，
+ * 而 reserved 的掩码失败是**抛错**、根本不写表。所以按 id 查永远查不到，真实接线
+ * 里这条 note 一次都不会出现。
+ *
+ * 改成行级读 `all()`：非 reserved Agent 的掩码失败本来就是「这个部署里有些宿主
+ * Agent 没被掩码」这一件事，而它们没有 atelier 名字（不是本仓的专家），所以措辞
+ * 说的是**部署**而不是「这个专家」。代价是这条说明对每一次预览都出现——那是对的：
+ * 只要还有没被掩码的 Agent，这个事实就一直成立。
  *
  * 表不在场（summon 行没挂）时返回 `undefined`：没有表就没有记录，不能把
  * 「没记录」说成「没失败」——但也不能反过来说失败过，所以什么都不说。
  */
-function maskUnappliedNote(ctx: Context, agentId: string): PromptPreviewNote | undefined {
+function maskUnappliedNote(ctx: Context): PromptPreviewNote | undefined {
   const health = ctx.get(AGENT_SUMMON_HEALTH_SERVICE) as SummonHealth | undefined
-  const reason = health?.of(agentId)
-  if (reason === undefined) return undefined
+  const failures = health?.all() ?? []
+  if (failures.length === 0) return undefined
+  // 只列 id 与原因：这些 Agent 没有 atelier 名字，编一个会更糟。
+  const affected = failures.map((failure) => failure.agentId + '（' + failure.reason + '）').join('；')
   return {
-    message: '这个 Agent 的工具掩码没能施加（原因：' + reason + '）：它仍能用原生 subagent 入口，本仓的深度护栏对它是空的。已存在的 Agent 无法靠「创建失败」拦下，所以只记录不打断。',
+    message: '这个部署里有 ' + String(failures.length) + ' 个已存在的宿主 Agent 没能施加工具掩码：' + affected + '。它们仍能用原生 subagent 入口，本仓的深度护栏对它们是空的。已存在的 Agent 无法靠「创建失败」拦下，所以只记录不打断；这条说明是那份记录，只要还有这样的 Agent 就会一直出现。',
     messageKey: 'diagnostic.preview.notes.summonMaskUnapplied',
-    params: { reason },
+    params: { count: failures.length, affected },
   }
 }
 

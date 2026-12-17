@@ -439,6 +439,90 @@ describe('prompt-preview 在真 agent 上跑通一次（票 83 验收）', () =>
     expect(response.plan?.sections.length).toBeGreaterThan(0)
     expect(response.sideEffects.map((note) => note.message).join(' ')).toMatch(/waterfall/)
   })
+
+  it('真实接线：非 reserved Agent 掩码失败，预览的 notes 里真的出现那条说明（R5 F1 端到端）', async () => {
+    // 这条钉的是**可见**，不是「读面函数写得对」。R5 实测的 bug 是两个键空间按构造
+    // 不相交：健康表只对非 reserved Agent 写（键是宿主 agent.id），活表只对 reserved
+    // 子 Agent 写（键是 atelier 名字），而读面拿 live.get(name).id 去查健康表——永远
+    // 查不到。所以这里不用手工往表里塞记录、也不用把 id 对齐：走真实的两行
+    // （真 applySummon + 真 createPromptPreview），让真实的 agent/created 监听器去写。
+    const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
+    const sessionRoot = await mkdtemp(join(tmpdir(), 'atelier-mask-'))
+    onTestFinished(async () => { await rm(sessionRoot, { recursive: true, force: true }) })
+    await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot })
+    const harness = await mountAgentLoopTestHarness(ctx)
+    await ctx.plugin(SubagentRuntime)
+    await mountStubAdapter(ctx)
+    await ctx.plugin(Object.assign(
+      (inner: Context) => {
+        inner.subagents.registerProvider({
+          name: 'spawn',
+          inheritsParentContext: false,
+          capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
+          continuable: true as const,
+        } as never)
+      },
+      { inject: ['subagents'] },
+    ))
+    // 原生委派入口：正常部署里它们本来就在，而掩码只在这种情况下才算得出来
+    // （`summonRestriction` 没东西可隐藏时返回 undefined，那就没有失败可记）。
+    // 少了这一步，这条测试会「绿」在一个根本没有掩码的世界里。
+    await ctx.plugin(Object.assign((inner: Context) => {
+      const table = inner.tools as unknown as { register(definition: unknown): () => void }
+      for (const name of ['subagent', 'subagent_fork']) {
+        inner.effect(() => table.register({
+          name,
+          description: 'native delegation entry (fixture)',
+          parameters: { type: 'object', properties: {} },
+          output: { schema: { type: 'object' }, render: () => [] },
+          execute: async () => ({}),
+        }))
+      }
+    }, { inject: ['tools'] })).await()
+
+    ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+    await ctx.plugin({ apply: (inner: Context) => applyAssembly(inner, {}) }).await()
+    await ctx.plugin({ apply: (inner: Context) => applySummon(inner, {}) }).await()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    // 真实地召唤一次 atlas：活表因此拿到一个**真**子 Agent，读面走档位 ①。
+    const root = await harness.create(SessionId('root-2'), { provider: ROUTE.provider, model: ROUTE.model } as never)
+    const summoned = await executeModelToolFixture(ctx, {
+      callId: ToolCallId('call-2'),
+      name: 'summon_agent',
+      arguments: { agent: 'atlas', description: 'review', prompt: 'read it' },
+      signal: SIGNAL,
+      agent: root as never,
+    })
+    expect(summoned.isError, JSON.stringify(summoned.content)).not.toBe(true)
+    const live = ctx.get(AGENT_LIVE_AGENTS_SERVICE) as { get(name: string): { id: string } | undefined }
+    const liveId = live.get('atlas')?.id
+    expect(liveId).toBeDefined()
+
+    // 再让一个**非 reserved** 的宿主 Agent 撞上 scoped tools 缺席——生产里根 Agent /
+    // 原生委派 / 别的插件的 Agent 就是这个形状。真实的 agent/created 监听器会把它
+    // 记进健康表，键是它自己的 id（与上面那个活 Agent 的 id 不同）。
+    const unmaskable = {
+      id: 'host-agent-no-scope-tools',
+      session: { header: { cwd: '/workspace' } },
+      ctx: { systemPrompt: { section: () => () => {}, getSectionOrder: () => -1 } },
+    }
+    await (ctx as unknown as { serial(...args: unknown[]): Promise<void> }).serial(ctx, 'agent/created', { agent: unmaskable })
+
+    const response = await previewOf(ctx).preview({ agentName: 'atlas', cwd: null, scanId: 12, signal: SIGNAL })
+    // 前提：这一档是 ①，说明装配真的发生了，note 是在真回答里出现的。
+    expect(response.degraded).toBeUndefined()
+
+    const note = response.notes.find((n: { messageKey?: string }) => n.messageKey === 'diagnostic.preview.notes.summonMaskUnapplied')
+    expect(note, JSON.stringify(response.notes)).toBeDefined()
+    // 列出的是受影响的宿主 agent.id，不是活表里那个无关的 id。
+    expect(note?.params?.affected).toContain('host-agent-no-scope-tools')
+    // 旧实现拿 live.get('atlas').id 去查健康表，那个 id 与这条记录无关。
+    expect(note?.params?.affected).not.toContain(liveId)
+    expect(note?.params?.count).toBe(1)
+  })
 })
 
 describe('降级档不伪造分段（②③④ 装配没发生，骨架必须是空的）', () => {
@@ -662,7 +746,7 @@ describe('prompt-preview ①：掩码失败在响应里可见（R2 F1 的读侧�
     const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
     expect(keys).toContain('diagnostic.preview.notes.summonMaskUnapplied')
     const note = response.notes.find((n: { messageKey?: string }) => n.messageKey === 'diagnostic.preview.notes.summonMaskUnapplied')
-    expect(note?.params?.reason).toContain('no scoped tools service')
+    expect(note?.params?.affected).toContain('no scoped tools service')
     // 装配本身照常成功：这条记录不改变档位。
     expect(response.degraded).toBeUndefined()
   })
