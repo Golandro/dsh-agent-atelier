@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { analyzeBarePaths, parseAnchors, parseBarePaths, resolveAnchor } from './anchors.mjs'
 import { hostRuntimeDeps } from './bundle.mjs'
 import { buildBaseline as buildConceptMetricsBaseline, DOMAINS as CONCEPT_DOMAINS, judgeConceptMetrics, parseConceptMap, parseGlossary } from './concept-metrics.mjs'
+import { collectCoverageMatrix, renderCoverageMatrix, runCoverageMatrix, tierForRank } from './coverage-matrix.mjs'
 import { analyzeDocDomains, buildBaseline as buildDocDomainsBaseline, judgeDocDomains } from './doc-domains.mjs'
 import { analyzeDocIndex, buildBaseline as buildDocIndexBaseline, judgeDocIndex } from './doc-index.mjs'
 import { analyzeDocLinks, buildBaseline as buildDocLinksBaseline, judgeDocLinks } from './doc-links.mjs'
@@ -876,6 +877,72 @@ function selfTest() {
     return a?.value === '写实' && a.date === '2026-12-17' && b?.value === '归档' && b.date === '2026-12-17'
       && c?.value === '现行专题' && d?.value === null
   })())
+
+  // 覆盖矩阵：分层排名、公共出口、现行文档专题/提及与只读报表（默认不阻断）。
+  const coverageTree = makeTree('check-coverage-matrix-')
+  try {
+    const { dir: cdir, put } = coverageTree
+    put('src/contract/types.ts', [
+      'export interface Widget { readonly id: string }',
+      'export type WidgetId = string',
+      "export const WIDGET_ORDER = ['primary'] as const",
+      '',
+    ].join('\n'))
+    put('src/contract/index.ts', "export * from './types.ts'\n")
+    put('src/index.ts', "export * from './contract/index.ts'\n")
+    put('src/catalog/ports.ts', 'export interface PortThing { readonly name: string }\n')
+    put('src/app/use.ts', [
+      "import type { Widget } from '../contract/types.ts'",
+      "import { WIDGET_ORDER } from '../contract/types.ts'",
+      'export const first = (widget: Widget) => WIDGET_ORDER[0] ?? widget.id',
+      '',
+    ].join('\n'))
+    put('test/widget.test.ts', [
+      "import type { Widget, WidgetId } from '../src/contract/types.ts'",
+      'export const idOf = (widget: Widget): WidgetId => widget.id',
+      '',
+    ].join('\n'))
+    put('docs/README.md', '# docs\n\n覆盖矩阵测试夹具。\n')
+    put('docs/contract/README.md', '# contract\n\n正文提及 `WIDGET_ORDER`。\n')
+    put('docs/reference/widget.md', '# Widget\n\n## Widget\n\n正文提及 `WidgetId`。\n')
+    const matrix = collectCoverageMatrix(cdir)
+    const byName = (name) => matrix.rows.find((row) => row.name === name)
+    const widget = byName('Widget')
+    check('覆盖矩阵：重导出回溯到声明文件并按 src+test 引用文件数计分', Boolean(widget
+      && widget.kind === 'interface'
+      && widget.file === 'src/contract/types.ts'
+      && widget.srcRefs === 1 && widget.testRefs === 1 && widget.total === 2
+      && widget.tier === 'A'))
+    check('覆盖矩阵：公共出口标注域入口与 bundle 兼容入口', Boolean(widget
+      && widget.publicVia.includes('src/contract/index.ts（域公共入口）')
+      && widget.publicVia.includes('src/index.ts（bundle 兼容入口）')))
+    check('覆盖矩阵：窄子入口符号单独标注', byName('PortThing')?.publicVia.includes('src/catalog/ports.ts（窄子入口）') === true)
+    check('覆盖矩阵：reference 专题标题与提及文档可区分', Boolean(widget?.topic === 'docs/reference/widget.md'
+      && byName('WidgetId')?.topic === null && byName('WidgetId')?.docs.includes('docs/reference/widget.md')
+      && byName('WIDGET_ORDER')?.topic === null && byName('WIDGET_ORDER')?.docs.includes('docs/contract/README.md')))
+    check('覆盖矩阵：排名边界 A ≤ 30 / B ≤ 120 / 其余 C',
+      tierForRank(1) === 'A' && tierForRank(30) === 'A' && tierForRank(31) === 'B' && tierForRank(120) === 'B' && tierForRank(121) === 'C')
+    const report = runCoverageMatrix({ root: cdir })
+    check('覆盖矩阵：只读报表恒不产生 problems', report.kind === 'coverage-matrix'
+      && report.status === 'ok' && report.problems.length === 0 && report.errors.length === 0
+      && report.notes.length >= 2)
+    const rendered = renderCoverageMatrix(matrix)
+    check('覆盖矩阵：Markdown 含口径/总览/分层与专题标注且不泄漏绝对路径',
+      rendered.includes('## 统计口径') && rendered.includes('## 总览') && rendered.includes('## 分层清单')
+      && rendered.includes('专题（docs/reference/widget.md）')
+      && !rendered.includes(cdir) && !rendered.includes(cdir.replace(/\\/g, '/')))
+    const emptyTree = makeTree('check-coverage-empty-')
+    try {
+      const emptyReport = runCoverageMatrix({ root: emptyTree.dir })
+      check('覆盖矩阵：空扫描面只提示警告，仍不阻断',
+        emptyReport.status === 'warn' && emptyReport.problems.length === 0 && emptyReport.notes.length > 0)
+    } finally {
+      rmSync(emptyTree.dir, { recursive: true, force: true })
+    }
+  } finally {
+    rmSync(coverageTree.dir, { recursive: true, force: true })
+  }
+
   return { failures, total }
 }
 

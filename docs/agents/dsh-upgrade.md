@@ -3,7 +3,7 @@
 本仓是 DSH 的 bundle：宿主连接器在 `src/dsh/host/` 做**结构镜像**（ADR-0001，不 import 宿主包），宿主 API 改名时镜像不会编译失败，而是静默退化成 `undefined`。本 SOP 把「拿到新 DSH RC 后怎么升版」固定为可重复流程，适用于跨 minor 与 RC 内两种模式。
 
 - **真相源**：宿主版本以 gitlink 为准，即 `git ls-files --stage -- .vendor/deepseek-harness` 的 `160000 <commit>`。`.dsh-vendor-pin` 是物化标记，不是 pin 真相源。
-- **验收口径**：`pnpm run check`（静态守卫 13 项 + `tsc --noEmit` + `vitest`）。
+- **验收口径**：`pnpm run check`（静态守卫 14 项 + `tsc --noEmit` + `vitest`）。
 - **裁决来源**：#118（阶段划分）、#119（pin 守卫）、#120（平台口径）、#124（回退预案），实现见 #125 / #126 / #127。
 - **配套文档**：`docs/agents/harness-facts.md`（宿主 API 事实）、`docs/research/2026-12-15-dsh-upgrade-lessons.md`（#115 实践）、`docs/research/2026-12-15-silent-degradation-inventory.md`（静默退化 15 项）、`docs/research/2026-12-15-platform-regression-baseline.md`（平台基线）、`docs/research/2026-12-16-host-api-surface-diff.md`（采集通道）。
 

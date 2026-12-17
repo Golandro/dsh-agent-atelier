@@ -74,6 +74,7 @@
 | [i18n.md](reference/i18n.md) | 现行专题 | i18n：翻译键、字典与守卫 |
 | [tsx.md](reference/tsx.md) | 现行专题 | TSX 写法规范 |
 | [control.md](reference/control.md) | 现行专题（2026-12-17） | Control 核心接口参考：条目模板与 `ControlSnapshot` 样板 |
+| [contract.md](reference/contract.md) | 现行专题（2026-12-17） | Contract 核心接口参考：30 个主条目与 Tier B 子条目（八项模板） |
 
 ## 协作文档（`docs/agents/`）
 
@@ -132,7 +133,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 
 ## 守卫与基线更新 SOP
 
-`pnpm run check` 的静态守卫由 `scripts/checklist/steps.mjs` 编排：`self-test` 加 12 步（bundle、deps、pin 一致性、形状规则、import 矩阵、ui-copy、概念指标、文档链接、领域文档、文档索引、必备小节、anchors）；不新增 CI。文档相关守卫与基线：
+`pnpm run check` 的静态守卫由 `scripts/checklist/steps.mjs` 编排：`self-test` 加 13 步（bundle、deps、pin 一致性、形状规则、import 矩阵、ui-copy、概念指标、覆盖矩阵、文档链接、领域文档、文档索引、必备小节、anchors）；不新增 CI。文档相关守卫与基线：
 
 | 守卫 | 查什么 | 基线 | 重写命令 |
 | --- | --- | --- | --- |
@@ -141,6 +142,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 | 文档索引（doc-index） | 本页登记的现行文档都存在、类别正确、状态合法且与正文状态行一致；磁盘上的现行文档都已登记（`docs/archive/` 仍查存在与归档日期，但不入基线计数） | `scripts/checklist/doc-index-baseline.json` | `node scripts/check.mjs --write-doc-index-baseline` |
 | 必备小节（doc-sections） | 九域 README 在首个 `##` 前有合法状态行，五个固定小节按模板顺序齐备 | `scripts/checklist/doc-sections-baseline.json` | `node scripts/check.mjs --write-doc-sections-baseline` |
 | 概念指标（concept-metrics） | 九域 C/K/H/S 报表与拆模块评审阈值（只报表不阻断） | `scripts/checklist/concept-metrics-baseline.json` | `node scripts/check.mjs --write-concept-metrics-baseline` |
+| 覆盖矩阵（coverage-matrix） | Core API 导出符号分层（Tier A / B / C）与现行文档覆盖矩阵（只读报表不阻断） | 无（生成物默认不入库） | `node scripts/checklist/coverage-matrix.mjs --out <path>` |
 
 基线是只读入库 JSON（最小字段 `version` / `command` / `values`），不手改；四项文档守卫的基线漂移、缺失、版本或 `command` 不符都会阻断，并提示重跑对应 `--write-*` 命令。维护 SOP：
 
@@ -241,6 +243,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：阶段 2 概念化（#143）——GLOSSARY 词条 owner 全覆盖并归并专题；九域 README 补齐固定六小节与概念地图；按 exports / 高频判据建立 5 份模块 AGENTS；新增九域概念指标报表与基线（只报表不阻断）。
 - 2026-12-17：阶段 3 守卫与基线（#144）——新增文档链接、领域文档、文档索引、必备小节四项守卫（各配 self-test 与基线 JSON 及 `--write-*` 命令），概念地图解析入 self-test；写入守卫与基线更新 SOP，README / 说明统一为静态守卫 13 项（`self-test` + 12 步）。
 - 2026-12-17：核心 API reference 骨架——新增 [control.md](reference/control.md) 的 reference 条目模板与 `ControlSnapshot` 高频样板，登记入跨域专题；doc-links / doc-index 基线随文档计数变化同步重写。
+- 2026-12-17：核心 API reference 第二篇——新增 [contract.md](reference/contract.md)（30 个 contract 主条目与 Tier B 子条目，八项模板：Tier A 详写、Tier B 紧凑），登记入跨域专题；合入只读「覆盖矩阵」步骤（`scripts/checklist/coverage-matrix.mjs`，不阻断、生成物不入库），静态守卫与说明统一为 14 项（`self-test` + 13 步）；doc-index / doc-links 基线随文档计数变化同步重写。
 
 ## 本页不做的事
 

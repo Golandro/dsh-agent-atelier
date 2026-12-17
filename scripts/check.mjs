@@ -15,6 +15,8 @@
  *                                           字典键集 ⊆ 提取器键集的交叉核对（票 111）
  *   概念指标   → checklist/concept-metrics.mjs  九域 C/K/H/S 概念簇指标报表与拆模块评审
  *                                               阈值提示（#143；只报表不阻断）
+ *   覆盖矩阵   → checklist/coverage-matrix.mjs  Core API 导出符号分层与现行文档覆盖矩阵
+ *                                               （只读报表、不阻断；生成物默认不入库）
  *   文档链接   → checklist/doc-links.mjs        现行规范文档的相对 Markdown 链接必须可解析 + 基线（#144）
  *   领域文档   → checklist/doc-domains.mjs      src/<domain> ↔ docs/<domain>/README.md 双向齐备 + 索引一致 + 基线（#144）
  *   文档索引   → checklist/doc-index.mjs        docs/README.md 索引登记存在、逐篇登记、状态合法 + 基线（#144）
@@ -22,7 +24,7 @@
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
  *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
  *
- * 默认 13 项（self-test + 上表后 12 项）。`scratch` 是可选步骤（票 #112）：探针目录
+ * 默认 14 项（self-test + 上表后 13 项）。`scratch` 是可选步骤（票 #112）：探针目录
  * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
  * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
  *
