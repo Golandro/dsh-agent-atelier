@@ -81,6 +81,7 @@
 | [providers.md](reference/providers.md) | 现行专题（2026-12-17） | Providers 核心接口参考：成员注册表与文件系统适配器 |
 | [yaml.md](reference/yaml.md) | 现行专题（2026-12-17） | YAML 核心接口参考：frontmatter 字段表与 `FrontmatterField` 契约 |
 | [dsh.md](reference/dsh.md) | 现行专题（2026-12-17） | Dsh 核心接口参考：11 个 Tier A/B 导出符号（翻译器、宿主路由、summon 与健康服务） |
+| [client.md](reference/client.md) | 现行专题（2026-12-17） | Client 核心接口参考：Tier A/B 主条目、三个导出 class 与 dsh/client 接线恢复（C1–C5） |
 
 ## 协作文档（`docs/agents/`）
 
@@ -254,6 +255,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：核心 API reference 合入域参考页（2/5）——新增 [assembly.md](reference/assembly.md)（Tier A/B 主条目与分段投影常用符号）与 [resolve.md](reference/resolve.md)（Tier A/B 主条目、模型链上下文与观测投影），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
 - 2026-12-17：核心 API reference 合入域参考页（3/5）——新增 [catalog.md](reference/catalog.md)（读面端口、文档解析、registry、别名与 roots）、[providers.md](reference/providers.md)（成员注册表与文件系统适配器）与 [yaml.md](reference/yaml.md)（frontmatter 字段表与 `FrontmatterField`），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
 - 2026-12-17：核心 API reference 合入域参考页（4/5）——新增 [dsh.md](reference/dsh.md)（Tier A/B 全部 11 个导出符号：翻译器、宿主路由与 summon），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
+- 2026-12-17：核心 API reference 合入域参考页（5/5）——新增 [client.md](reference/client.md)（Tier A/B 主条目、三个导出 class 与 `dsh/client` 接线恢复 C1–C5），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
 
 ## 本页不做的事
 
