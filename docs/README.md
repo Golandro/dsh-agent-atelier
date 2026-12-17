@@ -1,6 +1,6 @@
 # 文档索引与维护约定
 
-状态：**2026-12-17 存量整理完成**；能力域表与跨域专题按当前代码核对（含 2026-12-01 client / TSX 事实；包抽象 3；裁决见 [ADR-0008](adr/0008-domain-package-layout.md)）。本页是全部现行规范文档的唯一显式索引：先回答「去哪一页」，不复制分页结论；分页负责职责、不变量、入口、符号与测试 seam，签名真相在源码。组织约定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)，来源为规格 [#139](https://github.com/Golandro/dsh-agent-atelier/issues/139)。
+状态：**2026-12-17 概念化完成**；能力域表与跨域专题按当前代码核对（含 2026-12-01 client / TSX 事实；包抽象 3；裁决见 [ADR-0008](adr/0008-domain-package-layout.md)）。本页是全部现行规范文档的唯一显式索引：先回答「去哪一页」，不复制分页结论；分页负责职责、不变量、入口、符号与测试 seam，签名真相在源码。组织约定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)，来源为规格 [#139](https://github.com/Golandro/dsh-agent-atelier/issues/139)。
 
 ## 根入口
 
@@ -23,6 +23,18 @@
 | providers | 写实 | `src/providers/index.ts`；fs 子入口 `src/providers/fs/index.ts` | `agentProviders` 成员注册表与文件系统来源适配器 | [providers/README.md](providers/README.md) |
 | client | 写实 | `src/client/index.ts` | 浏览器面板壳、页面状态机、泛 UI 与三个 chunk 源码 | [client/README.md](client/README.md) |
 | dsh | 写实 | `src/dsh/host/index.ts`；浏览器侧 `src/dsh/client/index.ts` | DSH 连接器：宿主插件行、Cordis 服务、wire、slots、chunk-loader | [dsh/README.md](dsh/README.md) |
+
+### 模块 AGENTS（开发 agent 入口）
+
+创建判据：该模块被 `package.json` exports 对外暴露，或开发任务高频；按需创建，不批量建九份。当前据此建了 5 份；yaml / resolve / providers / assembly 暂未建，开发向小节留在各自 README。
+
+| 模块 AGENTS | 放什么 |
+| --- | --- |
+| [src/contract/AGENTS.md](../src/contract/AGENTS.md) | 跨域冻结契约的逐文件映射、符号族、落点与测试 seam |
+| [src/catalog/AGENTS.md](../src/catalog/AGENTS.md) | 发现与目录读面的文件职责、端口、依赖方向与测试 seam |
+| [src/control/AGENTS.md](../src/control/AGENTS.md) | 写作核心的内部 seam、写面规则、依赖方向与测试 seam |
+| [src/client/AGENTS.md](../src/client/AGENTS.md) | 界面翼目录职责、依赖方向、关键符号与 chunk 测试 seam |
+| [src/dsh/AGENTS.md](../src/dsh/AGENTS.md) | 宿主 / 浏览器两翼的依赖矩阵、插件行、wire、测试 seam 与收口边界 |
 
 ## 按任务找入口
 
@@ -106,6 +118,16 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 | --- | --- | --- |
 | [core-design.md](archive/core-design.md) | 2026-12-17 | 历史快照，已被 [ADR-0008](adr/0008-domain-package-layout.md) 取代，不重写正文 |
 | [agent-assembly.md](archive/agent-assembly.md) | 2026-12-17 | 有效约束已并入 [assembly README](assembly/README.md) 与 [prompt-preview.md](reference/prompt-preview.md)，其余为历史快照 |
+
+## 概念簇指标与基线
+
+模块 README 的「概念地图」是 C/K/H/S 的唯一计量数据源（概念词条与 owner 来自 [GLOSSARY.md](../GLOSSARY.md)）：
+
+- **C** = 本域概念数；**K** = 簇数；**H** = 最大簇概念数 / C；**S** = C / H（C=0 时 H=S=0）。
+- **触发拆模块评审**：K ≥ `minClusters` 且至少 `minLargeClusters` 簇各含 ≥ `largeClusterSize` 个概念，且 S > `maxS`；只触发评审，不自动拆模块，簇划分随文档同提交评审确认。
+- **阈值**：以基线 `scripts/checklist/concept-metrics-baseline.json` 的 `values.thresholds` 为准（九域实测校准：K ≥ 2、两簇各 ≥ 3 概念、S > 12；高于未触发域最大值 8、低于触发域最小值 20.57）。
+- **只报表不阻断**：`pnpm run check` 的「概念指标」步骤输出九域 C/K/H/S 报表与触发提示；词条缺失、owner 不一致、概念重复 / 缺失与基线漂移都只提示，不进入退出码。
+- **基线维护**：一份守卫一份入库只读 JSON（最小字段 `version` / `command` / `values`），不手改，只由 `node scripts/check.mjs --write-concept-metrics-baseline` 生成，并与触发改动的文档同提交；重写时沿用既有阈值。
 
 ## 维护约定
 
@@ -196,6 +218,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-11-15：control / assembly / providers / dsh 随包抽象 3 写实，索引状态与矩阵包表全量对齐。
 - 2026-12-17：按 ADR-0011 与规格 #139 落文档组织约定与单索引；补 reference / agents 逐篇登记、ADR 目录表、research 链接、归档区与模板，不改存量文档正文。
 - 2026-12-17：阶段 1 存量整理（#142）——reference 分诊（两篇归档、prompt-preview 升现行并去重、i18n / tsx 标历史与改指针），清扫审计漂移，补 `diagnostic-text` 窄子入口与 `agentAssembly` / `prompt-preview` 清单。
+- 2026-12-17：阶段 2 概念化（#143）——GLOSSARY 词条 owner 全覆盖并归并专题；九域 README 补齐固定六小节与概念地图；按 exports / 高频判据建立 5 份模块 AGENTS；新增九域概念指标报表与基线（只报表不阻断）。
 
 ## 本页不做的事
 

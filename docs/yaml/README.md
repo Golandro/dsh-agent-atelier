@@ -1,14 +1,21 @@
 # YAML 共享纯域
 
-状态：**2026-11-12** 落定（分支 `port/settings-ui`）。面向维护者与实现者：读这一页就知道
-原始 YAML 文本该在哪里手术、哪些规则只能有一份、加一个 frontmatter 字段要动哪里。
+状态：**写实**（2026-12-17）。
 
-本域只有一件职责：**在原始文本上做行级手术，保留无法识别的字节**。它不解析整份
-YAML，不建立数据模型，也不替任何读者决定值语义。agent 文档 frontmatter 与
-`registry.yaml` 的读取、编辑，以及 wire 的 frontmatter 字段校验和目录投影，都从
-这一份实现派生。
+面向维护者与实现者：读这一页就知道原始 YAML 文本该在哪里手术、哪些规则只能有一份、加一个 frontmatter 字段要动哪里。
 
-## 为什么只有一个手写实现
+## 职责
+
+本域只有一件职责：**在原始文本上做行级手术，保留无法识别的字节**。它不解析整份 YAML，不建立数据模型，也不替任何读者决定值语义。agent 文档 frontmatter 与 `registry.yaml` 的读取、编辑，以及 wire 的 frontmatter 字段校验和目录投影，都从这一份实现派生。
+
+## 概念地图
+
+- **文本手术**：行级手术（line-level surgery）、原文往返（byte-exact round-trip）——只动目标行、保留原始字节的读面 / 写面共享规则。
+- **字段单一真相**：frontmatter 字段表（FRONTMATTER_FIELDS）——可编辑字段及其形状的唯一运行时表。
+
+## 心智模型与不变量
+
+### 为什么只有一个手写实现
 
 - 读面（frontmatter / registry 层）与写面（字段编译器 / registry 编辑）必须看到
   **同一套**引号、注释和 flow 字面量规则。两套实现按字段分工就会漂移；原型里三份
@@ -22,7 +29,7 @@ YAML，不建立数据模型，也不替任何读者决定值语义。agent 文�
   不允许 `node:*`、Cordis 或第三方运行时依赖；`catalog` / `control` / `dsh/host` 只准
   经 `src/yaml/index.ts` 读取它（规则在 `scripts/checklist/matrix.mjs`）。
 
-## 唯一真相源：raw 原文与 byte-exact 往返
+### 唯一真相源：raw 原文与 byte-exact 往返
 
 - **原文是唯一真相源**：fence 切分（`splitAgentFence`）返回的 `frontmatterText` 是两道 `---` 之间的原始字节
   （含闭合 fence 前那个换行）；组合器（`composeAgentDocument`）原样拼回。D14 的往返
@@ -36,7 +43,17 @@ YAML，不建立数据模型，也不替任何读者决定值语义。agent 文�
 - **编辑后验证仍归 `catalog`**：写面不独立演化解析语义，落盘前后都用既有读器验证。
   坏层整体拒绝，绝不半写。
 
-## 模块契约
+## 何时用 / 何时不用
+
+- **何时用**：改动 frontmatter 字段表或可编辑字段形状、行级 YAML 手术、标量 / flow 规则，或排查「读器 / 写面为何对同一字节理解不一致」时。
+- **何时不用**：完整 YAML schema / 语义校验归认识自己 schema 的读器（catalog / control / wire），文件 I/O 与提交序列归 control / providers；本域不决定布尔、枚举、必填或跨字段约束。去哪找细节：模块契约与落点见下文「关键符号与落点」「四个消费者」，取舍见 [ADR-0005](../adr/0005-text-surgery-serialization.md)。
+
+## 公共入口与链接
+
+- `src/yaml/index.ts`：唯一跨域公共入口，只 re-export 行级工具、标量规则与 frontmatter 字段表三个模块。
+- 链接：[ADR-0005 文本手术](../adr/0005-text-surgery-serialization.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。
+
+## 关键符号与落点
 
 公开入口是 `src/yaml/index.ts`，只 re-export 下面三个模块；跨层读取只走这个入口。
 

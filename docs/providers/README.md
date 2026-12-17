@@ -1,6 +1,8 @@
 # Providers 来源与文件系统适配
 
-状态：**2026-11-15 落定（包抽象 3）**。本页按当前代码写实 `agentProviders` 注册表与文件系统适配器；包抽象 3 不新增 default / writer 运行时插件行。
+状态：**写实**（2026-12-17）。
+
+面向维护者与实现者：读这一页知道来源适配器与成员注册表各管什么、边界在哪。本页按当前代码写实 `agentProviders` 注册表与文件系统适配器；包抽象 3 不新增 default / writer 运行时插件行。
 
 ## 职责
 
@@ -9,13 +11,29 @@ providers 是「来源适配」域，两类职责彼此分离：
 1. **成员注册表**：`createAgentProviders()` 返回 `ctx.agentProviders` 的 plain object 实现。它只管成员关系——注册、注销、按 rank 列出、变更通知；不解析 frontmatter、不合并层、不判断 trust。
 2. **文件系统适配器**：把 Node 与宿主 `fs` 两种后端包装成 `AgentFileSystem` / `ControlFileSystem` 端口，并按根注册成 `AgentSourceProvider`。根由宿主行解析后传入，provider 自己不 walk 项目根、不读环境变量、不碰 `homedir`。
 
-边界事实：provider 是纯 source adapter——列直接子项、按标准文档读一条；分类、rank / trust 合并、诊断映射都留在 registry。缺路径是 absence（`undefined`），不是错误。
+## 概念地图
 
-## 公共入口
+- **来源适配**：Provider（来源提供者）、ProviderId——只列原始条目、读原文的来源适配器与跨来源归因字段。
+
+## 心智模型与不变量
+
+- **成员关系与来源适配分离**：注册表只管注册、注销、按 rank 列出与变更通知；文件系统适配器只列直接子项、按标准文档读一条。分类、rank / trust 合并与诊断映射都留在 catalog registry。
+- **缺席是数据**：provider 是纯 source adapter——缺路径、缺根、缺文档是 absence（`undefined` 或带 `absent` / `not-text` / `unavailable` 原因的 typed miss），不是错误；意外错误上抛。
+- **根由宿主解析**：provider 不 walk 项目根、不读环境变量、不碰 `homedir`；根在宿主行解析后传入，bundled 根固定走 Node。
+- **成员唯一性**：重复 `id` 或重复 agent `source` 拒绝注册；`listAgentProviders` 按 rank 升序、并列按注册序；注销时 abort signal 并移出列表；成员或数据变更都经 `onChange` 通知。
+- **plain object 服务面**：`agentProviders` 故意不是 Cordis Service 子类；`apiVersion` 固定为 `SERVICE_API_VERSION`，版本不匹配按能力缺失处理。
+
+## 何时用 / 何时不用
+
+- **何时用**：新增来源 provider、调整发现根注册与 rank、改文件系统端口 / 适配器（含 Node 写端口）、或排查「某来源为何没有给出条目」时。
+- **何时不用**：frontmatter 解析、分类、层合并、rank / trust 判断与诊断投影归 catalog；模型链与 DSH 默认归 resolve / control；HTTP 路由与宿主生命周期归 dsh/host。去哪找细节：下文「关键符号与落点」「测试 seam」「收口边界」；布局裁决见 [ADR-0008](../adr/0008-domain-package-layout.md)。
+
+## 公共入口与链接
 
 - `src/providers/index.ts`：只 re-export `createAgentProviders`。跨包只准读这里。
 - `src/providers/fs/index.ts`：文件系统适配器窄子入口，导出 `createNodeFileSystem`、`createHostFileSystem`、`isHostFileSystem`、`createFileSystemAgentProvider`（及 `FileSystemAgentProviderOptions` 类型）、`createNodeControlFileSystem`。
 - 内部模块不扩大公共面：`src/providers/registry.ts` 是入口实现；`src/providers/fs/source.ts`、`src/providers/fs/node.ts`、`src/providers/fs/host.ts`、`src/providers/fs/absence.ts`、`src/providers/fs/write.ts` 都经 fs 入口暴露所需面。
+- 链接：[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0004 运行期 Cordis Service 基类](../adr/0004-runtime-cordis-service-base.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。
 
 ## 依赖方向
 

@@ -14,6 +14,7 @@
  */
 import { runAnchors } from './anchors.mjs'
 import { runBundle } from './bundle.mjs'
+import { runConceptMetrics } from './concept-metrics.mjs'
 import { runDeps } from './deps.mjs'
 import { runMatrix } from './matrix.mjs'
 import { runPinGuard } from './pin-guard.mjs'
@@ -30,6 +31,7 @@ export const STEPS = [
   { label: '形状规则', run: runShapeRule },
   { label: 'import 矩阵', run: runMatrix },
   { label: 'ui-copy', run: runUiCopy },
+  { label: '概念指标', run: runConceptMetrics },
   { label: 'anchors', run: runAnchors },
 ]
 

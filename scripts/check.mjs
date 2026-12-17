@@ -13,10 +13,12 @@
  *   matrix     → checklist/matrix.mjs      import 矩阵（AST，ticket 16/17）
  *   ui-copy    → checklist/ui-copy.mjs     输出位硬编码文案的计数棘轮（票 96）＋
  *                                           字典键集 ⊆ 提取器键集的交叉核对（票 111）
+ *   概念指标   → checklist/concept-metrics.mjs  九域 C/K/H/S 概念簇指标报表与拆模块评审
+ *                                               阈值提示（#143；只报表不阻断）
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
  *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
  *
- * 默认 8 项（self-test + 上表后 7 项）。`scratch` 是可选步骤（票 #112）：探针目录
+ * 默认 9 项（self-test + 上表后 8 项）。`scratch` 是可选步骤（票 #112）：探针目录
  * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
  * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
  *
@@ -36,6 +38,7 @@
  * `{cond ? '文案' : '文案'}`），`h()` / `createElement()` **保留但非推荐**——判据完全
  * 相同（票 #111），只是不再作为新代码的写法。
  *   node scripts/check.mjs --write-ui-copy-baseline  用实测值重写 ui-copy 基线（迁移批次改小它）
+ *   node scripts/check.mjs --write-concept-metrics-baseline  用实测值重写九域概念指标基线（阈值随基线入库）
  */
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -45,7 +48,8 @@ import { DSH_SOURCE, ROOT } from './checklist/paths.mjs'
 import { gitContext, reportHookContext, reportHookFailure } from './checklist/report.mjs'
 import { runSelfTest } from './checklist/self-test.mjs'
 import { selectSteps, skippedNotes } from './checklist/steps.mjs'
-import { BASELINE_PATH, buildBaseline, collectUiCopy, formatKeys, runUiCopy } from './checklist/ui-copy.mjs'
+import { BASELINE_PATH, buildBaseline, collectConceptMetrics, loadThresholds } from './checklist/concept-metrics.mjs'
+import { BASELINE_PATH as UI_COPY_BASELINE_PATH, buildBaseline as buildUiCopyBaseline, collectUiCopy, formatKeys, runUiCopy } from './checklist/ui-copy.mjs'
 import { bold, cyan, dim, green, red, reportStep } from './checklist/ui.mjs'
 
 const ARGS = new Set(process.argv.slice(2))
@@ -58,9 +62,16 @@ function main() {
     return 0
   }
   if (ARGS.has('--write-ui-copy-baseline')) {
-    const baseline = buildBaseline(collectUiCopy(ROOT))
+    const baseline = buildUiCopyBaseline(collectUiCopy(ROOT))
+    writeFileSync(join(ROOT, UI_COPY_BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
+    console.log(`${bold('check:')} ui-copy 基线已重写（${baseline.total} 条 · 界面翼 ${baseline.wings.ui} · 服务端翼 ${baseline.wings.server} · ${Object.keys(baseline.files).length} 文件）→ ${UI_COPY_BASELINE_PATH}`)
+    return 0
+  }
+  if (ARGS.has('--write-concept-metrics-baseline')) {
+    const scan = collectConceptMetrics(ROOT)
+    const baseline = buildBaseline(scan, { thresholds: loadThresholds(ROOT) })
     writeFileSync(join(ROOT, BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
-    console.log(`${bold('check:')} ui-copy 基线已重写（${baseline.total} 条 · 界面翼 ${baseline.wings.ui} · 服务端翼 ${baseline.wings.server} · ${Object.keys(baseline.files).length} 文件）→ ${BASELINE_PATH}`)
+    console.log(`${bold('check:')} 概念指标基线已重写（九域 · 阈值 S > ${baseline.values.thresholds.maxS}${scan.issues.length > 0 ? ` · ${scan.issues.length} 条口径提示` : ''}）→ ${BASELINE_PATH}`)
     return 0
   }
   // self-test 固定首位：`--self-test` 在它跑完后早退，可选步骤与它无关。

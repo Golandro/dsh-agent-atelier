@@ -1,16 +1,24 @@
 # Assembly 装配域
 
-状态：**2026-11-15 落定（包抽象 3）**。源码目录与公共入口已统一为 `src/assembly/`；本页按当前代码写实规划、目录投影与 compat sink。
+状态：**写实**（2026-12-17）。
+
+面向维护者与实现者：读这一页知道一次会话启动的提示词如何从「已解析的 agent + 装配配置」变成固定的规划并注册进宿主提示词面。本页按当前代码写实规划、目录投影与 compat sink。
 
 ## 职责
 
 Agent 会话启动时，把「已解析的 agent + 装配配置」变成一份固定的提示词装配计划；再把这组计划的可执行 system 行挂进 Agent 自己的 scoped prompt registry（compat sink）。同一层还持有 agent 目录的纯投影、摘要门与消息渲染：一次 registry 快照进，一份 catalog snapshot 与一条替换消息出。
 
-边界事实：规划是纯函数，不读宿主、不读文件、不读时钟，也不 import hash 实现；SHA-256 与消息 id 由宿主适配器注入。catalog 的 digest 覆盖 canonical catalog 内容（mode / completeness 与 agent / alias 行），不把 alias 目标算进摘要。
+## 概念地图
+
+- **规划与缓存**：节（Section）、通道（Channel）、变维度（variesWith）、缓存断点（Cache Breakpoint）、组装规划（Assembly Plan）、通道锚点（Channel Anchor）、顺序豁免（cacheIsolated）——五通道放置、缓存分层与顺序 lint 的确定性规划词汇。
+- **注册与宿主面**：组装注册（Assembly Registration）、宿主提示词面（SystemPrompt）——把可执行 system 节挂进 Agent scoped 上下文的窄适配。
+- **双模接口**：兼容模式（Compat Mode）、替换模式（Replacement Mode）、宽子类型接口（Wide Subtype Interface）——兼容为基、替换为宽子类型的双模形态。
 
 ## 心智模型与不变量
 
 规划是纯函数，注册是宿主副作用面的窄适配；预览只是同一装配面的读侧。
+
+边界事实：规划不读宿主、不读文件、不读时钟，也不 import hash 实现；SHA-256 与消息 id 由宿主适配器注入。catalog 的 digest 覆盖 canonical catalog 内容（mode / completeness 与 agent / alias 行），不把 alias 目标算进摘要。
 
 - **双模与唯一注册面**：兼容模式（默认，注册进 `ctx.systemPrompt`）与替换模式（额外包，宽子类型只增不改）共用服务 key `agentAssembly`；同一 profile 只允许一份实现。基础接口不含 `mode`，下游不做能力探测（[ADR-0006](../adr/0006-compat-base-replacement-wide-subtype.md)）。
 - **确定性规划**：同一 `AssemblySession` + `AssemblyConfig` 必得同一 `AssemblyPlan`；规划零 IO、零落盘、不读宿主。数组顺序是缓存分层视图，只有 system 行看宿主 `order`。
@@ -20,7 +28,12 @@ Agent 会话启动时，把「已解析的 agent + 装配配置」变成一份�
 - **缺 key 即不可用**：`ControlSnapshot.assemblies` 缺 key 表示链不可解析或装配服务未挂载，不编造规划；`GET /state` 由快照自然携带，不新增 route。
 - **读侧不重跑装配**：提示词预览消费宿主装配产物与注册侧账本，只做分段投影；不重算层合并、不事后归因。详见 [prompt-preview.md](../reference/prompt-preview.md)。
 
-## 公共入口
+## 何时用 / 何时不用
+
+- **何时用**：改动组装行集、五通道放置与顺序、变维度 / 缓存断点 / 顺序 lint、兼容 sink 的注册生命周期、目录投影与摘要门，或提示词预览的分段投影时。
+- **何时不用**：模型链与健康度归 resolve；会话组合与运行时失败记录归 control；宿主提示词服务接线、pre-step 监听与预览路由归 dsh/host；面板呈现归 client；Provider 层缓存本身不受本插件控制。去哪找细节：关键符号与落点、跨层接缝、测试 seam 见下文；预览读面见 [prompt-preview.md](../reference/prompt-preview.md)。
+
+## 公共入口与链接
 
 `src/assembly/index.ts` 是唯一跨包入口，re-export 三组面：
 
@@ -29,6 +42,8 @@ Agent 会话启动时，把「已解析的 agent + 装配配置」变成一份�
 - catalog：`projectCatalog`、`catalogCanonicalText`、`catalogDigest`、`digestCatalogSource`、`catalogSourcePayload`、`createCatalogMessage`、`planCatalogPublish`、`renderCatalog`、`readCatalogSource`，以及 `CATALOG_DESCRIPTION_MAX_LENGTH`（500）与 `CATALOG_SOURCE_KIND`（`agents-catalog`）。
 - catalog 的**过期说明**（清单第 10 项）：`CATALOG_STALE_SOURCE_KIND`（`agents-catalog-stale`）、`createCatalogStaleMessage`、`renderCatalogStale`，类型 `CatalogStaleMessage` / `CatalogStaleSource`。它是**第二条**消息，与目录并列而不是替换它：刷新失败时目录保留，另加一条说明；独立 source kind 是刻意的——说明不是目录，读回成目录会让一次失败的刷新看起来像「已发布一份零行的目录」。
 - 分段投影（票 84）：`buildPromptSegments`、`promptSegmentParts`、`PROMPT_SOURCE_ORDER`、`createPromptLedger` 与 `PromptLedger`；宿主产物镜像 `AssembledSection` / `AssembledContext` / `ToolDeclaration` / `HostPromptAssembly` 与账本记录 `PromptSectionLedgerEntry`。**视图 DTO 不在这里**：`PromptSegmentsView` / `PromptSegment` / `PromptSourceId` 等定义在 `src/contract/prompt-preview.ts`，本层只 re-export（见下「跨层接缝」）。
+
+链接：[ADR-0006 组装注册双模](../adr/0006-compat-base-replacement-wide-subtype.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[prompt-preview.md](../reference/prompt-preview.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。
 
 ## 依赖方向
 

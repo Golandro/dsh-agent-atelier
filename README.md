@@ -58,8 +58,8 @@ node scripts/vendor-worktree.mjs --dry-run   # show what the DSH source checkout
 and vitest in one pass. The pre-commit hook runs the same three, so a green
 `check` needs no hand re-run and no extra pass before committing.
 
-The static guard runs eight checks: `self-test` plus seven steps (bundle, deps,
-pin consistency, shape rule, import matrix, ui-copy, anchors). The probe-directory
+The static guard runs nine checks: `self-test` plus eight steps (bundle, deps,
+pin consistency, shape rule, import matrix, ui-copy, concept metrics, anchors). The probe-directory
 sweep (`.probe/`, hidden by `.gitignore`) is **opt-in**: `node scripts/check.mjs --scratch`, or
 `node scripts/check.mjs --hook --scratch` inside the hook. It is off by default —
 including under `--hook` — because keeping a probe directory locally is normal

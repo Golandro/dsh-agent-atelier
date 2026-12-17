@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "command": "node scripts/check.mjs --write-concept-metrics-baseline",
+  "values": {
+    "thresholds": {
+      "minClusters": 2,
+      "minLargeClusters": 2,
+      "largeClusterSize": 3,
+      "maxS": 12
+    },
+    "domains": {
+      "contract": {
+        "c": 3,
+        "k": 1,
+        "largestCluster": 3,
+        "h": 1,
+        "s": 3
+      },
+      "yaml": {
+        "c": 3,
+        "k": 2,
+        "largestCluster": 2,
+        "h": 0.6667,
+        "s": 4.5
+      },
+      "catalog": {
+        "c": 14,
+        "k": 3,
+        "largestCluster": 6,
+        "h": 0.4286,
+        "s": 32.6667
+      },
+      "resolve": {
+        "c": 4,
+        "k": 2,
+        "largestCluster": 2,
+        "h": 0.5,
+        "s": 8
+      },
+      "control": {
+        "c": 4,
+        "k": 2,
+        "largestCluster": 3,
+        "h": 0.75,
+        "s": 5.3333
+      },
+      "assembly": {
+        "c": 12,
+        "k": 3,
+        "largestCluster": 7,
+        "h": 0.5833,
+        "s": 20.5714
+      },
+      "providers": {
+        "c": 2,
+        "k": 1,
+        "largestCluster": 2,
+        "h": 1,
+        "s": 2
+      },
+      "client": {
+        "c": 3,
+        "k": 2,
+        "largestCluster": 2,
+        "h": 0.6667,
+        "s": 4.5
+      },
+      "dsh": {
+        "c": 3,
+        "k": 2,
+        "largestCluster": 2,
+        "h": 0.6667,
+        "s": 4.5
+      }
+    }
+  }
+}
