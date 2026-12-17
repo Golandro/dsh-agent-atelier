@@ -49,15 +49,18 @@ export type {
 export {
   CATALOG_DESCRIPTION_MAX_LENGTH,
   CATALOG_SOURCE_KIND,
+  CATALOG_STALE_SOURCE_KIND,
   catalogCanonicalText,
   catalogDigest,
   catalogSourcePayload,
   createCatalogMessage,
+  createCatalogStaleMessage,
   digestCatalogSource,
   planCatalogPublish,
   projectCatalog,
   readCatalogSource,
   renderCatalog,
+  renderCatalogStale,
 } from './catalog.ts'
 export type {
   CatalogAgentEntry,
@@ -72,5 +75,7 @@ export type {
   CatalogRenderOptions,
   CatalogSnapshot,
   CatalogSource,
+  CatalogStaleMessage,
+  CatalogStaleSource,
   CatalogTextBlock,
 } from './catalog.ts'

@@ -16,8 +16,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 
 import {
+  CATALOG_STALE_SOURCE_KIND,
   catalogDigest,
   createCatalogMessage,
+  createCatalogStaleMessage,
   digestCatalogSource,
   planCatalogPublish,
   projectCatalog,
@@ -26,6 +28,7 @@ import {
 import type {
   CatalogAgentInput,
   CatalogMessage,
+  CatalogStaleMessage,
 } from '../../assembly/index.ts'
 import { errorMessage } from '../../control/index.ts'
 import type { AgentDefinition, AgentDiagnostic, AgentRegistry, AliasRegistry } from '../../contract/index.ts'
@@ -160,9 +163,36 @@ export function installAgentCatalog(ctx: Context, dependencies: CatalogInstallDe
       // Cancellation is the caller's signal, never a catalog failure.
       if (signal.aborted) throw error
       warn(`agent catalog skipped: ${errorMessage(error)}`)
-      return decision
+      // Keeping the previous catalog is the safe half of the choice; saying
+      // nothing is the unsafe half (清单第 10 项). The replacement wording
+      // promises earlier names are no longer usable, and a silent failure
+      // breaks that promise while the model keeps using the stale names.
+      return withStaleNotice(decision, errorMessage(error))
     }
   })
+}
+
+/**
+ * Append this step's staleness notice to an `enter` decision.
+ *
+ * Idempotent per step: a decision that already carries a notice (a second
+ * failure inside the same step) is returned unchanged, so one failed refresh
+ * adds exactly one message.
+ */
+function withStaleNotice(
+  decision: Extract<CatalogPreStepDecision, { readonly kind: 'enter' }>,
+  reason: string,
+): CatalogPreStepDecision {
+  if (decision.messages.some(isStaleNotice)) return decision
+  const notice: CatalogStaleMessage = createCatalogStaleMessage({ id: randomUUID(), reason })
+  return { ...decision, messages: [...decision.messages, notice] }
+}
+
+/** Whether a message is this bundle's staleness notice. */
+function isStaleNotice(message: CatalogHostMessage): boolean {
+  const source = message.source
+  return typeof source === 'object' && source !== null
+    && (source as { readonly kind?: unknown }).kind === CATALOG_STALE_SOURCE_KIND
 }
 
 /** Whether this session owns a catalog (top-level sessions only). */

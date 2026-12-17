@@ -488,6 +488,12 @@ function catalogSourceKind(message: CatalogHostMessage): boolean {
     && (source as { readonly kind?: unknown }).kind === 'agents-catalog'
 }
 
+function staleSourceKind(message: CatalogHostMessage): boolean {
+  const source = message.source
+  return typeof source === 'object' && source !== null
+    && (source as { readonly kind?: unknown }).kind === 'agents-catalog-stale'
+}
+
 function textOf(message: CatalogHostMessage): string {
   for (const block of message.content) {
     if (typeof block !== 'object' || block === null) continue
@@ -648,19 +654,47 @@ describe('agent catalog pre-step seam', () => {
     expect(textOf(message)).not.toContain('- \`loose\`')
   })
 
-  it('leaves the decision untouched and warns once when a host probe fails', async () => {
+  it('keeps the previous catalog but says it may be out of date when a host probe fails', async () => {
+    // 清单第 10 项：保留旧目录是安全的一半（清空会让模型连名字都没有），
+    // 沉默是不安全的一半——替换文案承诺「旧名字不再可用」，刷新失败时那个承诺
+    // 已经不成立，而模型还在照着旧名字选。所以：留名字，并且说出来。
     const fx = await fixture()
+    const published = commitCatalog(fx, await dispatch(fx))
     fx.tools.fail = true
 
-    expect(enterMessages(await dispatch(fx))).toHaveLength(0)
+    const decision = await dispatch(fx)
+    const messages = enterMessages(decision)
+
+    // 一条说明，不是一份新目录：目录没刷新成功，就不能假装刷新过。
+    expect(messages).toHaveLength(1)
+    expect(staleSourceKind(messages[0]!)).toBe(true)
+    expect(messages[0]?.id).not.toBe(published.id)
+    const text = textOf(messages[0]!)
+    expect(text).toContain('could not refresh the agent and model catalog')
+    expect(text).toContain('may be out of date')
+    // 失败原因原样带出，不改写成一句固定文案。
+    expect(text).toContain('tools unavailable')
     expect(fx.warn).toHaveBeenCalledTimes(1)
   })
 
-  it('logs one summary warning even when a cwd fallback and a later probe both fail', async () => {
+  it('adds no staleness notice when the catalog refreshes normally', async () => {
+    // 正对照：正常发布时那条说明不该出现，否则它就成了噪声而不是信号。
+    const fx = await fixture()
+
+    const messages = enterMessages(await dispatch(fx))
+
+    expect(messages.filter(staleSourceKind)).toHaveLength(0)
+    expect(messages.filter(catalogSourceKind)).toHaveLength(1)
+  })
+
+  it('logs one summary warning and one notice even when a cwd fallback and a later probe both fail', async () => {
     const fx = await fixture({ workingDirectory: 'throws' })
     fx.tools.fail = true
 
-    expect(enterMessages(await dispatch(fx))).toHaveLength(0)
+    const messages = enterMessages(await dispatch(fx))
+
+    // 一个失败的步骤只加一条说明：两次失败说的是同一件事。
+    expect(messages.filter(staleSourceKind)).toHaveLength(1)
     expect(fx.warn).toHaveBeenCalledTimes(1)
   })
 
