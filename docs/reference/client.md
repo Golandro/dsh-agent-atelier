@@ -1,21 +1,8 @@
 # Client 核心接口参考
 
-状态：**现行专题（2026-12-17）**。本页是「核心 API reference」的 client 域页：按外置覆盖清单的 Tier A → Tier B 顺序覆盖 client 域符号，并补充三个 client 域导出 class 与 `dsh/client` 接线恢复条目（C1–C5）。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
+状态：**现行专题（2026-12-17）**。本页是「核心 API reference」的 client 域页：按外置覆盖清单的 Tier A → Tier B 顺序覆盖 client 域符号，并补充三个 client 域导出 class 与 `dsh/client` 接线恢复条目（C1–C5）；条目写法见 [docs/README.md](../README.md) 的「reference 条目模板」。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
 
 > 权威顺序：类型与字段形状以 [src/client/locales/zh.ts](../../src/client/locales/zh.ts)、[src/client/ui-core/workspace-scope.ts](../../src/client/ui-core/workspace-scope.ts)、[src/client/chunks/registry/registry-model.ts](../../src/client/chunks/registry/registry-model.ts) 与 [src/dsh/client/chunk-contracts.ts](../../src/dsh/client/chunk-contracts.ts) 等源码为准；工作空间范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；提示词预览数据来源以 [ADR-0009](../adr/0009-prompt-preview-data-source.md) 为准；诊断跨 wire 键化以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)；i18n 概念与判据见 [i18n.md](./i18n.md)。
-
-## 条目模板
-
-每个高频符号（按外置覆盖清单的 Tier A → Tier B 顺序选取）占一个二级标题小节，标题就是符号名本身。正文用中文为主、英文术语保留原文，固定八项，缺项写「无」而不是省略：
-
-1. **一句话职责**：这个符号在系统里回答什么问题、不回答什么；一句话说清边界。
-2. **定义 / 入口**：只写真实源码路径与公共出口（域公共入口、bundle 兼容入口或窄子入口）；不复制签名，不写行号。
-3. **行为契约**：输入、输出、默认值、`null` / `undefined` 与布尔语义；字段或返回值逐项写清「有值 / 缺省 / 缺失」各代表什么；适用时标注 wire 与客户端适配器的映射。
-4. **不变量与状态 / 生命周期**：跨调用保持不变的性质、缓存与失效时机、是否响应外部变化、哪些数据是同一代读取。
-5. **错误与失败语义**：抛出、reject、错误 Union、数据化降级与 abort 的边界；哪些失败被吞成数据、哪些必须冒泡。
-6. **扩展点**：注入依赖、注册表、服务解析与新增字段/路由的落点；以及不允许旁路的位置。
-7. **示例或测试指针**：真实调用方路径与测试文件；不内联签名或教程式步骤。
-8. **相关链接**：域 README、ADR、模块 AGENTS 与术语表。
 
 ## AtelierKey
 

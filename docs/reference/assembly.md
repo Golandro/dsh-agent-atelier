@@ -1,22 +1,8 @@
 # Assembly 核心接口参考
 
-状态：**现行专题（2026-12-17）**。本页覆盖 assembly 域的核心接口：先列覆盖范围与公共入口，再按外置覆盖清单 Tier A → Tier B 顺序逐条展开，并补充分段投影的常用符号；其余公共导出在文末速览。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。条目写法沿用 [control.md](control.md) 的八项模板。
+状态：**现行专题（2026-12-17）**。本页覆盖 assembly 域的核心接口：按外置覆盖清单 Tier A → Tier B 顺序逐条展开，并补充分段投影的常用符号；其余公共导出在文末速览。本域唯一跨包公共入口是 `src/assembly/index.ts`；bundle 兼容入口 `src/index.ts` 只按 contract 类型 re-export 装配类型，不 re-export 本域实现函数。条目写法见 [docs/README.md](../README.md) 的「reference 条目模板」；assembly 未建独立模块 AGENTS，开发向小节在 [assembly README](../assembly/README.md)。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
 
 > 权威顺序：类型与字段形状以 [src/contract/assembly.ts](../../src/contract/assembly.ts)、[src/contract/prompt-preview.ts](../../src/contract/prompt-preview.ts) 与 [src/contract/types.ts](../../src/contract/types.ts) 为准；双模与提示词预览口径见 [ADR-0006](../adr/0006-compat-base-replacement-wide-subtype.md)、[ADR-0009](../adr/0009-prompt-preview-data-source.md)；诊断跨 wire 约定见 [ADR-0010](../adr/0010-diagnostic-wire-keys.md)；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
-
-## 范围与公共入口
-
-本域唯一跨包公共入口是 `src/assembly/index.ts`；bundle 兼容入口 `src/index.ts` 只按 contract 类型 re-export 装配类型，不 re-export 本域实现函数。源码中没有 `export class`。assembly 未建独立模块 AGENTS（见 [docs/README.md](../README.md)），开发向小节在 [assembly README](../assembly/README.md)。本页逐条覆盖的符号：
-
-| 符号 | 层级 | 定义位置 | 公共出口 |
-| --- | --- | --- | --- |
-| `createAssemblyService` | A | `src/assembly/sink.ts` | `src/assembly/index.ts` |
-| `planAssembly` | B | `src/assembly/planner.ts` | `src/assembly/index.ts` |
-| `PromptSectionLedgerEntry` | B | `src/assembly/segments.ts` | `src/assembly/index.ts` |
-| `buildPromptSegments` | B | `src/assembly/segments.ts` | `src/assembly/index.ts` |
-| `createPromptLedger` | B | `src/assembly/ledger.ts` | `src/assembly/index.ts` |
-| `PromptLedger` | C（补充） | `src/assembly/ledger.ts` | `src/assembly/index.ts` |
-| `PromptSourceGroup` | C（补充） | `src/contract/prompt-preview.ts` | `src/contract/index.ts`；`src/assembly/index.ts` type-only re-export |
 
 ## createAssemblyService
 

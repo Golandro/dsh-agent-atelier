@@ -1,31 +1,50 @@
 /**
- * 文档链接守卫（#144）：现行规范文档里的相对 Markdown 链接必须全部可解析。
+ * 文档链接守卫（#144）：现行规范文档里的相对 Markdown 链接必须全部可解析，
+ * `#fragment` / `file.md#fragment` 的目标 heading 必须存在。
  *
  * 扫描范围见 `doc-utils.mjs`：根入口 + docs/README.md + 能力域 README +
  * docs/reference + docs/agents + docs/adr + src/<domain>/AGENTS.md。
- * 外部 URL、页内锚点与围栏 / 行内代码不算链接断言；`#fragment` 只校验文件存在。
+ * 外部 URL 与围栏 / 行内代码不算链接断言；页内锚点不计数入基线但仍校验标题。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from './paths.mjs'
-import { collectCurrentDocs, extractMarkdownLinks, isExternalLink, linkFilePart, resolveLinkTarget } from './doc-utils.mjs'
+import { collectCurrentDocs, collectHeadingAnchors, decodeFragment, extractMarkdownLinks, isExternalLink, linkFilePart, resolveLinkTarget } from './doc-utils.mjs'
 import { defineDocGuard } from './doc-guard.mjs'
 
-/** 实测：扫描现行文档，数相对链接并收集断链。 */
+/** 实测：扫描现行文档，数相对链接并收集断链 / 断锚点。 */
 export function analyzeDocLinks(root = ROOT) {
   const files = collectCurrentDocs(root)
   const problems = []
+  const anchorsByFile = new Map()
+  const anchorsOf = (abs) => {
+    if (!anchorsByFile.has(abs)) anchorsByFile.set(abs, collectHeadingAnchors(readFileSync(abs, 'utf8')))
+    return anchorsByFile.get(abs)
+  }
   let links = 0
   for (const file of files) {
     const text = readFileSync(join(root, file), 'utf8')
     for (const link of extractMarkdownLinks(text)) {
       if (isExternalLink(link.target)) continue
-      const target = linkFilePart(link.target)
-      if (target === '') continue
+      const filePart = linkFilePart(link.target)
+      const hash = link.target.indexOf('#')
+      const fragment = hash === -1 ? null : link.target.slice(hash + 1)
+      if (filePart === '') {
+        if (fragment === null || fragment === '') continue
+        if (!anchorsOf(join(root, file)).has(decodeFragment(fragment).toLowerCase())) {
+          problems.push(`断锚点：${file}:${link.line} → ${link.target} 目标标题不存在`)
+        }
+        continue
+      }
       links += 1
-      const { abs } = resolveLinkTarget(root, file, target)
+      const { abs } = resolveLinkTarget(root, file, filePart)
       if (!existsSync(abs)) {
         problems.push(`断链：${file}:${link.line} → ${link.target} 解析不到`)
+        continue
+      }
+      if (fragment !== null && fragment !== '' && abs.endsWith('.md')
+        && !anchorsOf(abs).has(decodeFragment(fragment).toLowerCase())) {
+        problems.push(`断锚点：${file}:${link.line} → ${link.target} 目标标题不存在`)
       }
     }
   }

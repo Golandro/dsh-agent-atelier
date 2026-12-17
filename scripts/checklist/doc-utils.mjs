@@ -116,7 +116,53 @@ export function extractMarkdownLinks(text) {
 }
 
 export function isExternalLink(target) {
-  return target === '' || target.startsWith('#') || target.startsWith('//') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(target)
+  return target === '' || target.startsWith('//') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(target)
+}
+
+/** GitHub 风格 heading slug：小写、去行内标记与标点、空白转连字符；中文等 Unicode 字母保留。 */
+export function slugifyHeading(heading) {
+  return heading
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_~]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/\s+/g, '-')
+}
+
+/** 收集 Markdown 文档的 heading 锚点（围栏代码块内的 # 不算 heading；重复标题追加 -1、-2…）。 */
+export function collectHeadingAnchors(text) {
+  const anchors = new Set()
+  const counts = new Map()
+  let fence = null
+  for (const line of text.split(/\r?\n/)) {
+    const marker = /^\s*(```|~~~)/.exec(line)
+    if (fence === null && marker !== null) {
+      fence = marker[1]
+      continue
+    }
+    if (fence !== null) {
+      if (marker !== null && marker[1] === fence) fence = null
+      continue
+    }
+    const match = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)
+    if (match === null) continue
+    const slug = slugifyHeading(match[1])
+    if (slug === '') continue
+    const seen = counts.get(slug) ?? 0
+    counts.set(slug, seen + 1)
+    anchors.add(seen === 0 ? slug : `${slug}-${seen}`)
+  }
+  return anchors
+}
+
+export function decodeFragment(fragment) {
+  try {
+    return decodeURIComponent(fragment)
+  } catch {
+    return fragment
+  }
 }
 
 export function linkFilePart(target) {

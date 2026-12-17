@@ -1,6 +1,6 @@
 # Contract 核心接口参考
 
-状态：**现行专题（2026-12-17）**。本页沿用 [control.md](control.md) 的八项条目模板，覆盖 `src/contract/` 的 30 个主条目：**Tier A 详写、Tier B 紧凑**，其余 Tier B 符号以四级标题收进所属主条目。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
+状态：**现行专题（2026-12-17）**。本页覆盖 `src/contract/` 的 30 个主条目：**Tier A 详写、Tier B 紧凑**，其余 Tier B 符号以四级标题收进所属主条目；条目写法见 [docs/README.md](../README.md) 的「reference 条目模板」。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
 
 > 权威顺序：类型与字段形状以 `src/contract/index.ts` re-export 的九个模块为准（定义集中在 `src/contract/types.ts`、`src/contract/assembly.ts`、`src/contract/prompt-preview.ts`、`src/contract/prompt-preview-route.ts`、`src/contract/providers.ts`、`src/contract/diagnostics.ts`、`src/contract/locale.ts`、`src/contract/service-keys.ts`、`src/contract/layers.ts`）；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；预览数据来源以 [ADR-0009](../adr/0009-prompt-preview-data-source.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；领域布局与文档组织见 [ADR-0008](../adr/0008-domain-package-layout.md) 与 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)；逐文件映射与开发落点见 [src/contract/AGENTS.md](../../src/contract/AGENTS.md)。
 
@@ -16,12 +16,6 @@
 6. **扩展点**：注入依赖、注册表、服务解析与新增字段/路由的落点；以及不允许旁路的位置。
 7. **示例或测试指针**：真实调用方路径与测试文件；不内联签名或教程式步骤。
 8. **相关链接**：域 README、ADR、模块 AGENTS 与术语表。
-
-## 覆盖口径
-
-- **分层**：Tier A = 总引用文件数排名前 30；Tier B = 31–120；Tier C = 其余。本页 30 个主条目取底稿的 30 个高频符号，其中 13 个为 Tier A；30 个 Tier B 的 contract 符号均以主条目或 `####` 子条目落位（如 `FrontmatterField`、`ModelDeclaration`、`PromptSection`、`DiagnosticWire`、`PROMPT_SOURCE_ORDER`）。
-- **形状而非逻辑**：contract 只冻结已成立的跨域形状与字面量常量；本页「行为契约」「错误语义」写的是实现在各自域（catalog / resolve / assembly / providers / control / dsh）的落点，实现细节留在域 README。
-- **运行期值只有冻结常量**：5 个服务 key、`SERVICE_API_VERSION`、`AGENT_SOURCE_RANK`、`PROMPT_SOURCE_ORDER`、`PROMPT_PREVIEW_TIERS`、`PROMPT_PREVIEW_SIDE_EFFECTS`；消费方不得另抄一份。
 
 ## AgentDefinition
 
@@ -62,7 +56,7 @@
 
 #### FrontmatterField
 
-可经字段表单编辑的 frontmatter 字段名联合：`name`、`description`、`color`、`emoji`、`spawn`、`reasoningEffort`、`modelOrder`、`requiredTools`、`skills`。类型在 contract 冻结是因为读器、写器、wire 与发现都引用它；标量/数组的运行时字段表唯一落在 `src/yaml/frontmatter-fields.ts`，两处不得各维护一份清单。
+可经字段表单编辑的 frontmatter 字段名联合，定义在 `src/contract/types.ts`；字段表、成员与契约细节见 [yaml.md 的 FrontmatterField 条目](yaml.md#frontmatterfield)。
 
 ### 4. 不变量与状态 / 生命周期
 

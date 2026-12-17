@@ -1,22 +1,8 @@
 # Resolve 核心接口参考
 
-状态：**现行专题（2026-12-17）**。本页覆盖 resolve 域的核心接口：先列覆盖范围与公共入口，再按外置覆盖清单 Tier A → Tier B 顺序逐条展开，并补充模型链上下文与观测投影的常用符号；其余公共导出在文末速览。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。条目写法沿用 [control.md](control.md) 的八项模板。
+状态：**现行专题（2026-12-17）**。本页覆盖 resolve 域的核心接口：按外置覆盖清单 Tier A → Tier B 顺序逐条展开，并补充模型链上下文与观测投影的常用符号；其余公共导出在文末速览。本域唯一公共入口是 `src/resolve/index.ts`，只 re-export `src/resolve/model-chain.ts` 与 `src/resolve/observations.ts` 两个模块；bundle 入口 `src/index.ts` 不 re-export 本域任何符号。条目写法见 [docs/README.md](../README.md) 的「reference 条目模板」；resolve 未建独立模块 AGENTS，开发向小节在 [resolve README](../resolve/README.md)。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
 
 > 权威顺序：类型与字段形状以 [src/contract/types.ts](../../src/contract/types.ts) 与 [src/resolve/model-chain.ts](../../src/resolve/model-chain.ts)、[src/resolve/observations.ts](../../src/resolve/observations.ts) 为准；领域布局与依赖矩阵见 [ADR-0008](../adr/0008-domain-package-layout.md)；双模与范围语义见 [ADR-0006](../adr/0006-compat-base-replacement-wide-subtype.md)、[ADR-0007](../adr/0007-workspace-scope-soft-fallback.md)；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
-
-## 范围与公共入口
-
-本域唯一公共入口是 `src/resolve/index.ts`，只 re-export `src/resolve/model-chain.ts` 与 `src/resolve/observations.ts` 两个模块；bundle 入口 `src/index.ts` 不 re-export 本域任何符号，唯一直接消费方是 control（经域公共入口）。源码中没有 `export class`。resolve 未建独立模块 AGENTS（见 [docs/README.md](../README.md)），开发向小节在 [resolve README](../resolve/README.md)。本页逐条覆盖的符号：
-
-| 符号 | 层级 | 定义位置 | 公共出口 |
-| --- | --- | --- | --- |
-| `resolveModelChain` | B | `src/resolve/model-chain.ts` | `src/resolve/index.ts` |
-| `RATE_LIMIT_WINDOW_MS` | B | `src/resolve/observations.ts` | `src/resolve/index.ts` |
-| `ChainResolutionContext` | C（补充） | `src/resolve/model-chain.ts` | `src/resolve/index.ts`（type 导出） |
-| `routeKey` | C（补充） | `src/resolve/observations.ts` | `src/resolve/index.ts` |
-| `withAvailability` | C（补充） | `src/resolve/observations.ts` | `src/resolve/index.ts` |
-
-`resolveModelChain` 的输入 / 输出 DTO（`ChainResolutionInput`、`ChainResolution`、`ChainResolutionSuccess`、`ChainResolutionFailure`、`ChainResolutionReport`、`ChainCandidateReport`、`AliasChainStep`、`ChainSkipReason`、`EffortSource`、`RouteHealth`、`RouteObservation`、`ChainObservations`、`ModelSelectionPolicy`、`ModelRoute` 等）定义在 `src/contract/types.ts`，本域不重复定义；域内自有类型只有 `ChainResolutionContext`、`ChainItemEffort`、`SupportedEfforts` 与 `ProjectedModel`。
 
 ## resolveModelChain
 

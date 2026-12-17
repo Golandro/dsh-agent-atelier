@@ -73,7 +73,7 @@
 | [prompt-preview.md](reference/prompt-preview.md) | 现行专题（2026-12-17 升现行） | 系统提示词预览：概念索引、契约符号、不变量 |
 | [i18n.md](reference/i18n.md) | 现行专题 | i18n：翻译键、字典与守卫 |
 | [tsx.md](reference/tsx.md) | 现行专题 | TSX 写法规范 |
-| [control.md](reference/control.md) | 现行专题（2026-12-17） | Control 核心接口参考：条目模板、`ControlSnapshot` 样板与 27 个主条目（Tier A 详写、Tier B 紧凑） |
+| [control.md](reference/control.md) | 现行专题（2026-12-17） | Control 核心接口参考：`ControlSnapshot` 样板与 26 个主条目（Tier A 详写、Tier B 紧凑） |
 | [contract.md](reference/contract.md) | 现行专题（2026-12-17） | Contract 核心接口参考：30 个主条目与 Tier B 子条目（八项模板） |
 | [assembly.md](reference/assembly.md) | 现行专题（2026-12-17） | Assembly 核心接口参考：Tier A/B 主条目与分段投影常用符号 |
 | [resolve.md](reference/resolve.md) | 现行专题（2026-12-17） | Resolve 核心接口参考：Tier A/B 主条目、模型链上下文与观测投影 |
@@ -140,40 +140,30 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 
 ## 守卫与基线更新 SOP
 
-`pnpm run check` 的静态守卫由 `scripts/checklist/steps.mjs` 编排：`self-test` 加 13 步（bundle、deps、pin 一致性、形状规则、import 矩阵、ui-copy、概念指标、覆盖矩阵、文档链接、领域文档、文档索引、必备小节、anchors）；不新增 CI。文档相关守卫与基线：
+`pnpm run check` 的静态守卫由 `scripts/check.mjs` 编排：`self-test` 固定首位，其余步骤表、可选开关（`--scratch`）与执行顺序以 `scripts/checklist/steps.mjs` 为准；失败提示与 `--write-*` 命令以 `scripts/check.mjs` 头部与 `scripts/checklist/report.mjs` 为准；不新增 CI。
 
-| 守卫 | 查什么 | 基线 | 重写命令 |
-| --- | --- | --- | --- |
-| 文档链接（doc-links） | 现行规范文档里的相对 Markdown 链接全部可解析（代码块跳过；`docs/research/`、`docs/archive/` 不参与） | `scripts/checklist/doc-links-baseline.json` | `node scripts/check.mjs --write-doc-links-baseline` |
-| 领域文档（doc-domains） | `src/<domain>/` 与 `docs/<domain>/README.md` 双向齐备，且与能力域表逐行一致（状态、入口、链接） | `scripts/checklist/doc-domains-baseline.json` | `node scripts/check.mjs --write-doc-domains-baseline` |
-| 文档索引（doc-index） | 本页登记的现行文档都存在、类别正确、状态合法且与正文状态行一致；磁盘上的现行文档都已登记（`docs/archive/` 仍查存在与归档日期，但不入基线计数） | `scripts/checklist/doc-index-baseline.json` | `node scripts/check.mjs --write-doc-index-baseline` |
-| 必备小节（doc-sections） | 九域 README 在首个 `##` 前有合法状态行，五个固定小节按模板顺序齐备 | `scripts/checklist/doc-sections-baseline.json` | `node scripts/check.mjs --write-doc-sections-baseline` |
-| 概念指标（concept-metrics） | 九域 C/K/H/S 报表与拆模块评审阈值（只报表不阻断） | `scripts/checklist/concept-metrics-baseline.json` | `node scripts/check.mjs --write-concept-metrics-baseline` |
-| 覆盖矩阵（coverage-matrix） | Core API 导出符号分层（Tier A / B / C）与现行文档覆盖矩阵（只读报表不阻断） | 无（生成物默认不入库） | `node scripts/checklist/coverage-matrix.mjs --out <path>` |
-
-四项文档守卫共享 `scripts/checklist/doc-guard.mjs` 的基线协议：新增文档守卫只提供扫描（`analyze`）与各自的计数 / 文案，基线载入、构建、漂移判定、结果形状与 `--write-*` 写回由该模块统一实现；基线仍是一份守卫一份只读 JSON，不合并。
-
-基线是只读入库 JSON（最小字段 `version` / `command` / `values`），不手改；四项文档守卫的基线漂移、缺失、版本或 `command` 不符都会阻断，并提示重跑对应 `--write-*` 命令。维护 SOP：
+四项文档守卫（doc-links / doc-domains / doc-index / doc-sections）共享 `scripts/checklist/doc-guard.mjs` 的基线协议：守卫只提供扫描（`analyze`）与计数 / 文案，基线载入、构建、漂移判定、结果形状与 `--write-*` 写回由该模块统一实现；基线仍是一份守卫一份只读 JSON，不合并。基线管理遵循 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。日常做法：
 
 1. 改动文档、增删能力域、增删链接或登记新文档后，按守卫失败提示运行对应的 `node scripts/check.mjs --write-<guard>-baseline`；一次只重写一份，不手改 JSON。
 2. 审阅基线 diff：`values` 只应反映本次改动带来的计数变化；出现意外变化先查漏登记或断链。
-3. 基线 JSON 与触发改动的文档 / 代码同提交，commit 说明写清为什么变化。
-4. 不为让守卫变绿而放宽扫描或删除守卫；带日期的 `docs/research/` 与 `docs/archive/` 是冻结快照，不参与链接扫描与基线。
+3. 基线 JSON 与触发改动的文档 / 代码同提交，commit 说明写清为什么变化；不为让守卫变绿而放宽扫描或删除守卫。
+4. 带日期的 `docs/research/` 与 `docs/archive/` 是冻结快照，不参与链接扫描与基线。
 
 ## 维护约定
 
-1. **唯一显式索引**：本页是全部现行规范文档的唯一显式索引；新增、移动、退役或归档文档时，在同一提交更新本页对应登记。其它文档只做交叉链接，不维护第二份文档清单。
-2. **同提交更新**：改动模块边界、公共入口、不变量、文档位置或文档组织约定时，在同一提交更新对应 README、模块 `AGENTS.md`、本页与 ADR（如需）。细则见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。
-3. **入口文档边界**：入口只放稳定内容（职责、心智模型、不变量、何时用 / 何时不用、去哪找细节）；API 清单、示例、迁移账本放子页或留在源码头注释；跨域主题单独成专题。
-4. **文档落点**：能力域目录只放该域的 README；跨域专题放 `docs/reference/`；协作规则放 `docs/agents/`；开发 agent 指南放 `src/<domain>/AGENTS.md`（按需创建，判据见 `AGENTS.md`）；历史快照放 `docs/archive/`；带日期研究放 `docs/research/`。
-5. 新增能力域：先在 `src/` 下建 `<domain>/index.ts` 公共入口、矩阵层行与 self-test，再在本页加一行、建分页。
-6. 子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/observable.ts`。
-7. 文档里反引号包裹的 `src/...` 令牌会被 anchors 守卫逐条检查，只写已存在的路径；不写 `path:line` 锚点（行号会漂）；不存在的未来路径不要放进反引号。
-8. 移动代码时同步改入口、矩阵、测试 import 与本页链接，不要靠放宽扫描过关。
-9. 禁止 `utils/`、`shared/`、`common/` 垃圾抽屉；共享代码必须归某个能力域。
-10. **ADR 不可变**：已落定的 ADR 不重写；失效由新 ADR 取代并在旧 ADR 标注 Superseded。被取代或退役的文档移入 `docs/archive/`。
-11. **数字与清单**：能机械取数的不在正文写死数字或清单，改为指向源码入口或守卫输出；必须保留的清单由守卫做源码断言。守卫基线按 ADR-0011 管理：每个守卫一份入库只读 JSON（`scripts/checklist/<guard>-baseline.json`），只由 `node scripts/check.mjs --write-<guard>-baseline` 生成，与触发改动同提交；带日期 research 是快照，不跟基线。
-12. **守卫扩展**：新增文档守卫扩展现有 `pnpm run check`；不新增 CI，不引入 CODEOWNERS。
+文档组织与维护的决定以 [ADR-0011](adr/0011-document-organization-and-reader-split.md) 为准（唯一显式索引、同提交更新、入口文档边界、ADR 不可变、数字与清单、基线管理）；本页只补执行细则：
+
+- **文档落点**：能力域目录只放该域的 README；跨域专题放 `docs/reference/`；协作规则放 `docs/agents/`；开发 agent 指南放 `src/<domain>/AGENTS.md`（按需创建，判据见 `AGENTS.md`）；历史快照放 `docs/archive/`；带日期研究放 `docs/research/`。
+- **新增能力域**：先在 `src/` 下建 `<domain>/index.ts` 公共入口、矩阵层行与 self-test，再在本页加一行、建分页。
+- **子入口**：子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/observable.ts`。
+- **路径与锚点**：文档里反引号包裹的 `src/...` 令牌会被 anchors 守卫逐条检查，只写已存在的路径；不写 `path:line` 锚点（行号会漂）；不存在的未来路径不要放进反引号。
+- **移动代码**：同步改入口、矩阵、测试 import 与本页链接，不要靠放宽扫描过关；禁止 `utils/`、`shared/`、`common/` 垃圾抽屉，共享代码必须归某个能力域。
+- **守卫扩展**：新增文档守卫扩展现有 `pnpm run check`；不新增 CI，不引入 CODEOWNERS。
+
+## 写法约定
+
+- **语言**：正文以中文为主，英文术语与标识符保留原文（不套用英文文风要求）。
+- **源码真相**：符号签名与字段形状只在源码（ADR-0011）；文档只描述数据模式、契约与行为，不复制签名、不内嵌由编译器检查的签名代码块；代码检索与跳转由 LSP 承担。
 
 ## 模板
 
@@ -242,6 +232,19 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 ## 改动时同提交更新的文档
 ```
 
+### reference 条目模板（`docs/reference/*.md`）
+
+核心接口参考页统一用这一份条目模板：每个高频符号（按外置覆盖清单的 Tier A → Tier B 顺序选取）占一个二级标题小节，标题就是符号名本身。正文用中文为主、英文术语保留原文，固定八项，缺项写「无」而不是省略：
+
+1. **一句话职责**：这个符号在系统里回答什么问题、不回答什么；一句话说清边界。
+2. **定义 / 入口**：只写真实源码路径与公共出口（域公共入口、bundle 兼容入口或窄子入口）；不复制签名，不写行号。
+3. **行为契约**：输入、输出、默认值、`null` / `undefined` 与布尔语义；字段或返回值逐项写清「有值 / 缺省 / 缺失」各代表什么；适用时标注 wire 与客户端适配器的映射。
+4. **不变量与状态 / 生命周期**：跨调用保持不变的性质、缓存与失效时机、是否响应外部变化、哪些数据是同一代读取。
+5. **错误与失败语义**：抛出、reject、错误 Union、数据化降级与 abort 的边界；哪些失败被吞成数据、哪些必须冒泡。
+6. **扩展点**：注入依赖、注册表、服务解析与新增字段/路由的落点；以及不允许旁路的位置。
+7. **示例或测试指针**：真实调用方路径与测试文件；不内联签名或教程式步骤。
+8. **相关链接**：域 README、ADR、模块 AGENTS 与术语表。
+
 ## 变更记录
 
 - 2026-11-12：按 ADR-0008 建能力域二级目录；contract / yaml / catalog / resolve 写实，其余五页留可执行骨架。
@@ -259,6 +262,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：核心 API reference 合入域参考页（4/5）——新增 [dsh.md](reference/dsh.md)（Tier A/B 全部 11 个导出符号：翻译器、宿主路由与 summon），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
 - 2026-12-17：核心 API reference 合入域参考页（5/5）——新增 [client.md](reference/client.md)（Tier A/B 主条目、三个导出 class 与 `dsh/client` 接线恢复 C1–C5），登记入跨域专题；doc-index / doc-links 基线随文档计数变化同步重写。
 - 2026-12-17：文档守卫 harness 收拢——四份文档守卫共用 `scripts/checklist/doc-guard.mjs` 的共享基线协议（只保留 `analyze` 与计数 / 文案，基线仍一守卫一份只读 JSON）；不改变守卫 CLI、基线 JSON 与输出。
+- 2026-12-17：文档主体收敛（审计 F2 / F6 / F8 / F9）——reference 条目模板迁入本页「模板」单一出处，各域参考页改为指针；`contract.md` 的 `FrontmatterField` 子条目改为指向 yaml.md 的 gloss；`assembly.md` / `resolve.md` 的覆盖符号表与 `contract.md` 的覆盖口径移除；本页 SOP 改指 `scripts/` 守卫实现；根 README 移除与 `steps.mjs` 漂移的步骤清单；新增写法约定（中文正文、源码真相）；document links 守卫新增 heading 锚点校验（断 `#fragment` 报错）。
 
 ## 本页不做的事
 

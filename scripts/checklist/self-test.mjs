@@ -16,7 +16,7 @@ import { analyzeDocIndex, docIndexGuard } from './doc-index.mjs'
 import { analyzeDocLinks, docLinksGuard } from './doc-links.mjs'
 import { analyzeDocSections, docSectionsGuard } from './doc-sections.mjs'
 import { defineDocGuard } from './doc-guard.mjs'
-import { extractMarkdownLinks, findStatusLine } from './doc-utils.mjs'
+import { collectHeadingAnchors, extractMarkdownLinks, findStatusLine } from './doc-utils.mjs'
 import { analyzeUiCopy, DICTIONARY_EXPORT, extractDictionaryKeys, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
 import { checkImportMatrix, scanImports } from './matrix.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
@@ -644,8 +644,8 @@ function selfTest() {
   const linkTree = makeTree('check-doc-links-')
   try {
     const { dir: ldir, put } = linkTree
-    put('README.md', '# root\n[home](docs/README.md) [web](https://example.com) [anchor](#top)\n')
-    put('docs/README.md', '# docs\n[home](../README.md)\n')
+    put('README.md', '# root\n\n## Top\n\n[home](docs/README.md) [web](https://example.com) [anchor](#top)\n')
+    put('docs/README.md', '# docs\n\n## Sec\n\n[home](../README.md)\n')
     put('docs/reference/topic.md', '# topic\n\n状态：**现行专题（2026-12-17）**。\n\n[home](../README.md) [frag](../README.md#sec)\n')
     put('docs/agents/note.md', '# note\n')
     put('docs/adr/0001-x.md', '# adr\n')
@@ -672,6 +672,18 @@ function selfTest() {
     put('docs/reference/topic.md', '# topic\n\n状态：**现行专题（2026-12-17）**。\n\n断 [gone](../missing.md)\n')
     const linksBroken = analyzeDocLinks(ldir)
     check('doc-links：断链必报（规格 §4 断链样例）', linksBroken.problems.some((p) => p.includes('docs/reference/topic.md') && p.includes('../missing.md')))
+    check('doc-links：heading 锚点收集（围栏内不算、重复标题编号）', (() => {
+      const anchors = collectHeadingAnchors('# Top\n## Top\n```\n# NotAHeading\n```\n### `Code` 小节\n')
+      return anchors.has('top') && anchors.has('top-1') && !anchors.has('notaheading') && anchors.has('code-小节')
+    })())
+    check('doc-links：页内断锚点必报', (() => {
+      put('docs/reference/anchor.md', '# anchor\n\n[ok](#anchor) [bad](#missing)\n')
+      return analyzeDocLinks(ldir).problems.some((p) => p.includes('断锚点') && p.includes('docs/reference/anchor.md') && p.includes('#missing'))
+    })())
+    check('doc-links：跨文件断锚点必报', (() => {
+      put('docs/reference/anchor2.md', '# anchor2\n\n[bad](../README.md#nope)\n')
+      return analyzeDocLinks(ldir).problems.some((p) => p.includes('断锚点') && p.includes('docs/reference/anchor2.md') && p.includes('../README.md#nope'))
+    })())
 
     // doc-guard harness：共享基线壳自身的判定、结果形状与 baseline 注入语义。
     const synthetic = defineDocGuard({
