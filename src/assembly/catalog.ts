@@ -1,6 +1,6 @@
 /**
  * The agent catalog (ticket 06): the pure projection the pre-step listener
- * publishes, its digest gate, and the single user message it appends.
+ * publishes, its digest gate, and its messages: catalog plus staleness notice (第 10 项).
  *
  * One registry pair in, one {@link CatalogSnapshot} out. The digest is a hash
  * over canonical JSON tuples (mode and completeness first), so identical

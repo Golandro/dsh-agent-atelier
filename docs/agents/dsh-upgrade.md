@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | **P1 落位** | vendor 检出到目标 tag → gitlink → `package.json` 精确 pin → `pnpm-workspace.yaml` → `pnpm-lock.yaml` → `pnpm install` | `pnpm install` 成功 **且** 静态 `deps` 步绿 **且** `node_modules/@deepseek-ai/*` 实际版本 == 目标版本 |
 | **P2 采集** | 跨 pin catalog diff + 镜像依赖对过滤，产出变更清单，每条标「静默退化 / 机械改名 / 无影响」 | 硬层：`removed services` / `removed methods` ∩ 本仓依赖对 = 空集，且清单每条都有归属、无「待定」；软层：`changed methods` ∩ 本仓依赖对逐条人看，允许写「看了，判定无影响」，不允许留空 |
-| **P3 修复** | 按 P2 分类批处理，每修一项静默退化补一条负面断言 | `pnpm run typecheck` 绿 **且** 受影响的定向用例绿 |
+| **P3 修复** | 按 P2 分类批处理，每修一项静默退化补一条负面断言；`src/dsh/host/` 里新增的 `typeof x.method` 探测点要么 fail-closed（分支里紧邻 `throw`），要么进 `SHAPE_ALLOWLIST` 并写明理由（见 §2.1——加名单等于动棘轮，是显式裁决点） | `pnpm run typecheck` 绿 **且** 受影响的定向用例绿 **且** `check` 第 8 项形状规则绿 |
 | **P4 收口** | 全量 `pnpm run check`、平台信号、文档、基线记录 | 全量 `pnpm run check` 绿 **且** 记录宿主 API 形状的文档已更新 **且** 基线已写入 |
 
 **P2 可以提前**：P2 只走 git 对象，不依赖 `pnpm install` 与 P1 完成；P1 卡住时可以直接先跑 P2。默认顺序仍是 P1 → P2 → P3 → P4。
@@ -82,11 +82,30 @@ pnpm run check
 
 修复顺序固化在 **P2 而不是 P3**：P2 采集时必须先把静默退化挑出来，`docs/research/2026-12-15-silent-degradation-inventory.md` 的 15 项是枚举输入；P3 再按以下批次处理：
 
-1. **静默退化**：逐项核对 15 项清单，并在 P3 每修一项补一条负面断言（判据是「一条非法输入会不会被拒绝」，不是「函数返回什么」）。
+1. **静默退化**：逐项核对 15 项清单，并在 P3 每修一项补一条负面断言（判据是「一条非法输入会不会被拒绝」，不是「函数返回什么」）。15 项**已全部修完并各配正对照**，清单从「待修列表」变成了「回归枚举」——RC 内升版时它是回归清单，不是待办清单。改到 `src/dsh/host/` 的探测点时，`check` 第 8 项形状规则会立刻报新出现的裸探测点；修法要么 fail-closed，要么按 §2.1 走裁决。
 2. **机械改名**：`tsc` 直接报错的签名/改名漂移。
 3. **测试 fixture**：挂载链、provider 形状、chunk 装载等测试基建适配。
 
 顺序的理由是「哪个先被看见」：机械改名会让 `tsc` 报错，静默退化即使全绿也不会被发现。
+
+### 2.1 形状规则守卫：常驻闸门，加名单要裁决
+
+`check` 第 8 项（`scripts/checklist/shape-rule.mjs`）扫 `src/dsh/host/` 的 `typeof x.method === 'function'` 探测点，要求每个探测点**要么紧邻 `throw`（fail-closed），要么在 `SHAPE_ALLOWLIST` 里**。它守的是「代码有没有承认自己在降级」——宿主改名时镜像不会编译失败，只会静默退化成 `undefined`，而探测点旁边有没有 `throw` 决定了这次退化是响的还是哑的。
+
+它与第 7 项 pin 守卫是**两条不同的扫描**，不要混用数字：
+
+| | 第 7 项 pin 一致性 (d) 面 | 第 8 项形状规则 |
+| --- | --- | --- |
+| 查什么 | 探测到的 (服务键, 方法名) 对在 pin 的 catalog 里还在不在 | 探测点的代码形状是 fail-closed 还是静默降级 |
+| 依赖 | `.vendor`（查不到就降 warn） | 零外部输入（无 `.vendor` 也能跑） |
+| 覆盖 | 只覆盖归属得到服务键的探测点 | 覆盖全部探测点 |
+| 棘轮 | `DEPENDENCY_ALLOWLIST` / `ALLOWLIST_CEILING = 1` | `SHAPE_ALLOWLIST` / `ALLOWLIST_CEILING = 10` |
+
+**加一条名单条目 = 动棘轮 = 显式裁决点。** 棘轮只许降不许增（与 `ui-copy` 的基线同法）：名单每多一条，就多一个守卫看不见的角落。所以升级时碰到新报的探测点，默认动作是**改代码 fail-closed**，不是加名单；确实不能抛错时（可选能力、产品语义就是「没有」、缺口机制另有承载），才加一条并写清「为什么这里不能抛错」，同时把 `ALLOWLIST_CEILING` 一并上调——这一次上调要在升版记录里留痕，作为裁决而不是顺手改。
+
+守卫自己还会校验三件事，加名单时都会被撞到：条目必须能对上**真实存在的探测点**（键 = `相对路径#函数名`，成员列在 `members` 里），对不上就报「名单成了注释」；每条必须有非空理由；`members` 不能空（否则整个函数被豁免）。这些不是形式主义——没有它们，名单会在删代码后静默失效。
+
+口径细节：判定只看 `if` / 三元的分支里有没有 `throw`，**嵌在函数 / 箭头函数里的 `throw` 不算**（不在执行路径上）；`then` 与 `else` 任一侧含 `throw` 都算合规（`===` 抛 else 是正确形状）。已知漏报：`summon.ts` 的 `resolveParentCwd.ensure` 严格口径下通过，但它的 `throw` 是 `catch` 里的条件重抛——`check` 的 detail 会把它单独标出来，看到这条 note 不要当成「已加固」。
 
 ## 3. 校验节奏
 

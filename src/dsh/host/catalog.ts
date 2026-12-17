@@ -4,8 +4,8 @@
  *
  * It reads the two registries and the host's effective capability surfaces
  * structurally, projects one pure catalog snapshot, and publishes at most one
- * message per step through the digest gate. A failure of any host probe is
- * advisory: one warning, the unmodified decision, and the turn continues.
+ * message per step through the digest gate. A failed probe stays advisory, but the
+ * decision gains a staleness notice (清单第 10 项, `agents-catalog-stale`).
  *
  * The host packages are never imported at runtime (ADR-0001): the event and
  * service shapes below are local structural mirrors, and the SHA-256 function

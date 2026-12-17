@@ -15,6 +15,7 @@ Agent 会话启动时，把「已解析的 agent + 装配配置」变成一份�
 - planner：`planAssembly` 与七个 section 名常量（`MODEL_SYSTEM_SECTION`、`PERSONA_PREFIX_SECTION`、`SKILLS_SECTION`、`TOOLS_CHANNEL_SECTION`、`DIGEST_CHANNEL_SECTION`、`FIRST_MESSAGE_CHANNEL_SECTION`、`PRE_STEP_CHANNEL_SECTION`）。
 - sink：`createAssemblyService` 与 `AssemblyServiceOptions`；返回宿主契约的 `AgentAssembly`。
 - catalog：`projectCatalog`、`catalogCanonicalText`、`catalogDigest`、`digestCatalogSource`、`catalogSourcePayload`、`createCatalogMessage`、`planCatalogPublish`、`renderCatalog`、`readCatalogSource`，以及 `CATALOG_DESCRIPTION_MAX_LENGTH`（500）与 `CATALOG_SOURCE_KIND`（`agents-catalog`）。
+- catalog 的**过期说明**（清单第 10 项）：`CATALOG_STALE_SOURCE_KIND`（`agents-catalog-stale`）、`createCatalogStaleMessage`、`renderCatalogStale`，类型 `CatalogStaleMessage` / `CatalogStaleSource`。它是**第二条**消息，与目录并列而不是替换它：刷新失败时目录保留，另加一条说明；独立 source kind 是刻意的——说明不是目录，读回成目录会让一次失败的刷新看起来像「已发布一份零行的目录」。
 - 分段投影（票 84）：`buildPromptSegments`、`promptSegmentParts`、`PROMPT_SOURCE_ORDER`、`createPromptLedger` 与 `PromptLedger`；宿主产物镜像 `AssembledSection` / `AssembledContext` / `ToolDeclaration` / `HostPromptAssembly` 与账本记录 `PromptSectionLedgerEntry`。**视图 DTO 不在这里**：`PromptSegmentsView` / `PromptSegment` / `PromptSourceId` 等定义在 `src/contract/prompt-preview.ts`，本层只 re-export（见下「跨层接缝」）。
 
 ## 依赖方向

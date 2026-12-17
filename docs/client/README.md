@@ -42,6 +42,8 @@ dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走
 
 预览的**投影发生在宿主侧**：`/prompt-preview` 拿到 `assembly` + 账本后立刻调 `buildPromptSegments`，随回答送出 `segments`。降级档（②③④）没有装配产物，给的是空骨架（7 条来源、组内无段）；它不表示「装配了但没贡献」，那个区别只由 `degraded` 的在场表达，UI 在降级档不摆来源组。
 
+**`plan-failed`（第五档）是这条规则的唯一例外**：它属于 ① 的残缺形态——装配真的跑完了，`assembly` / `ledger` / `segments` 都是真数据，只有本仓规划算不出来（清单第 13 项）。所以 UI 在 `plan-failed` 下照摆来源组、照摆段数徽标（与 ① 档同一判据），只把档位标签换成 warn 色调；它既不是「装配失败」，也不是「装配了但没贡献」。按「降级档一律不摆来源组」写代码会把这一档做错。
+
 ## 关键符号与落点
 
 | 落点 | 关键符号 / 事实 |
