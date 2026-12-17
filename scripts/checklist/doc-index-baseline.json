@@ -2,11 +2,11 @@
   "version": 1,
   "command": "node scripts/check.mjs --write-doc-index-baseline",
   "values": {
-    "documents": 38,
+    "documents": 40,
     "root": 3,
     "domains": 9,
     "moduleAgents": 5,
-    "reference": 5,
+    "reference": 7,
     "agents": 5,
     "adr": 11
   }
