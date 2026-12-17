@@ -176,7 +176,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 
 `pnpm run check` 的静态守卫由 `scripts/check.mjs` 编排：`self-test` 固定首位，其余步骤表、可选开关（`--scratch`）与执行顺序以 `scripts/checklist/steps.mjs` 为准；失败提示与 `--write-*` 命令以 `scripts/check.mjs` 头部与 `scripts/checklist/report.mjs` 为准；不新增 CI。
 
-四项文档守卫（doc-links / doc-domains / doc-index / doc-sections）共享 `scripts/checklist/doc-guard.mjs` 的基线协议：守卫只提供扫描（`analyze`）与计数 / 文案，基线载入、构建、漂移判定、结果形状与 `--write-*` 写回由该模块统一实现；基线仍是一份守卫一份只读 JSON，不合并。基线管理遵循 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。日常做法：
+五项文档守卫（doc-coverage / doc-links / doc-domains / doc-index / doc-sections）共享 `scripts/checklist/doc-guard.mjs` 的基线协议：守卫只提供扫描（`analyze`）与计数 / 文案，基线载入、构建、漂移判定、结果形状与 `--write-*` 写回由该模块统一实现；基线仍是一份守卫一份只读 JSON，不合并。文档覆盖守卫按 Tier A/B 公共导出与 `docs/reference/` 条目双向核对：公共导出必须有唯一条目，条目必须绑定公共导出或列入显式白名单，同名符号按所属域 / 导出页消歧义；`scripts/checklist/coverage-matrix.mjs` 保留为独立只读报表 CLI。基线管理遵循 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。日常做法：
 
 1. 改动文档、增删能力域、增删链接或登记新文档后，按守卫失败提示运行对应的 `node scripts/check.mjs --write-<guard>-baseline`；一次只重写一份，不手改 JSON。
 2. 审阅基线 diff：`values` 只应反映本次改动带来的计数变化；出现意外变化先查漏登记或断链。
@@ -298,6 +298,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：文档守卫 harness 收拢——四份文档守卫共用 `scripts/checklist/doc-guard.mjs` 的共享基线协议（只保留 `analyze` 与计数 / 文案，基线仍一守卫一份只读 JSON）；不改变守卫 CLI、基线 JSON 与输出。
 - 2026-12-17：Learn / Guides 与按 mode 的快速开始（审计 F1）——新增 `docs/learn/` 五篇（概念 home + 学习地图）、`docs/guides/` 三篇（入口 + 两个任务指南）与 `docs/guides/quick-starts/` 三篇（dsh-bundle / cordis-rows / library-api）；本页置入三张登记表，快速开始排首位；文档范围与索引守卫纳入 `learn` / `guides`（均不算能力域），self-test 补扫描与漏登记断言；doc-index / doc-links 基线随文档计数变化同步重写。
 - 2026-12-17：文档主体收敛（审计 F2 / F6 / F8 / F9）——reference 条目模板迁入本页「模板」单一出处，各域参考页改为指针；`contract.md` 的 `FrontmatterField` 子条目改为指向 yaml.md 的 gloss；`assembly.md` / `resolve.md` 的覆盖符号表与 `contract.md` 的覆盖口径移除；本页 SOP 改指 `scripts/` 守卫实现；根 README 移除与 `steps.mjs` 漂移的步骤清单；新增写法约定（中文正文、源码真相）；document links 守卫新增 heading 锚点校验（断 `#fragment` 报错）。
+- 2026-12-17：文档守卫分层覆盖（审计 F3）——新增文档覆盖守卫（`scripts/checklist/doc-coverage.mjs` 与基线），按 Tier A/B 公共导出 ↔ `docs/reference/` 条目双向核对：公共导出必须有唯一条目，条目必须绑定公共导出或列入显式白名单，同名符号按所属域 / 导出页消歧义；覆盖矩阵改为独立只读报表 CLI，`pnpm run check` 的「覆盖矩阵」步骤替换为「文档覆盖」（静态守卫仍为 14 项）；五项文档守卫共享基线协议，自测补消歧义 / 缺条目 / 重复 / 白名单断言；`contract.md` 的 `FrontmatterField` 子条目由重复标题改为 gloss 段落。
 
 ## 本页不做的事
 

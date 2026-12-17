@@ -15,7 +15,7 @@
 import { runAnchors } from './anchors.mjs'
 import { runBundle } from './bundle.mjs'
 import { runConceptMetrics } from './concept-metrics.mjs'
-import { runCoverageMatrix } from './coverage-matrix.mjs'
+import { runDocCoverage } from './doc-coverage.mjs'
 import { runDeps } from './deps.mjs'
 import { runDocDomains } from './doc-domains.mjs'
 import { runDocIndex } from './doc-index.mjs'
@@ -37,7 +37,7 @@ export const STEPS = [
   { label: 'import 矩阵', run: runMatrix },
   { label: 'ui-copy', run: runUiCopy },
   { label: '概念指标', run: runConceptMetrics },
-  { label: '覆盖矩阵', run: runCoverageMatrix },
+  { label: '文档覆盖', run: runDocCoverage },
   { label: '文档链接', run: runDocLinks },
   { label: '领域文档', run: runDocDomains },
   { label: '文档索引', run: runDocIndex },

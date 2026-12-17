@@ -15,8 +15,10 @@
  *                                           字典键集 ⊆ 提取器键集的交叉核对（票 111）
  *   概念指标   → checklist/concept-metrics.mjs  九域 C/K/H/S 概念簇指标报表与拆模块评审
  *                                               阈值提示（#143；只报表不阻断）
- *   覆盖矩阵   → checklist/coverage-matrix.mjs  Core API 导出符号分层与现行文档覆盖矩阵
- *                                               （只读报表、不阻断；生成物默认不入库）
+ *   文档覆盖   → checklist/doc-coverage.mjs    Tier A/B 公共导出 ↔ reference 条目双向覆盖
+ *                                               （按域消歧义 + 显式白名单；阻断）
+ *   覆盖矩阵   → checklist/coverage-matrix.mjs  Core API 导出符号分层与覆盖率只读报表
+ *                                               （独立 CLI 报表，不在 check 步骤表内）
  *   文档链接   → checklist/doc-links.mjs        现行规范文档的相对 Markdown 链接必须可解析 + 基线（#144）
  *   领域文档   → checklist/doc-domains.mjs      src/<domain> ↔ docs/<domain>/README.md 双向齐备 + 索引一致 + 基线（#144）
  *   文档索引   → checklist/doc-index.mjs        docs/README.md 索引登记存在、逐篇登记、状态合法 + 基线（#144）
@@ -45,6 +47,7 @@
  * 相同（票 #111），只是不再作为新代码的写法。
  *   node scripts/check.mjs --write-ui-copy-baseline  用实测值重写 ui-copy 基线（迁移批次改小它）
  *   node scripts/check.mjs --write-concept-metrics-baseline  用实测值重写九域概念指标基线（阈值随基线入库）
+ *   node scripts/check.mjs --write-doc-coverage-baseline     重写文档覆盖基线
  *   node scripts/check.mjs --write-doc-links-baseline        重写文档链接基线（与触发改动的文档同提交）
  *   node scripts/check.mjs --write-doc-domains-baseline      重写领域文档基线
  *   node scripts/check.mjs --write-doc-index-baseline        重写文档索引基线
@@ -60,6 +63,7 @@ import { gitContext, reportHookContext, reportHookFailure } from './checklist/re
 import { runSelfTest } from './checklist/self-test.mjs'
 import { selectSteps, skippedNotes } from './checklist/steps.mjs'
 import { BASELINE_PATH, buildBaseline, collectConceptMetrics, loadThresholds } from './checklist/concept-metrics.mjs'
+import { docCoverageGuard } from './checklist/doc-coverage.mjs'
 import { docDomainsGuard } from './checklist/doc-domains.mjs'
 import { docIndexGuard } from './checklist/doc-index.mjs'
 import { docLinksGuard } from './checklist/doc-links.mjs'
@@ -69,6 +73,7 @@ import { bold, cyan, dim, green, red, reportStep } from './checklist/ui.mjs'
 
 const ARGS = new Set(process.argv.slice(2))
 const DOC_GUARD_WRITES = new Map([
+  ['--write-doc-coverage-baseline', docCoverageGuard],
   ['--write-doc-links-baseline', docLinksGuard],
   ['--write-doc-domains-baseline', docDomainsGuard],
   ['--write-doc-index-baseline', docIndexGuard],

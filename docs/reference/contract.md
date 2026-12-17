@@ -54,9 +54,7 @@
 - **合并**：按 provider `rank` 升序扫描，每个 provider 内按 `name.localeCompare` 排序；同名 agent **先到先得**（`claimed` 集合），低 rank 胜出。
 - **缺省**：缺失 frontmatter 合法，所有字段取默认值、整篇（trim 后）为 `body`；未知 frontmatter 键进 `extra`；`id` 键被忽略并产生 advisory 诊断 `unexpected-id`；`modelOrder` 与 `model` 都为空时产生 advisory 诊断 `no-model-order`。
 
-#### FrontmatterField
-
-可经字段表单编辑的 frontmatter 字段名联合，定义在 `src/contract/types.ts`；字段表、成员与契约细节见 [yaml.md 的 FrontmatterField 条目](yaml.md#frontmatterfield)。
+**`FrontmatterField`**：可经字段表单编辑的 frontmatter 字段名联合，定义在 `src/contract/types.ts`；字段表、成员与契约细节见 [yaml.md 的 FrontmatterField 条目](yaml.md#frontmatterfield)。
 
 ### 4. 不变量与状态 / 生命周期
 

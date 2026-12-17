@@ -11,6 +11,8 @@ import { analyzeBarePaths, parseAnchors, parseBarePaths, resolveAnchor } from '.
 import { hostRuntimeDeps } from './bundle.mjs'
 import { buildBaseline as buildConceptMetricsBaseline, DOMAINS as CONCEPT_DOMAINS, judgeConceptMetrics, parseConceptMap, parseGlossary } from './concept-metrics.mjs'
 import { collectCoverageMatrix, renderCoverageMatrix, runCoverageMatrix, tierForRank } from './coverage-matrix.mjs'
+import { analyzeDocCoverage, docCoverageGuard, ENTRY_ALLOWLIST } from './doc-coverage.mjs'
+import { bindReferenceEntries, parseReferenceEntries } from './reference-entries.mjs'
 import { analyzeDocDomains, docDomainsGuard } from './doc-domains.mjs'
 import { analyzeDocIndex, docIndexGuard } from './doc-index.mjs'
 import { analyzeDocLinks, docLinksGuard } from './doc-links.mjs'
@@ -1035,6 +1037,75 @@ function selfTest() {
     }
   } finally {
     rmSync(coverageTree.dir, { recursive: true, force: true })
+  }
+
+  // 文档覆盖守卫（审计 F3）：双向 entry 覆盖、Tier 分层、按域消歧义与显式白名单。
+  const covTree = makeTree('check-doc-coverage-')
+  try {
+    const { dir: dcov, put } = covTree
+    put('src/contract/types.ts', 'export interface AgentDefinition { readonly id: string }\n')
+    put('src/contract/index.ts', "export * from './types.ts'\n")
+    put('src/client/rows.ts', 'export interface AgentDefinition { readonly row: string }\n')
+    put('docs/reference/contract.md', '# Contract\n\n## AgentDefinition\n\n公开条目。\n')
+    const baseModel = collectCoverageMatrix(dcov)
+    const contractRow = baseModel.rows.find((row) => row.domain === 'contract' && row.name === 'AgentDefinition')
+    const clientRow = baseModel.rows.find((row) => row.domain === 'client' && row.name === 'AgentDefinition')
+    check('文档覆盖：同名导出按页域消歧义，私有导出不抢公共条目',
+      contractRow?.topic === 'docs/reference/contract.md' && clientRow?.topic === null && contractRow?.publicFiles.length === 1)
+    const emptyAllowlist = new Map()
+    const good = analyzeDocCoverage(dcov, { allowlist: emptyAllowlist, fresh: true })
+    check('文档覆盖：Tier A/B 公共导出有唯一条目零问题且计数入基线',
+      good.problems.length === 0 && good.counts.requiredExports === 1 && good.counts.entries === 1 && good.counts.boundEntries === 1)
+    const builtCoverage = docCoverageGuard.buildBaseline(good)
+    check('文档覆盖：基线字段 version / command / values',
+      builtCoverage.version === 1 && builtCoverage.command === 'node scripts/check.mjs --write-doc-coverage-baseline'
+      && builtCoverage.values.requiredExports === 1 && builtCoverage.values.entries === 1)
+    check('文档覆盖：基线漂移与缺失指引重跑命令',
+      docCoverageGuard.judge(good, { ...builtCoverage, values: { ...builtCoverage.values, entries: 99 } }).problems.some((p) => p.includes('--write-doc-coverage-baseline'))
+      && docCoverageGuard.judge(good, null).problems.some((p) => p.includes('--write-doc-coverage-baseline')))
+    put('docs/reference/contract.md', '# Contract\n\n正文无条目。\n')
+    check('文档覆盖：Tier A/B 公共导出缺条目必报', analyzeDocCoverage(dcov, { allowlist: emptyAllowlist, fresh: true }).problems.some((p) => p.includes('缺条目') && p.includes('AgentDefinition')))
+    put('docs/reference/contract.md', '# Contract\n\n## AgentDefinition\n\n公开条目。\n')
+    put('docs/reference/client.md', '# Client\n\n## AgentDefinition\n\n内部条目。\n')
+    const nonPublic = analyzeDocCoverage(dcov, { allowlist: emptyAllowlist, fresh: true })
+    check('文档覆盖：非公共导出条目未豁免必报（按页域绑定到 client 私有导出）',
+      nonPublic.problems.some((p) => p.includes('非公共导出条目') && p.includes('docs/reference/client.md:3') && p.includes('src/client/rows.ts')))
+    const allowlist = new Map([['docs/reference/client.md#AgentDefinition', '合成用例：内部高频符号显式豁免']])
+    const exempted = analyzeDocCoverage(dcov, { allowlist, fresh: true })
+    check('文档覆盖：显式白名单放行非公共导出条目并计数', exempted.problems.length === 0 && exempted.counts.allowlistedEntries === 1)
+    check('文档覆盖：白名单过期条目必报',
+      analyzeDocCoverage(dcov, { allowlist: new Map([...allowlist, ['docs/reference/contract.md#Gone', '已删除条目']]), fresh: true }).problems.some((p) => p.includes('白名单失效')))
+    put('docs/reference/contract.md', '# Contract\n\n## AgentDefinition\n\n公开条目。\n\n## AgentDefinition\n\n重复条目。\n')
+    check('文档覆盖：同一导出重复条目必报', analyzeDocCoverage(dcov, { allowlist, fresh: true }).problems.some((p) => p.includes('重复条目') && p.includes('AgentDefinition')))
+    put('docs/reference/contract.md', '# Contract\n\n## AgentDefinition\n\n公开条目。\n\n## NoSuchExport\n\n未知条目。\n')
+    check('文档覆盖：无对应导出的未知条目必报（同时缺 AgentDefinition 之外仍绑定）',
+      analyzeDocCoverage(dcov, { allowlist, fresh: true }).problems.some((p) => p.includes('未知条目') && p.includes('NoSuchExport')))
+    const sameNameRows = [
+      { name: 'Dup', domain: 'a', file: 'src/a/x.ts', publicFiles: ['src/a/index.ts'] },
+      { name: 'Dup', domain: 'b', file: 'src/b/y.ts', publicFiles: [] },
+    ]
+    put('docs/reference/contract.md', '# Contract\n\n## AgentDefinition\n\n公开条目。\n\n### NestedThing\n\nh3 条目。\n\n#### DeepThing\n\nh4 条目。\n')
+    const parsedEntries = parseReferenceEntries(dcov)
+      .filter((entry) => entry.page === 'docs/reference/contract.md')
+    check('reference-entries：条目解析得到 h2–h4 符号标题与锚点',
+      parsedEntries.length === 3
+      && parsedEntries[0].level === 2 && parsedEntries[0].anchor === 'agentdefinition'
+      && parsedEntries[1].level === 3 && parsedEntries[1].anchor === 'nestedthing'
+      && parsedEntries[2].level === 4 && parsedEntries[2].anchor === 'deepthing')
+    const ambiguous = bindReferenceEntries(sameNameRows, [
+      { page: 'docs/reference/c.md', name: 'Dup', level: 2, line: 1, endLine: 2, anchor: 'dup', key: 'docs/reference/c.md#Dup' },
+    ])
+    check('reference-entries：同名导出无域匹配且多候选时报无法消歧', ambiguous.problems.some((p) => p.includes('无法消歧')))
+    const ambiguousTwo = bindReferenceEntries([
+      { name: 'Dup', domain: 'z', file: 'src/z/x.ts', publicFiles: ['src/z/index.ts'] },
+      { name: 'Dup', domain: 'z', file: 'src/z/y.ts', publicFiles: [] },
+    ], [
+      { page: 'docs/reference/z.md', name: 'Dup', level: 2, line: 1, endLine: 2, anchor: 'dup', key: 'docs/reference/z.md#Dup' },
+    ])
+    check('reference-entries：同域多候选时优先唯一公共导出', ambiguousTwo.problems.length === 0 && ambiguousTwo.byEntry.size === 1)
+    check('文档覆盖：真实仓库白名单每条都有非空理由', [...ENTRY_ALLOWLIST.values()].every((reason) => typeof reason === 'string' && reason.trim() !== ''))
+  } finally {
+    rmSync(covTree.dir, { recursive: true, force: true })
   }
 
   return { failures, total }

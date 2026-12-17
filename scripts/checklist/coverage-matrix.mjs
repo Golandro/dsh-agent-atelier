@@ -14,6 +14,8 @@
  *     `docs/reference/` 下以该符号为条目小节的专属标题（h2–h4）。
  *
  * 只读报表：`problems` 恒为空，不进入 `pnpm run check` 的退出码；生成物默认不入库。
+ * 阻断式双向覆盖（Tier A/B 必须有条目、条目必须是公共导出或显式白名单）由
+ * `doc-coverage.mjs` 守卫承担；本脚本的 `topic` 与守卫共用同一套按域消歧义绑定。
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -22,6 +24,7 @@ import ts from 'typescript'
 import { collectCurrentDocs, repoRelative, toPosix } from './doc-utils.mjs'
 import { listFiles } from './files.mjs'
 import { ROOT } from './paths.mjs'
+import { bindReferenceEntries, parseReferenceEntries } from './reference-entries.mjs'
 import { dim, yellow } from './ui.mjs'
 
 export const TIER_A_SIZE = 30
@@ -251,29 +254,13 @@ export function collectCoverageMatrix(root = ROOT) {
     return hits
   }
 
-  function referenceTopic(name) {
-    const escaped = escapeRegExp(name)
-    for (const file of docFiles) {
-      if (!file.startsWith('docs/reference/')) continue
-      const text = docTexts.get(file)
-      if (valueOfTopicHeading(text, escaped)) return file
-    }
-    return null
-  }
-
-  function valueOfTopicHeading(text, escaped) {
-    if (new RegExp(`^#{2,4}\\s+\`?${escaped}\`?\\b`, 'm').test(text)) return true
-    return new RegExp(`^#{2,4}\\s+[^\\n]*\`${escaped}\``, 'm').test(text)
-  }
-
   const rows = []
   for (const [sym, info] of exported) {
     const ref = refs.get(sym)
     const srcRefs = ref.src.size
     const testRefs = ref.test.size
-    const publicVia = [...info.exportsFrom]
-      .filter((file) => publicEntries.has(file))
-      .sort()
+    const publicFiles = [...info.exportsFrom].filter((file) => publicEntries.has(file)).sort()
+    const publicVia = publicFiles
       .map((file) => `${file}（${publicEntryKind(file)}）`)
       .join('；')
     rows.push({
@@ -286,12 +273,25 @@ export function collectCoverageMatrix(root = ROOT) {
       total: srcRefs + testRefs,
       tier: 'C',
       rank: 0,
+      publicFiles,
       publicVia,
       docs: docsFor(info.name),
-      topic: referenceTopic(info.name),
+      topic: null,
+      entry: null,
     })
   }
   rows.sort((a, b) => b.total - a.total || b.srcRefs - a.srcRefs || a.name.localeCompare(b.name) || a.file.localeCompare(b.file))
+
+  // 按条目身份/所属域消歧义绑定（不按裸名首命中）。
+  const entries = parseReferenceEntries(root)
+  const binding = bindReferenceEntries(rows, entries)
+  for (const row of rows) {
+    const bound = binding.byRow.get(row) ?? []
+    if (bound.length > 0) {
+      row.topic = bound[0].page
+      row.entry = `${bound[0].page}#${bound[0].anchor}`
+    }
+  }
 
   const tiers = { A: 0, B: 0, C: 0 }
   rows.forEach((row, index) => {
@@ -345,7 +345,7 @@ export function renderCoverageMatrix(result) {
   lines.push(`- **分层规则**：**Tier A** = 总引用文件数排名前 ${TIER_A_SIZE}（当前 ${tierRange('A')}）；**Tier B** = 排名 ${TIER_A_SIZE + 1}–${TIER_B_LAST_RANK} 的中频符号（共 ${tierBCount} 个，当前 ${tierRange('B')}）；**Tier C** = 排名 ${TIER_B_LAST_RANK + 1} 以后（当前 ${tierRange('C')}，含大量域内/内部导出）。同分按 src 引用数降序、再按名称与源文件稳定排序。`)
   lines.push('- **所属域**：按声明文件在 `src/<domain>/` 的顶层目录归属；`src/index.ts` 记为 `bundle`。')
   lines.push(`- **公共出口**：符号出现在 \`src/<domain>/index.ts\`（域公共入口）、\`src/index.ts\`（bundle 兼容入口）或登记的窄子入口（${NARROW_ENTRIES.map((file) => `\`${file}\``).join('、')}）时列出；否则为域内/内部导出。`)
-  lines.push('- **现行文档覆盖**：扫描现行规范文档（根入口、`docs/README.md`、能力域 README、`docs/reference/`、`docs/agents/`、`docs/adr/`、`src/<domain>/AGENTS.md`；不含 `docs/research/` 与 `docs/archive/` 冻结快照）中的精确标识符提及；**专题** = 在 `docs/reference/` 中以该符号为条目小节的专属标题（h2–h4）；**提及** = 在现行文档正文出现符号名但无专属条目；**无** = 未出现。')
+  lines.push('- **现行文档覆盖**：扫描现行规范文档（根入口、`docs/README.md`、能力域 README、`docs/reference/`、`docs/agents/`、`docs/adr/`、`docs/learn/`、`docs/guides/`、`src/<domain>/AGENTS.md`；不含 `docs/research/` 与 `docs/archive/` 冻结快照）中的精确标识符提及；**专题** = 在 `docs/reference/` 中以该符号为条目小节的标题（h2–h4，按域消歧义绑定到导出）；**提及** = 在现行文档正文出现符号名但无专属条目；**无** = 未出现。')
   lines.push('')
   lines.push('## 总览')
   lines.push('')
@@ -389,7 +389,7 @@ export function renderCoverageMatrix(result) {
   lines.push('')
   lines.push('## 生成脚本')
   lines.push('')
-  lines.push('只读报表脚本：`node scripts/checklist/coverage-matrix.mjs [--out <file>] [--json] [--verbose]`。`--out` 写出的 Markdown 即本清单；生成物默认不入库。`pnpm run check` 的「覆盖矩阵」步骤只输出总览，不产生阻断问题。')
+  lines.push('只读报表脚本：`node scripts/checklist/coverage-matrix.mjs [--out <file>] [--json] [--verbose]`。`--out` 写出的 Markdown 即本清单；生成物默认不入库。阻断式双向覆盖由 `pnpm run check` 的「文档覆盖」步骤（`scripts/checklist/doc-coverage.mjs`）承担：Tier A/B 公共导出必须各有一个条目，条目必须绑定公共导出或列入显式白名单。')
   lines.push('')
   return lines.join('\n')
 }
