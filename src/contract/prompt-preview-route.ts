@@ -87,18 +87,37 @@ export interface PromptPreviewLedgerEntry {
   readonly parts?: readonly PromptPart[] | undefined
 }
 
-/** 降级档位（规格 §5）：① 完整装配时没有这个字段。 */
-export type PromptPreviewTier = 'chain-exhausted' | 'static' | 'empty'
+/**
+ * 降级档位（规格 §5）：① 完整装配时没有这个字段。
+ *
+ * `plan-failed` 是清单第 13 项带来的**唯一例外**：装配真的发生了（`assembly` /
+ * `ledger` / `segments` 都是真数据），只有本仓规划算不出来。它不能借用
+ * `static`——那一档说的是「宿主面不可用」，用它等于把「装配跑过了」这件事
+ * 抹掉；也不能什么都不说，因为 `plan` 缺席原本只有 ② ④ 两种解释，而这里是
+ * 第三种。所以档位表里多一个名字，`missing` 里多一条 `plan` 缺口。
+ */
+export type PromptPreviewTier = 'chain-exhausted' | 'static' | 'empty' | 'plan-failed'
 
 /**
- * 三档降级名字，顺序固定（②③④）。
+ * 降级档位名字，顺序固定（②③④ + ① 的残缺形态）。
  *
- * ① 不在这里：它是「没有 degraded 字段」，不是第四个字符串——让 UI 用
+ * ① 不在这里：它是「没有 degraded 字段」，不是另一个字符串——让 UI 用
  * `degraded === undefined` 判完整装配，比多一个 `'full'` 常量更难写错。
+ * `plan-failed` 在末尾：它是最轻的一档（装配成功，只缺规划），排在四档之后
+ * 表示「不是装配失败」。
  */
-export const PROMPT_PREVIEW_TIERS: readonly PromptPreviewTier[] = ['chain-exhausted', 'static', 'empty']
+export const PROMPT_PREVIEW_TIERS: readonly PromptPreviewTier[] = ['chain-exhausted', 'static', 'empty', 'plan-failed']
 
-/** 静态回退时逐项列出的缺口。 */
+/**
+ * 逐项列出的缺口（闭集）。
+ *
+ * `plan` 是清单第 13 项带来的新项：规划函数抛错时 `plan` 字段缺席，而它原本
+ * 只有「链耗尽」「服务缺席」两种解释；这条缺口让第三种（规划失败）可读。
+ *
+ * 第 11 项（账本服务缺席）**不在这里**：账本缺口不是降级档——装配仍然成功，
+ * 只是归因这一面读不到，所以它走 `notes` 的 `noAtelierSections` 兄弟键
+ * `noPromptLedger`，与「账本读到了但为空」那句并列而互斥。
+ */
 export type PromptPreviewMissingItem =
   | 'session'
   | 'live-agent'
@@ -106,6 +125,7 @@ export type PromptPreviewMissingItem =
   | 'tool-resolution'
   | 'host-assembly'
   | 'host-config'
+  | 'plan'
 
 /** 一项缺口：缺什么，为什么缺。 */
 export interface PromptPreviewMissing extends DiagnosticWire<PreviewMissingKey> {
@@ -156,6 +176,13 @@ export interface PromptPreviewStaticRow {
  * - ③ 宿主面不可用：`degraded.tier = 'static'` + `plan`（本仓规划不依赖宿主）
  *   + 可能有的 `staticConfig`，`missing` 逐项说明缺什么。
  * - ④ registry 读不到：`degraded.tier = 'empty'`，什么都没有。
+ * - **①的残缺形态**：`degraded.tier = 'plan-failed'`——装配真的发生了
+ *   （`assembly` / `ledger` / `segments` 都是本次真数据），只有本仓规划算不出来，
+ *   `missing` 里带一条 `plan` 缺口。这是清单第 13 项带来的**契约变更**：
+ *   原文写的是「`plan` 只有档位 ②④ 会缺席」，实际存在第三种原因（规划函数抛错），
+ *   而 UI 那句「模型链无法解析，或组装服务未挂载」会把用户支去查一个不存在的问题。
+ *   给它独立档位而不是复用 ③，是因为 ③ 说的是「宿主面不可用」——用它等于抹掉
+ *   「装配跑过了」这件事，而那正是这一档其余字段可信的原因。
  *
  * 未知 agent 不走降级：它按 wire 既有约定回 404 `not-found`。
  */
@@ -182,14 +209,22 @@ export interface PromptPreviewResponse {
    * `degraded` 一个来源，不需要每处都写 `?.segments ?? 空`。
    */
   readonly segments: PromptSegmentsView
-  /** 注册侧账本；档位 ②③④ 为空表（不是「没有节」，是「这次没装配」）。 */
+  /**
+   * 注册侧账本；档位 ②③④ 为空表（不是「没有节」，是「这次没装配」）。
+   *
+   * ① 档的空表有两种来源，由 `notes` 区分（清单第 11 项）：账本服务**没挂载**时是
+   * `noPromptLedger`（归因通路断了），账本**读到了但为空**时是 `noAtelierSections`
+   * （本仓这次没注册节）。两者互斥，且都是 200 回答里的说明，不是降级档。
+   */
   readonly ledger: readonly PromptPreviewLedgerEntry[]
   /**
-   * 本仓的装配规划；**只有档位 ①③**（纯函数，不依赖宿主）。
+   * 本仓的装配规划；**档位 ①③ 有**（纯函数，不依赖宿主）。
    *
    * ② 没有：链耗尽发生在 `composeSession` 里，读面拿不到 session，也就没有规划可算。
-   * ④ 没有：连文档都读不到。这里的口径与实现一致——不要按「①②③ 都有」写文档，
-   * 那会让 UI 在 ② 档期待一个永远不会来的字段。
+   * ④ 没有：连文档都读不到。① 的 `plan-failed` 形态也没有——那时它**算不出来**，
+   * 原因在 `degraded.missing` 的 `plan` 缺口里，不是「没有规划这回事」。
+   * 这里的口径与实现一致——不要按「①②③ 都有」写文档，那会让 UI 在 ② 档期待
+   * 一个永远不会来的字段。
    */
   readonly plan?: AssemblyPlan | undefined
   /** 补丁合成后生效的 `system-prompt` 行 config；只有档位 ③ 且读得到时才有。 */

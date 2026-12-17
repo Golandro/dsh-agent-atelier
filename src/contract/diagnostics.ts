@@ -11,7 +11,7 @@
  * ```
  *
  * - family 六值：`agent` / `alias` / `finding` / `write` / `segment` / `lint`
- * - 第七个前缀 `preview`：提示词预览里**根本没有 code** 的 18 条文案
+ * - 第七个前缀 `preview`：提示词预览里**根本没有 code** 的 19 条文案
  *   （`missing` / `notes` / `sideEffects` 走 `reason` 字段），用语义槽位作键
  * - 1:1 族：`code` 机械推出键，不带 slot
  * - **1:N 族必须带 slot**：闭集里**没有**无 slot 的写法，所以漏 slot 就是「键不在闭集」
@@ -163,14 +163,17 @@ export interface DiagnosticKeyTable {
   }
 
   /**
-   * 提示词预览的**无 code** 文案（18 条）：走 `reason` / 常量数组，没有 code 可推。
+   * 提示词预览的**无 code** 文案（19 条）：走 `reason` / 常量数组，没有 code 可推。
    *
-   * 字段名即第二段：`missing` 9 / `notes` 6 / `sideEffects` 3。
+   * 字段名即第二段：`missing` 9 / `notes` 7 / `sideEffects` 3。
    *
-   * `missing` 的 9 条是**实测**结果：`prompt-preview.ts` 里有 11 个 `missing(...)`
-   * 发射点，其中 2 处（`tool-resolution` 与 `host-assembly` 的 catch 分支）直接
-   * 传 `errorMessage(error)`——那是任意错误串，没有稳定骨架，所以**不键化**，
-   * 11 − 2 = 9 条可键化文案。9 + 6 + 3 = 18，与票面的「18 条无 code」吻合。
+   * `missing` 的 9 条是**实测**结果：`prompt-preview.ts` 里有 12 个 `missing(...)`
+   * 发射点，其中 3 处（`tool-resolution`、`host-assembly` 的 catch 分支与清单第 13 项
+   * 的 `plan`）直接传 `errorMessage(error)`——那是任意错误串，没有稳定骨架，所以
+   * **不键化**，12 − 3 = 9 条可键化文案。9 + 7 + 3 = 19。
+   *
+   * `notes` 从 6 涨到 7 是清单第 11 项：账本服务缺席（`noPromptLedger`）与
+   * 「账本读到了但为空」（`noAtelierSections`）必须分开说，两者互斥。
    *
    * ## ⚠ 给 I5 的硬约束：`notes` / `sideEffects` 今天挂不上键
    *
@@ -199,6 +202,7 @@ export interface DiagnosticKeyTable {
     readonly notes:
       | 'freshness'
       | 'noAtelierSections'
+      | 'noPromptLedger'
       | 'tierChainExhausted'
       | 'tierEmpty'
       | 'tierStatic'
@@ -244,7 +248,7 @@ export type WriteDiagnosticKey = DiagnosticKeysOf<'write'>
 export type SegmentDiagnosticKey = DiagnosticKeysOf<'segment'>
 /** lint 族键：闭集里存在，但 ADR-0010 不键化 `AssemblyLint.message`。 */
 export type LintDiagnosticKey = DiagnosticKeysOf<'lint'>
-/** preview 族键（无 code 的 18 条）。 */
+/** preview 族键（无 code 的 19 条）。 */
 export type PreviewDiagnosticKey = DiagnosticKeysOf<'preview'>
 /** 预览缺口那条 `reason` 的取值域（`missing.*`）。 */
 export type PreviewMissingKey = Extract<PreviewDiagnosticKey, `diagnostic.preview.missing.${string}`>

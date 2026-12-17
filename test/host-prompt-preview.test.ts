@@ -27,6 +27,7 @@ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-j
 
 import { createAssemblyService, createPromptLedger, planAssembly } from '../src/assembly/index.ts'
 import { PROMPT_LEDGER_SERVICE, applyAssembly } from '../src/dsh/host/assembly.ts'
+import { AGENT_ASSEMBLY_SERVICE } from '../src/contract/service-keys.ts'
 import { AGENT_LIVE_AGENTS_SERVICE, createLiveAgents } from '../src/dsh/host/live-agents.ts'
 import { createPromptPreview } from '../src/dsh/host/prompt-preview.ts'
 import { applySummon } from '../src/dsh/host/summon.ts'
@@ -98,7 +99,17 @@ interface Mounted {
  * Mount the real host prompt face for one agent scope, with this bundle's sink
  * registered into it.
  */
-async function mountHost(options: { readonly withAgent?: boolean; readonly withModel?: boolean } = {}): Promise<Mounted> {
+async function mountHost(options: {
+  readonly withAgent?: boolean
+  readonly withModel?: boolean
+  /**
+   * The ledger face this mount provides:
+   * - `real` (default): the sink's own ledger, written by the registration below;
+   * - `empty`: a ledger that answers "no entries" (readable but empty);
+   * - `absent`: no ledger service at all (the attribution path is unreadable).
+   */
+  readonly ledger?: 'real' | 'empty' | 'absent'
+} = {}): Promise<Mounted> {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   // 0.3.0: SystemPrompt injects `sessionProjections` (which injects
@@ -125,7 +136,13 @@ async function mountHost(options: { readonly withAgent?: boolean; readonly withM
   if (scoped === undefined) throw new Error('the scope row did not activate')
   agent.ctx = scoped
 
-  ctx.provide(PROMPT_LEDGER_SERVICE, createPromptLedger())
+  if (options.ledger !== 'absent') {
+    // The 'empty' face still has to accept the sink's writes (the registration below
+    // runs against it); it just never reports them back.
+    ctx.provide(PROMPT_LEDGER_SERVICE, options.ledger === 'empty'
+      ? { record: () => {}, of: () => [] }
+      : createPromptLedger())
+  }
   const live = createLiveAgents()
   ctx.provide(AGENT_LIVE_AGENTS_SERVICE, live)
   if (options.withAgent !== false) live.record('atlas', agent)
@@ -504,6 +521,120 @@ describe('③ 预设遮蔽：读面观测到 preset 在 compose 时如实标注'
     for (const segment of persona) {
       expect(segment.shadowedBy).toBeUndefined()
     }
+  })
+
+  it('观测抛错时标 opaque，而不是当成「没有 preset 在 compose」（清单第 12 项）', async () => {
+    // 负面断言：`composedPreset` 抛错 = 观测失败，不是「没有」。原来它返回 false，
+    // 而 false 在消费侧的含义正是「没观测到」→ 不标遮蔽，等于用「未记录」冒充「没有」。
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+    mounted.ctx.provide('agentPresets', {
+      composedPreset: () => { throw new Error('preset registry exploded') },
+    })
+
+    const response = await preview(mounted)
+
+    const persona = response.segments.sources
+      .find((group) => group.source === 'deployment-persona')
+      ?.segments ?? []
+    expect(persona.length).toBeGreaterThan(0)
+    for (const segment of persona) {
+      expect(segment.shadowedBy).toEqual({ visibility: 'opaque' })
+    }
+    // 观测失败不毁掉预览：装配仍然成功，其余字段都是真的。
+    expect(response.degraded).toBeUndefined()
+    expect(response.assembly).toBeDefined()
+  })
+
+  it('服务整个不在场时不标遮蔽（缺席 ≠ 观测失败）', async () => {
+    // 正对照的另一半：没有 `agentPresets` 面 = 这个部署没有 preset 这一层，
+    // 不是「读失败」，所以不标 opaque。
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const persona = response.segments.sources
+      .find((group) => group.source === 'deployment-persona')
+      ?.segments ?? []
+    for (const segment of persona) {
+      expect(segment.shadowedBy).toBeUndefined()
+    }
+  })
+})
+
+describe('prompt-preview ①：账本读不到与账本为空分开说（清单第 11 项）', () => {
+  it('不提供账本服务时 notes 里是账本缺口，不是「本仓没注册节」', async () => {
+    // 负面断言：账本服务缺席 → 归因通路断了。原来它被折成 `[]`，于是渲染成
+    // 「本仓没注册任何节」——那是装配配置错了的结论，与事实相反。
+    const mounted = await mountHost({ ledger: 'absent' })
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
+    expect(keys).toContain('diagnostic.preview.notes.noPromptLedger')
+    expect(keys).not.toContain('diagnostic.preview.notes.noAtelierSections')
+    // 装配本身仍然成功：账本只影响归因这一面。
+    expect(response.degraded).toBeUndefined()
+    expect(response.assembly).toBeDefined()
+    expect(response.ledger).toEqual([])
+  })
+
+  it('账本读到了但为空时才是「本仓没注册节」（正对照）', async () => {
+    // 同一个服务键，但读回空表：账本**在场**且确实没有本仓的节。这才是
+    // NO_ATELIER_SECTIONS_NOTE 该出现的场合。
+    const mounted = await mountHost({ ledger: 'empty' })
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
+    expect(keys).toContain('diagnostic.preview.notes.noAtelierSections')
+    expect(keys).not.toContain('diagnostic.preview.notes.noPromptLedger')
+  })
+
+  it('账本在场且记了节时两条说明都不出现（正对照）', async () => {
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
+    expect(keys).not.toContain('diagnostic.preview.notes.noPromptLedger')
+    expect(keys).not.toContain('diagnostic.preview.notes.noAtelierSections')
+    expect(response.ledger.length).toBeGreaterThan(0)
+  })
+})
+
+describe('prompt-preview ①：规划抛错时说出来（清单第 13 项）', () => {
+  it('装配服务的 plan 抛错时带一条 plan 缺口，而不是让 plan 静默缺席', async () => {
+    // 负面断言：`plan` 缺席原本只有「链耗尽」「服务缺席」两种解释，而这里是第三种。
+    // UI 那句「模型链无法解析，或组装服务未挂载」会把用户支去查一个不存在的问题。
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+    mounted.ctx.provide(AGENT_ASSEMBLY_SERVICE, {
+      plan: () => { throw new Error('planner exploded') },
+    })
+
+    const response = await preview(mounted)
+
+    expect(response.degraded?.tier).toBe('plan-failed')
+    expect(response.degraded?.reason).toContain('planner exploded')
+    expect(response.degraded?.missing.map((item: { item: string }) => item.item)).toContain('plan')
+    // 装配真的发生了：这一档不能抹掉它。
+    expect(response.assembly).toBeDefined()
+    expect(response.plan).toBeUndefined()
+  })
+
+  it('正常规划时没有 plan 缺口（正对照）', async () => {
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    expect(response.degraded).toBeUndefined()
+    expect(response.plan?.sections.length).toBeGreaterThan(0)
   })
 })
 

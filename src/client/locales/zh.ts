@@ -313,6 +313,8 @@ export const zh = {
   'diagnostic.preview.notes.freshness': '新鲜度：只带装配时刻（assembledAt）与本次请求的 scanId；本仓没有文档 mtime 的数据源，因此不提供 mtime，也不假装文档是新的。',
   'diagnostic.preview.notes.noAtelierSections':
     '本次装配的 scope 上没有本仓注册的节：产物里的节来自别的插件，它们不写本仓账本，因此不归因。',
+  'diagnostic.preview.notes.noPromptLedger':
+    '账本服务没有挂载：本仓的分段归因读不到，所以这里不判断「有没有本仓注册的节」。装配行与读面是两个 bundle row，漏挂一行就会这样。',
   'diagnostic.preview.notes.tierChainExhausted': '档位 ②：装配没有发生，因此没有 assembly；report 是链解析引擎的原样输出。',
   'diagnostic.preview.notes.tierEmpty': '档位 ④：空态。错误原文在 degraded.reason，未改写。',
   'diagnostic.preview.notes.tierStatic': '档位 ③：这不是宿主装配结果——没有跑 assemble()，没有 waterfall，也没有工具声明。',
@@ -594,11 +596,13 @@ export const zh = {
   'registry.preview.tier.chainExhausted': '链耗尽',
   'registry.preview.tier.static': '静态回退',
   'registry.preview.tier.empty': '空态',
+  'registry.preview.tier.planFailed': '规划失败',
   'registry.preview.staticNotice': '非宿主装配结果',
   'registry.preview.banner.full': '本次预览读的是宿主真实装配产物：分段、运行时 context 与工具声明都来自这一次 assemble()。',
   'registry.preview.banner.chainExhausted': '链耗尽：模型链没有选中任何路由，装配没有发生。下面是引擎的解析报告，不是提示词。',
   'registry.preview.banner.static': '{notice}：宿主装配面不可用，本次没有跑 assemble()、没有 waterfall，也没有工具声明。',
   'registry.preview.banner.empty': '空态：连 agent 文档与模型链都取不到，没有可预览的对象。',
+  'registry.preview.banner.planFailed': '装配成功了，但本仓规划算不出来（规划是纯函数，抛错说明有真 bug）：下面除规划外的内容都是这次真装配的结果。',
   'registry.preview.missingLine': '{item}：{reason}',
   'registry.preview.chain.head': '候选 {count} 个 · 命中来源：{source}',
   'registry.preview.chain.byAlias': '别名链',

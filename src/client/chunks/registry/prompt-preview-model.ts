@@ -245,9 +245,14 @@ export function toggledPreviewGroup(collapsed: PreviewCollapsed, source: PromptS
   return { ...collapsed, [source]: true }
 }
 
-/* ── 四档降级（规格 §5 / brief §1.7） ─────────────────────────────── */
+/* ── 五档降级（规格 §5 / brief §1.7 + 清单第 13 项） ────────────────── */
 
-/** 界面口径的档位：① 完整（没有 degraded 字段）+ 契约层的三档。 */
+/**
+ * 界面口径的档位：① 完整（没有 `degraded` 字段）+ 契约层的四档。
+ *
+ * 契约层的那四档里最后一档 `plan-failed` 是 #137 加的：装配成功、只有本仓规划
+ * 算不出来。它在界面上仍算「装配发生了」，所以与 ① 一样摆来源组。
+ */
 export type PreviewTier = 'full' | PromptPreviewTier
 
 /**
@@ -265,6 +270,8 @@ export function previewTierLabel(t: RegistryTranslator, tier: PreviewTier): stri
       return t('registry.preview.tier.static')
     case 'empty':
       return t('registry.preview.tier.empty')
+    case 'plan-failed':
+      return t('registry.preview.tier.planFailed')
   }
 }
 
@@ -288,6 +295,8 @@ export function previewTierBanner(t: RegistryTranslator, tier: PreviewTier): str
       return t('registry.preview.banner.static', { notice: previewStaticNotice(t) })
     case 'empty':
       return t('registry.preview.banner.empty')
+    case 'plan-failed':
+      return t('registry.preview.banner.planFailed')
   }
 }
 

@@ -189,6 +189,8 @@ export function diagnosticText(
       return t('diagnostic.preview.notes.freshness', wire.params)
     case 'diagnostic.preview.notes.noAtelierSections':
       return t('diagnostic.preview.notes.noAtelierSections', wire.params)
+    case 'diagnostic.preview.notes.noPromptLedger':
+      return t('diagnostic.preview.notes.noPromptLedger', wire.params)
     case 'diagnostic.preview.notes.tierChainExhausted':
       return t('diagnostic.preview.notes.tierChainExhausted', wire.params)
     case 'diagnostic.preview.notes.tierEmpty':

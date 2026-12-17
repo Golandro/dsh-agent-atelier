@@ -14,8 +14,10 @@
  * - 副作用先声明后执行：面板常驻「预览会真实执行装配链」，回答里的 `sideEffects`
  *   原样逐条展示（读面自己声明的说法，UI 不改写）。
  *
- * 四档降级（规格 §5）各有可见态：① 完整 / ② 链耗尽（附候选与未命中原因）/
- * ③ 静态回退（标「非宿主装配结果」并逐项列 missing）/ ④ 空态错误。
+ * 五档降级（规格 §5 + 清单第 13 项）各有可见态：① 完整 / ② 链耗尽（附候选与
+ * 未命中原因）/ ③ 静态回退（标「非宿主装配结果」并逐项列 missing）/ ④ 空态错误 /
+ * ⑤ 规划失败（装配成功，只有本仓规划算不出来——它仍算「装配发生了」，所以照样
+ * 摆来源组与段数徽标，只把标签换成 warn）。
  */
 import type { ReactNode } from 'react'
 import {
@@ -89,11 +91,12 @@ function previewHead(props: PromptPreviewPanelProps): ReactNode {
   return (
     <div className="preview-head">
       <h3 className="preview-title">{props.t('registry.preview.panel.label')}</h3>
-      {/* 段数徽标只在 ① 档出现：降级档装配没发生，报一个「0 段」会被读成
-          「装配了但什么都没产出」。降级档换成「本次未装配」的措辞。 */}
+      {/* 段数徽标在「装配发生了」的档位出现：① 档与 plan-failed 档。其余降级档
+          装配没发生，报一个「0 段」会被读成「装配了但什么都没产出」，换成
+          「本次未装配」的措辞。 */}
       {view === undefined
         ? null
-        : previewTierOf(view.degraded) === 'full'
+        : previewTierOf(view.degraded) === 'full' || previewTierOf(view.degraded) === 'plan-failed'
           ? (
               <span className="tag tag-dim" data-preview-count="1">
                 {props.t('registry.preview.count', { segments: String(previewSegmentCount(view.segments)) })}
@@ -213,7 +216,7 @@ function previewBody(props: PromptPreviewPanelProps, view: PromptPreviewView | u
   // 段组只在「这次真的装配了」或「真有段」时出现：②③④ 档装配没发生，摆 7 个空组
   // 会让人以为「宿主装配了但什么都没产出」——那是另一种事实。① 档即使 0 段也摆，
   // 因为那时「7 条来源本次都没贡献」正是要看的结论（规格 §9 第 1 条）。
-  const showGroups = tier === 'full' || previewSegmentCount(view.segments) > 0
+  const showGroups = tier === 'full' || tier === 'plan-failed' || previewSegmentCount(view.segments) > 0
   return (
     <div className="preview-body">
       {tierBanner(props.t, tier, view)}
@@ -226,7 +229,8 @@ function previewBody(props: PromptPreviewPanelProps, view: PromptPreviewView | u
 }
 
 function tierBanner(t: RegistryTranslator, tier: ReturnType<typeof previewTierOf>, view: PromptPreviewView): ReactNode {
-  const tone = tier === 'full' ? 'tag-ok' : tier === 'static' ? 'tag-warn' : 'tag-err'
+  // plan-failed 是最轻的一档：装配真的发生了，只有规划算不出来，所以用 warn 而不是 err。
+  const tone = tier === 'full' ? 'tag-ok' : tier === 'static' || tier === 'plan-failed' ? 'tag-warn' : 'tag-err'
   return (
     <div className="preview-tier" data-preview-tier={tier}>
       <span className={'tag ' + tone}>{previewTierLabel(t, tier)}</span>

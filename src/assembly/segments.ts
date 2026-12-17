@@ -139,13 +139,27 @@ export function emptyPromptSegments(): PromptSegmentsView {
  */
 export interface PromptProjectionObservations {
   /**
-   * 该 Agent 的 scope 上有 preset 在 compose。
+   * 该 Agent 的 scope 上有 preset 在 compose——**三态**（清单第 12 项）。
    *
-   * 为 true 时，`deployment:persona-*` 节带 `shadowedBy: { visibility: 'opaque' }`：
-   * 预设的同名段把它遮住了，而预设那段文本不在本次装配产物里（兼容模式下宿主
-   * 只交出胜出的那一份），所以只能说「不可见」。
+   * - `true`：有 preset 在 compose → `deployment:persona-*` 带
+   *   `shadowedBy: { visibility: 'opaque' }`：预设的同名段把它遮住了，而预设那段
+   *   文本不在本次装配产物里（兼容模式下宿主只交出胜出的那一份），所以只能说
+   *   「不可见」。
+   * - `false`：观测到了、结论是「没有 preset 在 compose」→ 不标遮蔽。
+   * - `undefined`：**观测失败**（宿主 `composedPreset` 抛错）→ 同样标 `opaque`。
+   *   遮蔽关系看不见不等于没发生：留空等于用「未记录」冒充「没有」。
+   * - 字段**缺席**：读面根本没做这次观测（没有 `agentPresets` 面）→ 不标。
+   *   缺席与 `undefined` 是两个事实，靠 `in` 区分（`exactOptionalPropertyTypes`
+   *   下 `{ presetComposed: undefined }` 与 `{}` 在运行时不同）。
    */
   readonly presetComposed?: boolean | undefined
+}
+
+/** 观测失败（`undefined`）与「有 preset」（`true`）都意味着遮蔽关系不可见。 */
+function presetShadowOpaque(observations: PromptProjectionObservations): boolean {
+  // 字段缺席 = 没观测：不猜，也不标。
+  if (!('presetComposed' in observations)) return false
+  return observations.presetComposed !== false
 }
 
 /**
@@ -180,7 +194,7 @@ export function buildPromptSegments(
     const source = declared ?? sourceOf(section.name, 'section')
     // 预设遮蔽：账本没说、但读面观测到有 preset 在 compose 时，如实标「不可见」。
     // 只标部署级 persona（规格 §2 ③ 说的就是这一对同名节），不扩散到别的来源。
-    const shadow = base.shadowedBy === undefined && observations.presetComposed === true
+    const shadow = base.shadowedBy === undefined && presetShadowOpaque(observations)
       && section.name.startsWith('deployment:persona-')
       ? { shadowedBy: { visibility: 'opaque' as const } }
       : {}

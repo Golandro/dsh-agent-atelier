@@ -97,8 +97,10 @@ describe('prompt-preview 线上 DTO 与装配侧镜像', () => {
     expect(text).toMatch(/不是「无副作用」/)
   })
 
-  it('三档降级各有稳定的机器可读名字', () => {
-    expect([...PROMPT_PREVIEW_TIERS]).toEqual(['chain-exhausted', 'static', 'empty'])
+  it('降级档位各有稳定的机器可读名字', () => {
+    // `plan-failed` 是清单第 13 项带来的第四档：装配成功、只有本仓规划算不出来。
+    // 它不能借用 `static`（那一档说的是宿主面不可用），也不能什么都不说。
+    expect([...PROMPT_PREVIEW_TIERS]).toEqual(['chain-exhausted', 'static', 'empty', 'plan-failed'])
   })
 })
 

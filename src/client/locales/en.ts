@@ -298,6 +298,8 @@ export const en = {
   'diagnostic.preview.notes.freshness': 'Freshness: only the assembly instant (assembledAt) and this request\'s scanId; this repo has no document mtime source, so no mtime is offered, and the document is never presented as fresh.',
   'diagnostic.preview.notes.noAtelierSections':
     'No section registered by this repo lives on this assembly\'s scope: the sections in the output come from other plugins, which do not write this repo\'s ledger, so they are not attributed.',
+  'diagnostic.preview.notes.noPromptLedger':
+    'The ledger service is not mounted: this repo\'s section attribution cannot be read, so nothing is claimed about whether any section was registered by this repo. The assembly row and the read face are two bundle rows, and mounting only one looks exactly like this.',
   'diagnostic.preview.notes.tierChainExhausted': 'Tier 2: assembly never happened, so there is no assembly; report is the chain-resolution engine\'s own output.',
   'diagnostic.preview.notes.tierEmpty': 'Tier 4: empty state. The original error text is in degraded.reason, unrewritten.',
   'diagnostic.preview.notes.tierStatic': 'Tier 3: this is not a host assembly result — no assemble() ran, no waterfall, no tool declarations.',
@@ -575,11 +577,13 @@ export const en = {
   'registry.preview.tier.chainExhausted': 'Chain exhausted',
   'registry.preview.tier.static': 'Static fallback',
   'registry.preview.tier.empty': 'Empty',
+  'registry.preview.tier.planFailed': 'Plan failed',
   'registry.preview.staticNotice': 'Not a host assembly result',
   'registry.preview.banner.full': 'This preview reads the host\'s real assembly output: segments, runtime context and tool declarations all come from that one assemble() call.',
   'registry.preview.banner.chainExhausted': 'Chain exhausted: the model chain selected no route, so no assembly happened. What follows is the engine\'s resolution report, not a prompt.',
   'registry.preview.banner.static': '{notice}: the host assembly face is unavailable, so no assemble() ran, no waterfall ran, and there are no tool declarations.',
   'registry.preview.banner.empty': 'Empty: not even the agent document and model chain could be read, so there is nothing to preview.',
+  'registry.preview.banner.planFailed': 'Assembly succeeded, but this repo\'s plan could not be computed (planning is a pure function, so throwing means a real bug): everything below except the plan is real assembly output from this run.',
   'registry.preview.missingLine': '{item}: {reason}',
   'registry.preview.chain.head': '{count} candidates · selected by: {source}',
   'registry.preview.chain.byAlias': 'the alias chain',

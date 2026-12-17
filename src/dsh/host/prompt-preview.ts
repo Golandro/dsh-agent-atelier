@@ -7,13 +7,16 @@
  * 一节。分段投影（票 84 的纯函数）**在宿主侧跑**：它在装配层，浏览器 chunk 按
  * import 矩阵读不到，所以由这里折成 `segments` 随回答送出，客户端只渲染。
  *
- * ## 四档降级（规格 §5）
+ * ## 四档降级（规格 §5）+ ①的残缺形态
  *
  * - ① 宿主面可用 + agent 可解析 → `assembly` + `ledger` + `plan`。
  * - ② 链耗尽 → `degraded.tier = 'chain-exhausted'`，引擎的 report 原样带出。
  * - ③ 宿主面不可用 → `degraded.tier = 'static'`，给本仓 plan，`missing` 逐项
  *   说明缺什么；能读到补丁合成后的有效 config 就一并给，读不到就说不读不到。
  * - ④ registry 读不到 → `degraded.tier = 'empty'`，空态 + 错误。
+ * - **①的残缺形态** → `degraded.tier = 'plan-failed'`：装配真的跑完了，只有本仓
+ *   规划算不出来（清单第 13 项）。不能复用 ③——那一档的语义是「宿主面不可用」，
+ *   用它等于抹掉「装配发生了」，而那是这一档其余字段可信的唯一理由。
  *
  * 未知 agent 不降级：它按 wire 既有约定走 404 `not-found`（`UnknownAgentError`
  * 从这里穿过去，由 wire 映射），因为「名字不存在」是调用方的错，不是能力缺失。
@@ -53,7 +56,6 @@ import type {
   PromptPreviewResponse,
   PromptPreviewStaticRow,
 } from '../../contract/index.ts'
-import type { PromptSectionLedgerEntry } from '../../assembly/index.ts'
 import type { ComposedAgentSession } from '../../control/index.ts'
 import type { HostLiveAgent, HostModelSelection, LiveAgents } from './live-agents.ts'
 
@@ -67,7 +69,7 @@ export interface PromptPreviewRequest {
   readonly signal?: AbortSignal | undefined
 }
 
-/** 读面本体：一个方法，四档降级。 */
+/** 读面本体：一个方法，四档降级 + ①的残缺形态。 */
 export interface PromptPreview {
   preview(request: PromptPreviewRequest): Promise<PromptPreviewResponse>
 }
@@ -251,30 +253,50 @@ async function previewOnce(ctx: Context, request: PromptPreviewRequest): Promise
   }
   throwIfAborted(signal)
 
+  // 账本缺席与「账本空」是两个事实（清单第 11 项）：前者是读取通路断了，后者才是
+  // 「本仓这次没注册节」。只有后者能用 NO_ATELIER_SECTIONS_NOTE。
   const ledger = ledgerOf(ctx, agentCtx)
-  return {
+  // 上面那次 `safePlan` 的结果这里复用：纯函数，同一个 session 只有一个答案。
+  // 它决定本档是否再加一条缺口（清单第 13 项）。
+  const response: PromptPreviewResponse = {
     cwd: request.cwd,
     scanId: request.scanId,
     assembledAt: new Date().toISOString(),
     assembly,
-    ledger,
+    ledger: ledger ?? [],
     // 投影在宿主侧发生（票 82/85）：投影函数在装配层，浏览器 chunk 按 import 矩阵
     // 读不到它，所以由这里把产物 + 账本折成分段视图，随回答一起送出。
     // 档位 ②③④ 走各自的降级构造函数，那里给的是**空骨架**（`emptyPromptSegments`）：
     // 没装配就没有分段，空骨架组内无段，UI 在降级档也不摆来源组，所以它不会被读成
     // 「装配了但这次没贡献」（那是另一种事实）。形状恒定是为了让消费方只按 `degraded`
     // 判档位，不必每处写 `?.segments ?? 空`。
-    segments: buildPromptSegments(assembly, ledger as readonly PromptSectionLedgerEntry[], {
+    segments: buildPromptSegments(assembly, ledger ?? [], {
       // ③ 预设遮蔽：产物里看不见，只有读面能观测（先例：catalog.ts 的 readPresetMode）。
+      // 观测失败时这里是 `undefined`，投影据此标 `opaque`（清单第 12 项）。
       presetComposed: presetComposedIn(ctx, agentCtx),
     }),
-    plan,
+    ...plan.kind === 'planned' ? { plan: plan.plan } : {},
     sideEffects: PROMPT_PREVIEW_SIDE_EFFECTS,
     notes: [
       freshnessNote(),
       // ADR-0009：账本只有自带账本的注册方写，所以空表不等于「这次没有节」。
-      ...ledger.length === 0 ? [NO_ATELIER_SECTIONS_NOTE] : [],
+      // 但那句只在账本**读到了**时才成立；读不到时说另一句（清单第 11 项）。
+      ...ledger === undefined
+        ? [NO_LEDGER_SERVICE_NOTE]
+        : ledger.length === 0 ? [NO_ATELIER_SECTIONS_NOTE] : [],
     ],
+  }
+  // 装配成功了，只有本仓规划算不出来：这不是 ②③④ 任何一档，给它自己的一档
+  // （清单第 13 项）。`plan` 缺席原本只有「链耗尽」「服务缺席」两种解释，
+  // 现在有第三种，而且必须是可读的第三种。
+  if (plan.kind !== 'failed') return response
+  return {
+    ...response,
+    degraded: {
+      tier: 'plan-failed',
+      reason: plan.reason,
+      missing: [missing('plan', plan.reason)],
+    },
   }
 }
 
@@ -343,7 +365,7 @@ function emptyState(request: PromptPreviewRequest, error: unknown): PromptPrevie
 function staticFallback(
   ctx: Context,
   request: PromptPreviewRequest,
-  plan: AssemblyPlan | undefined,
+  plan: PlanAttempt | undefined,
   first: PromptPreviewMissing,
 ): PromptPreviewResponse {
   const missingItems: PromptPreviewMissing[] = [first]
@@ -363,7 +385,9 @@ function staticFallback(
     ...staticConfig === undefined ? {} : { staticConfig },
     ledger: [],
     segments: emptyPromptSegments(),
-    ...plan === undefined ? {} : { plan },
+    // 档位 ③ 的规划：算出来了就给（本仓规划不依赖宿主），抛了就在 missing 里说，
+    // `undefined` 表示连 session 都没有（第一项缺口已经说了），没有规划可算。
+    ...plan?.kind === 'planned' ? { plan: plan.plan } : {},
     degraded: {
       tier: 'static',
       reason: first.reason,
@@ -425,10 +449,24 @@ function readStaticConfig(ctx: Context): readonly PromptPreviewStaticRow[] | und
  * 该 Agent 的 scope 上有没有 preset 在 compose（票 82 §2 ③）。
  *
  * 宿主 `agentPresets.composedPreset(ctx)` 是唯一口径（先例：
- * `src/dsh/host/catalog.ts` 的 readPresetMode）。取不到服务时返回 false 而不是
- * undefined：那表示「没观测到 preset」，投影据此不标遮蔽——不猜。
+ * `src/dsh/host/catalog.ts` 的 readPresetMode）。
+ *
+ * ## 三态，不是两态（清单第 12 项）
+ *
+ * 返回 `boolean | undefined`：`undefined` 是**观测失败**，不是「没有」。
+ * 原来它返回 `false`，而 `false` 在投影侧的含义是「没观测到 preset 在 compose」
+ * → 不标 `shadowedBy`，等于用「未记录」冒充「没有」，违反 ADR-0009 的
+ * 「遮蔽关系看不见就说不看不见，不猜」。
+ *
+ * 边界（#129 裁决时定下的）：**只有「抛错」映射成 `undefined`**。方法返回
+ * 非字符串（`undefined` / 数字 / 空串）仍算「观测到了，结论是没有 preset」——
+ * 宿主没抛错就是给出了答案，把它也算成「不知道」会把 `test/host-prompt-preview`
+ * 的「没有 preset 在 compose：不标遮蔽」那条一起打红，而那条钉的是另一件事。
+ *
+ * 服务不在场时返回 `false` 而不是 `undefined`：没有 `agentPresets` 面意味着
+ * 这个部署根本没有 preset 这一层，不是「读失败」。
  */
-function presetComposedIn(ctx: Context, agentCtx: object): boolean {
+function presetComposedIn(ctx: Context, agentCtx: object): boolean | undefined {
   const candidate: unknown = ctx.get('agentPresets')
   if (typeof candidate !== 'object' || candidate === null) return false
   const composedPreset = (candidate as { composedPreset?: unknown }).composedPreset
@@ -437,16 +475,35 @@ function presetComposedIn(ctx: Context, agentCtx: object): boolean {
     const mode: unknown = composedPreset.call(candidate, agentCtx)
     return typeof mode === 'string' && mode !== ''
   } catch {
-    return false
+    // 观测失败：遮蔽关系看不见，不等于没发生。
+    return undefined
   }
 }
 
-/** 注册侧账本：与 sink 写入时用的同一个 scope 键（Agent 的 scoped context）。 */
-function ledgerOf(ctx: Context, agentCtx: object): readonly PromptPreviewLedgerEntry[] {
+/**
+ * 注册侧账本：与 sink 写入时用的同一个 scope 键（Agent 的 scoped context）。
+ *
+ * 返回 `undefined` 表示**账本服务没挂载**，与「账本读到了、但是空的」是两件事
+ * （清单第 11 项）。原来两者都折成 `[]`，于是「读不到账本」被渲染成「本仓没注册
+ * 任何节」——前者说明读取通路断了（装配行与读面是两个 bundle row，漏挂一行完全
+ * 可能），后者说明装配配置错了。把这两个结论混成一个是在撒谎。
+ */
+function ledgerOf(ctx: Context, agentCtx: object): readonly PromptPreviewLedgerEntry[] | undefined {
   const ledger = ctx.get(PROMPT_LEDGER_SERVICE) as { of(scope: object): readonly PromptPreviewLedgerEntry[] } | undefined
-  if (ledger === undefined) return []
+  if (ledger === undefined) return undefined
   return ledger.of(agentCtx)
 }
+
+/**
+ * 本仓规划的结果：算出来了 / 真的抛了。
+ *
+ * 两态而不是 `AssemblyPlan | undefined`（清单第 13 项）：`undefined` 在消费侧
+ * 无法区分「没有可算的规划」与「算的时候炸了」，而后者是 bug、必须说出来。
+ * 「不该毁掉一次预览」是对的，但「不毁掉」不等于「不说」。
+ */
+type PlanAttempt =
+  | { readonly kind: 'planned'; readonly plan: AssemblyPlan }
+  | { readonly kind: 'failed'; readonly reason: string }
 
 /**
  * 本仓规划：**优先问装配服务**，与注册走同一份 `plan()`。
@@ -456,21 +513,22 @@ function ledgerOf(ctx: Context, agentCtx: object): readonly PromptPreviewLedgerE
  * 就会展示一份「注册时并不生效」的规划——两处口径必须同源。
  *
  * 服务不在（没有装配行）时才回落到直算：那时没有 config 可覆盖，直算与注册一致。
- * 规划失败不该毁掉一次预览：规划是纯函数，真抛了就当没有。
+ * 两条路径**任一**抛错都返回 `failed`：规划是纯函数，抛错说明有真 bug，
+ * 而预览仍要继续（其余证据面都是真的），只是把这件事说出来。
  */
-function safePlan(ctx: Context, session: ComposedAgentSession): AssemblyPlan | undefined {
+function safePlan(ctx: Context, session: ComposedAgentSession): PlanAttempt {
   const service = ctx.get(AGENT_ASSEMBLY_SERVICE) as { plan?: unknown } | undefined
   if (service !== undefined && typeof service.plan === 'function') {
     try {
-      return (service.plan as (value: unknown) => AssemblyPlan)(session)
-    } catch {
-      return undefined
+      return { kind: 'planned', plan: (service.plan as (value: unknown) => AssemblyPlan)(session) }
+    } catch (error) {
+      return { kind: 'failed', reason: errorMessage(error) }
     }
   }
   try {
-    return planAssembly(session as unknown as AssemblySession)
-  } catch {
-    return undefined
+    return { kind: 'planned', plan: planAssembly(session as unknown as AssemblySession) }
+  } catch (error) {
+    return { kind: 'failed', reason: errorMessage(error) }
   }
 }
 
@@ -533,6 +591,18 @@ function keyedMissing(
 const NO_ATELIER_SECTIONS_NOTE: PromptPreviewNote = {
   message: '本次装配的 scope 上没有本仓注册的节：产物里的节来自别的插件，它们不写本仓账本，因此不归因。',
   messageKey: 'diagnostic.preview.notes.noAtelierSections',
+}
+
+/**
+ * 账本服务**没挂载**时那条说明（清单第 11 项）。
+ *
+ * 与 {@link NO_ATELIER_SECTIONS_NOTE} 互斥：那句说「读到了，本仓没注册节」，
+ * 这句说「读不到账本，所以不判断」。把两者混成一句就是拿「未记录」冒充「没有」。
+ * 抽成常量的理由同上（`as const` 会破坏守卫的伴生键豁免）。
+ */
+const NO_LEDGER_SERVICE_NOTE: PromptPreviewNote = {
+  message: '账本服务没有挂载：本仓的分段归因读不到，所以这里不判断「有没有本仓注册的节」。装配行与读面是两个 bundle row，漏挂一行就会这样。',
+  messageKey: 'diagnostic.preview.notes.noPromptLedger',
 }
 
 /** 档位 ③ 能读到生效 config 时那条来源说明；理由同 {@link NO_ATELIER_SECTIONS_NOTE}。 */
