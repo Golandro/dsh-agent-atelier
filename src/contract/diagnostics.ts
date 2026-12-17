@@ -11,7 +11,7 @@
  * ```
  *
  * - family 六值：`agent` / `alias` / `finding` / `write` / `segment` / `lint`
- * - 第七个前缀 `preview`：提示词预览里**根本没有 code** 的 19 条文案
+ * - 第七个前缀 `preview`：提示词预览里**根本没有 code** 的 20 条文案
  *   （`missing` / `notes` / `sideEffects` 走 `reason` 字段），用语义槽位作键
  * - 1:1 族：`code` 机械推出键，不带 slot
  * - **1:N 族必须带 slot**：闭集里**没有**无 slot 的写法，所以漏 slot 就是「键不在闭集」
@@ -163,30 +163,30 @@ export interface DiagnosticKeyTable {
   }
 
   /**
-   * 提示词预览的**无 code** 文案（19 条）：走 `reason` / 常量数组，没有 code 可推。
+   * 提示词预览的**无 code** 文案（20 条）：走 `reason` / 常量数组，没有 code 可推。
    *
-   * 字段名即第二段：`missing` 9 / `notes` 7 / `sideEffects` 3。
+   * 字段名即第二段：`missing` 9 / `notes` 8 / `sideEffects` 3。
    *
    * `missing` 的 9 条是**实测**结果：`prompt-preview.ts` 里有 12 个 `missing(...)`
    * 发射点，其中 3 处（`tool-resolution`、`host-assembly` 的 catch 分支与清单第 13 项
    * 的 `plan`）直接传 `errorMessage(error)`——那是任意错误串，没有稳定骨架，所以
-   * **不键化**，12 − 3 = 9 条可键化文案。9 + 7 + 3 = 19。
+   * **不键化**，12 − 3 = 9 条可键化文案。9 + 8 + 3 = 20。
    *
-   * `notes` 从 6 涨到 7 是清单第 11 项：账本服务缺席（`noPromptLedger`）与
-   * 「账本读到了但为空」（`noAtelierSections`）必须分开说，两者互斥。
+   * `notes` 的两步增长：6 → 7 是清单第 11 项（`noPromptLedger`，账本服务缺席与
+   * 「账本读到了但为空」必须分开说，两者互斥）；7 → 8 是 R2 F1
+   * （`summonMaskUnapplied`，已存在 Agent 的掩码失败只能记录、必须可读）。
    *
-   * ## ⚠ 给 I5 的硬约束：`notes` / `sideEffects` 今天挂不上键
+   * ## `notes` / `sideEffects` 怎么挂键
    *
-   * 这 9 条（notes 6 + sideEffects 3）**没有可承载键的消息对象**：
-   * `PromptPreviewResponse.notes` / `.sideEffects` 与渲染信封上的同名两处都是
-   * `readonly string[]`（`prompt-preview-route.ts:200/202/255/257`），是纯字符串，
-   * 没有字段可加 `messageKey`。
+   * 它们**不是** `readonly string[]`：契约里是 `readonly PromptPreviewNote[]`
+   * （`prompt-preview-route.ts` 的 `PromptPreviewNote`，`message` + `messageKey?` +
+   * `params?`），所以每一条都能带键——本闭集的 `notes` 8 条与 `sideEffects` 3 条
+   * 现在**全部带 `messageKey`**。
    *
-   * 本票**只改契约形状**，把 `string[]` 换成对象数组会**改变 wire 形状**，
-   * 违反「缺省行为与今天完全一致」。所以：闭集先把这 9 个键**声明好**（词汇表
-   * 归 I4），但**不在这里改任何字段**；真正挂上要由改 wire 形状的票决定
-   * （要么换成 `{ text, messageKey? }`，要么另开一条 `notesKeys` 平行数组）。
-   * I5 若在这 9 条上找不到落点，那不是漏做——是票面没覆盖到的形状变更。
+   * 但「带键」不等于「走 `DiagnosticWire`」：这两族不进 `diagnosticText` 的 wire
+   * 通道，翻译发生在渲染侧（客户端按 `messageKey` + `params` 查字典）。原因是不想
+   * 为了它们改 wire 形状——`DiagnosticWire` 是「有 code 的诊断」，而预览说明没有
+   * code。所以 `test/i18n-diagnostic-emit.test.ts` 的「已发射」计数不含这 11 条。
    */
   readonly preview: {
     readonly missing:
@@ -249,7 +249,7 @@ export type WriteDiagnosticKey = DiagnosticKeysOf<'write'>
 export type SegmentDiagnosticKey = DiagnosticKeysOf<'segment'>
 /** lint 族键：闭集里存在，但 ADR-0010 不键化 `AssemblyLint.message`。 */
 export type LintDiagnosticKey = DiagnosticKeysOf<'lint'>
-/** preview 族键（无 code 的 19 条）。 */
+/** preview 族键（无 code 的 20 条）。 */
 export type PreviewDiagnosticKey = DiagnosticKeysOf<'preview'>
 /** 预览缺口那条 `reason` 的取值域（`missing.*`）。 */
 export type PreviewMissingKey = Extract<PreviewDiagnosticKey, `diagnostic.preview.missing.${string}`>

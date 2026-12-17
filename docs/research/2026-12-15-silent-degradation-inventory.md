@@ -139,15 +139,15 @@ if (typeof service.someMethod !== 'function') return undefined
 - **当前行为**（**已修，#137 批二 2b**）：修复前，`ctx.get(PROMPT_LEDGER_SERVICE)` 拿不到（原 `src/dsh/host/prompt-preview.ts:446`）→ `return []` → 原来的 `ledger.length === 0` 成立 → 附上 `NO_ATELIER_SECTIONS_NOTE`，其原文是「本次装配的 scope 上没有本仓注册的节」（`src/dsh/host/prompt-preview.ts:598`）。现在 `ledgerOf`（`src/dsh/host/prompt-preview.ts:498`）返回 `readonly Entry[] | undefined`：`undefined` 是「服务没挂载」，与「读到了但为空」分开。`notes` 的三分支在 `src/dsh/host/prompt-preview.ts:287`：服务缺席 → `NO_LEDGER_SERVICE_NOTE`（`src/dsh/host/prompt-preview.ts:633`，键 `diagnostic.preview.notes.noPromptLedger`）；读到了且为空 → `NO_ATELIER_SECTIONS_NOTE`；读到了且有内容 → 都不加。
 - **被削弱的保证**：可观测性，且是**主动撒谎**：把「读不到账本」呈现成「本仓没注册节」。这两件事在 UI 上是完全不同的结论——后者说明装配配置错了，前者说明读取通路断了。装配行与读面是两个 bundle row（`src/dsh/host/assembly.ts:25` 的键就是这条交接），漏挂一行完全可能。
 - **正确的 fail-closed 行为**：账本服务缺席 → 单独的说明（本次落地用 `notes` 的 `noPromptLedger` 而不是 `missing` 的缺口项，理由见下），文案说「账本服务未挂载，本仓的归因不可用」；`NO_ATELIER_SECTIONS_NOTE` 只在账本**读到了且为空**时使用。**为什么走 notes 而不是 missing**：账本缺席不影响装配成功，硬塞进 `missing` 就得连带挑一个降级档，而 ①②③④ 没有一个说的是「装配好了但归因读不到」——为它新开一档的代价（UI 三处 switch + 契约注 + 四档口径）远大于收益；`notes` 本来就是「其余事实」的容器，两条互斥的说明放这里最贴合。
-- **负面断言形状**：不提供 `PROMPT_LEDGER_SERVICE` 时，响应的 `notes` 里出现账本缺口项、**不出现** `noAtelierSections` 键。已钉：`test/host-prompt-preview.test.ts:567`（负面）、`test/host-prompt-preview.test.ts:584`（正对照：账本在但为空 → `noAtelierSections`）、`test/host-prompt-preview.test.ts:597`（正对照：账本有内容 → 两条都不出现）。
+- **负面断言形状**：不提供 `PROMPT_LEDGER_SERVICE` 时，响应的 `notes` 里出现账本缺口项、**不出现** `noAtelierSections` 键。已钉：`test/host-prompt-preview.test.ts:660`（负面）、`test/host-prompt-preview.test.ts:677`（正对照：账本在但为空 → `noAtelierSections`）、`test/host-prompt-preview.test.ts:690`（正对照：账本有内容 → 两条都不出现）。
 
 #### 12. 预览：preset 观测抛错被呈现成「没有 preset 在 compose」
 
 - **位置**：`src/dsh/host/prompt-preview.ts:476`
 - **当前行为**（**已修，#137 批二 2b**）：修复前，`composedPreset.call(...)` 抛错 → `catch { return false }`。`false` 在消费侧（原 `src/assembly/segments.ts:183`）的含义是「没观测到 preset 在 compose」→ 部署级 persona 节**不标** `shadowedBy: {visibility: 'opaque'}`。同一形状还有两处更早的返回：服务不是对象（`src/dsh/host/prompt-preview.ts:478`）、方法不是函数（`src/dsh/host/prompt-preview.ts:480`）。现在 `presetComposedIn` 返回 `boolean | undefined`（`src/dsh/host/prompt-preview.ts:476`），`catch` 里返回 `undefined`（`src/dsh/host/prompt-preview.ts:486`）；投影侧的 `presetShadowOpaque`（`src/assembly/segments.ts:159`）把 `true` 与 `undefined` 都算作「遮蔽关系不可见」，只有 `false` 与**字段缺席**不标。
 - **被削弱的保证**：可观测性，且违反 ADR-0009 的明文后果：「被遮蔽」只能由自带账本的注册方展示；宿主节的遮蔽关系显示为「不可见」，**不猜**。现在的行为是「观测失败就当没发生」，即用「未记录」冒充「没有」——而契约里这两个含义是分开的（`shadowedBy` 缺席 = 未记录）。
-- **正确的 fail-closed 行为**：观测失败 → 标 `opaque`（「遮蔽关系不可见」），而不是留空。函数名 `presetComposedIn` 返回 `boolean` 是根因：它把三态（有 / 没有 / 不知道）压成了两态。返回 `boolean | undefined` 即可，`undefined` 走 `opaque`。**边界（#129 裁决）**：只有「抛错」算「不知道」；方法返回非字符串仍算「观测到了、结论是没有 preset」——把它也算进去会打红 `test/host-prompt-preview.test.ts:494` 那条钉「没有 preset 在 compose 时不标遮蔽」的用例，而那条钉的是另一件事。字段缺席（没有 `agentPresets` 面）同样不标：那是部署没有这一层，不是读失败。
-- **负面断言形状**：`composedPreset` 抛错时，部署级 persona 段的 `shadowedBy` 为 `{visibility:'opaque'}`，**不是** `undefined`。已钉：`test/host-prompt-preview.test.ts:526`（负面）、`test/host-prompt-preview.test.ts:549`（正对照：服务整个不在场 → 不标）、`test/host-prompt-preview.test.ts:494`（正对照：返回 `undefined` → 不标，原断言保持绿）。
+- **正确的 fail-closed 行为**：观测失败 → 标 `opaque`（「遮蔽关系不可见」），而不是留空。函数名 `presetComposedIn` 返回 `boolean` 是根因：它把三态（有 / 没有 / 不知道）压成了两态。返回 `boolean | undefined` 即可，`undefined` 走 `opaque`。**边界（#129 裁决）**：只有「抛错」算「不知道」；方法返回非字符串仍算「观测到了、结论是没有 preset」——把它也算进去会打红 `test/host-prompt-preview.test.ts:604` 那条钉「没有 preset 在 compose 时不标遮蔽」的用例，而那条钉的是另一件事。字段缺席（没有 `agentPresets` 面）同样不标：那是部署没有这一层，不是读失败。
+- **负面断言形状**：`composedPreset` 抛错时，部署级 persona 段的 `shadowedBy` 为 `{visibility:'opaque'}`，**不是** `undefined`。已钉：`test/host-prompt-preview.test.ts:619`（负面）、`test/host-prompt-preview.test.ts:642`（正对照：服务整个不在场 → 不标）、`test/host-prompt-preview.test.ts:604`（正对照：返回 `undefined` → 不标，原断言保持绿）。
 
 #### 13. 预览：规划函数抛错时 `plan` 静默缺席
 
@@ -155,7 +155,7 @@ if (typeof service.someMethod !== 'function') return undefined
 - **当前行为**（**已修，#137 批二 2b**）：修复前，装配服务的 `plan()` 抛错 → `catch { return undefined }`；回落直算也抛错 → 同一个 `return undefined`。响应里 `plan` 缺席。契约说 `plan` 只有档位 ②④ 会缺席（原 `src/contract/prompt-preview-route.ts:194`），而这里是在档位 ① 缺席的第三种原因。现在 `safePlan` 返回两态 `PlanAttempt`（`src/dsh/host/prompt-preview.ts:511`）：`planned` 带 plan、`failed` 带原因。① 档在 `src/dsh/host/prompt-preview.ts:299` 把 `failed` 折成新档位 `plan-failed`（`src/contract/prompt-preview-route.ts:99`），`degraded.missing` 里带一条 `plan` 缺口（`src/contract/prompt-preview-route.ts:121` 的闭集新增项）。
 - **被削弱的保证**：可观测性。UI 对 `plan === undefined` 的渲染是「模型链无法解析，或组装服务未挂载；该 Agent 当前不可召唤」（`src/client/locales/zh.ts:173`）——文案列了两种原因，实际原因（规划函数抛错）不在其中，而且这句话会让用户去查一个不存在的问题。
 - **正确的 fail-closed 行为**：规划抛错 → 带一条缺口项（`plan` 是纯函数，抛错说明有真 bug），让响应能区分「链耗尽」「服务缺席」「规划失败」三种。`safePlan` 的名字暗示「失败不该毁掉预览」是对的，但「不毁掉」不等于「不说」。**为什么新开一档而不是复用 ③**：③ 的语义是「宿主面不可用」，而这里装配真的发生了（`assembly` / `ledger` / `segments` 都是本次真数据），用它等于抹掉那一档其余字段可信的原因。这是**契约变更**，已写进 `src/contract/prompt-preview-route.ts:179` 的档位说明与 `PROMPT_PREVIEW_TIERS`（`src/contract/prompt-preview-route.ts:109`）。
-- **负面断言形状**：让 `assembly.plan` 抛错，断言响应的 `degraded.missing` 里有一条 plan 相关缺口，**不是**只有 `plan` 字段为空。已钉：`test/host-prompt-preview.test.ts:611`（负面，同时断言 `tier === 'plan-failed'` 且 `assembly` 仍在）、`test/host-prompt-preview.test.ts:630`（正对照：正常规划无该缺口）。
+- **负面断言形状**：让 `assembly.plan` 抛错，断言响应的 `degraded.missing` 里有一条 plan 相关缺口，**不是**只有 `plan` 字段为空。已钉：`test/host-prompt-preview.test.ts:704`（负面，同时断言 `tier === 'plan-failed'` 且 `assembly` 仍在）、`test/host-prompt-preview.test.ts:723`（正对照：正常规划无该缺口）。
 
 #### 14. 失败账本：`requestContext` 缺席时全部失败不入账
 
@@ -222,10 +222,10 @@ if (typeof service.someMethod !== 'function') return undefined
 | 1 | 服务在场而 `allowedRoutes` 不可调用 → 抛错 | `test/host-wiring.test.ts:623` | 服务完全缺席 → `undefined`（同用例末行） |
 | 2 | 非数组 → 抛错；畸形项 → 抛错；空数组 → `{routes: []}` | `test/host-wiring.test.ts:638` | 空数组得「拒绝一切」（`test/host-wiring.test.ts:605`） |
 | 3 | 服务在场而 `admit` 不可调用 → 恒拒 403 的围栏；`admit()` 抛错 → 403 | `test/host-wiring.test.ts:723`、`test/host-wiring.test.ts:751` | 服务完全缺席 → 200（`test/host-wiring.test.ts:706`） |
-| 4 | 掩码算得出却施加不了 → 抛错（创建失败） | `test/summon.test.ts:383` | 正常路径掩码 `{deny: [...]}`（`test/summon.test.ts:320`） |
-| 5 | 删掉整个掩码分支的 `catch`，`restrict()` 抛错上抛 | `test/summon.test.ts:400` | 同上 |
-| 6 | 非 continuable provider → 拒绝召唤 | `test/summon.test.ts:360`、`test/host-tools.test.ts:182` | continuable provider 正常激活且 persona 节已注册（`test/summon.test.ts:360` 后半段） |
-| 7 | 配了上限而 provider 不能执行 → 抛错 | `test/summon.test.ts:125` | `depthLimit: true` 带 `maxDepth: 2`；未配上限时计划不变（同用例） |
+| 4 | 掩码算得出却施加不了 → 抛错（创建失败） | `test/summon.test.ts:404` | 正常路径掩码 `{deny: [...]}`（`test/summon.test.ts:341`） |
+| 5 | 删掉整个掩码分支的 `catch`，`restrict()` 抛错上抛 | `test/summon.test.ts:477` | 同上 |
+| 6 | 非 continuable provider → 拒绝召唤 | `test/summon.test.ts:381`、`test/host-tools.test.ts:182` | continuable provider 正常激活且 persona 节已注册（`test/summon.test.ts:381` 后半段） |
+| 7 | 配了上限而 provider 不能执行 → 抛错 | `test/summon.test.ts:126` | `depthLimit: true` 带 `maxDepth: 2`；未配上限时计划不变（同用例） |
 
 **棘轮同步**：第 1、4 项改成抛错后，`core.ts#optionalSelectionPolicy` 与 `summon.ts#installRestrictions` 两个探测点变成严格合规，从 `SHAPE_ALLOWLIST` 删除，`ALLOWLIST_CEILING` 从 12 收紧到 **10**（实测 `13 行 / 14 处探测 · 严格合规 3 · 名单 10 条`）。
 
@@ -238,9 +238,9 @@ if (typeof service.someMethod !== 'function') return undefined
 | 项 | 改法 | 负面断言 | 正对照 |
 | --- | --- | --- | --- |
 | 10 | 发布失败 → decision 里追加一条独立来源（`agents-catalog-stale`）的说明，正文带失败原文；同一 step 只加一条 | `test/agent-catalog.test.ts:657` | 正常发布不出现该说明（`test/agent-catalog.test.ts:680`）；一个失败 step 只有一条（`test/agent-catalog.test.ts:690`） |
-| 11 | `ledgerOf` 返回 `Entry[] \| undefined`；`undefined` → `notes` 的 `noPromptLedger`，空表 → `noAtelierSections`，有内容 → 都不加 | `test/host-prompt-preview.test.ts:567` | 账本在但为空 → `noAtelierSections`（`test/host-prompt-preview.test.ts:584`）；账本有内容 → 两条都没有（`test/host-prompt-preview.test.ts:597`） |
-| 12 | `presetComposedIn` 返回 `boolean \| undefined`（只有 `catch` 变成 `undefined`）；投影侧 `presetShadowOpaque` 把 `true`/`undefined` 都标 `opaque`，`false` 与字段缺席不标 | `test/host-prompt-preview.test.ts:526` | 服务整个不在场 → 不标（`test/host-prompt-preview.test.ts:549`）；返回 `undefined` → 不标（`test/host-prompt-preview.test.ts:494`，原断言保持绿） |
-| 13 | `safePlan` 返回两态 `PlanAttempt`；`failed` → 新档位 `plan-failed` + `missing` 的 `plan` 缺口 | `test/host-prompt-preview.test.ts:611` | 正常规划无该缺口（`test/host-prompt-preview.test.ts:630`） |
+| 11 | `ledgerOf` 返回 `Entry[] \| undefined`；`undefined` → `notes` 的 `noPromptLedger`，空表 → `noAtelierSections`，有内容 → 都不加 | `test/host-prompt-preview.test.ts:660` | 账本在但为空 → `noAtelierSections`（`test/host-prompt-preview.test.ts:677`）；账本有内容 → 两条都没有（`test/host-prompt-preview.test.ts:690`） |
+| 12 | `presetComposedIn` 返回 `boolean \| undefined`（只有 `catch` 变成 `undefined`）；投影侧 `presetShadowOpaque` 把 `true`/`undefined` 都标 `opaque`，`false` 与字段缺席不标 | `test/host-prompt-preview.test.ts:619` | 服务整个不在场 → 不标（`test/host-prompt-preview.test.ts:642`）；返回 `undefined` → 不标（`test/host-prompt-preview.test.ts:604`，原断言保持绿） |
+| 13 | `safePlan` 返回两态 `PlanAttempt`；`failed` → 新档位 `plan-failed` + `missing` 的 `plan` 缺口 | `test/host-prompt-preview.test.ts:704` | 正常规划无该缺口（`test/host-prompt-preview.test.ts:723`） |
 
 **闭集同步（第 11、13 项各四处）**：`src/contract/prompt-preview-route.ts`（`PromptPreviewMissingItem` 加 `plan`、`PromptPreviewTier` 加 `plan-failed`）、`src/contract/diagnostics.ts`（`preview.notes` 加 `noPromptLedger`）、`src/control/diagnostic-text.ts`（switch 加一条 case）、`src/client/locales/zh.ts` + `en.ts`（中英各加两条：`noPromptLedger` 与 `tier.planFailed` / `banner.planFailed`）。诊断键总数 71 → 72，`test/i18n-diagnostic-emit.test.ts:91` 的硬编码同步。
 
@@ -276,7 +276,7 @@ if (typeof service.someMethod !== 'function') return undefined
 | F1（scoped tools 缺席） | `test/summon.test.ts:421`：工具仍在、根 Agent 无掩码、`health.of('root')` 含原因、该 warn 恰好一次 | `test/summon.test.ts:404`：reserved 子 Agent 同形状仍 reject |
 | F1（`restrict()` 抛错） | `test/summon.test.ts:442`：记录而非失败 | `test/summon.test.ts:477`：reserved 子 Agent 仍 reject |
 | F1（不回滚） | `test/summon.test.ts:468`：一个 Agent 失败后，召唤出的子 Agent 仍被掩码 | 同上 |
-| F1（读面） | `test/host-prompt-preview.test.ts:651`：`notes` 里出现 `summonMaskUnapplied` 且 `params.reason` 带原文 | `test/host-prompt-preview.test.ts:670`：掩码正常时不出现 |
+| F1（读面，R5 修成行级） | `test/host-prompt-preview.test.ts:443`（**端到端**：真 applySummon + 真 preview，真 `agent/created` 写表，note 真的出现在档位 ① 的回答里，列出受影响的宿主 `agent.id`）、`test/host-prompt-preview.test.ts:735`（读面函数单测：手工塞表） | `test/host-prompt-preview.test.ts:754`：掩码正常时不出现 |
 | F2 | `test/summon.test.ts:451`：非 reserved 的 Agent 在 scoped tools 缺席时不 reject | 同用例后半段：reserved 子 Agent 仍 reject |
 
 变异验证：把 F2 的分叉删掉（恢复「一律抛错」）后 `test/summon.test.ts:421` 与 `test/summon.test.ts:451` 同时变红，恢复即绿。
