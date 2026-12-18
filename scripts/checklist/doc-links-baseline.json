@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "node scripts/check.mjs --write-doc-links-baseline",
+  "values": {
+    "files": 57,
+    "links": 1300
+  }
+}

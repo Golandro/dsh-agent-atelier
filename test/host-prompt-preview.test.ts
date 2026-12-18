@@ -17,9 +17,6 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -30,9 +27,12 @@ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-j
 
 import { createAssemblyService, createPromptLedger, planAssembly } from '../src/assembly/index.ts'
 import { PROMPT_LEDGER_SERVICE, applyAssembly } from '../src/dsh/host/assembly.ts'
+import { AGENT_ASSEMBLY_SERVICE } from '../src/contract/service-keys.ts'
 import { AGENT_LIVE_AGENTS_SERVICE, createLiveAgents } from '../src/dsh/host/live-agents.ts'
+import { AGENT_SUMMON_HEALTH_SERVICE, createSummonHealth } from '../src/dsh/host/summon-health.ts'
 import { createPromptPreview } from '../src/dsh/host/prompt-preview.ts'
 import { applySummon } from '../src/dsh/host/summon.ts'
+import { mountStubAdapter } from './support/host.ts'
 import { AGENT_CONTROL_SERVICE } from '../src/contract/index.ts'
 import { ChainExhaustedError, UnknownAgentError } from '../src/control/index.ts'
 
@@ -100,12 +100,26 @@ interface Mounted {
  * Mount the real host prompt face for one agent scope, with this bundle's sink
  * registered into it.
  */
-async function mountHost(options: { readonly withAgent?: boolean; readonly withModel?: boolean } = {}): Promise<Mounted> {
+async function mountHost(options: {
+  readonly withAgent?: boolean
+  readonly withModel?: boolean
+  /**
+   * The ledger face this mount provides:
+   * - `real` (default): the sink's own ledger, written by the registration below;
+   * - `empty`: a ledger that answers "no entries" (readable but empty);
+   * - `absent`: no ledger service at all (the attribution path is unreadable).
+   */
+  readonly ledger?: 'real' | 'empty' | 'absent'
+  /** The summon row's mask-failure record, as the read face sees it. */
+  readonly maskFailure?: { readonly agentId: string; readonly reason: string }
+} = {}): Promise<Mounted> {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  // 0.3.0: SystemPrompt injects `sessionProjections` (which injects
+  // `sessionData`), and ToolRuntime injects `systemPrompt`; unmet injections
+  // suspend silently. The testkit mounts that exact prerequisite chain plus the
+  // native root that replaced the deleted `dsh-tool-executor-native`.
+  await mountAgentLoopTestDependencies(ctx)
 
   // The production path tags the scope with the Agent object itself
   // (`assembleContextFor` → `scope: agent`), so the fixture does too: a
@@ -125,10 +139,22 @@ async function mountHost(options: { readonly withAgent?: boolean; readonly withM
   if (scoped === undefined) throw new Error('the scope row did not activate')
   agent.ctx = scoped
 
-  ctx.provide(PROMPT_LEDGER_SERVICE, createPromptLedger())
+  if (options.ledger !== 'absent') {
+    // The 'empty' face still has to accept the sink's writes (the registration below
+    // runs against it); it just never reports them back.
+    ctx.provide(PROMPT_LEDGER_SERVICE, options.ledger === 'empty'
+      ? { record: () => {}, of: () => [] }
+      : createPromptLedger())
+  }
   const live = createLiveAgents()
   ctx.provide(AGENT_LIVE_AGENTS_SERVICE, live)
   if (options.withAgent !== false) live.record('atlas', agent)
+
+  // The summon row provides this in production; the fixture mounts the same
+  // table so the read face's reporting path is exercised, not mocked.
+  const health = createSummonHealth()
+  if (options.maskFailure !== undefined) health.record(options.maskFailure.agentId, options.maskFailure.reason)
+  ctx.provide(AGENT_SUMMON_HEALTH_SERVICE, health)
 
   // A real sink, writing into the same ledger the read face reads.
   const assembly = createAssemblyService({ ledger: ctx.get(PROMPT_LEDGER_SERVICE) as never })
@@ -250,8 +276,8 @@ describe('prompt-preview ①：宿主面可用 + agent 可解析', () => {
 
     const response = await preview(mounted)
 
-    expect(response.sideEffects.join(' ')).toMatch(/waterfall/)
-    expect(response.sideEffects.join(' ')).toMatch(/handler/)
+    expect(response.sideEffects.map((note) => note.message).join(' ')).toMatch(/waterfall/)
+    expect(response.sideEffects.map((note) => note.message).join(' ')).toMatch(/handler/)
   })
 })
 
@@ -365,13 +391,18 @@ describe('prompt-preview 在真 agent 上跑通一次（票 83 验收）', () =>
     await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot })
     const harness = await mountAgentLoopTestHarness(ctx)
     await ctx.plugin(SubagentRuntime)
+    // 0.3.0 resolves the child route through `ctx.llm` when the continuable
+    // child actually starts; one adapter must exist for the composed route.
+    await mountStubAdapter(ctx)
     await ctx.plugin(Object.assign(
       (inner: Context) => {
         inner.subagents.registerProvider({
           name: 'spawn',
           inheritsParentContext: false,
           capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
-          prepareContinuable: async () => ({}),
+          // 0.3.0 declares the local/continuable backend explicitly; the old
+          // `prepareContinuable` method-presence probe no longer exists.
+          continuable: true as const,
         } as never)
       },
       { inject: ['subagents'] },
@@ -406,7 +437,91 @@ describe('prompt-preview 在真 agent 上跑通一次（票 83 验收）', () =>
     // 账本与产物对得上：注册侧记的正是产物里那一节。
     expect(response.ledger.map((entry: PromptSectionLedgerEntry) => entry.sectionName)).toContain('atelier:model-sys')
     expect(response.plan?.sections.length).toBeGreaterThan(0)
-    expect(response.sideEffects.join(' ')).toMatch(/waterfall/)
+    expect(response.sideEffects.map((note) => note.message).join(' ')).toMatch(/waterfall/)
+  })
+
+  it('真实接线：非 reserved Agent 掩码失败，预览的 notes 里真的出现那条说明（R5 F1 端到端）', async () => {
+    // 这条钉的是**可见**，不是「读面函数写得对」。R5 实测的 bug 是两个键空间按构造
+    // 不相交：健康表只对非 reserved Agent 写（键是宿主 agent.id），活表只对 reserved
+    // 子 Agent 写（键是 atelier 名字），而读面拿 live.get(name).id 去查健康表——永远
+    // 查不到。所以这里不用手工往表里塞记录、也不用把 id 对齐：走真实的两行
+    // （真 applySummon + 真 createPromptPreview），让真实的 agent/created 监听器去写。
+    const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
+    const sessionRoot = await mkdtemp(join(tmpdir(), 'atelier-mask-'))
+    onTestFinished(async () => { await rm(sessionRoot, { recursive: true, force: true }) })
+    await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot })
+    const harness = await mountAgentLoopTestHarness(ctx)
+    await ctx.plugin(SubagentRuntime)
+    await mountStubAdapter(ctx)
+    await ctx.plugin(Object.assign(
+      (inner: Context) => {
+        inner.subagents.registerProvider({
+          name: 'spawn',
+          inheritsParentContext: false,
+          capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
+          continuable: true as const,
+        } as never)
+      },
+      { inject: ['subagents'] },
+    ))
+    // 原生委派入口：正常部署里它们本来就在，而掩码只在这种情况下才算得出来
+    // （`summonRestriction` 没东西可隐藏时返回 undefined，那就没有失败可记）。
+    // 少了这一步，这条测试会「绿」在一个根本没有掩码的世界里。
+    await ctx.plugin(Object.assign((inner: Context) => {
+      const table = inner.tools as unknown as { register(definition: unknown): () => void }
+      for (const name of ['subagent', 'subagent_fork']) {
+        inner.effect(() => table.register({
+          name,
+          description: 'native delegation entry (fixture)',
+          parameters: { type: 'object', properties: {} },
+          output: { schema: { type: 'object' }, render: () => [] },
+          execute: async () => ({}),
+        }))
+      }
+    }, { inject: ['tools'] })).await()
+
+    ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+    await ctx.plugin({ apply: (inner: Context) => applyAssembly(inner, {}) }).await()
+    await ctx.plugin({ apply: (inner: Context) => applySummon(inner, {}) }).await()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    // 真实地召唤一次 atlas：活表因此拿到一个**真**子 Agent，读面走档位 ①。
+    const root = await harness.create(SessionId('root-2'), { provider: ROUTE.provider, model: ROUTE.model } as never)
+    const summoned = await executeModelToolFixture(ctx, {
+      callId: ToolCallId('call-2'),
+      name: 'summon_agent',
+      arguments: { agent: 'atlas', description: 'review', prompt: 'read it' },
+      signal: SIGNAL,
+      agent: root as never,
+    })
+    expect(summoned.isError, JSON.stringify(summoned.content)).not.toBe(true)
+    const live = ctx.get(AGENT_LIVE_AGENTS_SERVICE) as { get(name: string): { id: string } | undefined }
+    const liveId = live.get('atlas')?.id
+    expect(liveId).toBeDefined()
+
+    // 再让一个**非 reserved** 的宿主 Agent 撞上 scoped tools 缺席——生产里根 Agent /
+    // 原生委派 / 别的插件的 Agent 就是这个形状。真实的 agent/created 监听器会把它
+    // 记进健康表，键是它自己的 id（与上面那个活 Agent 的 id 不同）。
+    const unmaskable = {
+      id: 'host-agent-no-scope-tools',
+      session: { header: { cwd: '/workspace' } },
+      ctx: { systemPrompt: { section: () => () => {}, getSectionOrder: () => -1 } },
+    }
+    await (ctx as unknown as { serial(...args: unknown[]): Promise<void> }).serial(ctx, 'agent/created', { agent: unmaskable })
+
+    const response = await previewOf(ctx).preview({ agentName: 'atlas', cwd: null, scanId: 12, signal: SIGNAL })
+    // 前提：这一档是 ①，说明装配真的发生了，note 是在真回答里出现的。
+    expect(response.degraded).toBeUndefined()
+
+    const note = response.notes.find((n: { messageKey?: string }) => n.messageKey === 'diagnostic.preview.notes.summonMaskUnapplied')
+    expect(note, JSON.stringify(response.notes)).toBeDefined()
+    // 列出的是受影响的宿主 agent.id，不是活表里那个无关的 id。
+    expect(note?.params?.affected).toContain('host-agent-no-scope-tools')
+    // 旧实现拿 live.get('atlas').id 去查健康表，那个 id 与这条记录无关。
+    expect(note?.params?.affected).not.toContain(liveId)
+    expect(note?.params?.count).toBe(1)
   })
 })
 
@@ -499,6 +614,151 @@ describe('③ 预设遮蔽：读面观测到 preset 在 compose 时如实标注'
     for (const segment of persona) {
       expect(segment.shadowedBy).toBeUndefined()
     }
+  })
+
+  it('观测抛错时标 opaque，而不是当成「没有 preset 在 compose」（清单第 12 项）', async () => {
+    // 负面断言：`composedPreset` 抛错 = 观测失败，不是「没有」。原来它返回 false，
+    // 而 false 在消费侧的含义正是「没观测到」→ 不标遮蔽，等于用「未记录」冒充「没有」。
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+    mounted.ctx.provide('agentPresets', {
+      composedPreset: () => { throw new Error('preset registry exploded') },
+    })
+
+    const response = await preview(mounted)
+
+    const persona = response.segments.sources
+      .find((group) => group.source === 'deployment-persona')
+      ?.segments ?? []
+    expect(persona.length).toBeGreaterThan(0)
+    for (const segment of persona) {
+      expect(segment.shadowedBy).toEqual({ visibility: 'opaque' })
+    }
+    // 观测失败不毁掉预览：装配仍然成功，其余字段都是真的。
+    expect(response.degraded).toBeUndefined()
+    expect(response.assembly).toBeDefined()
+  })
+
+  it('服务整个不在场时不标遮蔽（缺席 ≠ 观测失败）', async () => {
+    // 正对照的另一半：没有 `agentPresets` 面 = 这个部署没有 preset 这一层，
+    // 不是「读失败」，所以不标 opaque。
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const persona = response.segments.sources
+      .find((group) => group.source === 'deployment-persona')
+      ?.segments ?? []
+    for (const segment of persona) {
+      expect(segment.shadowedBy).toBeUndefined()
+    }
+  })
+})
+
+describe('prompt-preview ①：账本读不到与账本为空分开说（清单第 11 项）', () => {
+  it('不提供账本服务时 notes 里是账本缺口，不是「本仓没注册节」', async () => {
+    // 负面断言：账本服务缺席 → 归因通路断了。原来它被折成 `[]`，于是渲染成
+    // 「本仓没注册任何节」——那是装配配置错了的结论，与事实相反。
+    const mounted = await mountHost({ ledger: 'absent' })
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
+    expect(keys).toContain('diagnostic.preview.notes.noPromptLedger')
+    expect(keys).not.toContain('diagnostic.preview.notes.noAtelierSections')
+    // 装配本身仍然成功：账本只影响归因这一面。
+    expect(response.degraded).toBeUndefined()
+    expect(response.assembly).toBeDefined()
+    expect(response.ledger).toEqual([])
+  })
+
+  it('账本读到了但为空时才是「本仓没注册节」（正对照）', async () => {
+    // 同一个服务键，但读回空表：账本**在场**且确实没有本仓的节。这才是
+    // NO_ATELIER_SECTIONS_NOTE 该出现的场合。
+    const mounted = await mountHost({ ledger: 'empty' })
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
+    expect(keys).toContain('diagnostic.preview.notes.noAtelierSections')
+    expect(keys).not.toContain('diagnostic.preview.notes.noPromptLedger')
+  })
+
+  it('账本在场且记了节时两条说明都不出现（正对照）', async () => {
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
+    expect(keys).not.toContain('diagnostic.preview.notes.noPromptLedger')
+    expect(keys).not.toContain('diagnostic.preview.notes.noAtelierSections')
+    expect(response.ledger.length).toBeGreaterThan(0)
+  })
+})
+
+describe('prompt-preview ①：规划抛错时说出来（清单第 13 项）', () => {
+  it('装配服务的 plan 抛错时带一条 plan 缺口，而不是让 plan 静默缺席', async () => {
+    // 负面断言：`plan` 缺席原本只有「链耗尽」「服务缺席」两种解释，而这里是第三种。
+    // UI 那句「模型链无法解析，或组装服务未挂载」会把用户支去查一个不存在的问题。
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+    mounted.ctx.provide(AGENT_ASSEMBLY_SERVICE, {
+      plan: () => { throw new Error('planner exploded') },
+    })
+
+    const response = await preview(mounted)
+
+    expect(response.degraded?.tier).toBe('plan-failed')
+    expect(response.degraded?.reason).toContain('planner exploded')
+    expect(response.degraded?.missing.map((item: { item: string }) => item.item)).toContain('plan')
+    // 装配真的发生了：这一档不能抹掉它。
+    expect(response.assembly).toBeDefined()
+    expect(response.plan).toBeUndefined()
+  })
+
+  it('正常规划时没有 plan 缺口（正对照）', async () => {
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    expect(response.degraded).toBeUndefined()
+    expect(response.plan?.sections.length).toBeGreaterThan(0)
+  })
+})
+
+describe('prompt-preview ①：掩码失败在响应里可见（R2 F1 的读侧）', () => {
+  it('这个 Agent 的掩码没能施加时 notes 里有一条可读记录', async () => {
+    // 这条钉的是「可见」而不是「静默」：summon 行对已存在的 Agent 不抛错
+    // （抛错只会连带拿掉工具与监听器），所以失败必须从读面出来。只写
+    // logger.error 的版本在这里会得到空的 notes —— 那就是返修前的行为。
+    const mounted = await mountHost({
+      maskFailure: { agentId: 'atlas-agent', reason: 'agent "atlas-agent" has no scoped tools service' },
+    })
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
+    expect(keys).toContain('diagnostic.preview.notes.summonMaskUnapplied')
+    const note = response.notes.find((n: { messageKey?: string }) => n.messageKey === 'diagnostic.preview.notes.summonMaskUnapplied')
+    expect(note?.params?.affected).toContain('no scoped tools service')
+    // 装配本身照常成功：这条记录不改变档位。
+    expect(response.degraded).toBeUndefined()
+  })
+
+  it('掩码施加成功时不出现这条记录（正对照）', async () => {
+    const mounted = await mountHost()
+    mounted.ctx.provide(AGENT_CONTROL_SERVICE, controlOf(async () => composed()))
+
+    const response = await preview(mounted)
+
+    const keys = response.notes.map((note: { messageKey?: string }) => note.messageKey)
+    expect(keys).not.toContain('diagnostic.preview.notes.summonMaskUnapplied')
   })
 })
 

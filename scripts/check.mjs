@@ -5,48 +5,126 @@
  *
  * 判定实现拆在 `scripts/checklist/`，本文件只负责参数解析、按序执行与汇总：
  *   self-test  → checklist/self-test.mjs   自身有牙：合成坏输入断言每条判定能报错
- *   scratch    → checklist/scratch.mjs     已知探针目录不得残留
  *   bundle     → checklist/bundle.mjs      运行时依赖不得含 `@deepseek-ai/*`
  *   deps       → checklist/deps.mjs        声明的 devDependency 必须已安装
+ *   pin 一致性 → checklist/pin-guard.mjs   本仓 pin 的宿主版本 == vendor 树里那个（票 #119）
+ *   形状规则   → checklist/shape-rule.mjs  `src/dsh/host/` 的 `typeof x.method` 探测点必须紧邻
+ *                                          `throw` 或在允许名单里（#132 §5 / 票 #134）
  *   matrix     → checklist/matrix.mjs      import 矩阵（AST，ticket 16/17）
+ *   ui-copy    → checklist/ui-copy.mjs     输出位硬编码文案的计数棘轮（票 96）＋
+ *                                           字典键集 ⊆ 提取器键集的交叉核对（票 111）
+ *   概念指标   → checklist/concept-metrics.mjs  九域 C/K/H/S 概念簇指标报表与拆模块评审
+ *                                               阈值提示（#143；只报表不阻断）
+ *   文档覆盖   → checklist/doc-coverage.mjs    Tier A/B 公共导出 ↔ reference 条目双向覆盖
+ *                                               （按域消歧义 + 显式白名单；阻断）
+ *   文档示例   → checklist/doc-examples.mjs    现行文档 fenced code block 显式分类；
+ *                                               ts/tsx/js 全部由类型检查器按当前源码检查（阻断）
+ *   文档交叉链接 → checklist/doc-crosslinks.mjs Learn/Guides 公共导出提及必须链到条目，
+ *                                               reference 条目必须链到 Learn heading（阻断）
+ *   覆盖矩阵   → checklist/coverage-matrix.mjs  Core API 导出符号分层与覆盖率只读报表
+ *                                               （独立 CLI 报表，不在 check 步骤表内）
+ *   文档链接   → checklist/doc-links.mjs        现行规范文档的相对 Markdown 链接必须可解析 + 基线（#144）
+ *   文档 URL   → checklist/doc-urls.mjs         已发布 URL / heading anchor 清单、redirect / alias、
+ *                                               路径根与 base URI 约束 + 基线（审计 F7）
+ *   领域文档   → checklist/doc-domains.mjs      src/<domain> ↔ docs/<domain>/README.md 双向齐备 + 索引一致 + 基线（#144）
+ *   文档索引   → checklist/doc-index.mjs        docs/README.md 索引登记存在、逐篇登记、状态合法 + 基线（#144）
+ *   必备小节   → checklist/doc-sections.mjs     能力域 README 状态行 + 五个固定小节 + 基线（#144）
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
+ *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
+ *
+ * 默认 17 项（self-test + 上表后 16 项）。`scratch` 是可选步骤（票 #112）：探针目录
+ * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
+ * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
  *
  * 本脚本只读 `src/` 源码，不要求 `lib/` 存在，也不触发构建：静态判定全部走
  * TypeScript AST（`typescript` 是 devDependency），类型层面交给 `pnpm run typecheck`。
  *
  * 用法：
- *   node scripts/check.mjs              全量静态检查
- *   node scripts/check.mjs --self-test 只跑守卫自测
- *   node scripts/check.mjs --hook      pre-commit 模式：附带分支/暂存文件与修复建议
- *   node scripts/check.mjs --verbose   打印每层扫描统计与逐条违规（默认只报数量）
- *   node scripts/check.mjs --no-color  关闭 ANSI 颜色
+ *   node scripts/check.mjs              全量静态检查（默认不含 scratch）
+ *   node scripts/check.mjs --scratch    额外跑 scratch：探针目录残留即失败（可与其它参数共存）
+ *   node scripts/check.mjs --self-test  只跑守卫自测
+ *   node scripts/check.mjs --hook       pre-commit 模式：附带分支/暂存文件与修复建议（同样默认不含 scratch）
+ *   node scripts/check.mjs --verbose    打印每层扫描统计与逐条违规（默认只报数量）
+ *   node scripts/check.mjs --no-color   关闭 ANSI 颜色
+ *   node scripts/check.mjs --keys       只跑键提取器，打印键清单与字典交叉核对（迁移与字典核对用）
+ *
+ * ui-copy 的两种元素写法：**TSX/JSX 是一等**（`<div>文案</div>`、`title="文案"`、
+ * `{cond ? '文案' : '文案'}`），`h()` / `createElement()` **保留但非推荐**——判据完全
+ * 相同（票 #111），只是不再作为新代码的写法。
+ *   node scripts/check.mjs --write-ui-copy-baseline  用实测值重写 ui-copy 基线（迁移批次改小它）
+ *   node scripts/check.mjs --write-concept-metrics-baseline  用实测值重写九域概念指标基线（阈值随基线入库）
+ *   node scripts/check.mjs --write-doc-coverage-baseline     重写文档覆盖基线
+ *   node scripts/check.mjs --write-doc-examples-baseline     重写文档示例基线
+ *   node scripts/check.mjs --write-doc-crosslinks-baseline   重写文档交叉链接基线
+ *   node scripts/check.mjs --write-doc-links-baseline        重写文档链接基线（与触发改动的文档同提交）
+ *   node scripts/check.mjs --write-doc-urls-baseline         重写文档 URL 基线（保留 redirect / alias）
+ *   node scripts/check.mjs --write-doc-domains-baseline      重写领域文档基线
+ *   node scripts/check.mjs --write-doc-index-baseline        重写文档索引基线
+ *   node scripts/check.mjs --write-doc-sections-baseline     重写必备小节基线
+ *   基线更新 SOP 见 docs/README.md「守卫与基线更新 SOP」。
  */
-import { resolve } from 'node:path'
+import { writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { runAnchors } from './checklist/anchors.mjs'
-import { runBundle } from './checklist/bundle.mjs'
-import { runDeps } from './checklist/deps.mjs'
-import { runMatrix } from './checklist/matrix.mjs'
 import { DSH_SOURCE, ROOT } from './checklist/paths.mjs'
 import { gitContext, reportHookContext, reportHookFailure } from './checklist/report.mjs'
-import { runScratch } from './checklist/scratch.mjs'
 import { runSelfTest } from './checklist/self-test.mjs'
+import { selectSteps, skippedNotes } from './checklist/steps.mjs'
+import { BASELINE_PATH, buildBaseline, collectConceptMetrics, loadThresholds } from './checklist/concept-metrics.mjs'
+import { docCoverageGuard } from './checklist/doc-coverage.mjs'
+import { docCrosslinksGuard } from './checklist/doc-crosslinks.mjs'
+import { docDomainsGuard } from './checklist/doc-domains.mjs'
+import { docExamplesGuard } from './checklist/doc-examples.mjs'
+import { docIndexGuard } from './checklist/doc-index.mjs'
+import { docLinksGuard } from './checklist/doc-links.mjs'
+import { docSectionsGuard } from './checklist/doc-sections.mjs'
+import { docUrlsGuard } from './checklist/doc-urls.mjs'
+import { BASELINE_PATH as UI_COPY_BASELINE_PATH, buildBaseline as buildUiCopyBaseline, collectUiCopy, formatKeys, runUiCopy } from './checklist/ui-copy.mjs'
 import { bold, cyan, dim, green, red, reportStep } from './checklist/ui.mjs'
 
 const ARGS = new Set(process.argv.slice(2))
-const STEPS = [
-  { label: 'self-test', run: runSelfTest },
-  { label: 'scratch', run: runScratch },
-  { label: 'bundle', run: runBundle },
-  { label: 'deps', run: runDeps },
-  { label: 'import 矩阵', run: runMatrix },
-  { label: 'anchors', run: runAnchors },
-]
+const DOC_GUARD_WRITES = new Map([
+  ['--write-doc-coverage-baseline', docCoverageGuard],
+  ['--write-doc-examples-baseline', docExamplesGuard],
+  ['--write-doc-crosslinks-baseline', docCrosslinksGuard],
+  ['--write-doc-links-baseline', docLinksGuard],
+  ['--write-doc-urls-baseline', docUrlsGuard],
+  ['--write-doc-domains-baseline', docDomainsGuard],
+  ['--write-doc-index-baseline', docIndexGuard],
+  ['--write-doc-sections-baseline', docSectionsGuard],
+])
 
 function main() {
   const hook = ARGS.has('--hook')
   const verbose = ARGS.has('--verbose')
+  if (ARGS.has('--keys')) {
+    console.log(formatKeys({ root: ROOT }))
+    return 0
+  }
+  if (ARGS.has('--write-ui-copy-baseline')) {
+    const baseline = buildUiCopyBaseline(collectUiCopy(ROOT))
+    writeFileSync(join(ROOT, UI_COPY_BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
+    console.log(`${bold('check:')} ui-copy 基线已重写（${baseline.total} 条 · 界面翼 ${baseline.wings.ui} · 服务端翼 ${baseline.wings.server} · ${Object.keys(baseline.files).length} 文件）→ ${UI_COPY_BASELINE_PATH}`)
+    return 0
+  }
+  if (ARGS.has('--write-concept-metrics-baseline')) {
+    const scan = collectConceptMetrics(ROOT)
+    const baseline = buildBaseline(scan, { thresholds: loadThresholds(ROOT) })
+    writeFileSync(join(ROOT, BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`)
+    console.log(`${bold('check:')} 概念指标基线已重写（九域 · 阈值 S > ${baseline.values.thresholds.maxS}${scan.issues.length > 0 ? ` · ${scan.issues.length} 条口径提示` : ''}）→ ${BASELINE_PATH}`)
+    return 0
+  }
+  for (const [flag, guard] of DOC_GUARD_WRITES) {
+    if (ARGS.has(flag)) {
+      const written = guard.writeBaseline(ROOT)
+      if (written === false) return 1
+      return 0
+    }
+  }
+  // self-test 固定首位：`--self-test` 在它跑完后早退，可选步骤与它无关。
+  const steps = [{ label: 'self-test', run: runSelfTest }, ...selectSteps(ARGS)]
+  const skipNotes = skippedNotes(ARGS)
   const problems = []
   const started = performance.now()
   const hookContext = hook ? gitContext(ROOT) : null
@@ -54,11 +132,11 @@ function main() {
   console.log(`${bold('check:')} 仓库守卫（TS AST · typescript ${ts.version}${hook ? ' · pre-commit' : ''}）`)
   if (hook) reportHookContext(hookContext)
 
-  for (const [index, step] of STEPS.entries()) {
+  for (const [index, step] of steps.entries()) {
     const stepStarted = performance.now()
     const result = step.run({ root: ROOT, dshSource: DSH_SOURCE, verbose })
     for (const note of result.preNotes ?? []) console.log(`      ${note}`)
-    reportStep(index + 1, STEPS.length, step.label, result.status, result.detail, Math.round(performance.now() - stepStarted))
+    reportStep(index + 1, steps.length, step.label, result.status, result.detail, Math.round(performance.now() - stepStarted))
     for (const note of result.notes ?? []) console.log(`      ${note}`)
     for (const line of result.errors ?? []) console.error(`      ${line}`)
     problems.push(...result.problems)
@@ -68,9 +146,13 @@ function main() {
     }
   }
 
+  // 跳过的可选项要留话：不打这句，「通过」会被读成「全都查过」。提示走 stdout、
+  // 不进 problems——它描述的是范围，不是问题，不能影响退出码。
+  for (const note of skipNotes) console.log(`  ${dim(`- ${note}`)}`)
+
   const elapsed = Math.round(performance.now() - started)
   if (problems.length === 0) {
-    console.log(`\n${green('check: 通过')}（${STEPS.length} 项检查 · ${elapsed}ms）`)
+    console.log(`\n${green('check: 通过')}（${steps.length} 项检查 · ${elapsed}ms）`)
     if (hook) console.log(`  ${dim('静态守卫通过；pre-commit 接下来跑 typecheck + 单测。')}`)
     return 0
   }

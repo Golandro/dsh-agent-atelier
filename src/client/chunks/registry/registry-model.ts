@@ -15,6 +15,7 @@
  */
 import { isReadOnlyModelEntry } from '../../../control/index.ts'
 import type { ControlSnapshot } from '../../../control/index.ts'
+import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
 /** 合并快照里的模型条目（结构投影，不依赖 contract 深路径）。 */
 export type RegistryModelDefinition = ControlSnapshot['models'][number]
@@ -59,16 +60,20 @@ export interface LayerRef {
   readonly path?: string | undefined
 }
 
-/** 层关系种类与对应的 UI 文案由本模块唯一决定。 */
+/** 层关系种类；**展示词不在数据里**，由 {@link layerRelationLabel} 翻。 */
 export type LayerRelationKind = 'none' | 'shadows' | 'covers' | 'covered'
 
 /**
  * 一行相对其它同名声明的层关系。
  *
- * - merged 行：`shadows`，label = 「遮蔽 N」；
- * - project 行：`covers`，label = 「覆盖 N」，`covered` 是低层声明；
- * - user 行：`covered`，label = 「被覆盖」，`coveredBy` 是高层赢家；
- * - 无同名冲突：`none`，label 为空串。
+ * - merged 行：`shadows`，count = 被遮蔽的低层数；
+ * - project 行：`covers`，count = 被覆盖的低层数，`covered` 是低层声明；
+ * - user 行：`covered`，`coveredBy` 是高层赢家；
+ * - 无同名冲突：`none`，count 为 0。
+ *
+ * 票 #103：这里**只放机器事实**。展示词曾经是 `label: string`（「遮蔽 N」这类中文
+ * 直接挂在数据上），换语言时改不动；现在由 {@link layerRelationLabel} 按 kind
+ * 走 switch + 字面量键翻，调用方拿 `t` 去翻。
  *
  * `takeover` 是「删掉本行后接管的下一条声明」：project 行指向 user 行，
  * merged 行指向赢家下面的第一层；user 行没有更低层，因此没有 takeover。
@@ -76,7 +81,6 @@ export type LayerRelationKind = 'none' | 'shadows' | 'covers' | 'covered'
 export interface LayerRelation {
   readonly kind: LayerRelationKind
   readonly count: number
-  readonly label: string
   readonly coveredBy?: LayerRef | undefined
   readonly covered?: readonly LayerRef[] | undefined
   readonly takeover?: LayerRef | undefined
@@ -96,8 +100,6 @@ export interface AliasPoolEntry {
   readonly index: number
   readonly name: string
   readonly state: AliasPoolState
-  /** 一句给 detail 判色的原因，不替代 state。 */
-  readonly reason: string
   readonly model?: RegistryModelDefinition | undefined
   readonly route?: string | undefined
   readonly available?: boolean | undefined
@@ -221,24 +223,48 @@ export function rowKey(kind: RegistryKind, space: RegistrySpace, name: string): 
   return `${kind}:${space}:${name}`
 }
 
-/** 层标签（展示词与原型 model.ts 一致）。 */
-export function registryLayerLabel(source: RegistrySource): string {
-  if (source === 'project-dsh') return 'project · .dsh'
-  if (source === 'user-dsh') return 'user · ~/.dsh'
-  return 'built-in'
+/**
+ * 层标签（展示词与原型 model.ts 一致）。
+ *
+ * 票 #100：助手收译者座位、返回**译文**，键字面量留在助手内部。返回键再由调用方
+ * `t(helper(x))` 是动态键（提取器看不到值，#87 Q8 明令禁止），所以译者座位走参数。
+ */
+export function registryLayerLabel(t: RegistryTranslator, source: RegistrySource): string {
+  if (source === 'project-dsh') return t('registry.layer.projectDsh')
+  if (source === 'user-dsh') return t('registry.layer.userDsh')
+  return t('registry.layer.builtIn')
+}
+
+/**
+ * 层关系的展示词（票 #103）：**switch + 字面量键**，不用常量表 + `t(TABLE[k])`。
+ *
+ * 关系种类是闭集，但 `count` 是运行时值；表驱动的写法要么让提取器解不出值
+ * （动态键），要么把参数也塞进表里。switch 是提取器一定看得见的形状。
+ */
+export function layerRelationLabel(t: RegistryTranslator, relation: LayerRelation): string {
+  switch (relation.kind) {
+    case 'shadows':
+      return t('registry.relation.shadows', { count: String(relation.count) })
+    case 'covers':
+      return t('registry.relation.covers', { count: String(relation.count) })
+    case 'covered':
+      return t('registry.relation.covered')
+    case 'none':
+      return ''
+  }
 }
 
 /** 健康字段的展示词；缺省固定为「未判定」，不是按 available 猜测。 */
-export function healthLabel(health: RegistryHealth | undefined): string {
+export function healthLabel(t: RegistryTranslator, health: RegistryHealth | undefined): string {
   switch (health) {
     case 'active':
-      return '正常'
+      return t('registry.health.active')
     case 'degraded':
-      return '降级'
+      return t('registry.health.degraded')
     case 'disabled':
-      return '已停用'
+      return t('registry.health.disabled')
     case undefined:
-      return '未判定'
+      return t('registry.health.unknown')
   }
 }
 
@@ -296,7 +322,7 @@ const SOURCE_RANK: Readonly<Record<RegistrySource, number>> = {
   'built-in': 2,
 }
 
-const NO_LAYER: LayerRelation = { kind: 'none', count: 0, label: '' }
+const NO_LAYER: LayerRelation = { kind: 'none', count: 0 }
 
 function createContext(snapshot: ControlSnapshot, options: RegistryBuildOptions): RegistryContext {
   const modelsByName = new Map<string, RegistryModelDefinition>()
@@ -361,14 +387,13 @@ function layerRefOf(ref: DeclaredRef): LayerRef {
 function makeLayerRelation(
   kind: LayerRelationKind,
   count: number,
-  label: string,
   extra: {
     readonly coveredBy?: LayerRef | undefined
     readonly covered?: readonly LayerRef[] | undefined
     readonly takeover?: LayerRef | undefined
   } = {},
 ): LayerRelation {
-  const relation: LayerRelation = { kind, count, label }
+  const relation: LayerRelation = { kind, count }
   return {
     ...relation,
     ...(extra.coveredBy === undefined ? {} : { coveredBy: extra.coveredBy }),
@@ -385,7 +410,7 @@ function mergedRelation(refs: readonly DeclaredRef[], winnerSource: RegistrySour
   const lower = refs.slice(winnerIndex + 1)
   const takeover = lower[0]
   if (takeover === undefined) return NO_LAYER
-  return makeLayerRelation('shadows', lower.length, `遮蔽 ${lower.length}`, { takeover: layerRefOf(takeover) })
+  return makeLayerRelation('shadows', lower.length, { takeover: layerRefOf(takeover) })
 }
 
 /** project 行看它覆盖的低层；user 行看它被哪一层覆盖。 */
@@ -400,7 +425,7 @@ function layerRelation(
     const lower = refs.slice(index + 1)
     const takeover = lower[0]
     if (takeover === undefined) return NO_LAYER
-    return makeLayerRelation('covers', lower.length, `覆盖 ${lower.length}`, {
+    return makeLayerRelation('covers', lower.length, {
       covered: lower.map(layerRefOf),
       takeover: layerRefOf(takeover),
     })
@@ -408,7 +433,7 @@ function layerRelation(
   const higher = refs.slice(0, index)
   const winner = higher[0]
   if (winner === undefined) return NO_LAYER
-  return makeLayerRelation('covered', higher.length, '被覆盖', { coveredBy: layerRefOf(winner) })
+  return makeLayerRelation('covered', higher.length, { coveredBy: layerRefOf(winner) })
 }
 
 /* ── 内部：解析谓词、fan-in 与可达面 ─────────────────────────────── */
@@ -475,25 +500,21 @@ function evaluatePool(
   targets.forEach((name, index) => {
     const model = context.modelsByName.get(name)
     if (model === undefined) {
-      pool.push({ index, name, state: 'unknown-model', reason: '目标模型条目不存在' })
+      pool.push({ index, name, state: 'unknown-model' })
       return
     }
     const route = routeKey(model)
     const health = healthOf(context, route)
     let state: AliasPoolState
-    let reason: string
     if (!model.available) {
       state = 'disabled'
-      reason = 'available:false · 解析时跳过'
     } else if (!selected) {
       state = 'selected'
-      reason = '命中'
       selected = true
     } else {
       state = 'not-reached'
-      reason = '前序目标已命中，未到达'
     }
-    pool.push({ index, name, state, reason, model, route, available: model.available, health })
+    pool.push({ index, name, state, model, route, available: model.available, health })
   })
   return pool
 }
@@ -691,7 +712,9 @@ function haystack(row: RegistryRow): string {
       row.target === undefined ? '' : `${row.target.provider}/${row.target.model} ${row.target.modelName}`,
       row.path ?? '',
       row.users.join(' '),
-      registryLayerLabel(row.source),
+      // 搜索面与语言无关：放层原值（机器词），不放译文——切语言后同一关键词
+      // 的命中集合不能变（票 #100）。
+      row.source,
       ...row.fanIn.map((alias) => alias.alias),
     ]
       .join('\n')
@@ -705,7 +728,7 @@ function haystack(row: RegistryRow): string {
     ...row.aliases.map((alias) => alias.alias),
     ...row.fanIn.map((alias) => alias.alias),
     ...row.reach.map((reached) => `${reached.agent} ${reached.via.join(' ')}`),
-    registryLayerLabel(row.source),
+    row.source,
   ]
     .join('\n')
     .toLowerCase()

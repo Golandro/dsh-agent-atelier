@@ -7,6 +7,16 @@ served as registry services, and edited through a sidebar panel. The bundle owns
 session-start parameters (persona / model chain / tool filter / prompt assembly /
 first message) and deliberately delegates runtime orchestration to native DSH.
 
+## Start here
+
+| Use Agent Atelier… | Quick start |
+| --- | --- |
+| as an installable DSH bundle | [DSH bundle](docs/guides/quick-starts/dsh-bundle.md) |
+| as Cordis plugin rows in your own profile | [Cordis rows](docs/guides/quick-starts/cordis-rows.md) |
+| from a Node.js ≥ 24 program | [Library API](docs/guides/quick-starts/library-api.md) |
+
+New to the concepts? Read [Learn](docs/learn/README.md) in order. Task recipes live in [Guides](docs/guides/README.md); the full document index is [docs/README.md](docs/README.md).
+
 ## What it provides
 
 | Item | Value |
@@ -45,17 +55,32 @@ ever passed and which behaved exactly like omitting the field.)
 
 ## Commands
 
-```bash
+```bash not-code
 pnpm run build      # tsc + client bundles -> lib/ (must exist before install)
 pnpm test           # vitest run
 pnpm run test:hook  # vitest run --reporter=minimal (what the pre-commit hook runs)
 pnpm run check      # static guardrail + typecheck + tests (also the pre-commit hook)
+node scripts/check.mjs --scratch             # also look for leftover probe dirs (.probe/)
 node scripts/vendor-worktree.mjs --dry-run   # show what the DSH source checkout would do
 ```
 
 `pnpm run check` is the whole verification: it runs the static guard, `tsc --noEmit`,
 and vitest in one pass. The pre-commit hook runs the same three, so a green
 `check` needs no hand re-run and no extra pass before committing.
+
+The static guard runs `self-test` plus the steps defined in
+`scripts/checklist/steps.mjs` (including the doc guards and anchors).
+Guard baselines live in `scripts/checklist/<guard>-baseline.json`; rewrite one
+only with its `node scripts/check.mjs --write-<guard>-baseline` command and
+commit it with the change that moved it (SOP: [`docs/README.md`](docs/README.md)).
+The probe-directory
+sweep (`.probe/`, hidden by `.gitignore`) is **opt-in**: `node scripts/check.mjs --scratch`, or
+`node scripts/check.mjs --hook --scratch` inside the hook. It is off by default —
+including under `--hook` — because keeping a probe directory locally is normal
+working state, and the main-branch series' guardrail must not go red over it.
+That is a scoping choice, not a downgrade: the sweep is still the only thing that
+sees those directories, and it runs whenever you ask. Skipped, the guard says so
+(`scratch 未启用…`) rather than reporting a pass for a check it never ran.
 
 Commit messages are checked by `.githooks/commit-msg`: no AI-brand attribution
 trailers (`Co-Authored-By` / `Generated with`); AI models and tools are not
@@ -79,19 +104,20 @@ Keep the canonical checkout outside the workspace — several working directorie
 can share it, it stays read-only by default, and it is reusable for secondary
 development. Materialize the in-workspace copy with the script:
 
-```bash
+```bash not-code
 node scripts/vendor-worktree.mjs --dry-run           # probe only; touches nothing
 node scripts/vendor-worktree.mjs                     # create or repair this workspace
 node scripts/vendor-worktree.mjs --root <worktree>   # repair another worktree
 ```
 
-### Three tiers, cheapest first
+### Four tiers, cheapest first
 
 | Tier | Command | Disk | When |
 |---|---|---|---|
-| Hardlink farm | *(default)* | **0** — shared inodes, ~2 s | Reading DSH source, LSP |
+| Hardlink farm | *(default)* | **0** — shared inodes, ~2 s | Reading DSH source, LSP — **only when the source is already at the pin** |
 | No checkout | *(do nothing)* | 0 | Only `check` / API contract — anchors fall back to `$DSH_SOURCE` |
-| Independent copy | `--copy` | ~198 MB | Editing DSH source (disk cost) |
+| Shared clone | *(automatic fallback)* | ~232 MB, gitdir a few MB | Source repo is read-only, or sits on another commit |
+| Independent copy | `--copy` | ~232 MB | Editing DSH source (disk cost) |
 
 A linked worktree usually needs the farm, not its own clone. The farm drops the
 `.git` pointer: two checkouts sharing one git directory would share one index and
@@ -99,16 +125,33 @@ fight over lock files, and nothing here reads the vendor git dir. Writes through
 farm reach the canonical checkout (hardlinks share content until rewritten), so
 treat vendor as read-only source — use `--copy` to modify it.
 
+**A farm is only valid at the pin.** It reproduces its source byte for byte, so
+farming a source that sits on another commit materializes the wrong tree while the
+index claims the pin. The script therefore records the checked-out commit in
+`.dsh-vendor-pin` inside the materialized tree (a farm inherits it through the
+hardlink) and re-materializes when it no longer matches.
+
+**The shared clone is the only tier that works against a read-only source.** When
+the canonical checkout lives on a read-only mount, `git worktree add` cannot create
+`.git/worktrees/<name>` and an in-place `checkout` cannot take `index.lock` — both
+fail. `git clone --shared` writes only inside the workspace and borrows the source's
+objects through `objects/info/alternates`, so the gitdir costs a few MB instead of
+the full history. The trade-off is a real dependency: if the source repository is
+pruned or deleted, this checkout loses the objects it does not own. Pass
+`--worktree` to force a registered `git worktree` instead (needs a writable source).
+
 The script probes before it acts and is safe to re-run:
 
 - an existing checkout is **reused**, never cloned again — `--source`, `$DSH_SOURCE`,
   this project's managed clone under `$DSH_HOME/.$ProjectName/vendor/`, then the
-  historical `~/repo/deepseek-harness`;
-- an already-correct farm or checkout is reported and left untouched;
+  historical default checkout outside the workspace;
+- an already-correct farm or checkout (at the pin) is reported and left untouched,
+  while a stale one is re-materialized;
 - a legacy symlink is replaced by a real directory (only the link is removed);
 - the empty directory git creates for a fresh clone is filled in place;
 - a directory holding unrelated files is refused, not overwritten;
-- nothing is deleted without `--rebuild`, which `--dry-run` reports first;
+- a stale tree is replaced without `--rebuild` (that is the point of the pin), and
+  `--dry-run` reports every deletion first;
 - only `--clone` reaches the network, and it clones **outside** the workspace.
 
 It also links the source's `node_modules` into the worktree, because a worktree
@@ -124,8 +167,8 @@ Cross-volume links fail with `EXDEV` — use `--copy` there.
 `.vendor/deepseek-harness` is a **submodule gitlink** in this repository's index,
 so a clone knows exactly which commit the LSP is supposed to see:
 
-```
-160000 66491b05e3... .vendor/deepseek-harness   # dsh-v0.2.2-rc.1
+```text not-code
+160000 4b399c39a6... .vendor/deepseek-harness   # dsh-v0.2.3-alpha.2
 ```
 
 `.gitmodules` pairs it with `update = none`, which makes `git submodule
@@ -136,14 +179,34 @@ clean despite the `node_modules` link inside.
 A fresh clone therefore gets an **empty** `.vendor/deepseek-harness` directory.
 Run the script: it reads the pinned commit from the index and materializes it from
 whatever local checkout it finds — hardlinked from the main worktree's copy when
-there is one, otherwise a `git worktree` of the outside checkout. `--ref`
-overrides the pin. If the local checkout does not contain the pinned commit (a
-newer pin than your checkout), the script says so and falls back to that
-checkout's `HEAD` rather than failing.
+that copy is already at the pin, otherwise a shared clone. `--ref` overrides the
+pin. If the local checkout does not contain the pinned commit (a newer pin than
+your checkout), the script says so and falls back to that checkout's `HEAD` rather
+than failing.
 
 Because `.gitignore` ignores `.vendor/*` and un-ignores this one path, bumping
-the pin is an ordinary `git add .vendor/deepseek-harness` after checking out the
-new commit inside the submodule — no `-f` required.
+the pin is an ordinary `git add .vendor/deepseek-harness` — no `-f` required. The
+content never needs to be checked out first: record the new commit in the index
+and let the script materialize it.
+
+**Bumping the pin against a read-only source.** When the canonical checkout is on
+a read-only mount, nothing can be checked out *in* it and no worktree can be
+registered from it, so the pin moves like this instead:
+
+```sh not-code
+# 1. point the index at the new commit (this IS the pin — content is not tracked)
+git update-index --cacheinfo 160000,<new-commit>,.vendor/deepseek-harness
+# 2. re-materialize this worktree from that pin
+node scripts/vendor-worktree.mjs
+# 3. verify
+git submodule status          # should print the new commit, no leading '-' or '+'
+cat .vendor/deepseek-harness/.dsh-vendor-pin
+```
+
+Step 2 detects that the existing tree (or the farm source it would copy) is not at
+the pin and falls back to a shared clone. Every other worktree refreshes itself
+the same way on its next `node scripts/vendor-worktree.mjs`; until it does, its
+`.vendor` keeps the commit it was built from, which the marker makes explicit.
 
 ## Installing into the profile
 
@@ -151,7 +214,7 @@ Never edit the profile's `package.json` or `cordis.patch.yml` by hand, and never
 run a package manager inside the profile directory. Build first, then go through
 the harness tool:
 
-```
+```text not-code
 plugin_manager { action: "install_bundle", target: "<absolute path of this repo>" }
 plugin_manager { action: "remove_bundle",  target: "dsh-agent-atelier" }
 ```

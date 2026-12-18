@@ -13,6 +13,12 @@
  * §1.4). When no route can be read, the signal is not recorded: an
  * unidentifiable failure must not demote a route (R2 §3.4).
  *
+ * "No route" covers two different facts (#135 item 14): a session that no
+ * longer exposes `requestContext` is host shape drift — the whole leg goes
+ * blind — while a call that answers `undefined` is the ordinary
+ * "not attributable" case. Only the first is worth a warning, and only once
+ * per ledger: a renamed member would otherwise write one line per failure.
+ *
  * Leg B (`llm/stream`) wraps the chunk stream and records the terminal
  * `finish{reason:{kind:'error',failure}}` with the per-attempt route from
  * `options`. It cannot know whether llm-retry will retry, so every signal it
@@ -117,12 +123,16 @@ export function mountFailureLedger(ctx: Context, recorder: FailureRecorder, opti
   const warn = options.warn ?? ((message: string, error: unknown) => {
     ctx.logger.warn(message + ': ' + errorMessage(error))
   })
+  // Two independent drift sites, one warning each per ledger lifetime. A
+  // host rename is a single fact about this deployment, not a per-event fact.
+  const warnRouteDrift = warnOnce(warn)
+  const warnFinishDrift = warnOnce(warn)
 
   // Leg A: delegate first, record after, return the action untouched.
   const stopErrors = ctx.on('agent/request-error', async (payload, next) => {
     const action = await next()
     try {
-      recordRequestError(recorder, payload, action, clock())
+      recordRequestError(recorder, payload, action, clock(), warnRouteDrift)
     } catch (error) {
       warn('atelier failure ledger: request-error recording failed', error)
     }
@@ -131,7 +141,7 @@ export function mountFailureLedger(ctx: Context, recorder: FailureRecorder, opti
 
   // Leg B: wrap the stream; never alter the chunks, never break on a record failure.
   const stopStreams = ctx.on('llm/stream', (streamOptions, next) =>
-    wrapStream(next(), streamOptions, recorder, clock, warn))
+    wrapStream(next(), streamOptions, recorder, clock, warn, warnFinishDrift))
 
   return () => {
     stopErrors()
@@ -140,8 +150,25 @@ export function mountFailureLedger(ctx: Context, recorder: FailureRecorder, opti
 }
 
 /** Fold one `agent/request-error` dispatch into the recorder (or drop it when unnamed). */
-function recordRequestError(recorder: FailureRecorder, payload: RequestErrorPayload, action: RequestErrorAction, at: number): void {
-  const route = payload.agent.session.requestContext?.()
+function recordRequestError(
+  recorder: FailureRecorder,
+  payload: RequestErrorPayload,
+  action: RequestErrorAction,
+  at: number,
+  warnDrift: (message: string, error: unknown) => void,
+): void {
+  const session = payload.agent.session
+  // Member absence is shape drift, not "not attributable": the host renamed or
+  // dropped the read, so every request-error in this deployment goes unrecorded
+  // (#135 item 14). A present call that answers undefined stays silent below.
+  if (typeof session !== 'object' || session === null || !('requestContext' in session)) {
+    warnDrift(
+      'atelier failure ledger: session.requestContext is missing; no request-error can be attributed to a route and no failure will be recorded (host shape drift)',
+      new Error('missing session.requestContext'),
+    )
+    return
+  }
+  const route = session.requestContext?.()
   // No route ⇒ not attributable ⇒ not accounted (R2 §3.4); never fall back to
   // `agent.model.current()`, which names the next step's choice (07a §1.4).
   if (route === undefined) return
@@ -181,10 +208,20 @@ async function* wrapStream(
   recorder: FailureRecorder,
   clock: () => number,
   warn: (message: string, error: unknown) => void,
+  warnDrift: (message: string, error: unknown) => void,
 ): AsyncIterable<StreamChunk> {
   for await (const chunk of stream) {
-    const failure = errorFailureOf(chunk)
-    if (failure !== undefined) {
+    const read = errorFinishOf(chunk)
+    if (read?.kind === 'drift') {
+      // The chunk claims to be an error finish but the failure facts are
+      // unreadable: that is host shape drift, not ordinary traffic (#135
+      // item 15). Ordinary chunks never reach this branch.
+      warnDrift(
+        `atelier failure ledger: error finish chunk has no usable failure code (drift: ${read.code}); the stream leg cannot record this failure (host shape drift)`,
+        new Error(read.code),
+      )
+    } else if (read !== undefined) {
+      const failure = read.failure
       try {
         recorder.record({
           route: { provider: streamOptions.provider, model: streamOptions.model },
@@ -204,14 +241,49 @@ async function* wrapStream(
   }
 }
 
-/** The failure of a `finish` chunk, or `undefined` for every other chunk (aborted included). */
-function errorFailureOf(chunk: unknown): HostFailure | undefined {
+/**
+ * What one chunk says about failures: a recordable failure, a drift report for
+ * an error finish whose facts are unreadable, or `undefined` for every other
+ * chunk (aborted and non-error finishes included).
+ *
+ * The three-way answer is the point (#135 item 15): a two-way `undefined`
+ * collapses "this chunk is not a failure" and "this chunk is a failure I can
+ * no longer read", so a host rename would blind leg B without a word.
+ */
+type ErrorFinishRead =
+  | { readonly kind: 'failure'; readonly failure: HostFailure }
+  | { readonly kind: 'drift'; readonly code: ErrorFinishDriftCode }
+
+/**
+ * Which layer of the finish shape drifted. A code, not prose: these strings are
+ * operator diagnostics, so they stay out of the copy vocabulary the i18n
+ * ratchet counts (`detail` is a texty attribute name in this repo).
+ */
+type ErrorFinishDriftCode = 'failure-not-object' | 'code-not-string'
+
+/** Read one chunk's error-finish shape, separating drift from ordinary traffic. */
+function errorFinishOf(chunk: unknown): ErrorFinishRead | undefined {
   if (typeof chunk !== 'object' || chunk === null) return undefined
   const candidate = chunk as { readonly type?: unknown; readonly reason?: unknown }
   if (candidate.type !== 'finish') return undefined
   const reason = candidate.reason as { readonly kind?: unknown; readonly failure?: unknown } | undefined
   if (reason?.kind !== 'error') return undefined
   const failure = reason.failure as Partial<HostFailure> | undefined
-  if (failure === undefined || typeof failure.code !== 'string') return undefined
-  return failure as HostFailure
+  if (typeof failure !== 'object' || failure === null) {
+    return { kind: 'drift', code: 'failure-not-object' }
+  }
+  if (typeof failure.code !== 'string' || failure.code === '') {
+    return { kind: 'drift', code: 'code-not-string' }
+  }
+  return { kind: 'failure', failure: failure as HostFailure }
+}
+
+/** Forward the first warning only, so a persistent drift does not flood the log. */
+function warnOnce(sink: (message: string, error: unknown) => void): (message: string, error: unknown) => void {
+  let warned = false
+  return (message, error) => {
+    if (warned) return
+    warned = true
+    sink(message, error)
+  }
 }

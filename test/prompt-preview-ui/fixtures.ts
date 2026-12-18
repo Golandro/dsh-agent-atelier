@@ -122,8 +122,8 @@ export function fullView(overrides: Partial<PromptPreviewView> = {}): PromptPrev
     assembledAt: '2026-11-26T05:00:00.000Z',
     scanId: 42,
     segments: sevenSourceView(),
-    sideEffects: ['本接口会真实执行 system-prompt/assemble waterfall 的每个 handler。'],
-    notes: ['新鲜度：只带装配时刻与本次请求的 scanId。'],
+    sideEffects: [{ message: '本接口会真实执行 system-prompt/assemble waterfall 的每个 handler。' }],
+    notes: [{ message: '新鲜度：只带装配时刻与本次请求的 scanId。' }],
     ...overrides,
   }
 }

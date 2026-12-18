@@ -4,8 +4,8 @@
  *
  * It reads the two registries and the host's effective capability surfaces
  * structurally, projects one pure catalog snapshot, and publishes at most one
- * message per step through the digest gate. A failure of any host probe is
- * advisory: one warning, the unmodified decision, and the turn continues.
+ * message per step through the digest gate. A failed probe stays advisory, but the
+ * decision gains a staleness notice (清单第 10 项, `agents-catalog-stale`).
  *
  * The host packages are never imported at runtime (ADR-0001): the event and
  * service shapes below are local structural mirrors, and the SHA-256 function
@@ -16,8 +16,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 
 import {
+  CATALOG_STALE_SOURCE_KIND,
   catalogDigest,
   createCatalogMessage,
+  createCatalogStaleMessage,
   digestCatalogSource,
   planCatalogPublish,
   projectCatalog,
@@ -26,6 +28,7 @@ import {
 import type {
   CatalogAgentInput,
   CatalogMessage,
+  CatalogStaleMessage,
 } from '../../assembly/index.ts'
 import { errorMessage } from '../../control/index.ts'
 import type { AgentDefinition, AgentDiagnostic, AgentRegistry, AliasRegistry } from '../../contract/index.ts'
@@ -103,7 +106,12 @@ interface HostWorkingDirectory {
 
 /** The host tools service slice; the argument is the viewing scope (the agent). */
 interface HostTools {
-  schemas(scope: CatalogHostAgent): readonly { readonly name: string }[]
+  /**
+   * The entries the viewing scope's model step would declare. 0.3.0 deleted
+   * `schemas()`; `getAll(scope)` reads the scope's selected root instead, which
+   * is the same effective surface (shadowing and restrictions applied).
+   */
+  getAll(scope: CatalogHostAgent): readonly { readonly name: string }[]
 }
 
 /** The host skills service slice. */
@@ -155,9 +163,36 @@ export function installAgentCatalog(ctx: Context, dependencies: CatalogInstallDe
       // Cancellation is the caller's signal, never a catalog failure.
       if (signal.aborted) throw error
       warn(`agent catalog skipped: ${errorMessage(error)}`)
-      return decision
+      // Keeping the previous catalog is the safe half of the choice; saying
+      // nothing is the unsafe half (清单第 10 项). The replacement wording
+      // promises earlier names are no longer usable, and a silent failure
+      // breaks that promise while the model keeps using the stale names.
+      return withStaleNotice(decision, errorMessage(error))
     }
   })
+}
+
+/**
+ * Append this step's staleness notice to an `enter` decision.
+ *
+ * Idempotent per step: a decision that already carries a notice (a second
+ * failure inside the same step) is returned unchanged, so one failed refresh
+ * adds exactly one message.
+ */
+function withStaleNotice(
+  decision: Extract<CatalogPreStepDecision, { readonly kind: 'enter' }>,
+  reason: string,
+): CatalogPreStepDecision {
+  if (decision.messages.some(isStaleNotice)) return decision
+  const notice: CatalogStaleMessage = createCatalogStaleMessage({ id: randomUUID(), reason })
+  return { ...decision, messages: [...decision.messages, notice] }
+}
+
+/** Whether a message is this bundle's staleness notice. */
+function isStaleNotice(message: CatalogHostMessage): boolean {
+  const source = message.source
+  return typeof source === 'object' && source !== null
+    && (source as { readonly kind?: unknown }).kind === CATALOG_STALE_SOURCE_KIND
 }
 
 /** Whether this session owns a catalog (top-level sessions only). */
@@ -279,9 +314,14 @@ async function probeWarnings(
   const missingSkills = new Map<string, readonly string[]>()
   let incomplete = false
 
-  const tools = callableService<HostTools>(ctx, 'tools', 'schemas')
-  if (tools !== undefined) {
-    const names = new Set(tools.schemas(agent).map((schema) => schema.name))
+  const tools = callableService<HostTools>(ctx, 'tools', 'getAll')
+  if (tools === undefined) {
+    // A surface that could not be read is an incomplete discovery, never a
+    // complete one: staying silent here asserts that no declared tool is
+    // missing, which is the opposite of what was observed (#135 item 8).
+    incomplete = true
+  } else {
+    const names = new Set(tools.getAll(agent).map((schema) => schema.name))
     for (const agent of agents) {
       const absent = missingNames(agent.requiredTools, names)
       if (absent.length > 0) missingTools.set(agent.agentName, absent)
@@ -289,7 +329,12 @@ async function probeWarnings(
   }
 
   const skills = callableService<HostSkills>(ctx, 'skills', 'snapshot')
-  if (skills !== undefined) {
+  if (skills === undefined) {
+    // The service being absent is not evidence that the preset skills exist
+    // (#135 item 9); it merges with the "snapshot incomplete" verdict below,
+    // so absence is never more complete than a half-readable snapshot.
+    incomplete = true
+  } else {
     const snapshot = await skills.snapshot({ cwd, signal, scope: agent })
     signal.throwIfAborted()
     if (snapshot.complete === false || !Array.isArray(snapshot.skills)) {

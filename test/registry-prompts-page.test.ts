@@ -20,6 +20,7 @@ import {
   PromptsPageView,
 } from '../src/client/chunks/registry/prompts.tsx'
 import type { PromptsPageState } from '../src/client/chunks/registry/prompts.tsx'
+import { testT } from './support/i18n.ts'
 import {
   PROMPTS_SINGLE_COLUMN_REM,
   buildPromptCards,
@@ -119,6 +120,7 @@ function render(
   write?: Parameters<typeof PromptsPageView>[0]['write'],
 ): string {
   return renderToStaticMarkup(h(PromptsPageView, {
+    t: testT,
     snapshot: snapshotValue,
     state: pageState,
     ...(write === undefined ? {} : { write }),
@@ -183,7 +185,7 @@ describe('生效声明卡片', () => {
     const builtIn = cardOf('dsh-default')
     expect(builtIn.readOnly).toBe(true)
     expect(canEditPrompt(builtIn)).toBe(false)
-    expect(promptPathLabel(builtIn)).toBe('（内置，无文件）')
+    expect(promptPathLabel(testT, builtIn)).toBe('（内置，无文件）')
     expect(builtIn.aliases).toEqual(['dsh-default'])
   })
 
@@ -217,8 +219,8 @@ describe('只读谓词与宿主同源（票 79 第 4 条）', () => {
   })
 
   it('path 文案没有不可达分支：有文件给路径，没文件给同一句内置文案', () => {
-    expect(promptPathLabel(cardOf('fast'))).toBe(PROJECT_PATH)
-    expect(promptPathLabel(cardOf('dsh-default'))).toBe('（内置，无文件）')
+    expect(promptPathLabel(testT, cardOf('fast'))).toBe(PROJECT_PATH)
+    expect(promptPathLabel(testT, cardOf('dsh-default'))).toBe('（内置，无文件）')
   })
 })
 
@@ -489,7 +491,7 @@ describe('系统提示词页静态输出', () => {
   })
 
   it('没有写通道时全部只读，并给出一句说明', () => {
-    const html = renderToStaticMarkup(h(PromptsPageView, { snapshot: snapshot(), state: state() }))
+    const html = renderToStaticMarkup(h(PromptsPageView, { t: testT, snapshot: snapshot(), state: state() }))
     expect(html).toContain('当前没有接入写通道，提示词只读。')
     const save = html.slice(html.indexOf('data-prompt-save="fast"'))
     expect(save.slice(0, save.indexOf('>'))).toContain('disabled')

@@ -6,16 +6,16 @@
 
 ## 路径
 
-- **DSH 源码**（核锚点、读实现）：`$ProjectRoot/.vendor/deepseek-harness`（真实目录，非软链——见「LSP 与 vendor 树」「worktree 的 vendor 三档」）。可用 `DSH_SOURCE` 覆盖；`scripts/checklist/paths.mjs` 的默认值是 `~/repo/deepseek-harness`。
+- **DSH 源码**（核锚点、读实现）：`$ProjectRoot/.vendor/deepseek-harness`（真实目录，非软链——见「LSP 与 vendor 树」「worktree 的 vendor 三档」）。可用 `DSH_SOURCE` 覆盖；`scripts/checklist/paths.mjs` 的默认值是开发根下的 `.vendor/deepseek-harness`。
 - **profile**：`$DSH_HOME/profiles/$DSH_PROFILE`（本机 `$DSH_HOME`、`$DSH_PROFILE` 由 DSH 注入）；装好的 bundle 在 `<profile>/node_modules/<包名>`。
-- **路径记法**：文档一律写 `$ProjectRoot`（向上最近的 `.git`，找不到回退 cwd）与 `$DSH_HOME/.$ProjectName/`（按项目隔离的 harness 数据目录）。不写绝对路径——它们不可移植，且随本机布局失效。
+- **路径记法**：文档只允许三类根——开发根（`$ProjectRoot`，向上最近的 `.git`，找不到回退 cwd；仓库内写相对路径）、DSH 参考根（默认 `.vendor/deepseek-harness`，可用 `DSH_SOURCE` 覆盖）与运行时 `$DSH_HOME` 根（按项目隔离的数据目录是 `$DSH_HOME/.$ProjectName/`；源码默认 dotdir 视作同一根）。不写机器绝对路径或 base URI——它们不可移植，且随本机布局失效。
 - 本插件装入后是**软链**指向本 workspace ⇒ harness 加载的是 `lib/`：**改完 `src/` 必须 `pnpm run build`**，没有自动重编译。静态守卫不读 `lib/`，不受此影响。
 
 ## 读回通道（`cordis_inspect_query`，免审批）
 
 Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listConfigs` / `Tool.listTools`。
 
-- 精确按 key 查是廉价路径；**无参 `Service.listService` ≈31.5KB**（会溢出到 `/tmp/dsh-spill-*`），只在需要 key 清单时用。
+- 精确按 key 查是廉价路径；**无参 `Service.listService` ≈31.5KB**（会溢出到系统临时目录的 `dsh-spill-*`），只在需要 key 清单时用。
 - **plain-object service 读不到，但可被 `inject` 消费**：目录只收录声明式契约的 service——原生 `webApp` 与本仓 `agentRegistry` 都不在目录里；2026-10-18 本仓探针验证 `ctx.provide('x', {…})` 后可被 `inject: ['x']` 的插件取到（仍不进目录）。要证明"注册点是活的"，用 loader entry（见下）＋真机单测，别在目录里找。
 - `Config.listConfigs {name}` 返回 entry：`id` 形如 `include:<包名>`，`packageDir` 是解析后的安装位置；**`status: "absent"` = 该 row 未声明 Config**（现网 deck 同样如此），不是"未挂载"。
 - 已占用的 service key（新服务勿撞）：`agents`、`agentTeams`、`agentPresets`、`agentDefaultModel`、`agentLoop`、`skills`、`tools`、`commands`、`systemPrompt`、`compaction`、`subagents`、`storage`、`web`、`webServer`、`workspaceFiles`。命名前先 `listService {service: "<key>"}` 确认。
@@ -35,15 +35,16 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 ## 工具链与沙箱
 
-- 沙箱只允许写本 workspace，所以包管理器的 cache/store 必须落在 workspace 内：`.npmrc` 已设 `cache=.npm-cache`。**pnpm 陷阱**（2026-10-17 迁移后发现）：pnpm 未使用 `.npmrc` 的相对 `store-dir`（`pnpm store path` 仍指全局 `~/.local/share/pnpm/store/v11`）⇒ **DSH 会话沙箱内跑 `pnpm install` 会 `ERR_SQLITE_ERROR`**（全局 store 在 `~` 下不可写）；改依赖的操作在沙箱外跑，或 `--store-dir "$PWD/.pnpm-store"` 落进 workspace。
+- 沙箱只允许写本 workspace，所以包管理器的 cache/store 必须落在 workspace 内：`.npmrc` 已设 `cache=.npm-cache`。**pnpm 陷阱**（2026-10-17 迁移后发现）：pnpm 未使用 `.npmrc` 的相对 `store-dir`（`pnpm store path` 仍指用户 home 下的全局 store）⇒ **DSH 会话沙箱内跑 `pnpm install` 会 `ERR_SQLITE_ERROR`**（全局 store 不在 workspace 内、不可写）；改依赖的操作在沙箱外跑，或 `--store-dir "$PWD/.pnpm-store"` 落进 workspace。
 - 包管理器 = **pnpm workspace**（2026-10-17 由 npm 迁移：`pnpm-lock.yaml` + `pnpm-workspace.yaml`，check 脚本走 `pnpm run typecheck && pnpm test`）。测试 = vitest（`pnpm test`）；类型 = `pnpm run typecheck`；构建 = `pnpm run build`（tsc → `lib/`）。
 - `.vendor/deepseek-harness` **必须是真实目录**，不能是软链——**两道互不相干的闸门都拒绝它**，指向哪里都一样。自检：`test -L .vendor/deepseek-harness && echo SYMLINK_BROKEN`。`vitest.config.ts` 已 exclude `.vendor/**`，防误拾上游测试套件。见下节「LSP 与 vendor 树」与「worktree 的 vendor 三档」。
 - Node 内置模块（`node:fs/promises`、`node:path`、`node:os`、`node:url`）的类型来自 devDependency `@types/node`（`^24`）。**运行时依赖纪律（2026-10-17 修订，维护者裁决「我们需要这些依赖」）**：第三方库**允许**进 `dependencies`（install_bundle 装入时随 pnpm add 进 profile，bundle entry 自身的 dependencies 进运行时解析——宿主 publish 纪律）；`@deepseek-ai/*` 宿主包仍**禁**（ADR-0001 import 边界；宿主共享实例走 peerDependencies + devDependencies）。守卫 `bundle` 项据此判定（`scripts/check.mjs` 的 `hostRuntimeDeps`）。
-- **守卫**：`pnpm run check`（静态卫生 + typecheck + 单测）。`scripts/check.mjs` 只读 `src/` 并用 TypeScript AST 判定 import 矩阵，**不要求 `lib/` 已构建**；`.githooks/pre-commit` 依次跑 `node scripts/check.mjs --hook`、typecheck、单测。本仓无 CI、无远端，守卫挂在 `.githooks/pre-commit` 上，一次性接线：`git config core.hooksPath .githooks`。
+- **守卫**：`pnpm run check`（**静态 17 项** = `self-test` + 16 步 + typecheck + 单测）。`scripts/check.mjs` 只读 `src/` 并用 TypeScript AST 判定 import 矩阵，**不要求 `lib/` 已构建**；其中**形状规则**步骤（`scripts/checklist/shape-rule.mjs`，扫 `src/dsh/host/` 的 `typeof x.method` 探测点，棘轮 `ALLOWLIST_CEILING = 10`）；文档八项守卫与基线更新 SOP 见 [docs/README.md](../README.md)。`.githooks/pre-commit` 依次跑 `node scripts/check.mjs --hook`、typecheck、单测。**本仓无 CI**（`.github/` 不存在）；`origin` 已存在（`Golandro/dsh-agent-atelier`）但**没有远端 CI**——`.githooks/pre-commit:2` 的「无远端」自述已过期（#132 收口记录，未改钩子）。守卫仍只挂在 `.githooks/pre-commit` 上，一次性接线：`git config core.hooksPath .githooks`。
+- **残余检查（scratch）默认不跑，是可选步骤**（票 #112）：它扫 `.probe/` 这类被 `.gitignore` 隐藏的探针目录。默认不跑**不是因为它不重要**——它仍是唯一看得见那些目录的闸门——而是因为**探针目录在本地留存是常态**，主分支系列的守卫不该被它挡住（`c335d7a` 就是在 `.probe/` 残留时落地的）。显式 `node scripts/check.mjs --scratch` 才入选并参与退出码；`--hook` 同样默认不含它（pre-commit 每次提交都跑，带上它等于没分离），`--hook --scratch` 同时给时照跑。跳过时汇总行下方会明说「scratch 未启用」，不冒充跑过。步骤表与开关口径在 `scripts/checklist/steps.mjs`。
 
 ## LSP 与 vendor 树
 
-- **闸门是包含性检查，不是沙箱。** 官方 seam（`lsp/lsp-stdio/src/host.ts:91`）与已装的 `dsh-lsp-actions`（其 `lib/host.js` 第 63 行）都有同一道 `if (!fs.contains(workspace.target, target)) throw`。链条有两段：`resolveLocalTarget` 用 **realpath** 定型 target（`fs-local/src/fsio.ts:184`），`contains` 再对这两个已定型 target 做 `relative` 判定（`fs-local/src/index.ts:166`）。所以**指向工作区外的软链必然失败**：`source "<path>" resolves outside the workspace`。
+- **闸门是包含性检查，不是沙箱。** 官方 seam（`lsp/lsp-stdio/src/host.ts:101`）与已装的 `dsh-lsp-actions`（其 `lib/host.js` 第 63 行）都有同一道 `if (!fs.contains(workspace.target, target)) throw`。链条有两段：共享解析器 `resolveTarget` 用 **realpath** 定型 target（`util/file-operations/src/index.ts:578`），`contains` 再对这两个已定型 target 做 `relative` 判定（`fs-local/src/index.ts:154`）。所以**指向工作区外的软链必然失败**：`source "<path>" resolves outside the workspace`。
 - **提权无效。** `fs-sandbox` 的读操作完全透传（`fs-sandbox/src/index.ts:7-8`），`contains` 不看 `sandboxMode`；`danger-full-access` 也不会让软链通过。
 - **可执行入口：`node scripts/vendor-worktree.mjs [--dry-run]`**（幂等、探测优先、默认不联网）。源 checkout 留在工作区外共享；脚本在工作区内物化 `git worktree` 并补 `node_modules` 软链。已有 checkout 直接复用，绝不重复克隆。细节见 README「Reading the DSH source」。
 - **可用形态：`git worktree` 检出到 `$ProjectRoot/.vendor/<name>/`。** 文件真实位于工作区内 ⇒ realpath 在根下 ⇒ 闸门通过。实测：`lsp_diagnostics` 0 条、`lsp_symbols` 39 符号、hover/definition/references 与原仓库完全一致。
@@ -51,7 +52,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 - **根的粒度要够。** 语言服务器需要**工程根**（有 `tsconfig` 的那层）才建索引。实测把根设成源仓库的**父目录**（无 tsconfig 的那层）时，`documentSymbol` / `hover` / `references` 全部**静默返回空**（90 秒静置仍为空）——不报错，比报错更危险。本仓文件挂在祖先根下同样归零，是普遍规律。
 - **worktree 的代价**：在源仓库 `.git/worktrees/<name>/` 注册（`remove`/`prune` 必须回源仓库执行）；只能 detached HEAD（分支已被主 checkout 占用）；是快照，不自动跟随上游；占约 205 MB。
 - **不要把 vendor 源码拷进工作区**：实测得到 6 条假诊断（模块解析全断）。
-- **`.vendor/deepseek-harness` 是指针，不是内容。** 索引里是 submodule gitlink（`160000 66491b05e3…`，即 `dsh-v0.2.2-rc.1`），`.gitmodules` 配 `update = none`（`git submodule update --init` 是空操作：不会偷偷克隆 200 MB，也不会在会话运行时改写工作树）＋ `ignore = untracked`（容忍树内 `node_modules` 软链，`git status` 保持干净）。**新克隆拿到的是空目录**，跑 `node scripts/vendor-worktree.mjs` 即按索引里的 pin 检出；pin 比本地 checkout 新时脚本降级到该 checkout 的 `HEAD` 并明确报告。`.gitignore` 用 `.vendor/*` ＋ `!.vendor/deepseek-harness`，所以升 pin 是普通 `git add .vendor/deepseek-harness`，不需要 `-f`。
+- **`.vendor/deepseek-harness` 是指针，不是内容。** 索引里是 submodule gitlink（`160000 bb6cdc3826…`，即 `dsh-v0.3.0-rc.1`），`.gitmodules` 配 `update = none`（`git submodule update --init` 是空操作：不会偷偷克隆 200 MB，也不会在会话运行时改写工作树）＋ `ignore = untracked`（容忍树内 `node_modules` 软链，`git status` 保持干净）。**新克隆拿到的是空目录**，跑 `node scripts/vendor-worktree.mjs` 即按索引里的 pin 检出；pin 比本地 checkout 新时脚本降级到该 checkout 的 `HEAD` 并明确报告。`.gitignore` 用 `.vendor/*` ＋ `!.vendor/deepseek-harness`，所以升 pin 是普通 `git add .vendor/deepseek-harness`，不需要 `-f`。
 
 ## worktree 的 vendor 三档
 
@@ -59,29 +60,36 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 - **两道闸门，判定条件不同**：
   - `git status` / `git diff` / `git submodule status` 在子模组路径是软链时 **exit 128**（`错误：预期子模组路径 … 不是符号链接`），无配置项可关。`--ignore-submodules=all` / `-c submodule.<path>.ignore=all` / `.gitmodules` 的 `ignore = all` 能让 status 退 0，但不阻止损坏，不要当解法。
-  - LSP 的包含性判定分两段：realpath 定型 target（`fs-local/src/fsio.ts:184`），`contains` 再比这两个定型值（`fs-local/src/index.ts:166`）。它**不看是不是链接，只看解析后的落点**：指向工作区内的软链实测可用（261 符号），指向工作区外即全部查询失败。
+  - LSP 的包含性判定分两段：realpath 定型 target（`util/file-operations/src/index.ts:578`），`contains` 再比这两个定型值（`fs-local/src/index.ts:154`）。它**不看是不是链接，只看解析后的落点**：指向工作区内的软链实测可用（261 符号），指向工作区外即全部查询失败。
   - 两条合起来才是「必须是真实目录」：git 拒绝任何软链，LSP 拒绝解析后落在根外的任何路径。所以指向工作区内的软链能过 LSP、**过不了 git**。
   - **是不是 git 仓库它完全不管**：往 gitlink 位置放一个只有垃圾文件的普通目录，`git status` 照常退 0，`submodule status` 也正常。所以「必须塞一个 git 仓库」是误解。
 
-- **三档，按代价从低到高：**
+- **四档，按代价从低到高：**
 
   | 档 | 做法 | 磁盘 | 适用 |
   |---|---|---|---|
-  | **1. 硬链接农场** | `node scripts/vendor-worktree.mjs --root <worktree>`（脚本默认走这条） | **0**（共享 inode，约 1.7 秒） | 要读 DSH 源码 / 要 LSP |
+  | **1. 硬链接农场** | `node scripts/vendor-worktree.mjs --root <worktree>`（脚本默认走这条） | **0**（共享 inode，约 1.7 秒） | 要读 DSH 源码 / 要 LSP；**农场源必须已在 pin 上** |
   | **2. 不链 vendor** | 什么都不做 | 0 | 只跑 `check` / 只依赖 API 契约——anchors 会回退到 `$DSH_SOURCE` |
-  | **3. 独立副本** | `--copy` | 198M | 要改 DSH 源码（**硬盘垃圾警告**） |
+  | **3. 共享克隆** | 脚本自动降级（`git clone --shared`） | 树 232M，gitdir 数 MB | 源仓库只读，或源停在别的 commit |
+  | **4. 独立副本** | `--copy` | 232M | 要改 DSH 源码（**硬盘垃圾警告**） |
 
-- **第 2 档真的可用**（实测 `.agents/worktrees/research/host-observability` 无 `.vendor`）：`check` 6/6 通过，anchors 走 `paths.mjs` 的 `DSH_SOURCE`（默认 `~/repo/deepseek-harness`）解析全部 `path:line`。只有指向 `.vendor` 内文件的锚点（本仓 1 处：`docs/adr/0009-prompt-preview-data-source.md`）会漂移。
+- **农场只在 pin 上成立。** 农场是逐字节复制，源停在别的 commit 时它会物化出错的树、而索引仍声称新 pin。脚本把签出的 commit 写进物化树里的 `.dsh-vendor-pin`（农场靠硬链接天然继承），对不上就重新物化。
 
-- **硬链接农场必须摘掉 `.git` 指针。** 带着它能过 `git status`，但它和主工作区**共用一个 gitdir**（`git -C <wt>/.vendor/... rev-parse --git-dir` 两边都是 `~/repo/deepseek-harness/.git/worktrees/deepseek-harness`），两个 checkout 共用 index，并发 git 会抢同一把锁。摘掉后 `git -C` 在该 vendor 里失效，但仓内没有脚本依赖它（`scripts/checklist/paths.mjs:12` 用的是 `DSH_SOURCE`）。
+- **共享克隆是唯一能在只读源上工作的档。** 规范 checkout 在只读挂载上时，`git worktree add` 建不了 `.git/worktrees/<name>`、原地 `checkout` 拿不到 `index.lock`，两条都必失败；`git clone --shared` 只往工作区内写，对象走 `objects/info/alternates` 借用。代价是**真依赖源仓库**：源被 prune 或删除后，这份 checkout 会失去它不拥有的对象。要强制走注册 worktree 就加 `--worktree`（需可写源）。
+
+- **第 2 档真的可用**（实测 `.agents/worktrees/research/host-observability` 无 `.vendor`）：`check` 8/8 通过，anchors 走 `paths.mjs` 的 `DSH_SOURCE`（默认 `.vendor/deepseek-harness`）解析全部 `path:line`。只有指向 `.vendor` 内文件的锚点（本仓 1 处：`docs/adr/0009-prompt-preview-data-source.md`）会漂移。
+
+- **硬链接农场必须摘掉 `.git` 指针。** 带着它能过 `git status`，但它和主工作区**共用一个 gitdir**（`git -C <wt>/.vendor/... rev-parse --git-dir` 两边都是源 checkout 的 `.git/worktrees/deepseek-harness`），两个 checkout 共用 index，并发 git 会抢同一把锁。摘掉后 `git -C` 在该 vendor 里失效，但仓内没有脚本依赖它（`scripts/checklist/paths.mjs:12` 用的是 `DSH_SOURCE`）。
 
 - **农场的写穿透是真风险。** 硬链接是「写时共享」：原地写（`>>` 追加等）**会改到主工作区那份**；`rm` 只摘一条链接（主工作区仍在）。vendor 是只读参考源，正常流程没人往里写，但**别把它当沙箱**：要改 DSH 源码先 `--copy` 或 `cp` 一份。
 
 - **刷新时机**：主工作区 `.vendor` 一旦被 `--rebuild` 重建，各农场的硬链接就断了（不会坏，只是变成独立副本，磁盘开始真占）。重建主 vendor 后重跑各 worktree 的 `--rebuild`。
 
+- **升 pin 的机械流程（源只读时唯一可行）**：`git update-index --cacheinfo 160000,<新 commit>,.vendor/deepseek-harness` 改索引 → `node scripts/vendor-worktree.mjs` 重新物化 → `git submodule status` 核（前面不带 `-`/`+`）→ `cat .vendor/deepseek-harness/.dsh-vendor-pin` 核。**不要**指望在只读源里 `checkout` 或 `worktree add`：2026-11-28 实测两者都因只读挂载失败（`index.lock` / `.git/worktrees` 建不出）。
+
 - **平台差异**：NTFS 没有目录硬链接，农场在 Windows 上靠逐文件 `fs.linkSync`（同卷可用）。NTFS 的重解析点（junction / 目录符号链接）是软链语义，过不了上面两道闸门。Windows 上优先第 2 档，要 LSP 才用逐文件农场；跨卷（`EXDEV`）只能 `--copy`。
 
-- **`git worktree add` 在只读源仓库上会失败**（本机 `~/repo/deepseek-harness/.git` 只读：`不能创建目录 .git/worktrees/deepseek-harness1: 只读文件系统`）。脚本据此把农场设为默认，worktree 只作回退。
+- **`git worktree add` 在只读源仓库上会失败**（本机源 checkout 的 `.git` 只读：`不能创建目录 .git/worktrees/deepseek-harness1: 只读文件系统`）。脚本据此把农场设为默认，worktree 只作回退。
 
 ## Web GUI 认证与真机 HTTP 验证（2026-10-19）
 
@@ -118,25 +126,28 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 ## 安装包 rc.1 与源码树漂移（2026-11-09，实测）
 
-- **源码树 ≠ 已装版本**：`~/repo/deepseek-harness` 是 `dsh-v0.2.2-rc.1` tag **之后 811 个提交**的 master；票面/事实复核要用安装包，不能用 checkout 的 HEAD。安装包位置：`node_modules/@deepseek-ai/dsh-*`（本仓 devDeps）或 `~/.local/share/pnpm/store/v11/links/@deepseek-ai/<pkg>/0.2.2-rc.1/*/node_modules/@deepseek-ai/<pkg>`。
-- **子代理激活形状**：已装 rc.1 `ctx.subagents.startActivation` 收 `{provider, label, childId?, request: {prompt, parent, agentOptions?, maxDepth?, cwd?}, signal, delivery}`；`request` 是嵌套对象，不是 master 的平铺形状。`SubagentActivation` 只有 `childId/messageId?/result/dispose`，没有 `name`；原生 tool 返回 `{kind:'activation', subagentId}`。
-- **本地后端判定**：provider 有 `prepareContinuable` 方法才接受保留 `childId`，否则抛 `reserved child ids require a local backend`；外部 provider 不创建本地 Agent，`agent/created` 关联与 persona 挂载只对本地 provider 成立。
+- **源码树 ≠ 已装版本**：pin 树与已装包必须分别核对。2026-12-15 起 pin 是 `dsh-v0.3.0-rc.2`（`3c8592f541`），已装包同为 `0.3.0-rc.2`；此前 pin 落后已装包若干 RC 是本仓反复踩的坑。票面/事实复核要用**安装包**（`node_modules/@deepseek-ai/dsh-*`）或 pin 树，二者版本对不上时以安装包为准。
+- **子代理激活形状（0.3.0 起平铺）**：`SubagentActivationSpec extends Omit<SubagentStartRequest,'label'|'signal'>`，因此 `prompt` / `parent` / `agentOptions` / `maxDepth` / `cwd` 与 `provider` / `label` / `childId` **同级**——rc.1 的嵌套 `request` 对象已不存在。按嵌套形状读 `request.parent.id` 会直接 TypeError。
+- **本地后端判定（0.3.0 起显式声明）**：provider 必须声明 `continuable: true`（`SubagentProvider.continuable?: true`）才走本地/续接路径并接受保留 `childId`；rc.1 的「有 `prepareContinuable` 方法」探测已删除。`continuable` provider 的 `start` 不会被调用——续接管理器自己拥有身份预留、创建、投递与销毁。
 - **子代理 header**：`SessionHeader` 的 `origin`/`delegationDepth` 在 header 顶层（`header.origin === 'subagent'`），不在 `header.meta`。
 - **本地激活依赖持久化**：`delivery:'parent'` 的本地激活要求 `sessionPersistence`；测试用 `mountAgentLoopTestDependencies(ctx,{workingDirectory:true})` + `@deepseek-ai/dsh-session-persistence-jsonl`（`mkdtemp` 临时 root）。
 - **agent/created**：rc.1 payload 是 `{agent, source, signal?}`；本仓宿主镜像只需读 `agent`。
 
 ## 进程内宿主验收测试（2026-11-09）
 
-- **依赖形态**：宿主服务与 testkit 以 devDependencies 安装（范围 `^0.2.2-rc.1`，不 pin）；`cordis` 对齐 `^4.1.0`。它们不进 bundle 运行时，符合“宿主共享实例走 peer + dev”的既有纪律。
+- **依赖形态（2026-12-15 起）**：宿主包**精确 pin 到 `0.3.0-rc.2`**（不是 `^` 范围：RC 之间会破 API，浮动的代价是静默漂移），`cordis` 对齐 `~4.2.0`。**运行时消费的宿主包同时进 `peerDependencies`**（宿主共享实例的唯一权威），其余（testkit / test-runtime / remote-mock / jsonl 持久化等测试专用包）只进 `devDependencies`——peer 里放测试包会让 `install_bundle` 在宿主上要求它们存在。当前尚无 `optionalPeerDependencies`，所以「可选 peer」只能靠 devDeps 表达。
+- **`schemastery` 取代 `zod`**：宿主自己的 schema 库是 `@deepseek-ai/schemastery`（`~3.20.0`），服务 Config 声明式契约都走它；本仓不再声明 `zod`（此前只是 reserved、`src/` 从未 import）。
 - **挂载**：`new Context()` → `mountAgentLoopTestDependencies(ctx,{workingDirectory:true})` → `mountAgentLoopTestHarness(ctx)` → 可选 `SubagentRuntime` / `JsonlSessionPersistence({root: mkdtemp})`；用 `ownContext` 统一 `ctx.fiber.dispose()`。
-- **tsc 隔离**：`test/host-*.test.ts` 与 `test/support/host.ts` 从 `tsconfig.json` 排除——宿主包会声明合并 Cordis `Events`，与本仓刻意不 import 宿主包的结构镜像冲突；生产代码仍全量 typecheck，宿主测试由 vitest 运行。
+- **tsc 隔离**：`test/host-*.test.ts`、`test/host-*.test.tsx`、`test/support/host.ts` 与 `test/support/client-host.ts` 从 `tsconfig.json` 排除——宿主包会声明合并 Cordis `Events`，与本仓刻意不 import 宿主包的结构镜像冲突；生产代码仍全量 typecheck，宿主测试由 vitest 运行。注意 glob 的 `*` **不跨 `/`**，所以 jsdom slot bench 那份 `.tsx` 要单列一条，不能指望 `test/host-*.test.ts` 覆盖。
+- **0.3.0 的服务依赖链更深**：`SystemPrompt` 现在 `inject: ['sessionProjections']`，后者又 `inject: ['sessionData']`，而 `ToolRuntime` `inject: ['systemPrompt']`。注入未满足时 cordis 让插件**静默挂起**（fiber 不激活、`ctx.get()` 返回 undefined），不会报错——手工拼挂载前缀的测试会以「服务是 undefined」的形式失败。正解是直接用 testkit 的 `mountAgentLoopTestDependencies`，它按正确顺序挂全链并选中 native root（取代已删除的 `dsh-tool-executor-native`）。
+- **`ctx.root` 已删除**：cordis 4.2 把根上下文属性换成静态 symbol（`ctx[Context.root]`）。但服务查找本来就沿 scope 链上溯到根，`ctx.get('loader')` 直接可用，不需要显式读根。
 - **`pnpm run check` 的沙箱注意**：pnpm 11 的 `verify-deps-before-run` 会先跑 `pnpm install`；沙箱内 store 在 `~` 下不可写（SQLite EROFS）。校验脚本用 `pnpm_config_verify_deps_before_run=false pnpm run check`，或在沙箱外跑原命令。
 
 ## 失败台账两条腿（2026-11-09，真机探针）
 
 - **`llm/stream` 不被 scope 滤掉**：`this: LlmRuntime` 只是类型位；Cordis 只在 emitter 带 `Context.filter` 时过滤（`cordis src/events.ts:162-171`），`Service` 级 filter 只比 **`llm` 服务隔离标签**（`cordis src/service.ts:61`），bundle 行与 runtime 同域 ⇒ 收到。若未来某插件 `isolate('llm')` 另供 runtime，行监听者收不到那份实例的事件。
 - **`agent/request-error` 的 scope filter 放行未打标签的 ctx**：carrier 由 `dsh-scope` 的 `scopeTarget` 构造（`dsh-agent lib/types/dispatch.js:19-42`），规则为「未打标签 ⇒ 全局；打标签 ⇒ 同键或祖先键」（`dsh-scope lib/types/index.js:327-335`）。bundle 行 ctx 无标签 ⇒ 收所有 Agent 的失败；挂在 Agent scope 里则只收该 Agent 及其子。
-- **失败请求的 model**：`session.requestContext()`（最近一条 `request/context` 折叠，在 stream 之前追加，`dsh-agent-loop lib/index.js:1075`）；`agent.model.current()` 是「下一步」选择（`pending ?? lastUsed`），不能当失败路由；`turn/end.reason.error` 只有 `LlmFailure`、无 route。
+- **失败请求的 model**：`session.requestContext()`（最近一条 `request/context` 折叠，在 stream 之前追加，`dsh-agent-loop lib/index.js:1075`）；`agent.model.current()` 是「下一步」选择（`pending ?? lastUsed`），不能当失败路由；`turn/end.reason.error` 只有 `LlmFailure`、无 route。方法**缺席**（宿主改名/删成员）与「方法返回 `undefined`」必须分开：前者是形状漂移，`src/dsh/host/failures.ts` warn 一次（每账本一次）——否则整条腿失明而日志一句没有（清单第 14 项）。
 - **腿 B 的 route 最权威**：`llm/stream` 的 `GenerateOptions` 自带本次尝试 `provider/model`，且 waterfall 同样包住 `preparedCall.stream` 路径；但终局判定（是否会重试）只能由腿 A 的 `next()` 返回值给出。
 - **证据与复现**：`test/host-llm-events.test.ts`（真实 LlmRuntime/AgentLoop/Session + 假 adapter，2 例）；完整结论见 `docs/research/2026-11-09-07a-llm-stream-scope.md`。
 
@@ -145,8 +156,8 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 - **口径**：`failures` 只计「请求终局」的 transient 类（server/timeout/transport/empty-response），按 `(sessionId, turn, step)` 去重，一个请求记 1 次；`RATE_LIMIT` 不进 `failures`（否则两次限流就绕过 `rateLimitStreak ≥ 3` 的门槛），只喂请求级、窗口内的 streak。
 - **不入账**：`UNKNOWN`、未知码（`transient-unknown`）、`INVALID_REQUEST`、`CONTEXT_WINDOW_EXCEEDED`。`AUTH`/`QUOTA` 只写展示字段，不写计数器（v1 投影没有 provider 级计数）。
 - **腿 A 顺序**：`await next()` 原样返回后再记录；`terminal = action === undefined`；route 取 `session.requestContext()`，取不到就不记（不 fallback 到 `agent.model.current()`）。
-- **腿 B 只记尝试**：`finish{reason:{kind:'error'}}` 记 `terminal:false`，只更新展示字段；非 Agent 调用（compaction/title）没有 request 身份，不伪造归属。记录异常吞进 warn，绝不打断被观察的流。
+- **腿 B 只记尝试**：`finish{reason:{kind:'error'}}` 记 `terminal:false`，只更新展示字段；非 Agent 调用（compaction/title）没有 request 身份，不伪造归属。记录异常吞进 warn，绝不打断被观察的流。chunk 形状漂移单独区分：`type==='finish'` 且 `reason.kind==='error'` 却拿不到 `failure`/`code` 是宿主形状变了，warn 一次（清单第 15 项）；`type`/`kind` 不匹配仍是正常流量，静默。
 - **接线**：summon 行内 `ctx.effect(() => mountFailureLedger(ctx, recorder, { now: clock }))`；`composeSession` 新增可选 `observations`/`now`，空 ledger 不传（保持无台账时的报告形状）。
-- **证据**：`test/failures.test.ts`（16 例）、`test/failures-wiring.test.ts`（8 例）、`test/control-failures.test.ts`（3 例，阈值+窗口）、`test/host-failures.test.ts`（2 例真机：两条腿合流后一个请求只记一次）。
+- **证据**：`test/failures.test.ts`（16 例）、`test/failures-wiring.test.ts`（11 例）、`test/control-failures.test.ts`（3 例，阈值+窗口）、`test/host-failures.test.ts`（2 例真机：两条腿合流后一个请求只记一次）。
 - **工作树副本**：vitest 会把 `.agents/`、`.dsh/`、`.trae/` 下的 worktree 测试当成本包套件收集（重复且易因内部构建状态失败）；`vitest.config.ts` 需显式排除。
 

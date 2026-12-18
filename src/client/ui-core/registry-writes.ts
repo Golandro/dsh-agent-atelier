@@ -178,7 +178,17 @@ function reportFailures(report: WriteReport | undefined, editIndex: number): rea
 
 function rowFromResult(result: WriteResult, editIndex: number): RegistryWriteRow {
   if (result.ok) return { ok: true, editIndex, file: result.file }
-  return { ok: false, editIndex, file: result.file, code: result.code, message: result.message }
+  // messageKey / params 是 #99 放上 wire 的 tier A 载荷，必须随行透传到渲染点；
+  // 在这里丢掉就等于让渲染点只能读到英文 message（#105）。
+  return {
+    ok: false,
+    editIndex,
+    file: result.file,
+    code: result.code,
+    message: result.message,
+    ...(result.messageKey === undefined ? {} : { messageKey: result.messageKey }),
+    ...(result.params === undefined ? {} : { params: result.params }),
+  }
 }
 
 /**

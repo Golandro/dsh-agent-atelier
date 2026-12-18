@@ -4,7 +4,7 @@
 user-facing **Agent layer**: `agent.md` documents defining an expert's persona,
 model order, required tools and preset skills. The bundle discovers them (four
 roots + bundled), serves them (`agentRegistry`, `aliasRegistry`, `agentProviders`,
-`agentControl`), and edits them through the sidebar panel 「智能体工坊」. It owns
+`agentControl`, `agentAssembly`), and edits them through the sidebar panel 「智能体工坊」. It owns
 session-start parameters — persona / model chain / tool filter / prompt assembly /
 first message — and leaves runtime orchestration to native DSH: the atelier
 prepares the summon, DSH runs it.
@@ -21,7 +21,7 @@ The five canonical triage roles, label strings equal to their names (`needs-tria
 
 ### Domain docs
 
-multi-context (`GLOSSARY-MAP.md` at the root pointing at per-context `GLOSSARY.md`). See `docs/agents/domain.md`.
+multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-context `GLOSSARY.md` files are created lazily on first need (see `docs/agents/domain.md`).
 
 ## Working rules
 
@@ -29,10 +29,18 @@ multi-context (`GLOSSARY-MAP.md` at the root pointing at per-context `GLOSSARY.m
   `find_symbol`), read content second. If no LSP tool is available, say so
   instead of silently falling back to prose search. A symbol that cannot be
   found is a semantic problem (name, scope, build, or index), not a cue to grep.
-  Details: `.agents/rules/agent-lsp-userguide.md`.
+  Details: `.agents/rules/lsp-userguide.md`.
 - **Interfaces live in source**: interface signatures and inline docs land in the
   contract layer; specs and tickets carry the decision summary and a module
   pointer, never a second copy of the signatures.
+- **Docs move with code**: changing a capability domain's boundary, public entry,
+  invariant, or document layout updates the matching README / module `AGENTS.md` /
+  `docs/README.md` / ADR in the same commit. `docs/README.md` is the single explicit
+  index of current normative docs; register new, moved, retired, and archived pages
+  there. Module-level development guides live at `src/<domain>/AGENTS.md` and are
+  created on demand — when the module is exposed by `package.json` exports or sees
+  high-frequency development work — never batch-created for all domains. Conventions:
+  `docs/adr/0011-document-organization-and-reader-split.md`.
 - **Fact-check primary sources first**: consult `docs/agents/harness-facts.md`
   before host-API, patch, or subagent fact-checks. It is a reference: grep the
   heading and read that section, never the whole file. A full read is reserved
@@ -57,12 +65,14 @@ multi-context (`GLOSSARY-MAP.md` at the root pointing at per-context `GLOSSARY.m
 
 ## Pointers
 
-- **LSP rules** → `.agents/rules/agent-lsp-userguide.md` — reach when using the
+- **LSP rules** → `.agents/rules/lsp-userguide.md` — reach when using the
   agent-lsp skill family.
 - **Domain terms** → `GLOSSARY.md` — reach when naming or challenging vocabulary
   (Agent vs subagent/teammate, alias, channel).
 - **Decisions** → `docs/adr/` — reach before re-litigating structure (discovery
   shape, directory layout, layering).
+- **Docs index & conventions** → `docs/README.md` — reach before adding or moving
+  docs, or when changing module boundaries, public entries, or invariants.
 - **Spec & ticket archive** → `.scratch/agents-manager/` — `spec.md` holds the
   product consensus; new issues are tracked on GitHub.
 - **Harness facts** → `docs/agents/harness-facts.md` — reach before host-API

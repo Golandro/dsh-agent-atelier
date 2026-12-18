@@ -12,7 +12,7 @@
  *
  * 无 React、无 IO；视图层只消费这里的行、状态转移与词表。
  */
-import type { PanelFocus, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
+import type { PanelFocus, RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
 import { isReadOnlyModelEntry } from '../../../control/index.ts'
 import type { ControlScope, ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
 import { routeKey } from './registry-model.ts'
@@ -185,8 +185,8 @@ export function draftsAfterWrite(card: PromptCard, drafts: PromptDrafts, outcome
 }
 
 /** 卡片第二行的 path 文案：没有层文件（内置 / 合成）就没有路径可显示。 */
-export function promptPathLabel(card: PromptCard): string {
-  return card.path ?? '（内置，无文件）'
+export function promptPathLabel(t: RegistryTranslator, card: PromptCard): string {
+  return card.path ?? t('registry.row.path.builtIn')
 }
 
 /**
@@ -201,7 +201,18 @@ export function promptFocusTarget(
   return snapshot.models.some((entry) => entry.modelName === focus.name) ? focus.name : null
 }
 
-/** 保存 / 回退按钮的读屏名（卡片内按钮不止一个，名称要能定位到卡片）。 */
-export function promptActionLabel(action: 'save' | 'revert', name: string): string {
-  return (action === 'save' ? '保存 ' : '回退 ') + name + ' 的 sysPrompt'
+/**
+ * 保存 / 回退按钮的读屏名（卡片内按钮不止一个，名称要能定位到卡片）。
+ *
+ * 票 #104：两档闭集各成一句——中文「保存 X 的 sysPrompt」，英文
+ * 「Save the sysPrompt for X」，动词位置与介词都不同，只有整句成键才自然。
+ */
+export function promptActionLabel(
+  t: RegistryTranslator,
+  action: 'save' | 'revert',
+  name: string,
+): string {
+  return action === 'save'
+    ? t('registry.prompts.saveLabel', { name })
+    : t('registry.prompts.revertLabel', { name })
 }

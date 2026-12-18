@@ -20,7 +20,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 Multi-context repo:
 
-```
+```text not-code
 /
 ├── GLOSSARY.md                       ← repo-wide terms
 ├── GLOSSARY-MAP.md                   ← points at per-context glossaries
@@ -44,4 +44,4 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
 
-> _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+> _Contradicts ADR-0007 (workspace scope is a soft boundary: invalid cwd falls back to user-global), but worth reopening because…_

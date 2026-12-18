@@ -143,7 +143,16 @@ export function createAliasRegistryService(
         // diagnostics keep the reason.
         layers.push(emptyLayer)
         for (const failure of read.failures) {
-          const diagnostic: AliasDiagnostic = { path: layer.path, code: failure.code, message: failure.message }
+          // The key and its params travel with the message, never instead of it:
+          // the reader already decided which parts are keyable, this layer only
+          // adds the path it read the file from.
+          const diagnostic: AliasDiagnostic = {
+            path: layer.path,
+            code: failure.code,
+            message: failure.message,
+            ...(failure.messageKey === undefined ? {} : { messageKey: failure.messageKey }),
+            ...(failure.params === undefined ? {} : { params: failure.params }),
+          }
           diagnostics.push(diagnostic)
           warn(`alias registry: ${diagnostic.code} at ${diagnostic.path}: ${diagnostic.message}`)
         }
@@ -266,6 +275,8 @@ export function inspectAliasRegistry(
         code: 'unknown-model-target',
         alias: entry.alias,
         message: `alias "${entry.alias}" points at model "${target}", which the registry does not have`,
+        messageKey: 'diagnostic.finding.unknownModelTarget',
+        params: { alias: entry.alias, target },
       })
     }
   }
@@ -306,6 +317,8 @@ export function inspectAliasRegistry(
       code: 'alias-fan-in',
       alias: names.join(', '),
       message: `aliases ${names.map((name) => `"${name}"`).join(', ')} all point at route "${route}" (via ${labels.join('; ')})`,
+      messageKey: 'diagnostic.finding.aliasFanIn',
+      params: { aliases: names.join(', '), route, via: labels.join('; ') },
     })
   }
 
@@ -324,6 +337,13 @@ export function inspectAliasRegistry(
         message: name === DEFAULT_ALIAS_NAME
           ? `agent "${agent.agentName}" modelOrder names the built-in alias "${name}", which exists only when the host exposes a readable agentDefaultModel default pair`
           : `agent "${agent.agentName}" modelOrder names alias "${name}", which the registry does not have`,
+        // 1:2 — the built-in name is a different fact (a host composition
+        // gap) from "you named something nobody declares", so it gets its own
+        // key rather than one key with a boolean param.
+        messageKey: name === DEFAULT_ALIAS_NAME
+          ? 'diagnostic.finding.unknownAlias.builtInAliasNeedsDefaultPair'
+          : 'diagnostic.finding.unknownAlias.notInRegistry',
+        params: { agentName: agent.agentName, alias: name },
       })
     }
     if ((agent.model?.length ?? 0) > 0) {
@@ -332,6 +352,8 @@ export function inspectAliasRegistry(
         code: 'raw-model-escape',
         agentName: agent.agentName,
         message: `agent "${agent.agentName}" uses the raw model chain; prefer an alias so the tuning layer stays swappable`,
+        messageKey: 'diagnostic.finding.rawModelEscape',
+        params: { agentName: agent.agentName },
       })
     }
   }
@@ -392,6 +414,8 @@ function inspectPools(
         code: 'pool-mixed-models',
         alias: entry.alias,
         message: `alias "${entry.alias}" pools several models (${labels([head, ...otherModels])}); a capability gradient belongs in the agent's modelOrder, not in one pool`,
+        messageKey: 'diagnostic.finding.poolMixedModels',
+        params: { alias: entry.alias, models: labels([head, ...otherModels]) },
       })
     }
 
@@ -405,6 +429,12 @@ function inspectPools(
         code: 'pool-mixed-groups',
         alias: entry.alias,
         message: `alias "${entry.alias}" pools entries of different modelGroups ("${headGroup}" and ${otherGroups.map((model) => `"${modelGroupOf(model)}"`).join(', ')}); the model-level switch covers one group per pool`,
+        messageKey: 'diagnostic.finding.poolMixedGroups',
+        params: {
+          alias: entry.alias,
+          headGroup,
+          groups: otherGroups.map((model) => modelGroupOf(model)).join(', '),
+        },
       })
     }
   }

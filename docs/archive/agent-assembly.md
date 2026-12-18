@@ -1,6 +1,8 @@
 # Agent 组装规格索引（过渡）
 
-> **状态：过渡跟踪（2026-10-24）**。本仓尚未把 contract / core / dsh / ui 真正分包隔离，组装词汇、契约符号、裁决与实现状态暂时混在一处。本文是 GLOSSARY 与协议签名之间的索引：它**不复述词义**，也**不内联完整签名**，只负责把「概念 → 词条 → 契约符号 → 消费方 → 当前状态」对齐。
+> **状态：归档（2026-12-17）**。历史快照；有效约束已并入 [assembly README](../assembly/README.md) 与 [prompt-preview](../reference/prompt-preview.md)，正文仅作历史追溯。
+>
+> 原文：**过渡跟踪（2026-10-24）**。本仓尚未把 contract / core / dsh / ui 真正分包隔离，组装词汇、契约符号、裁决与实现状态暂时混在一处。本文是 GLOSSARY 与协议签名之间的索引：它**不复述词义**，也**不内联完整签名**，只负责把「概念 → 词条 → 契约符号 → 消费方 → 当前状态」对齐。
 >
 > **权威顺序**：语义以 [GLOSSARY](../../GLOSSARY.md) 为准；双模裁决以 [ADR-0006](../adr/0006-compat-base-replacement-wide-subtype.md) 为准；协议形状以 [assembly.ts](../../src/contract/assembly.ts) 为准；实现决策以 [issue #5 规格](https://github.com/Golandro/dsh-agent-atelier/issues/5#issuecomment-6383984067) 为准。本文与上述来源冲突时，以上述来源为准。
 >
@@ -241,8 +243,3 @@
 - **文档漂移**：`.scratch/agents-manager/spec.md` 已不存在；当前权威是票面、#5 评论、ADR、GLOSSARY 与本文。
 - **票面旧词**：`includes` 已废弃，现字段是 `skills` / 预置技能；注入方式归 07。
 
-## 9. 预览读面
-
-系统提示词预览是同一装配面的**读侧**：宿主装配产物（线上按 `PromptPreviewAssembly` 传输，投影入参是它的结构镜像 `HostPromptAssembly`）→ 分段投影 → UI。分段契约、7 条一级来源、双模数据来源与降级矩阵见 [prompt-preview.md](./prompt-preview.md)；数据来源裁决见 [ADR-0009](../adr/0009-prompt-preview-data-source.md)。
-
-预览不重跑装配逻辑，只读宿主产物；被 waterfall 改写的段必须标注，遮蔽关系不可见时必须说「不可见」。

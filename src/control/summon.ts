@@ -70,9 +70,14 @@ export function isDefaultBridge(session: ComposedAgentSession): boolean {
  *   {@link isDefaultBridge}); every other Agent carries its resolved route.
  * - A provider without `agentOptions` degrades to "let the provider inherit
  *   the parent route" and reports why; the chain itself is already resolved,
- *   so a failed chain never reaches this function (it throws earlier).
- * - A provider without `depthLimit` drops the cap and reports why; the host
- *   provider's own budget still applies.
+ *   so a failed chain never reaches this function (it throws earlier). This
+ *   one IS advisory: the child still runs, on the parent's route.
+ * - A provider without `depthLimit` **refuses the start** when a cap is
+ *   configured (#132 §3.1 item 7). "Cannot enforce this limit" must never mean
+ *   "drop this limit": the depth cap is the only hard guard against runaway
+ *   recursion (the tool mask hides `summon_agent` from the child, which is a
+ *   different guarantee — it hides the entry point, it does not prevent
+ *   creation).
  */
 export function planSummonStart(
   session: ComposedAgentSession,
@@ -97,10 +102,15 @@ export function planSummonStart(
       )
     }
   }
-  let depth = maxDepth
+  const depth = maxDepth
   if (depth !== undefined && !capabilities.depthLimit) {
-    warnings.push(`provider "${provider}" cannot enforce maxDepth; the delegation-depth cap is left to the provider`)
-    depth = undefined
+    // Refusing is the whole point: a start without the configured cap is an
+    // unbounded delegation tree, and the caller cannot tell it from a capped
+    // one. Throwing here reaches `summon_agent`'s caller as a failed call.
+    throw new Error(
+      `provider "${provider}" cannot enforce maxDepth, but a delegation-depth cap of ${depth} is configured; `
+      + 'the summon is refused rather than started without its depth limit',
+    )
   }
   return {
     provider,

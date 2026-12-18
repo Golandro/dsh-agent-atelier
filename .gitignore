@@ -12,6 +12,7 @@ lib/
 .scratch/
 .dsh-mattskillsdeck-cache/
 *.tsbuildinfo
+.tmp*/
 
 worktrees
 
@@ -23,6 +24,7 @@ lessons
 
 AGENTS.local.md
 .agents/settings.json
+.agents/settings.local.json
 .dsh
 .codebuddy
 .qoder
@@ -31,4 +33,11 @@ AGENTS.local.md
 .codex
 .trae
 .zcode
+.kilo
+.continue
+.cline
+.roo
 .specs/scratchpad/
+
+# 提交信息草稿（git commit -F 用；别让 git add -A 带进提交）
+.commit-msg.tmp

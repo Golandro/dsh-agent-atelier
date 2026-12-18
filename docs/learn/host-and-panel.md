@@ -1,0 +1,57 @@
+# 宿主接线与面板：从 Cordis 行到侧栏
+
+状态：**现行学习文档（2026-12-17）**。
+
+前面几页讲的是领域能力：发现、模型选择、组装与写入。它们要真正出现在 DSH 里，还需要宿主插件行把服务挂到 Cordis 上下文、控制路由接 HTTP 请求、浏览器侧把面板注册进 slots 并懒加载 chunk。这一页是最后一站，之后可以从 quick starts 直接动手。
+
+## 问题：领域服务齐了，用户还看不到入口
+
+领域包只暴露纯函数与服务对象，不注册路由、不碰宿主生命周期。要让用户在侧栏点开「智能体工坊」，必须有人把服务绑定到 DSH 的上下文，把 HTTP 信封校验放在域的公共面之前，并把浏览器组件按宿主 slots 契约挂上去。
+
+## 宿主侧
+
+### 宿主插件行
+
+`cordis.patch.yml` 中按子路径挂载的插件条目：`/core`、`/assembly`、`/summon`、`/providers/fs` 与裸包名行分别调用对应入口；裸包名 `role: 'ui-host'` 只挂控制路由。包根的裸包名行省略 config 时是 all-in-one 兼容入口（core ＋ assembly ＋ summon ＋ providers），不包含控制路由（`src/dsh/host/plugin.ts`）。最小安装面由 `cordis.patch.yml` 的五条行组成。
+
+### 控制路由
+
+`/agent-atelier/*` 固定 HTTP 路由集合及其信封校验、mutation 标记头、origin / host 围栏与请求大小上限（[`CONTROL_ROUTE_PATHS`](../reference/dsh.md#controlroutepaths)、[`dispatchControlRequest`](../reference/dsh.md#dispatchcontrolrequest)）。它只校验信封并调用 control 公共面，不实现域规则；cwd 缺失或坏值退到用户全局，非字符串才是 400。
+
+### slots 注册
+
+DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），并懒加载本包 chunk；泛 UI 组件由 client 公共入口注入。座位与注册选项的形状见 [`ClientSlots`](../reference/dsh.md#clientslots)。
+
+## 浏览器侧
+
+### 界面翼
+
+浏览器侧泛 UI 能力域：面板壳、页面状态机、泛 UI 组件与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*` 或宿主包。面板中文标签与四个页签（智能体 / 模型关联 / 系统提示词 / 操作历史）都在这一侧（[client README](../client/README.md)）。
+
+### 面板 chunk
+
+editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与宿主服务读取适配交换形状，样式由主 bundle 注入。
+
+### 草稿写管线
+
+面板草稿按「工作空间 + agent」或「范围 + 模型名」分桶，统一走 `/plan` 预览再 `/commit` 落盘的客户端写路径；写失败保留草稿并折叠 wire 报告，成功批次后回读一次。写面算法本身见 [编辑与写回](writing.md) 的写入计划。
+
+## 一份完整链路
+
+1. 安装入口把 [宿主插件行](#宿主插件行)放进 profile，core 行提供两个注册表与 `agentControl`，provider 行注册文件系统来源，assembly 行提供兼容组装，summon 行注册 `summon_agent`，ui-host 行只挂 [控制路由](#控制路由)。
+2. 面板通过 [slots 注册](#slots-注册)出现在侧栏；页面加载 [面板 chunk](#面板-chunk)，通过 [`ControlClient`](../reference/control.md#controlclient) 调用固定路由。
+3. 用户编辑时，客户端走草稿写管线发 `/plan` 与 `/commit`；control 生成 [写入计划](writing.md#写入计划)并原子落盘，结果回到操作历史。
+
+<details>
+<summary>为什么宿主服务走结构化镜像</summary>
+
+bundle 不在运行期 import 宿主包，而是在 `src/dsh/host/` 里用本地结构化镜像读取宿主服务与事件形状；缺少服务时给出警告并不挂对应能力，不伪造规划。围栏服务在但不可调用时拒绝请求，而不是退成「没有围栏」（[ADR-0001](../adr/0001-structural-copy-not-skills-delegation.md)）。
+
+</details>
+
+## 接下来
+
+- 三种安装 / 使用方式：[DSH bundle](../guides/quick-starts/dsh-bundle.md)、[Cordis 插件行](../guides/quick-starts/cordis-rows.md)、[库 API](../guides/quick-starts/library-api.md)
+- 两个任务指南：[新增 Agent](../guides/add-an-agent.md)、[新增模型条目与别名](../guides/add-model-alias.md)
+- 完整索引、维护约定与 Reference：[docs/README.md](../README.md)
+- 域文档：[dsh README](../dsh/README.md)、[client README](../client/README.md)、[providers README](../providers/README.md)

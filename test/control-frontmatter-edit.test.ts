@@ -51,6 +51,8 @@ describe('frontmatter field compiler', () => {
       expect(applyFrontmatterField('name: a\n', field as never, 'x')).toEqual({
         ok: false,
         reason: `unknown frontmatter field: ${field}`,
+        messageKey: 'diagnostic.write.invalidField.unknownField',
+        params: { field },
       })
     }
   })
@@ -71,6 +73,11 @@ describe('frontmatter field compiler', () => {
       expect(wrong, key).toEqual({
         ok: false,
         reason: kind === 'scalar' ? `field "${key}" must be a string` : `field "${key}" must be an array of strings`,
+        // 票 #99：四条骨架各一条键，`reason` 逐字不变。
+        messageKey: kind === 'scalar'
+          ? 'diagnostic.write.invalidField.mustBeString'
+          : 'diagnostic.write.invalidField.mustBeArrayOfStrings',
+        params: { field: key },
       })
     }
   })

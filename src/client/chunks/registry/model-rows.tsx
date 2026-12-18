@@ -5,10 +5,10 @@
  * 第二行：层标签 / 状态与遮蔽标注 / path。行本身是 listbox 的 option；选中态
  * 只由父级传入，箭头键与 Enter 的语义在页面层。
  */
-import { createElement as h } from 'react'
 import type { ReactNode } from 'react'
-import { registryLayerLabel } from './registry-model.ts'
+import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'
 import type { RegistryRow } from './registry-model.ts'
+import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import {
   aliasTargetLabel,
   relationTagClass,
@@ -22,6 +22,8 @@ import {
 } from './model-links.ts'
 
 export interface ModelRowViewProps {
+  /** 译者座位（票 #100）。 */
+  readonly t: RegistryTranslator
   readonly row: RegistryRow
   readonly selected: boolean
   /** 列表的 roving tab stop：选中行不可见时落在可见首行，保证 Tab 仍能进入列表。 */
@@ -32,50 +34,44 @@ export interface ModelRowViewProps {
 export function ModelRowView(props: ModelRowViewProps): ReactNode {
   const row = props.row
   const route = rowRoute(row)
-  const target = row.kind === 'alias' ? aliasTargetLabel(row) : route ?? '未声明路线'
+  const target = row.kind === 'alias'
+    ? aliasTargetLabel(props.t, row)
+    : route ?? props.t('registry.row.route.undeclared')
   const relationClass = relationTagClass(row.layer.kind)
-  const tags = rowIssueTags(row)
+  const tags = rowIssueTags(props.t, row)
 
-  return h(
-    'button',
-    {
-      type: 'button',
-      role: 'option',
-      'aria-selected': props.selected,
-      'aria-label': rowAriaLabel(row),
-      'data-model-row': row.key,
-      tabIndex: props.tabStop ? 0 : -1,
-      className: `model-row${props.selected ? ' selected' : ''}`,
-      onClick: props.onSelect,
-    },
-    h(
-      'span',
-      { className: 'model-row-main' },
-      h('span', { className: 'model-row-name', title: row.name }, row.name),
-      h('span', { className: 'model-row-target', title: target }, target),
-      row.kind === 'alias' && route !== undefined
-        ? h('span', { className: 'model-row-route', title: route }, route)
-        : null,
-      h('span', { className: 'model-row-flex' }),
-      h(
-        'span',
-        { className: `model-ref-count${rowRefCount(row) === 0 ? ' none' : ''}` },
-        rowRefLabel(row),
-      ),
-    ),
-    h(
-      'span',
-      { className: 'model-row-sub' },
-      h('span', { className: `tag ${sourceTagClass(row.source)}` }, registryLayerLabel(row.source)),
-      ...tags.map((tag) => h('span', { key: tag.text, className: `tag ${tag.className}` }, tag.text)),
-      relationClass === null
-        ? null
-        : h('span', { className: `tag ${relationClass}` }, row.layer.label),
-      h(
-        'span',
-        { className: 'model-row-path', title: rowPathLabel(row) },
-        h('code', { className: 'model-row-path-text' }, rowPathLabel(row)),
-      ),
-    ),
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={props.selected}
+      aria-label={rowAriaLabel(props.t, row)}
+      data-model-row={row.key}
+      tabIndex={props.tabStop ? 0 : -1}
+      className={`model-row${props.selected ? ' selected' : ''}`}
+      onClick={props.onSelect}
+    >
+      <span className="model-row-main">
+        <span className="model-row-name" title={row.name}>{row.name}</span>
+        <span className="model-row-target" title={target}>{target}</span>
+        {row.kind === 'alias' && route !== undefined
+          ? <span className="model-row-route" title={route}>{route}</span>
+          : null}
+        <span className="model-row-flex" />
+        <span className={`model-ref-count${rowRefCount(row) === 0 ? ' none' : ''}`}>
+          {rowRefLabel(props.t, row)}
+        </span>
+      </span>
+      <span className="model-row-sub">
+        <span className={`tag ${sourceTagClass(row.source)}`}>{registryLayerLabel(props.t, row.source)}</span>
+        {tags.map((tag) => <span key={tag.text} className={`tag ${tag.className}`}>{tag.text}</span>)}
+        {relationClass === null
+          ? null
+          : <span className={`tag ${relationClass}`}>{layerRelationLabel(props.t, row.layer)}</span>}
+        <span className="model-row-path" title={rowPathLabel(props.t, row)}>
+          <code className="model-row-path-text">{rowPathLabel(props.t, row)}</code>
+        </span>
+      </span>
+    </button>
   )
 }

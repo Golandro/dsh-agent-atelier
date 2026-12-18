@@ -21,7 +21,7 @@
  * 大块布局（双栏 ↔ 单栏）仍由主 bundle 的 styles.css `@container pane` 决定，
  * 本文件只负责拖拽宽度夹取与无障碍语义。
  */
-import { createElement as h, useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react'
 
 /** 列表栏最小宽（rem）；与主 bundle pane.tsx 一致。 */
@@ -153,25 +153,27 @@ export function PaneSplitter(props: PaneSplitterProps): ReactNode {
     window.addEventListener('pointercancel', stop)
   }
 
-  return h('div', {
-    className: SPLITTER_CLASS,
-    role: 'separator',
-    'aria-orientation': 'vertical',
-    'aria-label': props.label,
-    'aria-valuemin': Math.round(min),
-    'aria-valuemax': Math.round(max),
-    'aria-valuenow': Math.round(props.value),
-    tabIndex: 0,
-    onPointerDown: startResize,
-    onDoubleClick: props.onReset,
-    onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault()
-        props.onResize(Math.max(min, props.value - KEYBOARD_STEP_PX))
-      } else if (event.key === 'ArrowRight') {
-        event.preventDefault()
-        props.onResize(Math.min(max, props.value + KEYBOARD_STEP_PX))
-      }
-    },
-  })
+  return (
+    <div
+      className={SPLITTER_CLASS}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={props.label}
+      aria-valuemin={Math.round(min)}
+      aria-valuemax={Math.round(max)}
+      aria-valuenow={Math.round(props.value)}
+      tabIndex={0}
+      onPointerDown={startResize}
+      onDoubleClick={props.onReset}
+      onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault()
+          props.onResize(Math.max(min, props.value - KEYBOARD_STEP_PX))
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault()
+          props.onResize(Math.min(max, props.value + KEYBOARD_STEP_PX))
+        }
+      }}
+    />
+  )
 }

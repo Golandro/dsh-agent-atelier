@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "command": "node scripts/check.mjs --write-doc-crosslinks-baseline",
+  "values": {
+    "files": 11,
+    "mentions": 68,
+    "linkedMentions": 68,
+    "entries": 140,
+    "entriesWithLearnLink": 140,
+    "learnLinks": 159
+  }
+}

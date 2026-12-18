@@ -1,6 +1,6 @@
 /**
  * The agent catalog (ticket 06): the pure projection the pre-step listener
- * publishes, its digest gate, and the single user message it appends.
+ * publishes, its digest gate, and its messages: catalog plus staleness notice (第 10 项).
  *
  * One registry pair in, one {@link CatalogSnapshot} out. The digest is a hash
  * over canonical JSON tuples (mode and completeness first), so identical
@@ -17,6 +17,16 @@ export const CATALOG_DESCRIPTION_MAX_LENGTH = 500
 
 /** Stable source kind of every catalog message this bundle publishes. */
 export const CATALOG_SOURCE_KIND = 'agents-catalog'
+
+/**
+ * Stable source kind of the staleness notice (清单第 10 项).
+ *
+ * A separate kind, not a flag on {@link CATALOG_SOURCE_KIND}: the notice is
+ * **not** a catalog. Reading it back as one would make a failed refresh look
+ * like a published catalog with zero rows, and `lastCatalog` would then treat
+ * the digest of that empty set as "what the model already has".
+ */
+export const CATALOG_STALE_SOURCE_KIND = 'agents-catalog-stale'
 
 /** Hash function injected by the host adapter (SHA-256 hex in production). */
 export type CatalogHash = (text: string) => string
@@ -223,6 +233,64 @@ export function createCatalogMessage(input: {
     content: [{ type: 'text' as const, text: renderCatalog(input.snapshot, { update: input.update }) }],
     source: catalogSourcePayload(input.snapshot, input.update),
   })
+}
+
+/**
+ * The durable source of a staleness notice: identity only, no entries.
+ *
+ * Deliberately carries no `entries`/`incomplete`/`update` fields — a notice is
+ * not a catalog, and giving it a catalog-shaped payload would let the digest
+ * gate mistake it for one.
+ */
+export interface CatalogStaleSource {
+  readonly kind: typeof CATALOG_STALE_SOURCE_KIND
+  readonly form: 'catalog-stale'
+}
+
+/** The message appended when this step's catalog refresh failed (清单第 10 项). */
+export interface CatalogStaleMessage {
+  readonly id: string
+  readonly role: 'user'
+  readonly content: readonly CatalogTextBlock[]
+  readonly source: CatalogStaleSource
+}
+
+/**
+ * Build the notice that keeps the model honest about a catalog it still holds.
+ *
+ * Keeping the previous catalog is the safe half of the choice (clearing it
+ * would leave the model with no names at all); saying nothing is the unsafe
+ * half, because the replacement wording promises that earlier names are no
+ * longer usable and a failed refresh silently breaks that promise. So: keep
+ * the names, and say they may be out of date.
+ */
+export function createCatalogStaleMessage(input: {
+  readonly id: string
+  readonly reason: string
+}): CatalogStaleMessage {
+  return deepFreeze({
+    id: input.id,
+    role: 'user' as const,
+    content: [{ type: 'text' as const, text: renderCatalogStale(input.reason) }],
+    source: { kind: CATALOG_STALE_SOURCE_KIND, form: 'catalog-stale' as const },
+  })
+}
+
+/**
+ * Render the staleness notice.
+ *
+ * The reason is an arbitrary error string from the registry probe, so it is
+ * escaped like any other free text and marked as the host's own words — it is
+ * never reworded into a fixed sentence.
+ */
+export function renderCatalogStale(reason: string): string {
+  return [
+    '<system-reminder>',
+    'This step could not refresh the agent and model catalog. The catalog you already hold in this session is still the last one that was successfully published, so the names in it may be out of date: an agent or model it lists may no longer exist, and one it omits may exist now.',
+    'Treat a summon that fails on an unknown name as possibly caused by this, not as proof that the name was never valid.',
+    `Refresh failure (verbatim from the host): ${escapeText(reason)}`,
+    '</system-reminder>',
+  ].join('\n')
 }
 
 /**

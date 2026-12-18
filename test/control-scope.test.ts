@@ -5,29 +5,31 @@
  * 显式 null 落用户全局、目录不存在时报告无项目根。另锁 registry 编辑与读取
  * 用同一范围（之前注册表编辑永远落宿主默认层）。
  */
+import { dirname, join, resolve, sep } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import { createInMemoryControlCore } from './support/memory.ts'
 
 import type { InMemoryControlCore, InMemoryControlOptions } from './support/memory.ts'
 
-const WORKSPACE = '/scope-ws'
-const NESTED = `${WORKSPACE}/sub`
-const OTHER = '/scope-other'
-const GONE = '/scope-gone'
-const HOME = '/scope-home'
+const WORKSPACE = resolve('/scope-ws')
+const NESTED = join(WORKSPACE, 'sub')
+const OTHER = resolve('/scope-other')
+const GONE = resolve('/scope-gone')
+const HOME = resolve('/scope-home')
 
-const WS_DOC = `${WORKSPACE}/.dsh/agents/alpha/alpha.agent.md`
-const WS_REGISTRY = `${WORKSPACE}/.dsh/agents/registry.yaml`
-const OTHER_DOC = `${OTHER}/.dsh/agents/beta/beta.agent.md`
-const OTHER_REGISTRY = `${OTHER}/.dsh/agents/registry.yaml`
-const USER_DOC = `${HOME}/agents/gamma/gamma.agent.md`
+const WS_DOC = join(WORKSPACE, '.dsh', 'agents', 'alpha', 'alpha.agent.md')
+const WS_REGISTRY = join(WORKSPACE, '.dsh', 'agents', 'registry.yaml')
+const OTHER_DOC = join(OTHER, '.dsh', 'agents', 'beta', 'beta.agent.md')
+const OTHER_REGISTRY = join(OTHER, '.dsh', 'agents', 'registry.yaml')
+const USER_DOC = join(HOME, 'agents', 'gamma', 'gamma.agent.md')
 
 const REGISTRY_TEXT = 'models:\n  gpt5:\n    provider: openai\n    model: gpt-5\n'
 
 const FILES: Record<string, string> = {
-  [`${WORKSPACE}/.git`]: '',
-  [`${NESTED}/.keep`]: '',
+  [join(WORKSPACE, '.git')]: '',
+  [join(NESTED, '.keep')]: '',
   [WS_DOC]: '---\nname: Alpha\ndescription: workspace agent\n---\nAlpha body\n',
   [WS_REGISTRY]: REGISTRY_TEXT,
   [OTHER_DOC]: '---\nname: Beta\ndescription: other agent\n---\nBeta body\n',
@@ -38,13 +40,13 @@ const FILES: Record<string, string> = {
 /** The same walk the host row injects: stop at `.git`, fall back to cwd, absent = none. */
 function walkToProjectRoot(files: Record<string, string>) {
   const exists = (path: string): boolean =>
-    files[path] !== undefined || Object.keys(files).some((key) => key.startsWith(`${path}/`))
+    files[path] !== undefined || Object.keys(files).some((key) => key.startsWith(`${path}${sep}`))
   return async (cwd: string): Promise<string | undefined> => {
     if (!exists(cwd)) return undefined
     let current = cwd
     for (;;) {
-      if (exists(`${current}/.git`)) return current
-      const parent = current.slice(0, current.lastIndexOf('/')) || '/'
+      if (exists(join(current, '.git'))) return current
+      const parent = dirname(current)
       if (parent === current) return cwd
       current = parent
     }

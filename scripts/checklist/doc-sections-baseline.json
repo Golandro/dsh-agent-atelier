@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "command": "node scripts/check.mjs --write-doc-sections-baseline",
+  "values": {
+    "domains": 9,
+    "statusLines": 9,
+    "headings": 45
+  }
+}

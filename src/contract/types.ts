@@ -13,6 +13,13 @@
  * already knows this one.
  */
 
+import type {
+  AgentDiagnosticKey,
+  AliasDiagnosticKey,
+  AliasFindingKey,
+  DiagnosticWire,
+} from './diagnostics.ts'
+
 /** Discovery root an agent document was read from, lowest rank first. */
 export type AgentSource = 'project-dsh' | 'project-agents' | 'user-dsh' | 'user-agents' | 'bundled'
 
@@ -34,7 +41,7 @@ export type AgentDiagnosticCode =
   | 'no-model-order'
 
 /** One finding from discovery. */
-export interface AgentDiagnostic {
+export interface AgentDiagnostic extends DiagnosticWire<AgentDiagnosticKey> {
   /** Absolute path the finding is about (the document, or the missing document). */
   readonly path: string
   readonly code: AgentDiagnosticCode
@@ -249,7 +256,7 @@ export interface AliasRegistrySnapshot {
 export type AliasDiagnosticCode = 'unparseable-registry' | 'invalid-registry'
 
 /** One finding about a registry.yaml layer that was dropped. */
-export interface AliasDiagnostic {
+export interface AliasDiagnostic extends DiagnosticWire<AliasDiagnosticKey> {
   /** Absolute path of the layer file. */
   readonly path: string
   readonly code: AliasDiagnosticCode
@@ -326,7 +333,7 @@ export type AliasFindingCode =
  * Findings are data, never throws (triage Q5): running out of chain is ticket
  * 03's hard error, and this layer only hands the user something to fix.
  */
-export interface AliasFinding {
+export interface AliasFinding extends DiagnosticWire<AliasFindingKey> {
   readonly severity: AliasFindingSeverity
   readonly code: AliasFindingCode
   /** Human-readable, one line, safe to log and to show in the UI. */
@@ -352,7 +359,7 @@ export interface AgentChainInput {
  * Third half of the frozen contract: what the pure resolution engine answers.
  * It is frozen here because 05 (UI) and 06 (catalog warnings) render the
  * report itself, and 07 maps the failure onto a tool `isError`; only the
- * engine's internal signatures stay inside `core/` (docs/core-design.md §3.1).
+ * engine's internal signatures stay inside `core/` (docs/archive/core-design.md §3.1).
  */
 
 /**
@@ -552,7 +559,7 @@ export interface ChainResolutionSuccess {
   readonly report: ChainResolutionReport
 }
 
-/** A chain that ran out: the hard error, carried as data (docs/core-design §3.3). */
+/** A chain that ran out: the hard error, carried as data (docs/archive/core-design.md §3.3). */
 export interface ChainResolutionFailure {
   readonly ok: false
   /** Stable machine code; 07 maps it onto the tool `isError`. */

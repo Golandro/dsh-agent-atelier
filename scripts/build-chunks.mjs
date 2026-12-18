@@ -5,8 +5,8 @@
  * expects:
  *
  *   src/client/chunks/editor/index.ts   → lib/client.editor.js   (IIFE, react-free CodeMirror)
- *   src/client/chunks/list/index.tsx    → lib/client.list.js     (CJS, external = react only)
- *   src/client/chunks/registry/index.tsx → lib/client.registry.js (CJS, external = react only)
+ *   src/client/chunks/list/index.tsx    → lib/client.list.js     (CJS, external = react + react/jsx-runtime)
+ *   src/client/chunks/registry/index.tsx → lib/client.registry.js (CJS, external = react + react/jsx-runtime)
  *
  * Q4 ruling (2026-10-19): browser release artifact, local, no CDN, fully lazy.
  * Vite (an existing devDependency) produces the self-contained browser bundle;
@@ -15,48 +15,25 @@
  * `require.async('./client.<name>.js')` resolves against (DSH `client/modules`
  * `client/system.ts`: `CLIENT_CHUNK` name rule + classic script-tag import).
  * The chunk name MUST stay `client.<name>.js`; the list and registry chunks'
- * only external is the platform `react` seed word, and the editor chunk's
- * IIFE global name stays unique (only IIFE chunks get one).
+ * only externals are the platform `react` seed word and the synthesized
+ * `react/jsx-runtime` (automatic JSX runtime — never inlined), and the editor
+ * chunk's IIFE global name stays unique (only IIFE chunks get one).
+ *
+ * JSX 口径（票 110）：与 `tsconfig.json`（`jsx: "react-jsx"`）、
+ * `scripts/build-client.mjs`（`ts.JsxEmit.ReactJSX`）一致，都是 automatic
+ * runtime；具体的 esbuild 选项与 external 集合来自 `scripts/jsx-runtime.mjs`
+ * ——产物守卫读同一份，不会出现「配置说 automatic、产物却内联了第二份运行时」。
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { build } from 'vite'
+import { buildChunk } from './chunk-build.mjs'
+import { REACT_EXTERNALS } from './jsx-runtime.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGE_NAME = 'dsh-agent-atelier'
 const STAGE_DIR = join(ROOT, 'lib/.chunk-build')
-
-const esbuildJsx = { jsx: 'transform', jsxFactory: 'h' }
-
-/** Build one chunk source with vite's library mode and return the JS text. */
-async function buildChunk({ entry, formats, globalName, external, outDir }) {
-  await build({
-    configFile: false,
-    root: ROOT,
-    logLevel: 'warn',
-    esbuild: esbuildJsx,
-    // 浏览器里没有 Node 的 process：依赖（react/tanstack/codemirror）都会读
-    // process.env.NODE_ENV，不在这里静态替换就会在 chunk 加载时报
-    // "process is not defined"（列表/编辑器整个 chunk 起不来）。
-    define: { 'process.env.NODE_ENV': JSON.stringify('production') },
-    build: {
-      target: 'es2022',
-      minify: false,
-      outDir,
-      emptyOutDir: true,
-      lib: {
-        entry: resolve(ROOT, entry),
-        formats,
-        ...(globalName === undefined ? {} : { name: globalName }),
-        fileName: (format) => `chunk.${format}.js`,
-      },
-      rollupOptions: external === undefined ? {} : { external, output: { exports: 'named' } },
-    },
-  })
-  return readFileSync(join(outDir, `chunk.${formats[0]}.js`), 'utf8')
-}
 
 /** Registration shape for package-local chunks (`client/system.ts` register()). */
 function wrapChunk({ chunkFile, factoryBody }) {
@@ -69,7 +46,7 @@ window.__ModuleLoader__.load({
 `
 }
 
-/** CJS factory body: `react` stays a platform `require`, everything else is inlined. */
+/** CJS factory body: the react runtime stays platform `require`s, everything else is inlined. */
 function cjsFactory(code) {
   return `(require) => {
 var module = { exports: {} };
@@ -80,6 +57,7 @@ return module.exports;
 }
 
 const editorCode = await buildChunk({
+  root: ROOT,
   entry: 'src/client/chunks/editor/index.ts',
   formats: ['iife'],
   globalName: 'AgentAtelierEditor',
@@ -94,9 +72,10 @@ return AgentAtelierEditor;
 })
 
 const listCode = await buildChunk({
+  root: ROOT,
   entry: 'src/client/chunks/list/index.tsx',
   formats: ['cjs'],
-  external: ['react'],
+  external: REACT_EXTERNALS,
   outDir: join(STAGE_DIR, 'list'),
 })
 const listBundle = wrapChunk({
@@ -105,9 +84,10 @@ const listBundle = wrapChunk({
 })
 
 const registryCode = await buildChunk({
+  root: ROOT,
   entry: 'src/client/chunks/registry/index.tsx',
   formats: ['cjs'],
-  external: ['react'],
+  external: REACT_EXTERNALS,
   outDir: join(STAGE_DIR, 'registry'),
 })
 const registryBundle = wrapChunk({

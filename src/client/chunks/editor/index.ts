@@ -22,6 +22,7 @@ import type {
 import { layoutDocument } from './layout.ts'
 import type { EditorModel, FenceRange, LiveBlock } from './layout.ts'
 import { createRegionGutter, FrontmatterHeaderWidget } from './chrome.ts'
+import { sameViewIdentity } from './layout.ts'
 import type { EditorHooks, HeadMeta } from './chrome.ts'
 
 /* ── 主题（原型逐字段移植；--dsw-* / --dsh-* 由主 bundle 的 styles.css 提供）── */
@@ -248,8 +249,9 @@ function framingEqual(a: EditorFraming, b: EditorFraming): boolean {
 
 export function createDocumentEditor(container: HTMLElement, options: DocumentEditorOptions): DocumentEditorHandle {
   // 回调走可变槽位（原型 actionsRef 模式）：sync 换入最新回调，
-  // widget / emit plugin 始终读同一个恒定对象。
+  // widget / emit plugin 始终读同一个恒定对象。译者座位也走同一个槽位（票 #101）。
   const hooks: EditorHooks = {
+    t: options.t,
     onDraftText: options.onDraftText,
     onSaveBlock: options.onSaveBlock,
     onRevertBlock: options.onRevertBlock,
@@ -258,6 +260,7 @@ export function createDocumentEditor(container: HTMLElement, options: DocumentEd
   let framing: EditorFraming = options.framing
   let agentName = options.agentName
   let readonly = options.readonly ?? false
+  let t = options.t
   let field: StateField<EditorModel> | null = null
   let view: EditorView | null = null
 
@@ -284,7 +287,7 @@ export function createDocumentEditor(container: HTMLElement, options: DocumentEd
         // 写入用 readOnly facet 拦（DOMChange 会直接丢弃变更，并自动标 aria-readonly）。
         EditorState.readOnly.of(nextReadonly),
         EditorView.contentAttributes.of({
-          'aria-label': `${next.agentName} 定义文件`,
+          'aria-label': next.t('editor.document.ariaLabel', { name: next.agentName }),
           'aria-multiline': 'true',
         }),
         nextField,
@@ -303,17 +306,21 @@ export function createDocumentEditor(container: HTMLElement, options: DocumentEd
 
   return {
     sync(next) {
+      hooks.t = next.t
       hooks.onDraftText = next.onDraftText
       hooks.onSaveBlock = next.onSaveBlock
       hooks.onRevertBlock = next.onRevertBlock
 
       const nextReadonly = next.readonly ?? false
-      // readonly / agentName 参与静态扩展或 aria：整体重建视图（原型即以
-      // useEffect [readonly] 重新挂载）；其余变化走对账。
-      if (nextReadonly !== readonly || next.agentName !== agentName) {
+      // readonly / agentName / 译者座位参与静态扩展、aria 或已挂载的块头 DOM：
+      // 整体重建视图（原型即以 useEffect [readonly] 重新挂载）；其余变化走对账。
+      // 座位换引用 = 语言换了（宿主每次 revision 铸新引用），已挂载的 widget
+      // 不会自己重读文案，所以这里必须重建。
+      if (!sameViewIdentity({ readonly, agentName, t }, { readonly: nextReadonly, agentName: next.agentName, t: next.t })) {
         view?.destroy()
         readonly = nextReadonly
         agentName = next.agentName
+        t = next.t
         framing = next.framing
         mount(next)
         return

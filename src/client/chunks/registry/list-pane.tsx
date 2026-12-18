@@ -10,7 +10,6 @@
  * 类名必须与 `src/client/chunks/list/list-pane.tsx` 逐字一致：样式由主 bundle 的 styles.css 通过
  * data-plugin 标记注入，chunk 只挂类名、不建样式。
  */
-import { createElement as h } from 'react'
 import type { KeyboardEventHandler, ReactNode, RefObject } from 'react'
 
 export interface ListPaneProps {
@@ -32,37 +31,29 @@ export interface ListPaneProps {
 }
 
 export function ListPane(props: ListPaneProps): ReactNode {
-  return h(
-    'aside',
-    {
-      ref: props.listRef,
-      className: props.className === undefined ? 'list-pane' : `list-pane ${props.className}`,
-    },
-    h(
-      'div',
-      { className: 'list-pane-top' },
-      h(
-        'div',
-        { className: 'list-pane-head' },
-        h(
-          'div',
-          { className: 'list-pane-title' },
-          props.title,
-          props.count === undefined ? null : h('span', { className: 'list-pane-count' }, props.count),
-        ),
-        props.headAction === undefined ? null : props.headAction,
-      ),
-      props.tools === undefined ? null : h('div', { className: 'list-pane-tools' }, props.tools),
-    ),
-    h(
-      'div',
-      {
-        className: 'list-pane-body',
-        role: props.bodyRole,
-        'aria-label': props.bodyLabel,
-        onKeyDown: props.onBodyKeyDown,
-      },
-      props.children,
-    ),
+  return (
+    <aside
+      ref={props.listRef}
+      className={props.className === undefined ? 'list-pane' : `list-pane ${props.className}`}
+    >
+      <div className="list-pane-top">
+        <div className="list-pane-head">
+          <div className="list-pane-title">
+            {props.title}
+            {props.count === undefined ? null : <span className="list-pane-count">{props.count}</span>}
+          </div>
+          {props.headAction === undefined ? null : props.headAction}
+        </div>
+        {props.tools === undefined ? null : <div className="list-pane-tools">{props.tools}</div>}
+      </div>
+      <div
+        className="list-pane-body"
+        role={props.bodyRole}
+        aria-label={props.bodyLabel}
+        onKeyDown={props.onBodyKeyDown}
+      >
+        {props.children}
+      </div>
+    </aside>
   )
 }

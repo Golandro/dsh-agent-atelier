@@ -2,189 +2,304 @@
 
 DSH 插件 Agent Atelier（npm 包 `dsh-agent-atelier`）的领域词汇：一个面向用户的「Agent（专家）」层——agent 文档定义人设与模型选用，与模型别名层正交。术语随 grilling 裁决落地。
 
+每条词条的 `_Owner_:` 标注所属能力域（`contract` / `yaml` / `catalog` / `resolve` / `control` / `assembly` / `providers` / `client` / `dsh`）或「专题」；跨域共享概念归专题，不计入任何模块的概念地图。
+
 ## Language
 
 ### 发现与身份
 
 **Agent**:
 一个可召唤的专家：人设、模型选用顺序、工具与预置技能需求，由一份 agent 文档完整定义。
+_Owner_: 专题
 _Avoid_: persona（指文档正文）、subagent / teammate（运行时形态，不是定义）
 
 **Agent 文档**:
 定义一个 Agent 的 markdown 文件：frontmatter 元数据 + 正文（persona）。
+_Owner_: catalog
 
 **Agent 目录（agent-name）**:
 发现根下的 `<agent-name>/` 目录，一个目录一个 Agent。目录名是 Agent 的寻址键与跨层去重键；显示名缺省回退为目录名。`default` 为保留字。
+_Owner_: catalog
 _Avoid_: id（frontmatter 的 id 字段已废弃，身份来自路径）
 
 **发现根**:
 agent 目录所在的一层配置目录，分项目级与用户级；同名 Agent 项目级胜。
+_Owner_: catalog
 _Avoid_: 根目录（泛指）
 
 **工作空间（Workspace）**:
 宿主注册的一个目录（会话按它分组），也是面板选择读写范围的单位：选中它即把该目录交给项目层发现。没有任何工作空间可用时，面板落在用户全局。
+_Owner_: 专题
 _Avoid_: 工作区（`AgentsWorkspace` 是面板视图，不是范围单位）、项目根（由所选目录向上找最近的 `.git` 得到，不等同于工作空间）
 
 **用户全局**:
 范围里没有项目层时的发现状态：只扫用户级与随包根。面板可能因主动选择、所选工作空间失效、客户端列表不可用三种原因落在这里，三者的用户含义不同。
+_Owner_: 专题
 _Avoid_: 全局（泛指）、默认工作空间
 
 **Rank**:
 发现根的优先级数，低者胜，是跨根同名 Agent 的决胜规则。
+_Owner_: contract
 
-**Source**:
-Agent 来自哪个发现根（根标签：项目级 / 用户级 / 随包）。
-_Avoid_: origin
+**Agent 来源（AgentSource）**:
+Agent 来自哪个发现根（根标签：项目级 / 用户级 / 随包；代码类型 `AgentSource`）。
+_Owner_: contract
+_Avoid_: Source（会与提示词预览的「来源（Source）」混淆）、origin
 
 **Origin**:
 Agent 的出身：`built-in`（随包分发）或 `user`（用户或工作区）。
+_Owner_: contract
 _Avoid_: source
 
 **Agent 注册表**:
 可发现 Agent 集合与其诊断的唯一查询面；解析、目录注入、UI 都从这里读。
+_Owner_: catalog
 
 **Provider（来源提供者）**:
 一个定义来源的适配器（`ctx.agentProviders` 的成员）：只列原始条目、读原文，不做分类、frontmatter 解析、rank/trust 合并——那些全在 Agent 注册表。文件系统 Provider 是随包默认实现（4 个发现根 + bundled）；第三方来源经同一契约接入。
+_Owner_: providers
 _Avoid_: 连接器（宿主副作用面叫 sink）、LLM provider（那只是模型字符串）
 
 **ProviderId**:
 条目与诊断上标注「来自哪个 Provider」的字段；跨来源同名时的归因依据，注册表只用 Provider 给的路径、不自行猜。
+_Owner_: providers
 
 ### 诊断与预置
 
 **诊断**:
 发现 / 解析期的非致命问题：跳过该文件并记录，不阻断启动，由 UI 呈现。被跳过的 Agent 不可见即不可用。
+_Owner_: catalog
 _Avoid_: 错误（硬错误另有所指，如链耗尽）
 
 **预置技能**:
 Agent 声明的技能名列表，召唤时预先带上，省去技能发现与加载的对话轮次；按名引用原生 skills 注册表，存在性只警告不保证。
+_Owner_: catalog
 _Avoid_: includes（旧字段名；旧义「相对路径引用 markdown 资源」已废弃）
 
 **默认 Agent**:
 内置的回退 Agent（agent-name `default`）：无人设、模型走 dsh-default 别名；召唤它等价于原生子代理调用，是替换机制的兼容桥。因其承担回退路径，`default` 是保留字。
+_Owner_: catalog
 
 ### 用户自助可观测
 
 **用户自助可观测性**:
 用户在本机理解 Agent 生命周期中的结构化状态、事件与故障，并据此自行定位或主动请求协助的产品读面；不指面向开发者的远程遥测。
+_Owner_: 专题
 _Avoid_: 远程监控、自动上报
 
 **顾问面板**:
 主选项卡级的用户自助可观测性界面，是健康状态、诊断事件与诊断包动作的统一入口，不是 Agent 编辑器内的附属入口。
+_Owner_: 专题
 _Avoid_: 编辑器顾问入口、日志查看器
 
 **诊断包**:
 由用户主动生成、预览并可选择性排除内容的本地诊断导出物，汇集结构化事件、版本与环境摘要，供用户或 Agent 排障；默认不含会话正文与凭据。
+_Owner_: 专题
 _Avoid_: 日志导出（不只有日志）、自动上报
 
 **诊断事件流**:
 以关联标识连接 Agent 生命周期事实的统一有序记录；健康状态、统计指标与面板摘要都是它的投影，而不是各自独立的事实源。
+_Owner_: 专题
 _Avoid_: 散落日志、远程遥测
 
 **带外 Agent 介入**:
 由不继承故障会话隐式上下文的独立 Agent 或会话，依据诊断包与可访问仓库接管排查的工作方式；先只读分析，代码修改须获用户授权。
+_Owner_: 专题
 _Avoid_: 原会话自诊断、远程自动修复
 
 ### 模型与别名
 
 **模型条目（model entry）**:
 `registry.yaml` 的 `models:` 下一条真实模型：provider/model 对，加上 per-model 系统提示词与 `available` 开关。调优层（人设补充、可用性）挂在这里，不挂别名。
+_Owner_: catalog
 _Avoid_: 模型别名（那是别名，不是条目）
 
 **别名（alias）**:
 `registry.yaml` 的 `aliases:` 下一条**纯指针**，指向一个模型条目名；agent 的 `modelOrder` 按别名点名。别名自身不带 provider/model/提示词——v1 为单目标数组，池化（多目标）是 R1/R2 的落点。
+_Owner_: catalog
 _Avoid_: 模型（别名不是模型，是意图名）
 
 **别名注册表（alias registry）**:
 别名与模型条目合并后的唯一查询面（`ctx.aliasRegistry`），与 Agent 注册表正交：Agent 注册表管「谁在」，别名注册表管「用哪个模型」。解析引擎、目录注入与 UI 都从这里读。
+_Owner_: catalog
 
 **层（layer）**:
 `registry.yaml` 的一个来源文件：工作区层（`<project>/.dsh/agents/registry.yaml`）压过全局层（`$DSH_HOME/agents/registry.yaml`），同名条目工作区胜。一层读坏即整层弃用并记诊断，绝不半合并。
+_Owner_: catalog
 _层 ≠ 来源_：层是 registry 的文件来源，来源是提示词预览的注册者角色，两者不可互换。「层」不派生「生效层」——跨层合并后的赢家叫**生效声明**（附所在层），不是一种新的层。
 
 **生效声明（effective declaration）**:
 跨层合并后实际生效的那一条声明，连同它所在的层：工作区层与全局层同名时，赢家是工作区层那一条。它是**层轴上的一个位置**，不是新的一层——写面按它解析落点文件，UI 的只读判定与「去哪个文件写」都从这里读。
+_Owner_: catalog
 _Avoid_: 生效层（旧称，已退役：会把一个位置读成第四种层）
 
 **发现（finding）**:
 跨层校验产出的数据（错误级或提示级）：悬空别名、模型目标不存在、raw `model:` 逃逸口、多对一。与诊断同为「不阻断」信号，但发现面向「可修」，由 UI 呈现。
+_Owner_: catalog
 _Avoid_: 错误（硬错误另有所指，如链耗尽）
 
 **Dsh-default**:
 指向 DSH 子代理默认模型对的内置别名（别名注册表范围）：装载时快照读取，`invalidate()` 是唯一刷新点；匹配不到已声明条目时合成隐式条目，保持「别名 = 纯指针」不变式。该名在 `models:` 与 `aliases:` 两处都是保留字。
+_Owner_: catalog
+
+**模型链（model chain）**:
+按 agent 的 `modelOrder`（别名展开）或 legacy `model:` 顺序排列的候选路由序列；纯函数解析器按声明顺序选第一个通过可用性、白名单与 effort 门的候选，链耗尽时返回携带整条链的错误而不是异常。
+_Owner_: resolve
+
+**候选（candidate）**:
+模型链解析器展开别名池或 legacy 数组后得到的单个路由条目；胜者不写 `skipped`，其余带跳过原因或 `not-reached`，都留在一份解析报告里。
+_Owner_: resolve
+
+**失败台账（failure ledger）**:
+控制核心的记录器按路由键归并的运行时失败观测，含限流连续次数与窗口；记录与投影共用键编码与阈值，resolve 只读投影，不改写持久配置。
+_Owner_: resolve
+
+**健康度（health）**:
+由失败台账投影到模型条目上的临时视图（`active` / `degraded` / `disabled`）；不写回 `available`，不丢行、不重排，没有台账时不发明结论。
+_Owner_: resolve
 
 ### 组合与写面
 
+**行级手术（line-level surgery）**:
+只替换、插入或删除目标行及其缩进块、其余字节原样保留的文本编辑方式；读面与写面共用同一套引号、注释与 flow 规则，由 `src/yaml/` 唯一实现。
+_Owner_: yaml
+
+**原文往返（byte-exact round-trip）**:
+raw frontmatter 原文与拼接结果的逐字节往返保证，保留注释、未知键、键序与 CRLF；`frontmatterText` 是唯一真相源，写回不是「先解析成对象再输出」。
+_Owner_: yaml
+
+**frontmatter 字段表（FRONTMATTER_FIELDS）**:
+可编辑 frontmatter 字段及其标量 / 数组成员形状的唯一运行时表；读器、编译器、wire 白名单与 discovery 投影四个消费者共用，不另写字段名单。类型层真相在 `src/contract/types.ts` 的 `FrontmatterField`。
+_Owner_: yaml
+
 **组合文档（ComposedAgentDocument）**:
 控制核心 `compose` 的输出：一份 Agent 文档的域视图——身份字段 ＋ `frontmatterText`/`bodyText` 原始字节 ＋ 块序列 ＋ framing ＋ `baseText`。域形状，无编辑器字符偏移；写回以 `baseText` 为底，commit 靠它拒绝覆盖外部改动。
+_Owner_: control
 _Avoid_: 编辑器视图模型（偏移/折叠状态归 UI 层）、AgentDefinition（冻结读面的扁平形状，其 body 已 trim，不携带原始字节）
 
 **块（Block）**:
 组合文档里一段连续原文（`id` / `kind` / `file` / `text`）。v1 只有两种：`frontmatter` 与 `prose`（Q1 裁决：单文件 body，无切片）；`id` 是稳定派生键，行号与数组下标不是身份。
+_Owner_: control
 _Avoid_: 切片 / section（v1 不存在，归 14 票再议）
 
 **写入计划（WritePlan）**:
-`plan(doc, edits)` 的纯函数输出：逐文件 `{ file, content, blockIds, baseText }` ＋ 数据化拒绝（rejection，带 `editIndex`，永不 throw）。`commit` 逐条目原子落盘（temp ＋ rename、`0600`）、写后重读验证、覆盖冲突拒绝；所有失败都是 `WriteReport` 里的行，不是异常。
+`plan(doc, edits)` 的纯函数输出：逐文件 `{ file, content, blockIds, baseText }` ＋ 数据化拒绝（rejection，带 `editIndex`，永不 throw）。`commit` 逐条目原子落盘（temp ＋ rename、`0600`）、写后重读验证、覆盖冲突拒绝；所有失败都是 `WriteReport` 里的行，不是异常。0600 私密保证仅 POSIX 成立；Windows 不承诺位模式。
+_Owner_: control
 _Avoid_: 伪造行数 / 占位文件名（原型的 bug 面，禁止回归）
 
 ### 组装与通道
 
 **组合会话（ComposedAgentSession）**:
 控制核心 `composeSession` 的输出：一次会话启动的答案（route / reasoningEffort / persona / toolFilter / flavor）＋链解析报告＋选中的模型条目（其 per-model 系统提示词是组装的数据源）。组装规划的唯一输入面。
+_Owner_: control
 _Avoid_: 解析结果（泛指；正式名是它携带的链解析报告）
 
 **节（Section）**:
 组装结果里的一个具名内容单元：名字、放置次序（order）、文本、变维度标注（variesWith）各一。系统侧的节进 system 消息。规划里的节是 `AssemblySection`；交给宿主的单节是原生 `PromptSection`。
+_Owner_: assembly
 _Avoid_: 段（spec 旧词）、切片（另义，归 14 票再议）
 
 **通道（Channel）**:
 节的放置路由，五类：① system 节、② digest 门控 user 消息、③ pre-step、④ tools 字段、⑤ 首消息。通道选择即缓存策略：②内容变化才断、③⑤天然尾巴。
+_Owner_: assembly
 _Avoid_: 消息（通道含字段级路由，不都是消息）
 
 **变维度（variesWith）**:
 节依赖的变化来源，四个可变维度：`model` / `agent` / `registry` / `tools`。频率不一：切 Agent 高频（召唤即切）、切模型罕见（回退才发生）。
+_Owner_: assembly
 _Avoid_: 通道（通道是放置路由，不是变化来源）、顺序豁免（cacheIsolated 是 lint 豁免，不是变维度）
 
 **缓存断点（Cache Breakpoint）**:
 某变维度的断点 = 节序中第一个依赖该维度的节；该维度一变，前缀缓存自此处断开。纯建议性推演：Provider 层缓存不受本插件控制。
+_Owner_: assembly
 _Avoid_: 断点（泛指程序断点）
 
 **组装规划（Assembly Plan）**:
 组装规划器的输出：按推荐缓存分层排序的五通道节列表（含通道锚点）＋ 每变维度缓存断点 ＋ 顺序 lint。派生值、零落盘、确定性（同输入同输出）；顾问面板与警告消费同一份。
+_Owner_: assembly
 _Avoid_: 组装上下文（泛指会话上下文）
 
 **通道锚点（Channel Anchor）**:
 组装规划里代表一条非 system 通道的占位节（不可执行、文本为空），只用于缓存断点、顺序 lint 与面板呈现；通道内容由执行该通道的票决定。
+_Owner_: assembly
 _Avoid_: 占位节（泛称；锚点是规划概念）
 
 **顺序豁免（cacheIsolated）**:
 顺序覆盖配置条目上的布尔标记：豁免「易变节排在稳定节之前」的 lint；不改变放置、文本或运行时缓存行为，不是变维度。
+_Owner_: assembly
 _Avoid_: 缓存标记（会误读为可执行的缓存语义）
 
 **组装注册（Assembly Registration）**:
 把一份组装规划里标记为可执行的 system 节以原生 `PromptSection` 挂进某个 Agent 的 scoped 上下文（`agent.ctx`）的运行时面：同名节遮蔽部署级同名节，全量替换（先撤销旧注册再注册全部），返回 disposer；disposer 是服务端重载的析构点。
+_Owner_: assembly
 _Avoid_: 挂载（泛指生命周期）、sink（连接器副作用面的总称）
 
 **宿主提示词面（SystemPrompt）**:
 兼容模式直接 extend 的 DSH 原生注册面：方法名、参数、返回与 `ctx.systemPrompt` 一致（当前为 `section()` 与 `getSectionOrder()`；06/07 按通道加 `context()` 等）。直接与宿主交互的数据用原生名（`PromptSection` 等），规划数据仍用 `Assembly*` 领域名。
+_Owner_: assembly
 _Avoid_: 提示词适配层（v1 不做解耦）、平行 PromptSection（原生名就是它）
 
 **兼容模式（Compat Mode）**:
 组装的默认产品形态：以基础包实现，scoped 节注册进原版提示词注册表，复用原生遮蔽与 order；兼容优先。
+_Owner_: assembly
 _Avoid_: 基础模式（易混）、扩展模式（旧称）
 
 **替换模式（Replacement Mode）**:
 组装的额外包形态：经 `cordis.patch.yml` 停用兼容组装行并插入自己，替换原版实现，功能更多；接口是基础接口的宽子类型，本阶段不实现。
+_Owner_: assembly
 _Avoid_: 上游补丁（维护者已裁决不可行）
 
 **宽子类型接口（Wide Subtype Interface）**:
 基础成员全保留、只增不改的接口扩张。替换模式可以返回更丰富的值或增加成员，但下游只按基础面编码，无能力探测。
+_Owner_: assembly
 _Avoid_: 平行适配器（旧读法，已修正）、双接口（旧读法）
 
 **来源（Source）**:
 提示词预览的一级分段轴：按**注册者角色**划分的 7 类贡献者（harness identity / 部署 persona / preset persona / atelier 装配行 / 工具说明节 / 运行时 context / 工具声明）。来源是**注册侧概念**，不是装配侧概念——装配产物里没有贡献者身份，无法事后反推。
+_Owner_: 专题
 _Avoid_: 层（层是 registry 的文件来源，见上）、生效层（已退役，改「生效声明 + 来源」）
 
 **段内块（Part）**:
 一个提示词节内部的子块。典型场景是工具说明被打包成一个字符串注册成单节（如 PTC 的 `tools:sdk`），预览需要能拆开看。兼容模式靠注册侧账本记录，完全模式靠 `PromptSection.parts` 原语。
+_Owner_: 专题
 _Avoid_: 子节（会与宿主 section 混淆）
+
+### 界面与宿主
+
+**界面翼（client）**:
+浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*` 或宿主包。
+_Owner_: client
+
+**面板 chunk（client chunk）**:
+editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与宿主服务读取适配交换形状，样式由主 bundle 注入。
+_Owner_: client
+
+**草稿写管线（panel write pipeline）**:
+面板草稿按「工作空间 + agent」或「范围 + 模型名」分桶，统一走 `/plan` 预览再 `/commit` 落盘的客户端写路径；写失败保留草稿并折叠 wire 报告，成功批次后回读一次。
+_Owner_: client
+
+**宿主插件行（plugin row）**:
+`cordis.patch.yml` 中按子路径挂载的插件条目：`./core`、`./assembly`、`./summon`、`./providers/fs` 与裸包名行分别调用对应 `apply*`；裸包名 `role: 'ui-host'` 只挂控制路由。
+_Owner_: dsh
+
+**控制路由（wire）**:
+`/agent-atelier/*` 固定 HTTP 路由集合（`CONTROL_ROUTE_PATHS`）及其信封校验、mutation 标记头、origin / host 围栏与请求大小上限；只校验信封并调用 control 公共面，不实现域规则。
+_Owner_: dsh
+
+**slots 注册（slots registration）**:
+DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），并懒加载本包 chunk；泛 UI 组件由 client 公共入口注入。
+_Owner_: dsh
+
+### 文档守卫与基线
+
+**文档守卫（doc guard）**:
+约束现行规范文档结构、链接与索引的四份静态守卫（doc-links / doc-domains / doc-index / doc-sections），共享同一套基线协议。
+_Owner_: 专题
+
+**基线漂移（baseline drift）**:
+守卫实测计数，或基线的 version / command，与入库只读基线不一致；文档守卫遇到即阻断并提示重跑对应的 `--write-*` 重写命令。
+_Owner_: 专题
+
+**文档守卫 harness（doc-guard harness）**:
+收拢文档守卫基线载入、构建、漂移判定、结果形状与写回入口的共享协议实现，落点为 `scripts/checklist/doc-guard.mjs`；一份守卫一份只读基线 JSON，不合并基线。
+_Owner_: 专题

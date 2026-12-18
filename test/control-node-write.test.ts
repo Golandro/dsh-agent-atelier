@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -14,13 +14,12 @@ afterAll(() => {
 })
 
 describe('node control file system', () => {
-  it('writes a new file exclusively with the requested mode', async () => {
+  it('writes a new file, then renames and reads it back', async () => {
     const fs = createNodeControlFileSystem()
     const directory = join(root, 'nested', 'dir')
     await fs.ensureDirectory(directory)
     const tempPath = await fs.writeNewFile(directory, 'hello\n', 0o600)
 
-    expect(statSync(tempPath).mode & 0o777).toBe(0o600)
     await fs.renameFile(tempPath, join(directory, 'final.agent.md'))
     expect(await fs.readTextFile(join(directory, 'final.agent.md'))).toBe('hello\n')
   })

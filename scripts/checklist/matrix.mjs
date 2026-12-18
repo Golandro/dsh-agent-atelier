@@ -8,7 +8,9 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import ts from 'typescript'
+import { REACT_EXTERNALS } from '../jsx-runtime.mjs'
 import { listFiles } from './files.mjs'
+import { parseSourceFile } from './parse-cache.mjs'
 import { ROOT } from './paths.mjs'
 import { dim, red } from './ui.mjs'
 
@@ -24,6 +26,7 @@ export const PUBLIC_ENTRIES = [
   'src/assembly/index.ts',
   'src/control/index.ts',
   'src/control/client-errors.ts',
+  'src/control/diagnostic-text.ts',
   'src/control/http-client.ts',
   'src/dsh/host/index.ts',
 ]
@@ -33,11 +36,23 @@ export const CLIENT_ENTRIES = [
   'src/contract/index.ts',
   'src/control/index.ts',
   'src/control/client-errors.ts',
+  'src/control/diagnostic-text.ts',
   'src/control/http-client.ts',
   'src/dsh/client/chunk-contracts.ts',
   'src/dsh/client/chunk-loader.ts',
   'src/dsh/client/observable.ts',
 ]
+
+/**
+ * 平台注入的运行时模块白名单（client 与 dsh/client 两层共用）：`react` 本体，
+ * 以及 automatic JSX 转换合成的 `react/jsx-runtime`。后者不出现在源码 AST 里
+ * （转译期才合成），所以必须写进白名单，否则它是一条未被守卫覆盖的运行时依赖。
+ *
+ * **单一真相**（票 #110）：直接取构建链的 `REACT_EXTERNALS`，不在这里抄第二份。
+ * 「矩阵放行哪些 external」与「构建把哪些标成 external」是同一个决定，抄两份就会
+ * 漂移成「守卫说允许、产物却没这个 external」或反过来。
+ */
+export const PLATFORM_RUNTIME = REACT_EXTERNALS
 
 /** 三个发布 chunk 仍各自封口：只读 control 公共入口与 chunk-contracts。 */
 export const CHUNK_ENTRIES = [
@@ -49,7 +64,8 @@ export const CHUNK_ENTRIES = [
  * 每层的依赖面：`dir` 内部深引用随便；跨层只准 `entries`；
  * `node` 列出允许的 `node:` 模块（true = 全部）；`cordis` = 允许 `@deepseek-ai/cordis`
  * 且仅 type-only（Q5 的运行期 `Service` 例外在 P2 生效）；`external` = 由宿主
- * 平台注入的运行时模块白名单（client 层的 react 由模块加载器提供，打包时保持 external）；
+ * 平台注入的运行时模块白名单（client 层的 `react` 与 automatic JSX 合成的
+ * `react/jsx-runtime` 都由模块加载器提供，打包时保持 external）；
  * `thirdParty` = 浏览器 client：第三方库随主包或 chunk 打包（自带 vendor），但宿主包
  * （`@deepseek-ai/*`）与 `node:*` 不许进来——界面翼只与宿主共享 contract（ticket 17）。
  */
@@ -68,8 +84,8 @@ const IMPORT_MATRIX = [
   { name: 'client/chunk-editor', dir: 'src/client/chunks/editor/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true },
   { name: 'client/chunk-list', dir: 'src/client/chunks/list/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true },
   { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true },
-  { name: 'client', dir: 'src/client/', entries: CLIENT_ENTRIES, node: [], cordis: false, external: ['react'] },
-  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/client/index.ts'], node: [], cordis: false, external: ['react'] },
+  { name: 'client', dir: 'src/client/', entries: CLIENT_ENTRIES, node: [], cordis: false, external: PLATFORM_RUNTIME },
+  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/client/index.ts'], node: [], cordis: false, external: PLATFORM_RUNTIME },
   { name: 'dsh/host', dir: 'src/dsh/host/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts', 'src/assembly/index.ts', 'src/control/index.ts'], node: true, cordis: true },
   { name: 'entry', dir: null, entries: PUBLIC_ENTRIES, node: [], cordis: false },
 ]
@@ -78,18 +94,21 @@ const IMPORT_MATRIX = [
 const MATRIX_ROOTS = ['src']
 
 /**
- * 用 TypeScript AST 扫一个模块的 import/export-from：静态、副作用、动态。
+ * 用 TypeScript AST 扫一个模块的 import/export-from：静态、副作用、动态，
+ * 以及类型查询 `import('…')`（`ImportTypeNode`，含 `typeof import('…')`）。
  * 不依赖 `lib/`，也不做类型检查——`pnpm run typecheck` 负责那一层。
  *
  * type-only 判定看语法节点而不是文本：`import type`、`import { type A }`、
  * `export type` 都会被正确识别（后者在 `verbatimModuleSyntax` 下不产生运行时加载）。
+ * 类型查询只出现在类型位置、编译期整条擦除，因此一律记 `runtime: false`：
+ * dsh 层的 cordis type-only 例外照样放行，但跨层/宿主包/node: 的依赖方向仍受管辖
+ * （否则 `type LEAK = import('../../catalog/index').X` 是静默越层通道）。
  *
  * @param {string} fileName 用于 AST 推断脚本类型（`.ts`/`.tsx`）
  * @returns {{line: number, source: string, runtime: boolean}[]}
  */
 export function scanImports(fileName, text) {
-  const kind = fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
-  const sourceFile = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false, kind)
+  const sourceFile = parseSourceFile(fileName, text)
   const lineOf = (node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
   const imports = []
   const add = (node, source, runtime) => imports.push({ line: lineOf(node), source, runtime })
@@ -119,6 +138,11 @@ export function scanImports(fileName, text) {
       add(node, node.moduleSpecifier.text, !exportIsTypeOnly(node))
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
       add(node, node.moduleReference.expression.text, !node.isTypeOnly)
+    } else if (ts.isImportTypeNode(node)) {
+      // 类型查询 `import('…')` / `typeof import('…')`：编译期擦除，故 runtime=false；
+      // 但依赖方向照样受管，否则它是绕过矩阵的静默通道。
+      const literal = ts.isLiteralTypeNode(node.argument) ? node.argument.literal : undefined
+      if (literal !== undefined && ts.isStringLiteralLike(literal)) add(node, literal.text, false)
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       const [argument] = node.arguments
       if (argument !== undefined && ts.isStringLiteralLike(argument)) add(node, argument.text, true)

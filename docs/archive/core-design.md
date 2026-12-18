@@ -1,6 +1,8 @@
 # Core 设计：分层、Cordis 服务与插件化
 
-状态：**定稿**（2026-10-18）。已裁决：Q1 = 部分 A / 部分 B（按 bundle 边界服务化）；Q2 = 优先 Cordis 特性、Provider 实例经 `agentProviders` 注册；Q3 = 先落 P1 机械分层（票 16）；Q4 = v1 单包多插件行；Q5 = 重开 ADR-0001、允许运行期 `import '@deepseek-ai/cordis'` 使用 `Service` 基类（限 `dsh/host`，ADR-0004）。无待决项。
+状态：**归档（2026-12-17）**。历史快照，已被 [ADR-0008](../adr/0008-domain-package-layout.md) 取代，不重写正文。
+
+原记录：**定稿**（2026-10-18）。已裁决：Q1 = 部分 A / 部分 B（按 bundle 边界服务化）；Q2 = 优先 Cordis 特性、Provider 实例经 `agentProviders` 注册；Q3 = 先落 P1 机械分层（票 16）；Q4 = v1 单包多插件行；Q5 = 重开 ADR-0001、允许运行期 `import '@deepseek-ai/cordis'` 使用 `Service` 基类（限 `dsh/host`，ADR-0004）。无待决项。
 配套：`docs/adr/0003-layered-core-seams.md`；产品范围见票 11；数据模型见 `spec.md` §5；宿主事实见 `docs/agents/harness-facts.md`。
 
 本文用 `codebase-design` 的词表：**module**（接口＋实现，尺度不限）、**interface**（调用方必须知道的一切）、**implementation**、**depth**（接口上的杠杆）、**seam**（可替换行为的位置）、**adapter**（填缝的具体实现）。不用「组件 / 服务 / API / 边界」替代它们——但 **Cordis Service** 是专有名词，保留大写并加引号。

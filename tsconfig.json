@@ -9,8 +9,12 @@
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true,
     "verbatimModuleSyntax": true,
-    "jsx": "react",
-    "jsxFactory": "h",
+    // Automatic runtime, matching the host's own client compiler shape
+    // (`.vendor/deepseek-harness/tsconfig.base.client.json`: `jsx: "react-jsx"`,
+    // default `jsxImportSource: "react"`). TSX is first-class source syntax here:
+    // the compiler emits `react/jsx-runtime` imports (the host serves that platform
+    // module), and no file-level `@jsxRuntime` pragma is needed to opt in.
+    "jsx": "react-jsx",
     "declaration": true,
     "sourceMap": false,
     "declarationMap": false,
@@ -33,5 +37,17 @@
   // this bundle's self-contained structural mirrors (the bundle never imports
   // host packages). Keep them in the runtime test island, outside tsc.
   "include": ["src", "test"],
-  "exclude": ["test/host-*.test.ts", "test/support/host.ts"]
+  // `test/fixtures/i18n/` holds deliberately-broken compile probes: they are
+  // compiled by their own tsconfig from `test/i18n-types.test.ts`, never here.
+  // The `host-*` island: real DSH packages mount here, and their Cordis Events
+  // augmentations conflict with this bundle's structural mirrors by design.
+  // `*` does not cross `/`, so the jsdom slot-bench suite needs its own entry,
+  // and `test/support/client-host.ts` merges the same host declarations.
+  "exclude": [
+    "test/host-*.test.ts",
+    "test/host-*.test.tsx",
+    "test/support/host.ts",
+    "test/support/client-host.ts",
+    "test/fixtures"
+  ]
 }

@@ -14,6 +14,7 @@
  * 第 2 步命中失败**不**跳到别的工作区：用户正在看的目录没注册，就诚实落到用户全局。
  */
 import type { ObservableSnapshot } from '../../dsh/client/observable.ts'
+import type { DiagnosticParams, ScopeNoticeKey } from '../../contract/index.ts'
 
 /** 面板读取的一条宿主工作区记录（`WorkspaceView` 的结构切片）。 */
 export interface WorkspaceRow {
@@ -287,10 +288,25 @@ function safeSnapshot<T>(snapshot: { getSnapshot(): T } | undefined): T | undefi
   }
 }
 
-/** 头部状态区的提示（null = 不提示）。 */
+/**
+ * 头部状态区的提示（`undefined` = 不提示）。
+ *
+ * 票 #108：形状与 #98 的 `DiagnosticWire` 同构——**原文永久保留**，键与参数是可选的
+ * 增量。`text` 不能删：ADR-0010 第 2 条要求日志面与「键缺席」时有东西可读，而且
+ * `STALE_SCOPE_NOTICE` 这类**模块级常量**在模块加载期就被算出来了，那时没有座位，
+ * 只能先带原文、到渲染点再翻。
+ *
+ * 为什么不在这个模块收 `t`（票面原本建议的「甲」）：`ui-core` 是纯函数层，
+ * 只 import 一个类型；给它塞座位等于让纯函数层依赖 UI 层的字典，方向反了。
+ */
 export interface ScopeNotice {
   readonly severity: 'warn' | 'info'
+  /** 兜底原文：键缺席、键不在闭集、或日志面读它（ADR-0010 第 2 条）。 */
   readonly text: string
+  /** 文案键；渲染点有座位就翻，没有就退回 `text`。 */
+  readonly textKey?: ScopeNoticeKey | undefined
+  /** 键模板里的 `{name}` 参数，原样透传，不在这里翻译。 */
+  readonly params?: DiagnosticParams | undefined
 }
 
 /**
@@ -309,16 +325,21 @@ export function scopeNoticeOf(input: {
   readonly scopeSettled?: boolean | undefined
 }): ScopeNotice | undefined {
   if (input.listStatus === 'unavailable') {
-    return { severity: 'warn', text: '工作区列表不可用' }
+    return { severity: 'warn', text: '工作区列表不可用', textKey: 'scopeNotice.listUnavailable' }
   }
   if (input.choice.kind !== 'workspace') return undefined
   if (input.scopeSettled === false) return undefined
   if (input.scope === undefined) return undefined
   if (input.scope.projectRoot === null) {
-    return { severity: 'warn', text: '该工作空间不可用，已回退到用户全局' }
+    return { severity: 'warn', text: '该工作空间不可用，已回退到用户全局', textKey: 'scopeNotice.fellBackToUser' }
   }
   if (normalizeWorkspacePath(input.scope.projectRoot) !== normalizeWorkspacePath(input.choice.path)) {
-    return { severity: 'info', text: `项目根：${input.scope.projectRoot}` }
+    return {
+      severity: 'info',
+      text: `项目根：${input.scope.projectRoot}`,
+      textKey: 'scopeNotice.projectRoot.path',
+      params: { path: input.scope.projectRoot },
+    }
   }
   return undefined
 }

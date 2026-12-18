@@ -23,6 +23,7 @@
 
 import type { AliasRegistrySource, PromptPreviewHandler } from '../../contract/index.ts'
 import type { AgentChainReport, ControlSnapshot, RegistryEdit, WriteFailureCode, WriteResult } from '../../control/index.ts'
+import type { AtelierDict, AtelierKey, AtelierT } from '../../client/index.ts'
 
 /** Editable block kind the editor chunk renders (v1 ruling: no clip rows). */
 export type EditorBlockKind = 'frontmatter' | 'prose'
@@ -48,9 +49,31 @@ export type EditorFraming =
   | { readonly kind: 'plain' }
   | { readonly kind: 'fenced'; readonly opening: string; readonly closing: string }
 
+/**
+ * The translator seat a chunk renders through (ticket #101).
+ *
+ * A chunk cannot reach `ctx.locale` (the module loader's factory only receives
+ * `require`), so the seat is threaded down from the shell as a **prop**: the
+ * main bundle binds the namespace and hands the seat to the mount, the mount
+ * forwards it to the chunk. The key union and dictionary are the client
+ * entry's — a chunk only names the already-composed seat type, it does not own
+ * a second key list.
+ *
+ * The seat's identity changes on every locale revision (the host mints a new
+ * `t` per revision on purpose), which is what makes a chunk re-render on a
+ * language switch: chunks are not slots, so they have no revision subscription.
+ */
+export type ChunkTranslator = AtelierT<AtelierKey, AtelierDict>
+
 /** Creation options for the imperative CodeMirror document editor. */
 export interface DocumentEditorOptions {
   readonly agentName: string
+  /**
+   * Translator seat (ticket #101). The editor chunk is react-free and its
+   * chrome is imperative DOM, so the seat arrives here and is re-read on every
+   * `sync`; a changed seat rebuilds the view (widgets are identity-compared).
+   */
+  readonly t: ChunkTranslator
   readonly framing: EditorFraming
   readonly blocks: readonly EditorBlock[]
   /** Unsaved per-block texts; a block without a draft shows its saved text. */
@@ -100,6 +123,8 @@ export type RegistryDestination = 'models' | 'prompts'
 
 /** Props for the lazy list view (the prototype's `AgentListProps`). */
 export interface AgentListViewProps {
+  /** Translator seat (ticket #101): the list chunk renders through it. */
+  readonly t: ChunkTranslator
   readonly snapshot: ControlSnapshot
   /** Selected agent name; `null` clears the selection. */
   readonly selected: string | null
@@ -174,6 +199,16 @@ export type RegistryChainHandler = (
 ) => Promise<AgentChainReport>
 
 /**
+ * The translator seat the registry chunk renders through (ticket #100).
+ *
+ * A chunk cannot reach `ctx.locale` (it only receives props), so the seat is
+ * threaded down from the shell: `page.tsx` → `RegistryMount` → the chunk views.
+ * The key union and dictionary are the client entry's — the chunk only names the
+ * already-composed seat type, it does not own a second key list.
+ */
+export type RegistryTranslator = ChunkTranslator
+
+/**
  * Props the lazy registry views render from (ticket 59). The seam carries
  * **pure data plus `on*` callbacks only**: the host-resolved snapshot, never a
  * client/service object, and never a re-merge (the host already resolved
@@ -181,6 +216,13 @@ export type RegistryChainHandler = (
  * callbacks land with their pages (tickets 63/68), which extend this shape.
  */
 export interface RegistryViewProps {
+  /**
+   * Translator seat for every display word this chunk renders (ticket #100).
+   * Display-word helpers take it as their **first argument** and return the
+   * translation: returning a key and letting the caller write `t(helper(x))`
+   * is a dynamic key the extractor cannot read (#87 Q8 forbids it).
+   */
+  readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
   /**
    * Pending focus target routed to this page (ticket 60). The page locates it

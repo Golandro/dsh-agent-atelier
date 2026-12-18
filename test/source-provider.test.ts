@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createFileSystemAgentProvider } from '../src/providers/fs/source.ts'
@@ -35,13 +35,13 @@ function memoryFileSystem(files: Record<string, string>, dirs: readonly string[]
   const directories = new Set(dirs)
   return {
     async listDirectory(path) {
-      const prefix = path === '/' ? '/' : `${path}/`
+      const prefix = path.endsWith(sep) ? path : `${path}${sep}`
       const names = new Set<string>()
       for (const file of documents.keys()) {
-        if (file.startsWith(prefix)) names.add(file.slice(prefix.length).split('/')[0] ?? '')
+        if (file.startsWith(prefix)) names.add(file.slice(prefix.length).split(sep)[0] ?? '')
       }
       for (const directory of directories) {
-        if (directory.startsWith(prefix)) names.add(directory.slice(prefix.length).split('/')[0] ?? '')
+        if (directory.startsWith(prefix)) names.add(directory.slice(prefix.length).split(sep)[0] ?? '')
       }
       return [...names].map((name) => ({ name, kind: directories.has(join(path, name)) ? ('directory' as const) : ('file' as const) }))
     },

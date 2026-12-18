@@ -34,6 +34,7 @@ import {
   remapPreviewOf,
 } from '../src/client/chunks/registry/alias-detail.ts'
 import { buildRegistryRows } from '../src/client/chunks/registry/registry-model.ts'
+import { testT, testTEn } from './support/i18n.ts'
 
 import type { AliasChainReport, AliasChainState, AliasCopyStatus } from '../src/client/chunks/registry/alias-detail.ts'
 import type { AliasRow } from '../src/client/chunks/registry/registry-model.ts'
@@ -202,6 +203,7 @@ function render(
   } = {},
 ): string {
   return renderToStaticMarkup(h(ModelsPageView, {
+    t: testT,
     snapshot,
     state: { ...INITIAL_MODELS_PAGE_STATE, ...patch },
     onState: () => {},
@@ -235,7 +237,7 @@ describe('解析链到池的投影', () => {
     expect(aliasStepOf(REVIEWER_REPORT, 'smart')?.orderIndex).toBe(0)
     expect(aliasCandidatesOf(REVIEWER_REPORT, 'smart')).toHaveLength(4)
     expect(aliasCandidatesOf(REVIEWER_REPORT, 'twin')).toEqual([])
-    expect(candidateRouteLabel(candidates[3] as never)).toContain('目标模型条目缺失')
+    expect(candidateRouteLabel(testT, candidates[3] as never)).toContain('目标模型条目缺失')
     expect(aliasWinnerCandidate(REVIEWER_REPORT, 'smart')?.modelName).toBe('fast')
   })
 
@@ -249,17 +251,17 @@ describe('解析链到池的投影', () => {
 
   it('健康缺省读作未判定，不按 available 猜', () => {
     const entry = (name: string) => row.pool.find((item) => item.name === name)
-    expect(poolHealthLabel(entry('fast') as never, candidates)).toBe('降级')
-    expect(poolHealthLabel(entry('slow') as never, candidates)).toBe('未判定')
-    expect(poolHealthLabel(entry('idle') as never, candidates)).toBe('已停用')
-    expect(poolHealthLabel(entry('ghost') as never, candidates)).toBe('未判定')
+    expect(poolHealthLabel(testT, entry('fast') as never, candidates)).toBe('降级')
+    expect(poolHealthLabel(testT, entry('slow') as never, candidates)).toBe('未判定')
+    expect(poolHealthLabel(testT, entry('idle') as never, candidates)).toBe('已停用')
+    expect(poolHealthLabel(testT, entry('ghost') as never, candidates)).toBe('未判定')
   })
 
   it('池状态与健康分色：未到达灰，异常 warn/err', () => {
-    expect(poolStateLabel('selected')).toBe('命中')
-    expect(poolStateLabel('not-reached')).toBe('未到达')
-    expect(poolStateLabel('unknown-model')).toBe('不存在')
-    expect(poolStateLabel('disabled')).toBe('停用')
+    expect(poolStateLabel(testT, 'selected')).toBe('命中')
+    expect(poolStateLabel(testT, 'not-reached')).toBe('未到达')
+    expect(poolStateLabel(testT, 'unknown-model')).toBe('不存在')
+    expect(poolStateLabel(testT, 'disabled')).toBe('停用')
     expect(poolStateTagClass('selected')).toBe('tag-ok')
     expect(poolStateTagClass('not-reached')).toBe('tag-dim')
     expect(poolStateTagClass('unknown-model')).toBe('tag-err')
@@ -271,22 +273,43 @@ describe('解析链到池的投影', () => {
   })
 
   it('候选原因覆盖全部 skip 词，命中候选读作本次命中', () => {
-    expect(chainSkipLabel('not-reached')).toBe('前序目标已命中，未到达')
-    expect(chainSkipLabel('unknown-alias')).toBe('别名不存在')
-    expect(chainSkipLabel('unknown-model')).toBe('目标模型条目不存在')
-    expect(chainSkipLabel('unavailable')).toBe('available:false，解析时跳过')
-    expect(chainSkipLabel('not-allowed')).toBe('不在允许的路线内')
-    expect(chainSkipLabel('unsupported-effort')).toBe('不支持该 reasoning effort')
-    expect(candidateSkipText(candidates[0] as never)).toBe('本次命中')
+    expect(chainSkipLabel(testT, 'not-reached')).toBe('前序目标已命中，未到达')
+    expect(chainSkipLabel(testT, 'unknown-alias')).toBe('别名不存在')
+    expect(chainSkipLabel(testT, 'unknown-model')).toBe('目标模型条目不存在')
+    expect(chainSkipLabel(testT, 'unavailable')).toBe('available:false，解析时跳过')
+    expect(chainSkipLabel(testT, 'not-allowed')).toBe('不在允许的路线内')
+    expect(chainSkipLabel(testT, 'unsupported-effort')).toBe('不支持该 reasoning effort')
+    expect(candidateSkipText(testT, candidates[0] as never)).toBe('本次命中')
+  })
+
+  it('换英文座位后三个助手返回英文，中文整块退场（票 #100）', () => {
+    // 键在助手内部，调用方只递座位：同一份数据、换 t 就换语言。
+    expect(chainSkipLabel(testTEn, 'not-reached')).toBe('Not reached: an earlier target already matched')
+    expect(chainSkipLabel(testTEn, 'unsupported-effort')).toBe('Unsupported reasoning effort')
+    expect(candidateSkipText(testTEn, candidates[0] as never)).toBe('Matched this time')
+    const entry = (name: string) => row.pool.find((item) => item.name === name)
+    expect(poolHealthLabel(testTEn, entry('fast') as never, candidates)).toBe('Degraded')
+    expect(poolHealthLabel(testTEn, entry('ghost') as never, candidates)).toBe('Not determined')
+    for (const label of [
+      chainSkipLabel(testTEn, 'not-reached'),
+      chainSkipLabel(testTEn, 'unknown-alias'),
+      chainSkipLabel(testTEn, 'unknown-model'),
+      chainSkipLabel(testTEn, 'unavailable'),
+      chainSkipLabel(testTEn, 'not-allowed'),
+      chainSkipLabel(testTEn, 'unsupported-effort'),
+      candidateSkipText(testTEn, candidates[0] as never),
+    ]) {
+      expect(label).not.toMatch(/[\u4e00-\u9fff]/)
+    }
   })
 })
 
 describe('链结论', () => {
   it('命中时给出条目与路线；effort 来源有独立词', () => {
-    expect(chainVerdictOf(REVIEWER_REPORT, 'smart', false)).toEqual({ text: '命中 fast · acme/chat', tone: 'ok' })
-    expect(effortSourceLabel('chain')).toBe('目标条目')
-    expect(effortSourceLabel('agent')).toBe('agent 默认')
-    expect(effortSourceLabel('none')).toBe('未设置')
+    expect(chainVerdictOf(testT, REVIEWER_REPORT, 'smart', false)).toEqual({ text: '命中 fast · acme/chat', tone: 'ok' })
+    expect(effortSourceLabel(testT, 'chain')).toBe('目标条目')
+    expect(effortSourceLabel(testT, 'agent')).toBe('agent 默认')
+    expect(effortSourceLabel(testT, 'none')).toBe('未设置')
   })
 
   it('链耗尽、原始 model 回退与别名缺失各有结论', () => {
@@ -297,7 +320,7 @@ describe('链结论', () => {
       selectedBy: 'none',
       effortSource: 'none',
     }
-    expect(chainVerdictOf(exhausted, 'smart', true)).toEqual({ text: '链耗尽：本别名的目标都没有命中', tone: 'err' })
+    expect(chainVerdictOf(testT, exhausted, 'smart', true)).toEqual({ text: '链耗尽：本别名的目标都没有命中', tone: 'err' })
 
     const raw: AliasChainReport = {
       aliasChain: [{ orderIndex: 0, alias: 'smart', targets: ['ghost'] }],
@@ -309,8 +332,8 @@ describe('链结论', () => {
       selectedBy: 'raw',
       effortSource: 'chain',
     }
-    expect(chainVerdictOf(raw, 'smart', false).tone).toBe('warn')
-    expect(chainVerdictOf(raw, 'smart', false).text).toContain('原始 model 链')
+    expect(chainVerdictOf(testT, raw, 'smart', false).tone).toBe('warn')
+    expect(chainVerdictOf(testT, raw, 'smart', false).text).toContain('原始 model 链')
 
     const missing: AliasChainReport = {
       aliasChain: [{ orderIndex: 0, alias: 'smart', targets: [], skipped: 'unknown-alias' }],
@@ -319,7 +342,7 @@ describe('链结论', () => {
       selectedBy: 'none',
       effortSource: 'none',
     }
-    expect(chainVerdictOf(missing, 'smart', false)).toEqual({ text: '别名不在 registry 快照里', tone: 'err' })
+    expect(chainVerdictOf(testT, missing, 'smart', false)).toEqual({ text: '别名不在 registry 快照里', tone: 'err' })
   })
 
   it('切换选中后到达的旧报告按未读取处理', () => {

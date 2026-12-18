@@ -76,8 +76,8 @@
         {
             "type": "node",
             "request": "attach",
-            "name": "Node：附加到 9229",
-            "port": 9229,
+            "name": "Node：附加到 9230",
+            "port": 9230,
             "skipFiles": ["<node_internals>/**"]
         }
     ],

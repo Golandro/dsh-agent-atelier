@@ -12,10 +12,10 @@
 | yaml | 原始 YAML 的行级手术：行工具、scalar 规则、frontmatter 字段表 | `src/yaml/index.ts` | contract | `docs/yaml/` |
 | catalog | 发现、frontmatter / registry.yaml 读器、alias registry、roots、文件系统端口 | `src/catalog/index.ts`；端口窄子入口 `src/catalog/ports.ts` | contract、yaml、`node:path`、`node:os` | `docs/catalog/` |
 | resolve | 纯算法：模型链解析、失败台账投影 | `src/resolve/index.ts` | contract | `docs/resolve/` |
-| control | 写作核心：compose / plan / commit / frontmatter 与 registry 编辑 / session / chain 查询 | `src/control/index.ts`；子入口 `src/control/client-errors.ts`、`src/control/http-client.ts` | contract、yaml、catalog、resolve、providers | `docs/control/` |
+| control | 写作核心：compose / plan / commit / frontmatter 与 registry 编辑 / session / chain 查询 | `src/control/index.ts`；子入口 `src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts` | contract、yaml、catalog、resolve、providers | `docs/control/` |
 | assembly | 装配规划与目录注入渲染 | `src/assembly/index.ts` | contract | `docs/assembly/` |
 | providers | `agentProviders` 注册表 + 文件系统 provider | `src/providers/index.ts`；`src/providers/fs/index.ts` | contract、catalog 的 ports 子入口、`node:*` | `docs/providers/` |
-| client | 浏览器界面翼：ui-core / ui-react / features / chunks | `src/client/index.ts` | contract；control 入口与 `client-errors` / `http-client` 子入口；dsh/client 的 `chunk-contracts` / `chunk-loader` / `observable` 窄入口 | `docs/client/` |
+| client | 浏览器界面翼：ui-core / ui-react / features / chunks | `src/client/index.ts` | contract；control 入口与 `client-errors` / `http-client` / `diagnostic-text` 子入口；dsh/client 的 `chunk-contracts` / `chunk-loader` / `observable` 窄入口 | `docs/client/` |
 | dsh | DSH 连接器：宿主插件行、wire、slots、chunk-loader | `src/dsh/host/index.ts`；浏览器侧入口 `src/dsh/client/index.ts` | 宿主翼可读各领域包；浏览器侧只读 contract、control 与 client 公共入口 | `docs/dsh/` |
 
 禁止 `utils/`、`shared/`、`common/` 垃圾抽屉：共享代码必须属于某个领域包（例如原始 YAML 规则归 yaml，文件系统端口归 catalog）；「不知道放哪」意味着包边界还没想清楚，不是新建抽屉的理由。
@@ -33,7 +33,7 @@
 
 - 泛 UI 按职责归入 `src/client/ui-core/`、`src/client/ui-react/` 与 `src/client/features/`；三个根 chunk 目录收进 `src/client/chunks/`。
 - 新增 `src/client/index.ts` 公共入口；`src/dsh/client/` 只保留 slots、chunk 契约 / 加载、observable 与 scope 宿主读取面，并 re-export 既有页面符号。
-- 矩阵新增 client 层与三个 client/chunk 子层，收敛为 `src/` 单扫描根；主壳只 external React，chunk 子层各自封口。构建产物名、`package.json` exports、`cordis.patch.yml` 与包根导出面不变。
+- 矩阵新增 client 层与三个 client/chunk 子层，收敛为 `src/` 单扫描根；主壳只 external React 运行时面，chunk 子层各自封口。**修订（票 #110）**：平台 external 面是 `react` 加 automatic JSX 转换合成的 `react/jsx-runtime`（唯一来源 `scripts/jsx-runtime.mjs` 的 `REACT_EXTERNALS`，矩阵直接 import 它），不再是单一个 `react`。构建产物名、`package.json` exports、`cordis.patch.yml` 与包根导出面不变。
 - registry 层轴保留视图常量，以 snapshot 层表同序断言守门，不改变查询求值器签名。
 
 ## 本票已落地（包抽象 3，2026-11-15）

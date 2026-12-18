@@ -33,7 +33,13 @@ import {
   unquote,
 } from '../yaml/index.ts'
 
-import type { AliasDeclaration, AliasDiagnosticCode, ModelDeclaration } from '../contract/index.ts'
+import type {
+  AliasDeclaration,
+  AliasDiagnosticCode,
+  AliasDiagnosticKey,
+  DiagnosticParams,
+  ModelDeclaration,
+} from '../contract/index.ts'
 
 /**
  * Name of the built-in alias that follows the DSH sub-agent default pair.
@@ -63,6 +69,37 @@ export type RegistryLayerFailureCode = AliasDiagnosticCode
 export interface RegistryLayerFailure {
   readonly code: RegistryLayerFailureCode
   readonly message: string
+  /**
+   * 模式层（`invalid-registry`）的文案键；`unparseable-registry` 缺席。
+   *
+   * 语法层是 `syntax.join('; ')` 的拼接，一条键表达不了 N 段（闭集里是 `never`），
+   * 所以那一支永远不带键——键化它的代价是把 message 改成数组，见 ADR-0010。
+   */
+  readonly messageKey?: AliasDiagnosticKey | undefined
+  /** 键模板的参数（键名、模型名、行号、写错的值），原样透传。 */
+  readonly params?: DiagnosticParams | undefined
+}
+
+/**
+ * 一条模式层问题：文案 + 键 + 参数三件一起，**不给它们分家的机会**。
+ *
+ * 分家（`messages: string[]` + `keys: Key[]`）会允许下标错位；这里一个对象
+ * 一题，`readRegistryLayer` 折出来的 `failures` 与 `message` 永远同源。
+ */
+interface RegistryProblem {
+  readonly message: string
+  readonly messageKey: AliasDiagnosticKey
+  readonly params: DiagnosticParams
+}
+
+/**
+ * 造一条模式层问题。
+ *
+ * 文案参数叫 `phrase` 而不是 `message`：守卫按**本地函数的参数名**判输出位，
+ * 叫 `message` 会让每个调用点都变成一条新计数（15 条凭空进基线）。
+ */
+function problem(messageKey: AliasDiagnosticKey, params: DiagnosticParams, phrase: string): RegistryProblem {
+  return { message: phrase, messageKey, params }
 }
 
 /** One layer read: its data, or every reason it was rejected. */
@@ -114,23 +151,35 @@ const BLOCK_ITEM_RE = /^-\s*(.*)$/
  */
 export function readRegistryLayer(text: string): RegistryLayerRead {
   const syntax: string[] = []
-  const schema: string[] = []
+  const schema: RegistryProblem[] = []
   const models: ModelEntry[] = []
   const aliases: AliasEntry[] = []
   const levels = new Set<string>()
 
   for (const entry of collectEntries(toLines(text), syntax)) {
     if (!LAYER_KEYS.has(entry.key)) {
-      schema.push(`unknown key "${entry.key}" at line ${entry.line}`)
+      schema.push(problem(
+        'diagnostic.alias.invalidRegistry.unknownKey',
+        { key: entry.key, line: entry.line },
+        `unknown key "${entry.key}" at line ${entry.line}`,
+      ))
       continue
     }
     if (levels.has(entry.key)) {
-      schema.push(`key "${entry.key}" is declared more than once`)
+      schema.push(problem(
+        'diagnostic.alias.invalidRegistry.keyDeclaredTwice',
+        { key: entry.key },
+        `key "${entry.key}" is declared more than once`,
+      ))
       continue
     }
     levels.add(entry.key)
     if (entry.inline !== '' && entry.inline !== '{}') {
-      schema.push(`"${entry.key}" must be a mapping of entries, got: ${entry.inline}`)
+      schema.push(problem(
+        'diagnostic.alias.invalidRegistry.notAMapping',
+        { key: entry.key, got: entry.inline },
+        `"${entry.key}" must be a mapping of entries, got: ${entry.inline}`,
+      ))
       continue
     }
     const nested = collectEntries(entry.block, syntax)
@@ -141,21 +190,39 @@ export function readRegistryLayer(text: string): RegistryLayerRead {
   // Unreadable syntax makes the schema picture unreliable, so it is reported on
   // its own; a layer the subset could not read is never half-merged.
   if (syntax.length > 0) return { ok: false, failures: [{ code: 'unparseable-registry', message: syntax.join('; ') }] }
-  if (schema.length > 0) return { ok: false, failures: schema.map((message) => ({ code: 'invalid-registry', message })) }
+  if (schema.length > 0) {
+    return {
+      ok: false,
+      failures: schema.map((entry) => ({
+        code: 'invalid-registry' as const,
+        message: entry.message,
+        messageKey: entry.messageKey,
+        params: entry.params,
+      })),
+    }
+  }
   return { ok: true, data: { models, aliases } }
 }
 
 /** Read every `models:` entry. */
-function readModels(entries: readonly BlockEntry[], models: ModelEntry[], schema: string[], syntax: string[]): void {
+function readModels(entries: readonly BlockEntry[], models: ModelEntry[], schema: RegistryProblem[], syntax: string[]): void {
   const seen = new Set<string>()
   for (const entry of entries) {
     if (seen.has(entry.key)) {
-      schema.push(`model "${entry.key}" is declared more than once`)
+      schema.push(problem(
+        'diagnostic.alias.invalidRegistry.modelDeclaredTwice',
+        { modelName: entry.key },
+        `model "${entry.key}" is declared more than once`,
+      ))
       continue
     }
     seen.add(entry.key)
     if (entry.key === DEFAULT_ALIAS_NAME) {
-      schema.push(`model name "${DEFAULT_ALIAS_NAME}" is reserved for the built-in alias`)
+      schema.push(problem(
+        'diagnostic.alias.invalidRegistry.modelNameReserved',
+        { modelName: DEFAULT_ALIAS_NAME },
+        `model name "${DEFAULT_ALIAS_NAME}" is reserved for the built-in alias`,
+      ))
       continue
     }
     const read = readFields(entry)
@@ -164,7 +231,11 @@ function readModels(entries: readonly BlockEntry[], models: ModelEntry[], schema
       continue
     }
     if (read.kind === 'shape') {
-      schema.push(`model "${entry.key}" must be a mapping of provider/model/sysPrompt/available/modelGroup/effort (line ${entry.line})`)
+      schema.push(problem(
+        'diagnostic.alias.invalidRegistry.modelMustBeMapping',
+        { modelName: entry.key, line: entry.line },
+        `model "${entry.key}" must be a mapping of provider/model/sysPrompt/available/modelGroup/effort (line ${entry.line})`,
+      ))
       continue
     }
     const model = mapModelEntry(entry.key, read.fields, schema)
@@ -173,10 +244,16 @@ function readModels(entries: readonly BlockEntry[], models: ModelEntry[], schema
 }
 
 /** Project one entry's fields onto the model schema. */
-function mapModelEntry(modelName: string, fields: Map<string, Scalar>, schema: string[]): ModelEntry | undefined {
-  const problems: string[] = []
+function mapModelEntry(modelName: string, fields: Map<string, Scalar>, schema: RegistryProblem[]): ModelEntry | undefined {
+  const problems: RegistryProblem[] = []
   for (const field of fields.keys()) {
-    if (!MODEL_FIELDS.has(field)) problems.push(`model "${modelName}" has an unknown field "${field}"`)
+    if (!MODEL_FIELDS.has(field)) {
+      problems.push(problem(
+        'diagnostic.alias.invalidRegistry.modelUnknownField',
+        { modelName, field },
+        `model "${modelName}" has an unknown field "${field}"`,
+      ))
+    }
   }
   const provider = readText(fields.get('provider'))
   const model = readText(fields.get('model'))
@@ -185,8 +262,20 @@ function mapModelEntry(modelName: string, fields: Map<string, Scalar>, schema: s
   // group" / "no declared effort", which is the consumer's reading, not ours.
   const modelGroup = readText(fields.get('modelGroup'))
   const effort = readText(fields.get('effort'))
-  if (!isFilled(provider)) problems.push(`model "${modelName}" requires a non-empty provider`)
-  if (!isFilled(model)) problems.push(`model "${modelName}" requires a non-empty model`)
+  if (!isFilled(provider)) {
+    problems.push(problem(
+      'diagnostic.alias.invalidRegistry.modelRequiresProvider',
+      { modelName },
+      `model "${modelName}" requires a non-empty provider`,
+    ))
+  }
+  if (!isFilled(model)) {
+    problems.push(problem(
+      'diagnostic.alias.invalidRegistry.modelRequiresModel',
+      { modelName },
+      `model "${modelName}" requires a non-empty model`,
+    ))
+  }
   const available = readAvailable(fields.get('available'), modelName, problems)
   // The `isFilled` pair is repeated because the early return below is what
   // narrows those two values to `string` for the consumer.
@@ -223,16 +312,24 @@ function firstDuplicate(names: readonly string[]): string | undefined {
 }
 
 /** Read every `aliases:` entry; each is an ordered, non-empty pool (R1 §2.1). */
-function readAliases(entries: readonly BlockEntry[], aliases: AliasEntry[], schema: string[], syntax: string[]): void {
+function readAliases(entries: readonly BlockEntry[], aliases: AliasEntry[], schema: RegistryProblem[], syntax: string[]): void {
   const seen = new Set<string>()
   for (const entry of entries) {
     if (seen.has(entry.key)) {
-      schema.push(`alias "${entry.key}" is declared more than once`)
+      schema.push(problem(
+        'diagnostic.alias.invalidRegistry.aliasDeclaredTwice',
+        { alias: entry.key },
+        `alias "${entry.key}" is declared more than once`,
+      ))
       continue
     }
     seen.add(entry.key)
     if (entry.key === DEFAULT_ALIAS_NAME) {
-      schema.push(`alias name "${DEFAULT_ALIAS_NAME}" is reserved for the built-in alias`)
+      schema.push(problem(
+        'diagnostic.alias.invalidRegistry.aliasNameReserved',
+        { alias: DEFAULT_ALIAS_NAME },
+        `alias name "${DEFAULT_ALIAS_NAME}" is reserved for the built-in alias`,
+      ))
       continue
     }
     const read = readItems(entry)
@@ -240,9 +337,12 @@ function readAliases(entries: readonly BlockEntry[], aliases: AliasEntry[], sche
       syntax.push(...read.problems)
       continue
     }
-    const shapeProblem = `alias "${entry.key}" must be a list of model entry names, e.g. ${entry.key}: [ds-chat] (line ${entry.line})`
     if (read.kind === 'shape') {
-      schema.push(shapeProblem)
+      schema.push(problem(
+        'diagnostic.alias.invalidRegistry.aliasMustBeList',
+        { alias: entry.key, line: entry.line },
+        `alias "${entry.key}" must be a list of model entry names, e.g. ${entry.key}: [ds-chat] (line ${entry.line})`,
+      ))
       continue
     }
     // The pool rule (R1 §3.1): at least one name, no blanks, no repeats. A
@@ -250,7 +350,11 @@ function readAliases(entries: readonly BlockEntry[], aliases: AliasEntry[], sche
     // ledger keys on the entry and two copies of a target would count twice.
     const targets = read.items.filter((item) => item !== '')
     if (targets.length === 0) {
-      schema.push(`alias "${entry.key}" must name at least one model entry, e.g. ${entry.key}: [ds-chat]`)
+      schema.push(problem(
+        'diagnostic.alias.invalidRegistry.aliasMustNameOneModel',
+        { alias: entry.key },
+        `alias "${entry.key}" must name at least one model entry, e.g. ${entry.key}: [ds-chat]`,
+      ))
       continue
     }
     const duplicate = firstDuplicate(targets)
@@ -258,7 +362,11 @@ function readAliases(entries: readonly BlockEntry[], aliases: AliasEntry[], sche
       aliases.push({ alias: entry.key, targets })
       continue
     }
-    schema.push(`alias "${entry.key}" names model "${duplicate}" more than once`)
+    schema.push(problem(
+      'diagnostic.alias.invalidRegistry.aliasDuplicateTarget',
+      { alias: entry.key, target: duplicate },
+      `alias "${entry.key}" names model "${duplicate}" more than once`,
+    ))
   }
 }
 
@@ -369,12 +477,16 @@ function readText(scalar: Scalar | undefined): string | undefined {
 }
 
 /** Read the `available` switch; absent means available, anything else must be a boolean. */
-function readAvailable(scalar: Scalar | undefined, modelName: string, problems: string[]): boolean {
+function readAvailable(scalar: Scalar | undefined, modelName: string, problems: RegistryProblem[]): boolean {
   if (scalar === undefined) return true
   if (scalar.kind === 'boolean') return scalar.value
   // `asScalar` turns the only two boolean spellings into `boolean`, so anything
   // left here is a user writing YAML 1.1's `yes`/`no` or a quoted word.
-  problems.push(`model "${modelName}" has available: ${scalar.text}, which must be true or false`)
+  problems.push(problem(
+    'diagnostic.alias.invalidRegistry.modelAvailableMustBeBoolean',
+    { modelName, value: scalar.text },
+    `model "${modelName}" has available: ${scalar.text}, which must be true or false`,
+  ))
   return true
 }
 

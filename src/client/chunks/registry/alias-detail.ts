@@ -15,6 +15,7 @@ import type {
   RegistryHealth,
 } from './registry-model.ts'
 import { healthLabel, remapImpact, routeKey } from './registry-model.ts'
+import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
 /** 链报告（票 58 的 AgentChainReport 投影），不 import contract 深路径。 */
 export type AliasChainReport = AgentChainReport['report']
@@ -62,10 +63,10 @@ export function aliasCandidatesOf(
   )
 }
 
-/** 候选的路线文案；未知 target 的候选没有路线。 */
-export function candidateRouteLabel(candidate: AliasChainCandidate): string {
+/** 候选的路线文案；未知 target 的候选没有路线（票 #104：座位参数，返回译文）。 */
+export function candidateRouteLabel(t: RegistryTranslator, candidate: AliasChainCandidate): string {
   return candidate.route === undefined
-    ? '（目标模型条目缺失）'
+    ? t('registry.alias.candidateRoute.missing')
     : routeKey(candidate.route)
 }
 
@@ -88,17 +89,22 @@ export function poolHealthOf(
   return candidateForPool(entry, candidates)?.health ?? entry.health
 }
 
-/** 池状态词（存在 / available / 命中位置）。 */
-export function poolStateLabel(state: AliasPoolState): string {
+/**
+ * 池状态词（存在 / available / 命中位置）。
+ *
+ * 票 #104：收译者座位、返回译文。这是守卫的已知盲区助手（#107），
+ * 形状与 #100 / #103 一致：`t` 放第一个参数，键字面量留在 switch 里。
+ */
+export function poolStateLabel(t: RegistryTranslator, state: AliasPoolState): string {
   switch (state) {
     case 'selected':
-      return '命中'
+      return t('registry.alias.poolState.selected')
     case 'not-reached':
-      return '未到达'
+      return t('registry.alias.poolState.notReached')
     case 'unknown-model':
-      return '不存在'
+      return t('registry.alias.poolState.unknownModel')
     case 'disabled':
-      return '停用'
+      return t('registry.alias.poolState.disabled')
   }
 }
 
@@ -135,33 +141,59 @@ export function healthTagClass(
 }
 
 export function poolHealthLabel(
+  t: RegistryTranslator,
   entry: AliasPoolEntry,
   candidates: readonly AliasChainCandidate[],
 ): string {
-  return healthLabel(poolHealthOf(entry, candidates))
+  return healthLabel(t, poolHealthOf(entry, candidates))
 }
 
-/** 候选未命中的一句话原因。 */
-export function chainSkipLabel(skip: AliasChainSkip): string {
+/**
+ * 候选未命中的一句话原因。
+ *
+ * 票 #100：收译者座位、返回译文，键字面量留在 switch 里（提取器读得到字面量，
+ * 调用方写 `t(chainSkipLabel(x))` 则是动态键）。
+ */
+export function chainSkipLabel(t: RegistryTranslator, skip: AliasChainSkip): string {
   switch (skip) {
     case 'not-reached':
-      return '前序目标已命中，未到达'
+      return t('registry.chainSkip.notReached')
     case 'unknown-alias':
-      return '别名不存在'
+      return t('registry.chainSkip.unknownAlias')
     case 'unknown-model':
-      return '目标模型条目不存在'
+      return t('registry.chainSkip.unknownModel')
     case 'unavailable':
-      return 'available:false，解析时跳过'
+      return t('registry.chainSkip.unavailable')
     case 'not-allowed':
-      return '不在允许的路线内'
+      return t('registry.chainSkip.notAllowed')
     case 'unsupported-effort':
-      return '不支持该 reasoning effort'
+      return t('registry.chainSkip.unsupportedEffort')
+  }
+}
+
+/**
+ * 池条目那句原因（detail 判色的辅助文案）。
+ *
+ * 数据层 `AliasPoolEntry.reason` 是构建器写下的中文原句，直接上屏会在英文座位
+ * 下露中文（#105）。这里按 `state` 重新取词——键字面量留在 switch 里，提取器
+ * 读得到；`state` 是闭集，所以不存在「翻不出来」的分支。
+ */
+export function poolReasonLabel(t: RegistryTranslator, entry: AliasPoolEntry): string {
+  switch (entry.state) {
+    case 'selected':
+      return t('registry.alias.poolReason.selected')
+    case 'not-reached':
+      return t('registry.alias.poolReason.notReached')
+    case 'unknown-model':
+      return t('registry.alias.poolReason.unknownModel')
+    case 'disabled':
+      return t('registry.alias.poolReason.disabled')
   }
 }
 
 /** 候选结论：命中或未命中的原因。 */
-export function candidateSkipText(candidate: AliasChainCandidate): string {
-  return candidate.skipped === undefined ? '本次命中' : chainSkipLabel(candidate.skipped)
+export function candidateSkipText(t: RegistryTranslator, candidate: AliasChainCandidate): string {
+  return candidate.skipped === undefined ? t('registry.chainSkip.hit') : chainSkipLabel(t, candidate.skipped)
 }
 
 /** 命中这条别名的候选（无 skipped 且有路线）。 */
@@ -184,33 +216,40 @@ export interface ChainVerdict {
  * 链耗尽（会话启动会失败）。文案只消费报告，不重算。
  */
 export function chainVerdictOf(
+  t: RegistryTranslator,
   report: AliasChainReport,
   alias: string,
   exhausted: boolean,
 ): ChainVerdict {
   const step = aliasStepOf(report, alias)
-  if (step === undefined) return { text: '该 agent 的 modelOrder 未包含这个别名', tone: 'err' }
-  if (step.skipped === 'unknown-alias') return { text: '别名不在 registry 快照里', tone: 'err' }
+  if (step === undefined) return { text: t('registry.alias.verdict.notInOrder'), tone: 'err' }
+  if (step.skipped === 'unknown-alias') return { text: t('registry.alias.verdict.unknownAlias'), tone: 'err' }
   const winner = aliasWinnerCandidate(report, alias)
   if (winner !== undefined) {
-    const name = winner.modelName === undefined ? '' : winner.modelName + ' '
-    return { text: '命中 ' + name + '· ' + candidateRouteLabel(winner), tone: 'ok' }
+    const route = candidateRouteLabel(t, winner)
+    // 命中时目标名可能有也可能没有：两档各自成句，英文语序与中文不同。
+    return {
+      text: winner.modelName === undefined
+        ? t('registry.alias.verdict.hitUnnamed', { route })
+        : t('registry.alias.verdict.hitNamed', { name: winner.modelName, route }),
+      tone: 'ok',
+    }
   }
-  if (exhausted) return { text: '链耗尽：本别名的目标都没有命中', tone: 'err' }
-  if (report.selectedBy === 'raw') return { text: '别名未命中：链回退到原始 model 链', tone: 'warn' }
-  if (report.selectedBy === 'alias') return { text: '别名未命中：后续别名先命中', tone: 'warn' }
-  return { text: '别名未命中', tone: 'warn' }
+  if (exhausted) return { text: t('registry.alias.verdict.exhausted'), tone: 'err' }
+  if (report.selectedBy === 'raw') return { text: t('registry.alias.verdict.fellBackRaw'), tone: 'warn' }
+  if (report.selectedBy === 'alias') return { text: t('registry.alias.verdict.laterAliasWon'), tone: 'warn' }
+  return { text: t('registry.alias.verdict.missed'), tone: 'warn' }
 }
 
-/** 生效 reasoning effort 的来源词。 */
-export function effortSourceLabel(source: AliasChainReport['effortSource']): string {
+/** 生效 reasoning effort 的来源词（票 #104：座位参数，返回译文）。 */
+export function effortSourceLabel(t: RegistryTranslator, source: AliasChainReport['effortSource']): string {
   switch (source) {
     case 'chain':
-      return '目标条目'
+      return t('registry.alias.effortSource.chain')
     case 'agent':
-      return 'agent 默认'
+      return t('registry.alias.effortSource.agent')
     case 'none':
-      return '未设置'
+      return t('registry.alias.effortSource.none')
   }
 }
 

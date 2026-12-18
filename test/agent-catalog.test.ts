@@ -374,6 +374,8 @@ interface FixtureOptions {
   /** `absent` and `throws` exercise the session-header fallback. */
   readonly workingDirectory?: 'present' | 'absent' | 'throws' | undefined
   readonly preset?: boolean | undefined
+  /** `false` mounts no `tools` service at all (the surface is unreadable). */
+  readonly tools?: false | undefined
   readonly skills?: { readonly skills: readonly string[]; readonly complete: boolean } | false | undefined
   readonly looseDocument?: boolean | undefined
   readonly rawDocument?: boolean | undefined
@@ -440,16 +442,20 @@ async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
     fail: false,
     abort: undefined as AbortController | undefined,
   }
-  ctx.provide('tools', {
-    schemas: () => {
-      if (tools.abort !== undefined) {
-        tools.abort.abort()
-        throw new Error('tools aborted')
-      }
-      if (tools.fail) throw new Error('tools unavailable')
-      return tools.value.map((name) => ({ name }))
-    },
-  })
+  if (options.tools !== false) {
+    ctx.provide('tools', {
+      // 0.3.0 replaced `schemas(scope)` with `getAll(scope)`; the catalog probes the
+      // same effective surface either way.
+      getAll: () => {
+        if (tools.abort !== undefined) {
+          tools.abort.abort()
+          throw new Error('tools aborted')
+        }
+        if (tools.fail) throw new Error('tools unavailable')
+        return tools.value.map((name) => ({ name }))
+      },
+    })
+  }
 
   const skills = options.skills === false
     ? false
@@ -480,6 +486,12 @@ function catalogSourceKind(message: CatalogHostMessage): boolean {
   const source = message.source
   return typeof source === 'object' && source !== null
     && (source as { readonly kind?: unknown }).kind === 'agents-catalog'
+}
+
+function staleSourceKind(message: CatalogHostMessage): boolean {
+  const source = message.source
+  return typeof source === 'object' && source !== null
+    && (source as { readonly kind?: unknown }).kind === 'agents-catalog-stale'
 }
 
 function textOf(message: CatalogHostMessage): string {
@@ -642,19 +654,47 @@ describe('agent catalog pre-step seam', () => {
     expect(textOf(message)).not.toContain('- \`loose\`')
   })
 
-  it('leaves the decision untouched and warns once when a host probe fails', async () => {
+  it('keeps the previous catalog but says it may be out of date when a host probe fails', async () => {
+    // 清单第 10 项：保留旧目录是安全的一半（清空会让模型连名字都没有），
+    // 沉默是不安全的一半——替换文案承诺「旧名字不再可用」，刷新失败时那个承诺
+    // 已经不成立，而模型还在照着旧名字选。所以：留名字，并且说出来。
     const fx = await fixture()
+    const published = commitCatalog(fx, await dispatch(fx))
     fx.tools.fail = true
 
-    expect(enterMessages(await dispatch(fx))).toHaveLength(0)
+    const decision = await dispatch(fx)
+    const messages = enterMessages(decision)
+
+    // 一条说明，不是一份新目录：目录没刷新成功，就不能假装刷新过。
+    expect(messages).toHaveLength(1)
+    expect(staleSourceKind(messages[0]!)).toBe(true)
+    expect(messages[0]?.id).not.toBe(published.id)
+    const text = textOf(messages[0]!)
+    expect(text).toContain('could not refresh the agent and model catalog')
+    expect(text).toContain('may be out of date')
+    // 失败原因原样带出，不改写成一句固定文案。
+    expect(text).toContain('tools unavailable')
     expect(fx.warn).toHaveBeenCalledTimes(1)
   })
 
-  it('logs one summary warning even when a cwd fallback and a later probe both fail', async () => {
+  it('adds no staleness notice when the catalog refreshes normally', async () => {
+    // 正对照：正常发布时那条说明不该出现，否则它就成了噪声而不是信号。
+    const fx = await fixture()
+
+    const messages = enterMessages(await dispatch(fx))
+
+    expect(messages.filter(staleSourceKind)).toHaveLength(0)
+    expect(messages.filter(catalogSourceKind)).toHaveLength(1)
+  })
+
+  it('logs one summary warning and one notice even when a cwd fallback and a later probe both fail', async () => {
     const fx = await fixture({ workingDirectory: 'throws' })
     fx.tools.fail = true
 
-    expect(enterMessages(await dispatch(fx))).toHaveLength(0)
+    const messages = enterMessages(await dispatch(fx))
+
+    // 一个失败的步骤只加一条说明：两次失败说的是同一件事。
+    expect(messages.filter(staleSourceKind)).toHaveLength(1)
     expect(fx.warn).toHaveBeenCalledTimes(1)
   })
 
@@ -735,15 +775,40 @@ describe('agent catalog pre-step seam', () => {
     expect(textOf(message)).not.toContain('- `broken`')
   })
 
-  it('omits missing-skill warnings when the skills service is absent', async () => {
+  it('marks the catalog incomplete when the skills service is absent (#135 item 9)', async () => {
     const fx = await fixture({ skills: false })
     const message = enterMessages(await dispatch(fx))[0]
     if (message === undefined) throw new Error('missing catalog message')
 
+    // Absence of the reader is not evidence that the preset skills are present:
+    // it must merge with "snapshot incomplete", never read as complete.
+    expect(message.source).toMatchObject({ kind: 'agents-catalog', incomplete: true })
+    expect(textOf(message)).toContain('Discovery is incomplete')
+    // Never assert absence over an unreadable surface; only say so.
     expect(textOf(message)).not.toContain('missing preset skills')
-    expect(message.source).not.toMatchObject({ incomplete: true })
     // The tool warning still comes from the surface that does exist.
     expect(textOf(message)).toContain('missing tools: `lint`')
+  })
+
+  it('marks the catalog incomplete when the tools service is absent (#135 item 8)', async () => {
+    const fx = await fixture({ tools: false })
+    const message = enterMessages(await dispatch(fx))[0]
+    if (message === undefined) throw new Error('missing catalog message')
+
+    // An unread tool surface used to leave `missingTools` empty and
+    // `incomplete` false, i.e. the catalog claimed every tool was present.
+    expect(message.source).toMatchObject({ kind: 'agents-catalog', incomplete: true })
+    expect(textOf(message)).toContain('Discovery is incomplete')
+    expect(textOf(message)).not.toContain('missing tools')
+  })
+
+  it('keeps the catalog complete when both surfaces are readable (control)', async () => {
+    const fx = await fixture()
+    const message = enterMessages(await dispatch(fx))[0]
+    if (message === undefined) throw new Error('missing catalog message')
+
+    expect(message.source).not.toMatchObject({ incomplete: true })
+    expect(textOf(message)).not.toContain('Discovery is incomplete')
   })
 
   it('keeps advisory agent diagnostics visible without marking the catalog incomplete', async () => {

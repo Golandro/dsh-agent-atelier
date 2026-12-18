@@ -16,7 +16,7 @@
  * public entry either way: `src/control/index.ts` never re-exported it, and
  * `tsconfig.build.json` only compiles `src/`, so `lib/` no longer carries it.
  */
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 
 import { createAgentRegistryService, createAliasRegistryService } from '../../src/catalog/index.ts'
 import { createAgentProviders } from '../../src/providers/index.ts'
@@ -53,23 +53,33 @@ export interface InMemoryControlCore extends ControlCore {
   readonly files: Map<string, string>
 }
 
-/** Create the in-memory control core. */
-export function createInMemoryControlCore(options: InMemoryControlOptions = {}): InMemoryControlCore {
-  const projectRoot = options.projectRoot
-  const dshHome = options.dshHome ?? join(projectRoot ?? '/dsh-in-memory', 'dsh-home')
-  const files = new Map<string, string>(Object.entries(options.files ?? {}))
+/** The in-memory filesystem: the live key map plus the port over it. */
+export interface MemoryFileSystem {
+  readonly files: Map<string, string>
+  readonly fileSystem: AgentFileSystem & ControlFileSystem
+}
+
+/**
+ * Create the in-memory port. The invariant: keys are platform-native absolute
+ * paths — resolved at ingestion, with listings split on `path.sep`.
+ */
+export function createMemoryFileSystem(initial: Readonly<Record<string, string>> = {}): MemoryFileSystem {
+  const files = new Map(
+    Object.entries(initial).map(([key, value]): [string, string] => [resolve(key), value]),
+  )
   let tempCounter = 0
 
-  const memoryFileSystem: AgentFileSystem & ControlFileSystem = {
+  const fileSystem: AgentFileSystem & ControlFileSystem = {
     async listDirectory(path) {
-      const prefix = `${path}/`
+      const directory = resolve(path)
+      const prefix = directory.endsWith(sep) ? directory : `${directory}${sep}`
       const children = new Map<string, 'file' | 'directory'>()
       for (const key of files.keys()) {
         if (!key.startsWith(prefix)) continue
         const rest = key.slice(prefix.length)
-        const name = rest.split('/', 1)[0] ?? ''
+        const name = rest.split(sep, 1)[0] ?? ''
         if (name === '') continue
-        children.set(name, rest.includes('/') ? 'directory' : 'file')
+        children.set(name, rest.includes(sep) ? 'directory' : 'file')
       }
       if (children.size === 0) return undefined
       const entries: AgentDirEntry[] = [...children].map(([name, kind]) => ({ name, kind }))
@@ -77,12 +87,13 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
     },
 
     async readTextFile(path) {
-      return files.get(path)
+      return files.get(resolve(path))
     },
 
     async pathExists(path) {
-      if (files.has(path)) return true
-      const prefix = `${path}/`
+      const target = resolve(path)
+      if (files.has(target)) return true
+      const prefix = target.endsWith(sep) ? target : `${target}${sep}`
       for (const key of files.keys()) {
         if (key.startsWith(prefix)) return true
       }
@@ -95,23 +106,33 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
 
     async writeNewFile(directory, text) {
       // Dot-prefixed, so an in-flight temp file never looks like an agent entry.
-      const tempPath = join(directory, `.commit-${Date.now().toString(36)}-${(tempCounter += 1)}`)
+      const tempPath = join(resolve(directory), `.commit-${Date.now().toString(36)}-${(tempCounter += 1)}`)
       if (files.has(tempPath)) throw new Error(`temp file name collision: ${tempPath}`)
       files.set(tempPath, text)
       return tempPath
     },
 
     async renameFile(from, to) {
-      const text = files.get(from)
-      if (text === undefined) throw new Error(`rename source is missing: ${from}`)
-      files.set(to, text)
-      files.delete(from)
+      const source = resolve(from)
+      const text = files.get(source)
+      if (text === undefined) throw new Error(`rename source is missing: ${source}`)
+      files.set(resolve(to), text)
+      files.delete(source)
     },
 
     async removeFile(path) {
-      files.delete(path)
+      files.delete(resolve(path))
     },
   }
+
+  return { files, fileSystem }
+}
+
+/** Create the in-memory control core. */
+export function createInMemoryControlCore(options: InMemoryControlOptions = {}): InMemoryControlCore {
+  const projectRoot = options.projectRoot
+  const dshHome = options.dshHome ?? join(projectRoot ?? '/dsh-in-memory', 'dsh-home')
+  const { files, fileSystem: memoryFileSystem } = createMemoryFileSystem(options.files ?? {})
 
   const providers = createAgentProviders()
   providers.registerAgentProvider(() =>

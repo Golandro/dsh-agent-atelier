@@ -14,6 +14,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentsWorkspace } from '../src/client/features/page.tsx'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
+import { testT } from './support/i18n.ts'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlClient, ControlSnapshot } from '../src/control/index.ts'
@@ -87,6 +88,7 @@ function renderPage(initialTab: PanelTab): string {
     initialChoice: USER_CHOICE,
     scope: SCOPE,
     initialTab,
+    t: testT,
   }))
 }
 

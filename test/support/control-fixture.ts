@@ -6,6 +6,8 @@
  * document or extra layers (the control core's user layer) pass them in.
  */
 
+import { join, resolve } from 'node:path'
+
 import { createInMemoryControlCore } from './memory.ts'
 
 import type { InMemoryControlCore, InMemoryControlOptions } from './memory.ts'
@@ -53,17 +55,19 @@ export interface ControlFixture extends ControlFixturePaths {
 /**
  * Build one fixture. Paths derive from the two roots, so a suite only names its
  * prefix; the document and registry texts stay single-sourced here unless the
- * suite passes its own.
+ * suite passes its own. The roots are resolved and every derived path is
+ * joined, so suites compare against the same native paths the product emits.
  */
 export function createControlFixture(options: ControlFixtureOptions): ControlFixture {
-  const { projectRoot, dshHome } = options
-  const agentsDir = `${projectRoot}/.dsh/agents`
-  const docPath = `${agentsDir}/alpha/alpha.agent.md`
-  const registryPath = `${agentsDir}/registry.yaml`
+  const projectRoot = resolve(options.projectRoot)
+  const dshHome = resolve(options.dshHome)
+  const agentsDir = join(projectRoot, '.dsh', 'agents')
+  const docPath = join(agentsDir, 'alpha', 'alpha.agent.md')
+  const registryPath = join(agentsDir, 'registry.yaml')
   const docText = options.docText ?? STANDARD_DOC_TEXT
   const registryText = options.registryText ?? STANDARD_REGISTRY_TEXT
   const files: Record<string, string> = {
-    [`${projectRoot}/.git`]: '',
+    [join(projectRoot, '.git')]: '',
     [docPath]: docText,
     [registryPath]: registryText,
     ...(options.extraFiles ?? {}),

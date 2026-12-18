@@ -19,7 +19,7 @@ export { createAssemblyService } from './sink.ts'
 export type { AssemblyServiceOptions } from './sink.ts'
 export { createPromptLedger } from './ledger.ts'
 export type { PromptLedger } from './ledger.ts'
-export { PROMPT_SOURCE_ORDER, buildPromptSegments, emptyPromptSegments, promptSegmentParts, promptShadowLabel } from './segments.ts'
+export { PROMPT_SOURCE_ORDER, buildPromptSegments, emptyPromptSegments, promptSegmentParts } from './segments.ts'
 export type {
   AssembledContext,
   AssembledSection,
@@ -49,15 +49,18 @@ export type {
 export {
   CATALOG_DESCRIPTION_MAX_LENGTH,
   CATALOG_SOURCE_KIND,
+  CATALOG_STALE_SOURCE_KIND,
   catalogCanonicalText,
   catalogDigest,
   catalogSourcePayload,
   createCatalogMessage,
+  createCatalogStaleMessage,
   digestCatalogSource,
   planCatalogPublish,
   projectCatalog,
   readCatalogSource,
   renderCatalog,
+  renderCatalogStale,
 } from './catalog.ts'
 export type {
   CatalogAgentEntry,
@@ -72,5 +75,7 @@ export type {
   CatalogRenderOptions,
   CatalogSnapshot,
   CatalogSource,
+  CatalogStaleMessage,
+  CatalogStaleSource,
   CatalogTextBlock,
 } from './catalog.ts'
