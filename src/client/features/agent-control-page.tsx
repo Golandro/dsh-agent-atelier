@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { createHttpControlClient } from '../../control/http-client.ts'
 import { PAGE_ROOT_CLASS } from '../ui-core/class-names.ts'
 import { STALE_SCOPE_NOTICE, bootstrapScopeChoice } from '../ui-core/scope-bootstrap.ts'
+import { selectSnapshot, selectViews } from '../ui-core/selectors.ts'
 import { cwdOf } from '../ui-core/workspace-scope.ts'
 import { useAbortableLoad } from '../ui-react/abortable-load.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
@@ -12,22 +13,12 @@ import { AgentsWorkspace } from './page.tsx'
 import * as pageStyles from './styles.css'
 
 import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AtelierMainInjected, AtelierView, AtelierViewsOwner, AtelierViewsSnapshot } from '../../dsh/client/slot-contracts.ts'
+import type { AtelierMainInjected, AtelierViewsOwner } from '../../dsh/client/slot-contracts.ts'
 import type {} from '../../dsh/client/slot-contracts.ts'
 import type { ReactNode } from 'react'
 
 /** 测试锚点：壳各态共用的 DOM 查询入口。 */
 const PAGE_TEST_ID = 'agent-atelier-page'
-
-/** 取整份快照的稳定选择函数（避免每次渲染换选择器引用）。 */
-function selectSnapshot<T>(snapshot: T): T {
-  return snapshot
-}
-
-/** 取视图快照的稳定选择函数（避免每次渲染换选择器引用）。 */
-function selectViews(snapshot: AtelierViewsSnapshot): readonly AtelierView[] {
-  return snapshot.views
-}
 
 /** `sessionStorage`，隐私模式下可能抛错：拿不到就不记住。 */
 function sessionStorageOf(): Pick<Storage, 'getItem' | 'setItem'> | undefined {

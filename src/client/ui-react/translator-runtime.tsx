@@ -15,7 +15,7 @@
  * 连接器管理的运行时：新的安装先释放旧订阅，卸载清理订阅。
  */
 import { useSyncExternalStore } from 'react'
-import { ATELIER_NS } from '../locales/index.ts'
+import { atelierTranslator } from '../locales/index.ts'
 import { createTransText } from './trans-text.tsx'
 
 import type {
@@ -48,12 +48,11 @@ const listeners = new Set<() => void>()
  * 从 locale face 派生当前 revision 的 `t` 引用。
  *
  * 宿主的 `bind` 按命名空间返回稳定函数（读活动语言发生在调用时）；这里像宿主渲染器
- * 一样在每次 revision 包一层新引用，使 `React.memo` / `createTransText(t)` 靠身份
- * 换型与重渲染。
+ * 一样经 `atelierTranslator(locale)` 取绑定座位，并在每次 revision 包一层新引用，
+ * 使 `React.memo` / `createTransText(t)` 靠身份换型与重渲染。
  */
 function deriveTranslator(locale: AtelierLocaleFace): AtelierTranslator {
-  const bound = locale.bind(ATELIER_NS)
-  const translate = bound as unknown as (key: string, params?: Record<string, string>) => string
+  const translate = atelierTranslator(locale) as unknown as (key: string, params?: Record<string, string>) => string
   return ((key: string, params?: Record<string, string>) => {
     if (params === undefined) return translate(key)
     return translate(key, params)

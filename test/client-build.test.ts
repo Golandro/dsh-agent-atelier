@@ -55,9 +55,9 @@ const PLATFORM_RUNTIME: readonly string[] = PLATFORM_EXTERNALS
  *
  * 今天 list / registry chunk 的运行期源码 import 了 `ui-primitives`，且 TSX 源码含 JSX，
  * 所以它们的期望集合自动包含 `react`、`react/jsx-runtime` 与该 `ui-primitives` 说明符；
- * 编辑器 chunk 仍是 react-free 的 IIFE，期望集合为空；`src/client`（page.tsx 等）与 JSX
- * 探针则两个 React 面都要。换成宿主原语或迁移到 TSX 的那一天，这条期望自己会翻面，
- * 不需要有人回来改测试。
+ * 编辑器 chunk 仍是 react-free 的 IIFE，期望集合为空；`src/client`（主 bundle 的 TSX
+ * 模块）与 JSX 探针则两个 React 面都要。换成宿主原语或迁移到 TSX 的那一天，这条期望
+ * 自己会翻面，不需要有人回来改测试。
  */
 function expectedExternals(sourceDir: string): string[] {
   return PLATFORM_RUNTIME.filter((specifier) => sourceUsesPlatformModule(sourceDir, specifier)).sort()
@@ -118,8 +118,9 @@ function inlinesJsxRuntime(code: string): boolean {
 
 /**
  * 用**发布构建同一份实现**（`scripts/chunk-build.mjs` + `scripts/jsx-runtime.mjs`）
- * 打包一个含 JSX 的探针条目，返回产物文本。真实三个 chunk 今天都不含 JSX，
- * 所以「含 JSX 的 chunk 长什么样」只能这样观察；配置只有一份，不会与发布路径漂移。
+ * 打包一个含 JSX 的探针条目，返回产物文本。发布 chunk 中 list / registry 已是 TSX/JSX，
+ * editor chunk 仍是 react-free 的纯 DOM；探针仍用同一份发布配置观察含 JSX 的 chunk
+ * 产物形状，配置只有一份，不会与发布路径漂移。
  *
  * **懒加载缓存**：三个用例读的是同一份产物，构建只跑一次（起一个 vite 子进程）。
  * 缓存的是「已经构建好的产物文本」，不是「跳过的断言」——每个用例仍各自断言。
@@ -136,8 +137,8 @@ function buildJsxProbe(): string {
 
 /**
  * 一个条目源码树里真实的 JSX 节点数：产物该不该要 jsx-runtime，由它决定而不是
- * 由测试里写死的期望值决定。今天三个发布 chunk 都是 0（源码仍用 `h()`），迁移到
- * TSX 之后这里会自动变成非 0，断言随之翻面——不需要有人回来改期望。
+ * 由测试里写死的期望值决定。list / registry chunk 的 TSX 源码含 JSX（非 0），
+ * editor chunk 仍是 0（纯 DOM）；断言按实际 import / JSX 事实自推导。
  */
 function countJsxNodes(relativeDir: string): number {
   let count = 0
@@ -222,10 +223,10 @@ describe('主 client bundle（轻壳）', () => {
     expect(main).toContain('localRequire.async = require.async')
   })
 
-  it('JSX 走 automatic runtime：page.tsx 编译成对 react/jsx-runtime 的 require', () => {
-    // 主壳里唯一含 JSX 的模块是 features/page.tsx（17 个 JSX 节点）。转译期合成的
-    // require 是**非相对**说明符，remapLocalRequires 只重映射相对路径，所以它原样
-    // 透传给模块加载器的 require —— 宿主 seed 提供该平台模块。
+  it('JSX 走 automatic runtime：主壳 TSX 模块编译成对 react/jsx-runtime 的 require', () => {
+    // 主壳（src/client 下除 chunks 外的 TSX 模块）含 JSX。转译期合成的 require 是
+    // **非相对**说明符，remapLocalRequires 只重映射相对路径，所以它原样透传给模块
+    // 加载器的 require —— 宿主 seed 提供该平台模块。
     expect(countJsxNodes('src/client')).toBeGreaterThan(0)
     expect(main).toContain('require("react/jsx-runtime")')
     // 平台外部依赖集合恰好是 react 的运行时面，一个不多一个不少。
@@ -350,9 +351,9 @@ describe('registry chunk（lib/client.registry.js）', () => {
     })
     expect(typeof exports.ModelRegistryView).toBe('function')
     expect(typeof exports.PromptRegistryView).toBe('function')
-    // 真跑过的 specifier 必须是平台运行时面的子集。registry chunk 的源码今天没有
-    // JSX 节点，所以它只该要 react 本体——真的多要一个 jsx-runtime 也不会失败
-    // （它在平台面上），但产物断言那条会先炸，两条合起来才是完整判据。
+    // 真跑过的 specifier 必须是平台运行时面的子集。registry chunk 的 TSX 源码含 JSX，
+    // 会要 react 与 react/jsx-runtime（都在平台面上）；精确的 external 集合由产物断言
+    // 钉住，两条合起来才是完整判据。
     expect(requested.every((specifier) => PLATFORM_RUNTIME.includes(specifier))).toBe(true)
     expect(requested).toContain('react')
     expect(requested.some((specifier) => PRIMITIVES_EXTERNALS.includes(specifier))).toBe(true)
@@ -361,9 +362,8 @@ describe('registry chunk（lib/client.registry.js）', () => {
 
 describe('含 JSX 的 chunk 构建形状（探针，票 110）', () => {
   it('JSX 转成 react/jsx-runtime 的 external require，不内联第二份运行时', () => {
-    // 三个真实 chunk 今天都不含 JSX，所以用同一份构建配置跑一个含 JSX 的探针
-    // 条目，把「automatic 口径下 chunk 长什么样」钉在真正构建出来的文件上。
-    // 断言的是产物形状（非相对 require 集合 + 有没有内联的元素工厂），不是配置常量。
+    // 发布 chunk 里 list / registry 已含 JSX，探针仍用同一份构建配置观察含 JSX 的
+    // chunk 产物形状（非相对 require 集合 + 有没有内联的元素工厂），不依赖配置常量。
     const code = buildJsxProbe()
     expect(countJsxNodes('test/fixtures/jsx-probe')).toBeGreaterThan(0)
     expect([...externalRequires(code)].sort()).toEqual(expectedExternals('test/fixtures/jsx-probe'))

@@ -10,7 +10,7 @@ import { join } from 'node:path'
 
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import {
   PromptPreviewPanel,
@@ -24,6 +24,8 @@ import {
 } from '../../src/client/chunks/registry/prompt-preview-model.ts'
 import { PromptsPageView } from '../../src/client/chunks/registry/prompts.tsx'
 import { INITIAL_PROMPTS_PAGE_STATE } from '../../src/client/chunks/registry/prompts.tsx'
+import { ATELIER_VIEW_COMPONENTS } from '../../src/client/features/view-entries.tsx'
+import { ATELIER_VIEW_IDS } from '../../src/dsh/client/slot-contracts.ts'
 import { testT } from '../support/i18n.ts'
 
 import type {
@@ -31,6 +33,8 @@ import type {
   PreviewRequestState,
 } from '../../src/client/chunks/registry/prompt-preview-model.ts'
 import type { PromptPreviewView } from '../../src/dsh/client/chunk-contracts.ts'
+import type { PanelTab } from '../../src/client/ui-core/panel-types.ts'
+import type { AtelierViewId } from '../../src/dsh/client/slot-contracts.ts'
 import type { ControlSnapshot } from '../../src/control/index.ts'
 import {
   chainExhaustedView,
@@ -427,14 +431,11 @@ describe('挂在系统提示词页（不新增页签）', () => {
   })
 
   it('内置视图条目仍是四个（预览不新增第五个页签）', () => {
-    const types = readFileSync(join(import.meta.dirname, '../../src/client/ui-core/panel-types.ts'), 'utf8')
-    expect(types).toContain("export type PanelTab = 'agents' | 'models' | 'prompts' | 'history'")
-    const contract = readFileSync(join(import.meta.dirname, '../../src/dsh/client/slot-contracts.ts'), 'utf8')
-    expect(contract).toContain("ATELIER_VIEW_IDS = ['agents', 'models', 'prompts', 'history']")
-    const connector = readFileSync(join(import.meta.dirname, '../../src/dsh/client/index.ts'), 'utf8')
-    // 连接器仍只注册四个内置条目（预览挂在 prompts 页内，不是第五个条目）。
-    expect((connector.match(/name: 'agentAtelier\.views'/g) ?? []).length).toBe(4)
-    expect(connector).not.toContain("id: 'preview'")
+    // 派生真相：内置 id 常量、条目组件表与 `PanelTab` 闭集同源，预览挂在 prompts 页内。
+    expect(ATELIER_VIEW_IDS).toHaveLength(4)
+    expect(ATELIER_VIEW_IDS).not.toContain('preview')
+    expect(Object.keys(ATELIER_VIEW_COMPONENTS)).toEqual([...ATELIER_VIEW_IDS])
+    expectTypeOf<PanelTab>().toEqualTypeOf<AtelierViewId>()
   })
 })
 

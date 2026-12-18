@@ -32,6 +32,7 @@ import { routeFocusRequest } from '../ui-core/panel-focus.ts'
 import { REGISTRY_WRITE_BUSY, createRegistryWriter } from '../ui-core/registry-writes.ts'
 import { previewHandlerOf } from '../ui-core/preview-request.ts'
 import { nsClass } from '../ui-core/class-names.ts'
+import { selectSnapshot } from '../ui-core/selectors.ts'
 import { PanelHeader } from '../ui-react/panel-header.tsx'
 import { usePaneLayout } from '../ui-react/pane.tsx'
 import { workspaceChoiceLabel } from '../ui-react/workspace-select.tsx'
@@ -67,12 +68,9 @@ import type { FocusPending } from '../ui-core/panel-focus.ts'
 import type { HistoryEntry } from './operation-history.tsx'
 import type { ReloadState } from '../ui-core/panel-types.ts'
 import type { ScopeNotice, WorkspaceChoice, WorkspaceListLike, WorkspaceRow } from '../ui-core/workspace-scope.ts'
-import type { DocState, SaveState } from './views.tsx'
+import type { DocState, SaveState } from './editor-parts.tsx'
 import type { ViewRuntime } from './view-runtime.tsx'
 import type { ReactNode } from 'react'
-
-export { DocStatus, EditorToolbar, PlanPreview } from './views.tsx'
-export type { DocState, SaveState } from './views.tsx'
 
 export interface AgentsWorkspaceProps {
   /** 页面持有的控制面客户端实例（快照取自壳；compose/plan/commit/invalidate 走这里）。 */
@@ -111,11 +109,6 @@ interface ReloadSnapshotOptions {
 
 const EMPTY_DRAFTS: Readonly<Record<string, string>> = Object.freeze({})
 const EMPTY_LOCAL_STATE: ScopeLocalState = Object.freeze({ selected: null, drafts: {} })
-
-/** 取整份快照的稳定选择函数（避免每次渲染换选择器引用）。 */
-function selectSnapshot<T>(snapshot: T): T {
-  return snapshot
-}
 
 export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
   const { client } = props

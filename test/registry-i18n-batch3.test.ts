@@ -301,7 +301,7 @@ describe('批次三：中文逐字不变', () => {
     expect(add).toContain('>条目名</span>')
     expect(add).toContain('aria-label="模型条目名"')
     expect(add).toContain('sysPrompt（可空）')
-    expect(add).toContain('available（默认启用）')
+    expect(add).toContain('新条目 available')
     expect(add).toContain('type="checkbox"')
     expect(add).toContain('project · .dsh已有同名模型条目「fast」。')
     expect(add).toContain('>写入 project · .dsh</button>')
@@ -389,7 +389,7 @@ describe('批次三：英文真的键化（同一输入换座位即整体变英�
     expect(add).toContain('Write to Project · .dsh · ' + PROJECT_PATH)
     expect(add).toContain('>Entry name</span>')
     expect(add).toContain('sysPrompt (optional)')
-    expect(add).toContain('available (enabled by default)')
+    expect(add).toContain('available for the new entry')
     expect(add).toContain('Project · .dsh already has a model entry named “fast”.')
     expect(add).not.toContain('新增模型条目')
 

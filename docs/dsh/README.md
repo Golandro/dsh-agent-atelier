@@ -18,7 +18,7 @@
 - **唯一接触面，两翼不共享实现**：宿主翼与浏览器翼只共享 contract 的 DTO；浏览器翼不能读 host、不能用 node，dsh/client 只剩 slots 注册、slot 契约 / 页签来源快照与 chunk-loader，泛 UI 归 client 包。
 - **范围数据走宿主标准 hooks**：面板经 `main` 座位的 `PropsRuntime<'main'>` 取得 `useWorkspaces` / `useSessions`，连接器 `ClientContext` 只保留 `slots` / `locale` / `effect`，不读取宿主客户端服务；首帧范围推导与 `sessionStorage` 记忆留在 client。
 - **两个座取宿主真实声明**：`sidebar.panellist` 取 `ui-sidebar`、`main` 取 `ui-layout`、`slots` 服务面取 `ui-renderer` 的 `SlotRegistry`（全部 type-only），连接器不复述 slot / 所有者属性形状；`main` 不声明 locale 座位，文案由 `apply` 安装的全局译者运行时提供。`main` 的注册面 `inject` 只返回 `AtelierMainInjected`（`useViews`），不是范围数据注入；`children` 声明 `agentAtelier.views`（list / root）并要求组件 props 显式含 `PropsRenderSlots<'agentAtelier.views'>`。
-- **视图条目槽与页签来源**：`agentAtelier.views` 是唯一内部子槽；连接器在 `apply` 时同步注册四个内置轻量视图条目（`agents` / `models` / `prompts` / `history`，order 10 / 20 / 30 / 40，带 `panel.tab.*` label thunk），第三方按同一所有者属性 `{ activeViewId }` / `hidden` 契约注册。页签来源快照（视图条目账本 + 标签解析 + `slots.subscribe` / `locale.subscribe`）由连接器构建并经 `useViews` 暴露；条目增删与 locale 变化驱动页签重读（完整运行时契约见下）。
+- **视图条目槽与页签来源**：`agentAtelier.views` 是唯一内部子槽；连接器在 `apply` 时按 `ATELIER_VIEW_IDS` 顺序同步注册四个内置轻量视图条目（内置顺序 `agents` → `models` → `prompts` → `history`，order 按位次派生，带 `panel.tab.*` label thunk），第三方按同一所有者属性 `{ activeViewId }` / `hidden` 契约注册。页签来源快照（视图条目账本 + 标签解析 + `slots.subscribe` / `locale.subscribe`）由连接器构建并经 `useViews` 暴露；条目增删与 locale 变化驱动页签重读（完整运行时契约见下）。
 - **结构化镜像，不 vendor 宿主**：宿主服务与事件形状在 `src/dsh/host/` 里用本地结构化镜像读取，不 vendor / 不运行期 import 宿主包；`@deepseek-ai/cordis` 目前只 type-only（运行期 Service 基类归 ADR-0004 的 P2）。浏览器翼相反的一半：type-only import 宿主包取真实声明；运行期只对宿主平台模块 `ui-primitives` 开例外，且仅限主 bundle 与 list / registry chunk（editor chunk 与连接器只 type-only，见 [ADR-0012](../adr/0012-browser-wing-host-type-access.md)）。
 - **wire 只校验信封**：只校验信封、调 control 公共面并序列化结果，不实现域规则；mutation 要 JSON content-type + `x-dsh-agent-atelier: 1`；cwd 缺失 / 坏值退用户全局，非字符串才是 400。
 - **插件行是安装面**：省略 config（或给 `{}`）依序挂 core / assembly / summon / providers 是包根 `main` 的兼容承诺；`role: 'ui-host'` 只挂控制路由；`./assembly` 子路径与 `apply` 同义。
@@ -35,36 +35,12 @@
 | 所有者属性 | `{ activeViewId: string }`（`AtelierViewsOwner`），面板壳每次渲染都传 |
 | 渲染方式 | 壳调用 `renderSlot('agentAtelier.views', { activeViewId })` 且不传 `only`；全部视图条目同时挂载 |
 | 条目义务 | 视图条目组件以 `hidden={activeViewId !== <自身 id>}` 决定显隐，不自行卸载；内置视图根在样式表中保留显式 `[hidden] { display: none }` 规则，第三方条目也须保证 `hidden` 生效 |
-| 内置条目 | 固定 id 与顺序：`agents`（order 10）、`models`（20）、`prompts`（30）、`history`（40）；组件入口来自 `ATELIER_VIEW_COMPONENTS`，标签键为 `panel.tab.*` |
+| 内置条目 | 内置顺序 `agents` → `models` → `prompts` → `history`（id 常量与顺序真相在 `ATELIER_VIEW_IDS`，注册 order 按位次派生）；组件入口来自 `ATELIER_VIEW_COMPONENTS`，标签键为 `panel.tab.*` |
 | 标签 | 视图条目给出 `label`（thunk 或字符串；thunk 随语言重读；缺省回退条目 id）。按宿主 `resolveSlotLabel` 等价语义解析：本仓由 `views-source.ts` 本地解析（函数调用或字符串，不运行期 import 宿主 `resolveSlotLabel`），locale revision 变化即重读 |
 | 页签来源 | `entriesOfSlot('agentAtelier.views')`（条目枚举）+ 标签解析 + `slots.subscribe('agentAtelier.views')` / `locale.subscribe()` 失效通知汇成快照源，经 `main` 注册面 `inject` 的 `AtelierMainInjected.useViews` 暴露；条目增删、排序变化或 locale 切换驱动重读，无变化时快照引用稳定 |
 | 注册入口 | 经宿主 `ctx.slots.inject('agentAtelier.views', () => ctx.slots.register(...))` 注册并返回 disposer（注册方在自己的 `ctx.effect` 中回收）；页签由视图条目元数据生成，不在页头硬编码清单 |
 
-第三方视图条目的最小形状（示意，字段类型以宿主 `ui-slots` 与 [slot 契约](../../src/dsh/client/slot-contracts.ts) 为准）：
-
-```text not-code
-// 注册：id 唯一、order 决定页签顺序、label thunk 随当前语言返回标签
-ctx.slots.inject('agentAtelier.views', () =>
-  ctx.slots.register(
-    { name: 'agentAtelier.views', id: 'my-view', order: 50, label: () => myLabel() },
-    MyViewEntry,
-  ),
-)
-
-// 条目组件：只从所有者属性取 activeViewId；显隐用 hidden，绝不卸载自身
-function MyViewEntry({ activeViewId }) {
-  return (
-    <section
-      id="panel-view-my-view"
-      role="tabpanel"
-      aria-labelledby="panel-tab-my-view"
-      hidden={activeViewId !== 'my-view'}
-    >
-      ...
-    </section>
-  )
-}
-```
+第三方视图条目的最小形状（注册与条目组件示意）见 [client reference 的视图条目注册示例](../reference/client.md#视图条目注册示例)；字段类型以宿主 `ui-slots` 与 [slot 契约](../../src/dsh/client/slot-contracts.ts) 为准。
 
 页签 id 固定为 `panel-tab-<id>`、面板根 id 为 `panel-view-<id>`；第三方条目按自己的 id 写 `aria-labelledby` 与视图根 `id`（`PanelHeader` 的 `panelViewId` 约定）。[`AtelierMainInjected`](../reference/client.md#ateliermaininjected) 与 [`ATELIER_VIEW_COMPONENTS`](../reference/client.md#atelierviewcomponents) 的完整行为见 client reference。
 

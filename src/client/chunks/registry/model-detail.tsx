@@ -673,7 +673,7 @@ export function AddModelForm(props: AddModelFormProps): ReactNode {
       </label>
       <Checkbox
         checked={props.draft.available}
-        label={props.t('registry.add.field.available')}
+        label={props.t('registry.add.aria.available')}
         onChange={(next) => props.onDraftChange?.({ available: next })}
       />
       <ProblemList problems={props.check.problems} />

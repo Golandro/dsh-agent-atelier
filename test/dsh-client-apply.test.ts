@@ -330,9 +330,9 @@ describe('内置视图条目', () => {
   it('apply 时同步注册四个轻量条目：id、order 与页签顺序', () => {
     const { slots } = applyWith(createFakeLocale())
     const entries = slots.viewEntries()
-    expect(entries.map((entry) => entry.options.id)).toEqual(['agents', 'models', 'prompts', 'history'])
+    expect(entries.map((entry) => entry.options.id)).toEqual([...ATELIER_VIEW_IDS])
     const orders = entries.map((entry) => entry.options.order ?? 0)
-    expect(orders).toEqual([...orders].sort((a, b) => a - b))
+    expect(orders).toEqual([10, 20, 30, 40])
     for (const entry of entries) expect(typeof entry.component).toBe('function')
     expect(Object.keys(ATELIER_VIEW_COMPONENTS)).toEqual([...ATELIER_VIEW_IDS])
     for (const id of ATELIER_VIEW_IDS) expect(typeof ATELIER_VIEW_COMPONENTS[id]).toBe('function')

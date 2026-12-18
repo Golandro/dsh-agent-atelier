@@ -22,7 +22,7 @@
 
 DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），两座注册的类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；连接器安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。面板的工作空间 / 会话范围由宿主 `main` 座位的标准 hooks（`useWorkspaces` / `useSessions`）经 `PropsRuntime<'main'>` 交付；连接器只做注册面注入（`useViews`）与生命周期管理，不交付范围数据。
 
-面板内部只有一条子槽 `agentAtelier.views`（list / root，所有者属性只给 `{ activeViewId }`）：`main` 注册时声明它，连接器启动时同步注册四个内置视图条目（`agents` / `models` / `prompts` / `history`，order 10 / 20 / 30 / 40，带 label thunk），组件入口见 [`ATELIER_VIEW_COMPONENTS`](../reference/client.md#atelierviewcomponents)。第三方插件按同一所有者属性 / hidden 契约注册视图条目，页签自动出现在面板里（运行时契约见 [dsh README](../dsh/README.md#agentatelierviews-运行时契约)）。页签来源（条目枚举 + 标签解析 + slots / locale 订阅）汇成一个快照源，经注册面注入的 [`AtelierMainInjected`](../reference/client.md#ateliermaininjected)（`useViews`）交给壳；全部条目常驻、只切 `hidden`，不卸载编辑器与草稿。注册上下文与运行时的落点见 [`ClientContext`](../reference/dsh.md#clientcontext) 与 [`AtelierLocaleFace`](../reference/client.md#atelierlocaleface)。
+面板内部只有一条子槽 `agentAtelier.views`（list / root，所有者属性只给 `{ activeViewId }`）：`main` 注册时声明它，连接器启动时按 [`ATELIER_VIEW_IDS`](../reference/client.md#atelierviewids) 顺序同步注册四个内置视图条目（id 取常量、order 按位次派生，带 label thunk），组件入口见 [`ATELIER_VIEW_COMPONENTS`](../reference/client.md#atelierviewcomponents)。第三方插件按同一所有者属性 / hidden 契约注册视图条目，页签自动出现在面板里（运行时契约见 [dsh README](../dsh/README.md#agentatelierviews-运行时契约)）。页签来源（条目枚举 + 标签解析 + slots / locale 订阅）汇成一个快照源，经注册面注入的 [`AtelierMainInjected`](../reference/client.md#ateliermaininjected)（`useViews`）交给壳；全部条目常驻、只切 `hidden`，不卸载编辑器与草稿。注册上下文与运行时的落点见 [`ClientContext`](../reference/dsh.md#clientcontext) 与 [`AtelierLocaleFace`](../reference/client.md#atelierlocaleface)。
 
 ## 浏览器侧
 

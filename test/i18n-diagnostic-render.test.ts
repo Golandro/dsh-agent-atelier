@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest'
 
 import { AdvisorPanel } from '../src/client/features/advisor.tsx'
 import { OperationHistory } from '../src/client/features/operation-history.tsx'
-import { PlanPreview } from '../src/client/features/page.tsx'
+import { PlanPreview } from '../src/client/features/editor-parts.tsx'
 import { PromptPreviewPanel } from '../src/client/chunks/registry/prompt-preview.tsx'
 import { INITIAL_PREVIEW_PANEL_STATE } from '../src/client/chunks/registry/prompt-preview-model.ts'
 import { diagnosticText } from '../src/control/diagnostic-text.ts'

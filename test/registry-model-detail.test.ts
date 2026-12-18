@@ -851,7 +851,7 @@ describe('模型详情静态输出', () => {
     expect(detail).toContain('模型条目名')
     expect(detail).toContain('provider')
     expect(detail).toContain('sysPrompt')
-    expect(detail).toContain('available（默认启用）')
+    expect(detail).toContain('新条目 available')
     expect(tagAround(detail, 'data-model-add-submit="fast"')).toContain('disabled')
 
     const valid = detailOf(render(snapshot, {

@@ -279,7 +279,7 @@ _Owner_: client
 _Owner_: client
 
 **视图条目（view entry）**:
-注册进 `agentAtelier.views` 子槽的一条视图记录：由 id、order、label（thunk 或字符串，缺省回退 id）与组件组成；内置四条为 `agents` / `models` / `prompts` / `history`（order 10 / 20 / 30 / 40），第三方按同一契约注册。视图条目是页签 id、顺序与标签的唯一元数据来源；条目组件按所有者属性 `{ activeViewId }` 设置 `hidden` 常驻显示，不自行卸载。它不是页签本身，也不是业务视图组件。
+注册进 `agentAtelier.views` 子槽的一条视图记录：由 id、order、label（thunk 或字符串，缺省回退 id）与组件组成；内置条目由 `ATELIER_VIEW_IDS` 给出（顺序即注册 order 升序），第三方按同一契约注册。视图条目是页签 id、顺序与标签的唯一元数据来源；条目组件按所有者属性 `{ activeViewId }` 设置 `hidden` 常驻显示，不自行卸载。它不是页签本身，也不是业务视图组件。
 _Owner_: dsh
 _Avoid_: 页签（页签是视图条目经宿主 `SegmentedTabs` 投影的 UI）、模型条目（另有所指）、section（旧自绘视图段）
 

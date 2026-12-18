@@ -25,13 +25,13 @@ import {
   registerAtelierLocales,
 } from '../../client/index.ts'
 import { createViewsSnapshotSource } from './views-source.ts'
+import { ATELIER_VIEW_IDS } from './slot-contracts.ts'
 
-import type { AtelierMainInjected, AtelierViewsSnapshot } from './slot-contracts.ts'
+import type { AtelierMainInjected, AtelierViewId, AtelierViewsSnapshot } from './slot-contracts.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type {} from './slot-contracts.ts'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type { AtelierLocaleFace } from '../../client/index.ts'
+import type { AtelierDict, AtelierKey, AtelierLocaleFace, AtelierT } from '../../client/index.ts'
 import type { ViewsSnapshotSource } from './views-source.ts'
 
 export { AgentControlIcon, AgentControlPage }
@@ -39,6 +39,14 @@ export type { AgentControlPageProps, AtelierMainInjected } from '../../client/in
 
 /** 侧栏行 id 与对应 `main` 面板键：同一字符串，两个座。 */
 const PANEL_ID = 'agent-atelier'
+
+/** 内置条目的页签标签：按 id 的 typed map，字面量键让 ui-copy 提取器可见。 */
+const PANEL_TAB_LABELS: Readonly<Record<AtelierViewId, (t: AtelierT<AtelierKey, AtelierDict>) => string>> = {
+  agents: (t) => t('panel.tab.agents'),
+  models: (t) => t('panel.tab.models'),
+  prompts: (t) => t('panel.tab.prompts'),
+  history: (t) => t('panel.tab.history'),
+}
 
 /** 本插件 `apply` 收到的客户端上下文。 */
 export interface ClientContext {
@@ -107,24 +115,20 @@ export function apply(ctx: ClientContext): void {
       AgentControlPage,
     ))
   ctx.slots.inject('agentAtelier.views', () => {
-    const disposers = [
+    // 内置条目从唯一 id 常量派生：id 取常量，order 按位次（10 起、步长 10），
+    // label 由 id 的 typed map 取得、组件由 ATELIER_VIEW_COMPONENTS 取得，
+    // 不再维护第二份 id / order 清单。
+    const disposers = ATELIER_VIEW_IDS.map((id, index) =>
       ctx.slots.register(
-        { name: 'agentAtelier.views', id: 'agents', order: 10, label: () => t('panel.tab.agents') },
-        ATELIER_VIEW_COMPONENTS.agents,
+        {
+          name: 'agentAtelier.views',
+          id,
+          order: (index + 1) * 10,
+          label: () => PANEL_TAB_LABELS[id](t),
+        },
+        ATELIER_VIEW_COMPONENTS[id],
       ),
-      ctx.slots.register(
-        { name: 'agentAtelier.views', id: 'models', order: 20, label: () => t('panel.tab.models') },
-        ATELIER_VIEW_COMPONENTS.models,
-      ),
-      ctx.slots.register(
-        { name: 'agentAtelier.views', id: 'prompts', order: 30, label: () => t('panel.tab.prompts') },
-        ATELIER_VIEW_COMPONENTS.prompts,
-      ),
-      ctx.slots.register(
-        { name: 'agentAtelier.views', id: 'history', order: 40, label: () => t('panel.tab.history') },
-        ATELIER_VIEW_COMPONENTS.history,
-      ),
-    ]
+    )
     return () => {
       for (const dispose of disposers) dispose()
     }

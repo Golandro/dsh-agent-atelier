@@ -18,7 +18,8 @@ import { describe, expect, it } from 'vitest'
 
 import { AgentControlIcon } from '../src/client/ui-react/agent-control-icon.tsx'
 import { PanelHeader } from '../src/client/ui-react/panel-header.tsx'
-import { AgentsWorkspace, DocStatus, EditorToolbar, PlanPreview } from '../src/client/features/page.tsx'
+import { AgentsWorkspace } from '../src/client/features/page.tsx'
+import { DocStatus, EditorToolbar, PlanPreview } from '../src/client/features/editor-parts.tsx'
 import { STALE_SCOPE_NOTICE, bootstrapScopeChoice } from '../src/client/ui-core/scope-bootstrap.ts'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
@@ -26,7 +27,7 @@ import { UNAVAILABLE_WORKSPACES, workspacesHook } from './support/scope-hooks.ts
 import { builtinViews, testViews } from './support/views.tsx'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
-import type { SaveState } from '../src/client/features/page.tsx'
+import type { SaveState } from '../src/client/features/editor-parts.tsx'
 import type { ControlClient, ControlSnapshot } from '../src/control/index.ts'
 import type { WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
 

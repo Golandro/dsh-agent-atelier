@@ -42,10 +42,11 @@ export interface AtelierT<K extends string, D extends Record<K, string>> {
 }
 
 /**
- * Locale share of the component props: present exactly when the registration
- * declares a namespace. The registration surface composes it
- * (`src/dsh/client/index.ts`), so "declared `locale:` but the component never
- * receives `t`" is a compile error at the register call site.
+ * Locale share of the component props: a generic shape for a component `t`
+ * prop, retained for compatibility. The connector no longer declares a locale
+ * seat (`src/dsh/client/index.ts`): main-bundle copy comes from the global
+ * translator runtime (`useTranslator`), while standalone chunks receive `t`
+ * through `ChunkTranslator`.
  */
 export type PropsLocale<K extends string, D extends Record<K, string>> = {
   /** Translate a key of the declared namespace. */

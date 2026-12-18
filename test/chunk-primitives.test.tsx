@@ -8,7 +8,8 @@
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, render } from '@testing-library/react'
 import { Button as HostButton, Tag as HostTag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { AgentListView } from '../src/client/chunks/list/index.tsx'
 import { INITIAL_MODELS_PAGE_STATE, ModelsPageView } from '../src/client/chunks/registry/model-links.tsx'
@@ -22,6 +23,17 @@ import type { ControlSnapshot } from '../src/control/index.ts'
 import type { AgentListViewProps } from '../src/dsh/client/chunk-contracts.ts'
 import type { ModelsPageState, ModelsPageViewProps } from '../src/client/chunks/registry/model-links.tsx'
 import type { ReactElement } from 'react'
+
+// jsdom 没有 ResizeObserver；registry 页的 pane 宽度观察在 DOM 渲染时挂载 effect。
+const testGlobals = globalThis as unknown as Record<string, unknown>
+testGlobals.ResizeObserver ??= class {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+if (typeof HTMLElement !== 'undefined') {
+  (HTMLElement.prototype as unknown as Record<string, unknown>).scrollIntoView ??= () => {}
+}
 
 const AGENT: AgentDefinition = {
   agentName: 'fast-agent',
@@ -174,6 +186,8 @@ describe('list chunk 控件换成宿主原语', () => {
 })
 
 describe('registry chunk 控件换成宿主原语', () => {
+  afterEach(cleanup)
+
   it('空间 / 类别切换走 SegmentedControl，搜索走 Input，标签走 Tag，路径走 PathLabel', () => {
     const html = renderModels()
     expect(html.match(/role="tablist"/g)?.length).toBe(2)
@@ -188,7 +202,7 @@ describe('registry chunk 控件换成宿主原语', () => {
     expect(html).not.toContain('model-row-path-text')
   })
 
-  it('可用性开关走 Switch（role=switch / aria-checked），新增表单复选框走 Checkbox，关闭按钮走宿主 icon', () => {
+  it('可用性开关走 Switch（role=switch / aria-checked），新增表单复选框走 Checkbox 且可访问名称等价，关闭按钮走宿主 icon', () => {
     const model = renderModels({ kind: 'model', selected: { kind: 'model', name: 'fast' } }, WRITE_EXTRAS)
     expect(model).toContain('role="switch"')
     expect(model).toContain('aria-checked="true"')
@@ -199,8 +213,19 @@ describe('registry chunk 控件换成宿主原语', () => {
 
     const add = renderModels({ kind: 'model', selected: { kind: 'model', name: 'fast' }, addOpen: true }, WRITE_EXTRAS)
     expect(add).toContain('type="checkbox"')
-    expect(add).toContain('available（默认启用）')
+    expect(add).toContain('新条目 available')
     expect(add).not.toContain('aria-label="新条目 available"')
+
+    const view = render(h(ModelsPageView, {
+      t: testT,
+      snapshot: registrySnapshot(),
+      state: registryState({ kind: 'model', selected: { kind: 'model', name: 'fast' }, addOpen: true }),
+      onState: () => {},
+      onSelect: () => {},
+      ...WRITE_EXTRAS,
+    }))
+    const checkbox = view.getByRole('checkbox', { name: '新条目 available' }) as HTMLInputElement
+    expect(checkbox.checked).toBe(true)
   })
 
   it('详情里的跳转胶囊走 Pill，仍带 data-jump 与可访问名', () => {

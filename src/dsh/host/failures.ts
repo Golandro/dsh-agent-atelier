@@ -90,6 +90,12 @@ interface ChunkFinishReason {
 /** `StreamChunk` slice: every chunk carries a type; finish is the one that matters. */
 type StreamChunk = { readonly type: string } | { readonly type: 'finish'; readonly reason: ChunkFinishReason }
 
+/** The local `llm/stream` waterfall listener signature (the `Events` mirror above). */
+type StreamListener = (
+  options: StreamOptions,
+  next: () => AsyncIterable<StreamChunk>,
+) => AsyncIterable<StreamChunk>
+
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
@@ -140,12 +146,12 @@ export function mountFailureLedger(ctx: Context, recorder: FailureRecorder, opti
   })
 
   // Leg B: wrap the stream; never alter the chunks, never break on a record failure.
-  // The browser wing imports host UI declarations in the same program, which
-  // can merge the host `llm/stream` Events augmentation beside this local
-  // mirror; keep the mirror as the listener contract and bridge the merged
-  // overload at the registration call site.
-  const stopStreams = ctx.on('llm/stream', (streamOptions, next) =>
-    wrapStream(next(), streamOptions, recorder, clock, warn, warnFinishDrift) as never)
+  // The browser wing imports host UI declarations into the same program, which
+  // merges the host `llm/stream` Events augmentation beside this local mirror;
+  // register through the mirror's own listener signature (shape-checked below).
+  const on = ctx.on as unknown as (name: 'llm/stream', listener: StreamListener) => () => void
+  const stopStreams = on('llm/stream', (streamOptions, next) =>
+    wrapStream(next(), streamOptions, recorder, clock, warn, warnFinishDrift))
 
   return () => {
     stopErrors()
