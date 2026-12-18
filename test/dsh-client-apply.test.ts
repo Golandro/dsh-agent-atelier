@@ -1,28 +1,38 @@
+// @vitest-environment jsdom
 /**
- * 注册面与全局译者运行时安装的行为锚点（票 #95 / #153）。
+ * 注册面、视图条目与页签来源快照的行为锚点（票 #95 / #153 / #155）。
  *
  * 用一个**照宿主语义写的假 locale 服务**（三参 register + bind + getSnapshot /
- * subscribe + 活动语言切换）和一个假 slots 注册面驱动真的 `apply`：断言——zh 与
- * en 分别以三参形式注册到同一命名空间；全局译者运行时随 apply 安装、随卸载清理、
- * 重挂载不泄漏；两座注册都不再声明 locale 座位；侧栏标签 thunk 切语言后重读就换
- * 语言（宿主 `resolveSlotLabel` 正是这么做的，#90 探针四）。
+ * subscribe + 活动语言切换）和一个假 slots 注册面驱动真的 `apply`：断言——
+ * zh 与 en 分别以三参形式注册到同一命名空间；全局译者运行时随 apply 安装、随卸载清理、
+ * 重挂载不泄漏；两座注册都不再声明 locale 座位；侧栏标签与内置视图标签 thunk 切语言后
+ * 重读就换语言；`main` 声明 `agentAtelier.views` 子槽并经注册面 inject 暴露 useViews；
+ * 四个内置条目在 apply 时同步注册；快照源把条目账本 + locale 汇入，条目增删与语言变化
+ * 都驱动新快照，第三方条目按元数据出现且未知 id 不崩。
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { apply, inject } from '../src/dsh/client/index.ts'
-import { ATELIER_NS } from '../src/client/index.ts'
+import { ATELIER_NS, ATELIER_VIEW_COMPONENTS } from '../src/client/index.ts'
+import { ATELIER_VIEW_IDS } from '../src/dsh/client/slot-contracts.ts'
 import { useTranslator } from '../src/client/ui-react/translator-runtime.tsx'
 import { en } from '../src/client/locales/en.ts'
 import { zh } from '../src/client/locales/zh.ts'
 
 import type { AtelierLocaleFace } from '../src/client/index.ts'
 import type { ClientContext } from '../src/dsh/client/index.ts'
+import type {
+  AtelierMainInjected,
+  AtelierView,
+  AtelierViewsSnapshot,
+} from '../src/dsh/client/slot-contracts.ts'
 import type { ReactNode } from 'react'
 
 interface FakeLocale extends AtelierLocaleFace {
   setLocale(id: 'zh' | 'en'): void
+  active(): 'zh' | 'en'
   registered(): [string, string][]
   subscriberCount(): number
   revision(): number
@@ -85,6 +95,7 @@ function createFakeLocale(): FakeLocale {
       active = id
       publish()
     },
+    active: () => active,
     registered: () => calls,
     subscriberCount: () => listeners.size,
     revision: () => revision,
@@ -98,6 +109,7 @@ interface RegisteredOptions {
   readonly id?: string
   readonly order?: number
   readonly key?: string
+  readonly children?: unknown
   readonly inject?: unknown
 }
 
@@ -109,25 +121,61 @@ interface Registered {
 interface FakeSlots {
   readonly slots: ClientContext['slots']
   entries(): Registered[]
+  viewEntries(): Registered[]
+  subscriberCount(key: string): number
   readonly disposed: number
 }
 
 function createFakeSlots(): FakeSlots {
   const entries: Registered[] = []
+  const listeners = new Map<string, Set<() => void>>()
   let disposed = 0
+  const notify = (key: string): void => {
+    for (const listener of [...(listeners.get(key) ?? [])]) listener()
+  }
   const slots = {
-    inject: ((_name: string, register: () => () => void) => {
-      register()
-      return () => {}
+    inject: ((_name: string, register: () => (() => void) | void) => {
+      const dispose = register()
+      return () => { if (typeof dispose === 'function') dispose() }
     }) as ClientContext['slots']['inject'],
     register: ((options: RegisteredOptions, component: unknown) => {
-      entries.push({ options, component })
-      return () => { disposed += 1 }
+      const entry: Registered = { options, component }
+      entries.push(entry)
+      notify(options.name)
+      return () => {
+        const index = entries.indexOf(entry)
+        if (index !== -1) {
+          entries.splice(index, 1)
+          notify(options.name)
+        }
+        disposed += 1
+      }
     }) as ClientContext['slots']['register'],
+    entriesOfSlot: ((key: string) => {
+      // list 槽投影：按 order 升序后每个 id 只保留首个（与宿主 list 槽的投影同形）。
+      const seen = new Set<string>()
+      return [...entries]
+        .filter((entry) => entry.options.name === key)
+        .sort((a, b) => (a.options.order ?? 0) - (b.options.order ?? 0))
+        .filter((entry) => {
+          const id = entry.options.id
+          if (id === undefined || seen.has(id)) return false
+          seen.add(id)
+          return true
+        })
+    }) as ClientContext['slots']['entriesOfSlot'],
+    subscribe: ((key: string, listener: () => void) => {
+      const set = listeners.get(key) ?? new Set()
+      set.add(listener)
+      listeners.set(key, set)
+      return () => { set.delete(listener) }
+    }) as ClientContext['slots']['subscribe'],
   }
   return {
     slots,
     entries: () => entries,
+    viewEntries: () => entries.filter((entry) => entry.options.name === 'agentAtelier.views'),
+    subscriberCount: (key: string) => listeners.get(key)?.size ?? 0,
     get disposed() { return disposed },
   }
 }
@@ -158,43 +206,84 @@ function renderProbe(): string {
   return renderToStaticMarkup(h(TranslatorProbe))
 }
 
+function ViewsProbe(props: { readonly useViews: AtelierMainInjected['useViews'] }): ReactNode {
+  const views = props.useViews((snapshot: AtelierViewsSnapshot): readonly AtelierView[] => snapshot.views)
+  return h(
+    'ul',
+    { 'data-path': 'views' },
+    views.map((view) => h('li', { key: view.id, 'data-id': view.id }, view.label)),
+  )
+}
+
+function renderViews(useViews: AtelierMainInjected['useViews']): string {
+  return renderToStaticMarkup(h(ViewsProbe, { useViews }))
+}
+
+function viewLabels(html: string): string[] {
+  return [...html.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((match) => match[1] ?? '')
+}
+
+function viewIds(html: string): string[] {
+  return [...html.matchAll(/<li[^>]*data-id="([^"]*)"/g)].map((match) => match[1] ?? '')
+}
+
+function mainEntry(slots: FakeSlots): Registered {
+  const entry = slots.entries().find((registered) => registered.options.name === 'main')
+  expect(entry, 'main 应注册').toBeDefined()
+  return entry!
+}
+
+function injectedFace(slots: FakeSlots): AtelierMainInjected {
+  const main = mainEntry(slots)
+  expect(typeof main.options.inject).toBe('function')
+  return (main.options.inject as () => AtelierMainInjected)()
+}
+
+function applyWith(locale: FakeLocale): { readonly slots: FakeSlots; readonly context: FakeContext } {
+  const slots = createFakeSlots()
+  const context = createContext(locale, slots.slots)
+  apply(context)
+  return { slots, context }
+}
+
 describe('注册面', () => {
   it('inject 同时等待 slots 与 locale（#90 探针一：cordis 按服务等待）', () => {
     expect([...inject]).toEqual(['slots', 'locale'])
   })
 
   it('main 与侧栏行都不再声明 locale 座位；侧栏行靠 label thunk 取文案', () => {
-    const slots = createFakeSlots()
-    apply(createContext(createFakeLocale(), slots.slots))
+    const { slots } = applyWith(createFakeLocale())
     const registered = slots.entries()
-    expect(registered.map((entry) => entry.options.name)).toEqual(['sidebar.panellist', 'main'])
-    // 侧栏行没有 t 可消费（图标无文案），文案在 label 上；main 也不再从 locale 座位合成 t。
+    expect(registered[0]?.options.name).toBe('sidebar.panellist')
     expect(registered[0]?.options.locale).toBeUndefined()
     expect(registered[0]?.options.id).toBe('agent-atelier')
     expect(registered[0]?.options.order).toBe(5)
     expect(typeof registered[0]?.options.label).toBe('function')
-    expect(registered[1]?.options.locale).toBeUndefined()
-    expect(registered[1]?.options.key).toBe('agent-atelier')
+    const main = mainEntry(slots)
+    expect(main.options.locale).toBeUndefined()
+    expect(main.options.key).toBe('agent-atelier')
   })
 
-  it('main 注册不再经 inject 注入 scope（数据改由宿主标准 hooks 提供）', () => {
-    const slots = createFakeSlots()
-    apply(createContext(createFakeLocale(), slots.slots))
-    const registered = slots.entries()
-    expect(registered[1]?.options.name).toBe('main')
-    expect(registered[1]?.options.inject).toBeUndefined()
+  it('main 声明 agentAtelier.views 子槽，并经注册面 inject 暴露 useViews（不注入 scope）', () => {
+    const { slots } = applyWith(createFakeLocale())
+    const main = mainEntry(slots)
+    expect(main.options.children).toEqual({
+      'agentAtelier.views': { kind: 'list', scope: 'root' },
+    })
+    const injected = injectedFace(slots)
+    expect(Object.keys(injected)).toEqual(['useViews'])
+    expect(typeof injected.useViews).toBe('function')
   })
 
   it('字典以三参形式分别注册 zh 与 en（两参重载在甲路线下不可用）', () => {
     const locale = createFakeLocale()
-    apply(createContext(locale, createFakeSlots().slots))
+    applyWith(locale)
     expect(locale.registered()).toEqual([[ATELIER_NS, 'zh'], [ATELIER_NS, 'en']])
   })
 
   it('侧栏标签是 thunk：切语言后重读就换语言（不刷新、不重注册）', () => {
     const locale = createFakeLocale()
-    const slots = createFakeSlots()
-    apply(createContext(locale, slots.slots))
+    const { slots } = applyWith(locale)
     const label = slots.entries()[0]?.options.label
     expect(typeof label).toBe('function')
     const read = label as () => string
@@ -207,7 +296,7 @@ describe('注册面', () => {
 
   it('apply 安装全局译者运行时：渲染取当前语言，按 locale revision 更新', () => {
     const locale = createFakeLocale()
-    apply(createContext(locale, createFakeSlots().slots))
+    applyWith(locale)
     expect(renderProbe()).toContain(zh['panel.title'])
     locale.setLocale('en')
     expect(renderProbe()).toContain(en['panel.title'])
@@ -215,20 +304,141 @@ describe('注册面', () => {
     expect(renderProbe()).toContain(zh['panel.title'])
   })
 
-  it('卸载清理运行时订阅；插件重挂载不泄漏', () => {
+  it('卸载清理运行时与视图源订阅；插件重挂载不泄漏', () => {
     const locale = createFakeLocale()
-    const first = createContext(locale, createFakeSlots().slots)
+    const firstSlots = createFakeSlots()
+    const first = createContext(locale, firstSlots.slots)
     apply(first)
-    expect(locale.subscriberCount()).toBe(1)
+    expect(locale.subscriberCount()).toBe(2)
+    expect(firstSlots.subscriberCount('agentAtelier.views')).toBe(1)
     first.dispose()
     expect(locale.subscriberCount()).toBe(0)
+    expect(firstSlots.subscriberCount('agentAtelier.views')).toBe(0)
 
     const secondSlots = createFakeSlots()
     const second = createContext(locale, secondSlots.slots)
     apply(second)
-    expect(locale.subscriberCount()).toBe(1)
+    expect(locale.subscriberCount()).toBe(2)
+    expect(firstSlots.subscriberCount('agentAtelier.views')).toBe(0)
     expect(renderProbe()).toContain(zh['panel.title'])
     second.dispose()
     expect(locale.subscriberCount()).toBe(0)
+  })
+})
+
+describe('内置视图条目', () => {
+  it('apply 时同步注册四个轻量条目：id、order 与页签顺序', () => {
+    const { slots } = applyWith(createFakeLocale())
+    const entries = slots.viewEntries()
+    expect(entries.map((entry) => entry.options.id)).toEqual(['agents', 'models', 'prompts', 'history'])
+    const orders = entries.map((entry) => entry.options.order ?? 0)
+    expect(orders).toEqual([...orders].sort((a, b) => a - b))
+    for (const entry of entries) expect(typeof entry.component).toBe('function')
+    expect(Object.keys(ATELIER_VIEW_COMPONENTS)).toEqual([...ATELIER_VIEW_IDS])
+    for (const id of ATELIER_VIEW_IDS) expect(typeof ATELIER_VIEW_COMPONENTS[id]).toBe('function')
+  })
+
+  it('每个条目带 label thunk：切语言后重读就换语言', () => {
+    const locale = createFakeLocale()
+    const { slots } = applyWith(locale)
+    const entries = slots.viewEntries()
+    const keys = {
+      agents: 'panel.tab.agents',
+      models: 'panel.tab.models',
+      prompts: 'panel.tab.prompts',
+      history: 'panel.tab.history',
+    } as const
+    for (const entry of entries) {
+      const label = entry.options.label
+      expect(typeof label).toBe('function')
+      const read = label as () => string
+      const key = keys[entry.options.id as keyof typeof keys]
+      expect(read()).toBe(zh[key])
+      locale.setLocale('en')
+      expect(read()).toBe(en[key])
+      locale.setLocale('zh')
+      expect(read()).toBe(zh[key])
+    }
+  })
+})
+
+describe('页签来源快照（useViews）', () => {
+  it('从条目账本投影视图：id、顺序与当前语言标签', () => {
+    const { slots } = applyWith(createFakeLocale())
+    const html = renderViews(injectedFace(slots).useViews)
+    expect(viewIds(html)).toEqual(['agents', 'models', 'prompts', 'history'])
+    expect(viewLabels(html)).toEqual([
+      zh['panel.tab.agents'],
+      zh['panel.tab.models'],
+      zh['panel.tab.prompts'],
+      zh['panel.tab.history'],
+    ])
+  })
+
+  it('语言切换后快照重算标签（不重建条目、不刷新页面）', () => {
+    const locale = createFakeLocale()
+    const { slots } = applyWith(locale)
+    const useViews = injectedFace(slots).useViews
+    expect(viewLabels(renderViews(useViews))[0]).toBe(zh['panel.tab.agents'])
+    locale.setLocale('en')
+    expect(viewLabels(renderViews(useViews))).toEqual([
+      en['panel.tab.agents'],
+      en['panel.tab.models'],
+      en['panel.tab.prompts'],
+      en['panel.tab.history'],
+    ])
+    locale.setLocale('zh')
+    expect(viewLabels(renderViews(useViews))[0]).toBe(zh['panel.tab.agents'])
+  })
+
+  it('第三方条目按元数据进入页签：order 排序、label thunk、缺 label 回退 id、未知 id 不崩', () => {
+    const locale = createFakeLocale()
+    const { slots } = applyWith(locale)
+    const useViews = injectedFace(slots).useViews
+    const disposeProbe = slots.slots.register(
+      {
+        name: 'agentAtelier.views',
+        id: 'third-party-view',
+        order: 25,
+        label: () => (locale.active() === 'en' ? 'Probe view' : '探针视图'),
+      },
+      () => null,
+    )
+    const disposeUnlabelled = slots.slots.register(
+      { name: 'agentAtelier.views', id: 'unlabelled-view', order: 26 },
+      () => null,
+    )
+    const html = renderViews(useViews)
+    expect(viewIds(html)).toEqual(['agents', 'models', 'third-party-view', 'unlabelled-view', 'prompts', 'history'])
+    expect(viewLabels(html)).toEqual([
+      zh['panel.tab.agents'],
+      zh['panel.tab.models'],
+      '探针视图',
+      'unlabelled-view',
+      zh['panel.tab.prompts'],
+      zh['panel.tab.history'],
+    ])
+    locale.setLocale('en')
+    expect(viewLabels(renderViews(useViews))[2]).toBe('Probe view')
+    disposeProbe()
+    disposeUnlabelled()
+    expect(viewIds(renderViews(useViews))).toEqual(['agents', 'models', 'prompts', 'history'])
+  })
+
+  it('快照引用在无变化时稳定：同一份快照重复读取身份不变', () => {
+    const { slots } = applyWith(createFakeLocale())
+    const useViews = injectedFace(slots).useViews
+    const snapshots: AtelierViewsSnapshot[] = []
+    function Probe(): ReactNode {
+      const snapshot = useViews((value: AtelierViewsSnapshot) => value)
+      snapshots.push(snapshot)
+      return h('span', null, snapshot.views.length)
+    }
+    const first = renderToStaticMarkup(h(Probe))
+    const second = renderToStaticMarkup(h(Probe))
+    expect(first).toBe('<span>4</span>')
+    expect(second).toBe('<span>4</span>')
+    expect(snapshots).toHaveLength(2)
+    expect(snapshots[0]).toBe(snapshots[1])
   })
 })

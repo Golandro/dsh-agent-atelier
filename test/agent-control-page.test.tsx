@@ -14,6 +14,7 @@ import { AgentControlPage } from '../src/client/features/agent-control-page.tsx'
 import { installTranslatorRuntime } from '../src/client/ui-react/translator-runtime.tsx'
 import { SCOPE_STORAGE_KEY } from '../src/client/ui-core/workspace-scope.ts'
 import { testT } from './support/i18n.ts'
+import { testViews } from './support/views.tsx'
 
 import type { AgentControlPageProps } from '../src/client/index.ts'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -45,9 +46,12 @@ function hookOver<T>(value: T | undefined): SnapshotSelectorHook<T> {
 }
 
 function pageProps(workspaces: WorkspaceListLike | undefined, sessions: SessionListLike | undefined = EMPTY_SESSIONS): AgentControlPageProps {
+  const views = testViews(testT)
   return {
     useWorkspaces: hookOver(workspaces),
     useSessions: hookOver(sessions),
+    useViews: (selector) => selector({ views }),
+    renderSlot: (() => null) as unknown as AgentControlPageProps['renderSlot'],
   }
 }
 
@@ -136,4 +140,3 @@ describe('面板壳：宿主 hook 数据链', () => {
     expect(view.container.textContent).toContain('智能体工坊')
   })
 })
-

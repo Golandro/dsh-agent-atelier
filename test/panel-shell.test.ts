@@ -1,32 +1,25 @@
+// @vitest-environment jsdom
 /**
- * 面板壳四页签的静态渲染锚点（票 60，不依赖宿主 DOM）。
+ * 面板壳页签来源与视图挂载的静态渲染锚点（票 60；票 #155，不依赖宿主 renderer）。
  *
- * 用 react-dom/server 渲一次完整 AgentsWorkspace：四个 tabpanel 都在（保持挂载），
- * 只有当前页签不带 hidden；aria-labelledby 与头部 aria-controls 对齐；registry
- * 两页共用 chunk 的加载态在首帧可见；「配置」占位不再出现。
- *
- * 页面里的 pane 布局在渲染期会读 window / document 的尺寸（SSR 没有），
- * 这里给出最小只读桩；layout effect 在静态渲染中不执行，不需要 ResizeObserver。
+ * 用 react-dom/server 渲一次完整 AgentsWorkspace：页签来自传入的视图元数据（条目
+ * 槽快照），四个内置纯视图都在（保持挂载），只有当前页签不带 hidden；aria-labelledby
+ * 与头部 aria-controls 对齐；registry 两页共用 chunk 的加载态在首帧可见；「配置」
+ * 占位不再出现。
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { AgentsWorkspace } from '../src/client/features/page.tsx'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { testT, withTranslator } from './support/i18n.ts'
 import { UNAVAILABLE_WORKSPACES } from './support/scope-hooks.ts'
+import { builtinViews, testViews } from './support/views.tsx'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlClient, ControlSnapshot } from '../src/control/index.ts'
-import type { PanelTab } from '../src/client/ui-core/panel-types.ts'
-
-beforeAll(() => {
-  const g = globalThis as unknown as Record<string, unknown>
-  g.window = { innerWidth: 1280, addEventListener: () => {}, removeEventListener: () => {} }
-  g.document = { documentElement: {} }
-  g.getComputedStyle = () => ({ fontSize: '16px' })
-})
+import type { AtelierView, AtelierViewsOwner } from '../src/dsh/client/slot-contracts.ts'
 
 const AGENT: AgentDefinition = {
   agentName: 'fast-agent',
@@ -80,18 +73,24 @@ const CLIENT: ControlClient = {
   invalidate: async () => {},
 }
 
-function renderPage(initialTab: PanelTab): string {
+function renderPage(
+  initialTab: string,
+  views: readonly AtelierView[] = testViews(testT),
+  renderViews: (owner: AtelierViewsOwner) => ReturnType<typeof builtinViews> = (owner) => builtinViews(owner.activeViewId),
+): string {
   return withTranslator(testT, () => renderToStaticMarkup(h(AgentsWorkspace, {
     client: CLIENT,
     initialSnapshot: SNAPSHOT,
     initialChoice: USER_CHOICE,
     useWorkspaces: UNAVAILABLE_WORKSPACES,
+    views,
+    renderViews,
     initialTab,
   })))
 }
 
 /** 取出一个 tabpanel 的开标签（用于判断 hidden / aria 关系）。 */
-function panelTag(html: string, tab: PanelTab): string {
+function panelTag(html: string, tab: string): string {
   const marker = `id="panel-view-${tab}"`
   const at = html.indexOf(marker)
   expect(at, `四个 tabpanel 的稳定 id 都应出现在静态标记里（${tab}）`).toBeGreaterThan(-1)
@@ -100,7 +99,7 @@ function panelTag(html: string, tab: PanelTab): string {
   return html.slice(start, end + 1)
 }
 
-const TABS: readonly PanelTab[] = ['agents', 'models', 'prompts', 'history']
+const TABS: readonly string[] = ['agents', 'models', 'prompts', 'history']
 
 describe('面板壳四页签', () => {
   it('四个视图都保持挂载，只有当前页签可见', () => {
@@ -139,5 +138,29 @@ describe('面板壳四页签', () => {
       expect(html).toContain(`aria-controls="panel-view-${tab}"`)
       expect(panelTag(html, tab)).toContain(`aria-labelledby="panel-tab-${tab}"`)
     }
+  })
+
+  it('页签元数据来自条目快照：第三方条目进入页签，renderViews 收到当前 activeViewId', () => {
+    const seen: string[] = []
+    const views: readonly AtelierView[] = [
+      ...testViews(testT),
+      { id: 'third-party-view', label: 'Probe view' },
+    ]
+    const html = renderPage('third-party-view', views, (owner) => {
+      seen.push(owner.activeViewId)
+      return builtinViews(owner.activeViewId)
+    })
+    expect(html).toContain('id="panel-tab-third-party-view"')
+    expect(html).toContain('aria-controls="panel-view-third-party-view"')
+    expect(html).toMatch(/aria-selected="true"[^>]*>Probe view<\/button>/)
+    expect(seen).toEqual(['third-party-view'])
+    // 未知当前视图时内置四视图全部隐藏，不崩。
+    for (const tab of TABS) expect(panelTag(html, tab)).toContain('hidden')
+  })
+
+  it('未知 activeViewId 不崩：内置四视图全部 hidden，页签不假装有选中项', () => {
+    const html = renderPage('unknown-view')
+    for (const tab of TABS) expect(panelTag(html, tab)).toContain('hidden')
+    expect(html).not.toContain('aria-selected="true"')
   })
 })

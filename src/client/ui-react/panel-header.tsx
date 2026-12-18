@@ -1,40 +1,30 @@
 /**
- * 插件面板头部（票 05；票 37 接入工作空间选择器；票 60 扩为四个页签；票 #95 键化）。
+ * 插件面板头部（票 05；票 37 接入工作空间选择器；票 60 扩为四个页签；票 #95 键化；
+ * 票 #155 页签条换成宿主 `SegmentedTabs`）。
  *
  * 两行：
  *   题头行 = 标题（字典键 `panel.title`）+ 右侧工作空间选择器；
- *   页签行 = 主要页签（智能体 / 模型关联 / 系统提示词 / 操作历史）靠左，状态区
- *   （工作空间提示 / 刷新中的忙碌态 / 失败信息）与刷新目录靠右。
+ *   页签行 = 主要视图页签（来自条目元数据）靠左，状态区（工作空间提示 / 刷新中的
+ *   忙碌态 / 失败信息）与刷新目录靠右。
  *
- * 页签键键盘契约：←/→ 循环、Home/End 首尾，自动激活并把焦点带到新页签
- * （纯规则在 panel-types.ts 的 panelTabKey；带修饰键的组合直接放行）。
+ * 页签键的 ←/→/Home/End 自动激活与焦点跟随由 `SegmentedTabs` 自己实现；本组件只
+ * 把条目元数据投影成 `{ value, label, id, panelId }` 并回传选中的视图 id（不保留
+ * 本地键盘处理）。选择器与状态提示都由页面算好（纯 props）：头部不读服务、不推导范围。
  *
- * 选择器与状态提示都由页面算好（纯 props）：头部不读服务、不推导范围，
- * 静态渲染测试因此能覆盖三态（就绪 / 已回退 / 列表不可用）。
- *
- * 译者座位 `t` 是纯 prop（票 #95）：头部不知道字典从哪来，测试注入中文字典，
- * 宿主渲染器注入按活动语言绑定的座位——同一份组件代码两边都成立。
+ * 译者座位：主 bundle 组件经全局译者运行时取 `t` / `T`，头部不接收显式 `t` props。
  */
+import { SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { scopeNoticeText } from '../../control/diagnostic-text.ts'
 import { nsClass } from '../ui-core/class-names.ts'
-import { panelTabKey, panelViewId } from '../ui-core/panel-types.ts'
+import { panelViewId } from '../ui-core/panel-types.ts'
 import { useTranslator } from './translator-runtime.tsx'
 import { WorkspaceSelect } from './workspace-select.tsx'
 
-import type { AtelierDict, AtelierKey, NoParamKeys } from '../locales/index.ts'
-import type { KeyboardEvent, ReactNode } from 'react'
-import type { PanelTab, ReloadState } from '../ui-core/panel-types.ts'
+import type { SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { AtelierView } from '../../dsh/client/slot-contracts.ts'
+import type { ReactNode } from 'react'
+import type { ReloadState } from '../ui-core/panel-types.ts'
 import type { ScopeListStatus, ScopeNotice, WorkspaceChoice } from '../ui-core/workspace-scope.ts'
-
-/** 页签文案的键：无占位符的那一族（有占位符的键不能当页签名，类型层直接挡掉）。 */
-type TabKey = NoParamKeys<AtelierKey, AtelierDict>
-
-const TABS: readonly { readonly id: PanelTab; readonly key: TabKey }[] = [
-  { id: 'agents', key: 'panel.tab.agents' },
-  { id: 'models', key: 'panel.tab.models' },
-  { id: 'prompts', key: 'panel.tab.prompts' },
-  { id: 'history', key: 'panel.tab.history' },
-]
 
 /** 头部要呈现的范围面（页面算好，头部只画）。 */
 export interface PanelHeaderScope {
@@ -46,12 +36,34 @@ export interface PanelHeaderScope {
 }
 
 export interface PanelHeaderProps {
-  readonly tab: PanelTab
-  onTab(tab: PanelTab): void
+  /** 当前视图元数据（条目槽快照的投影）；顺序即页签顺序。 */
+  readonly views: readonly AtelierView[]
+  /** 当前激活视图 id。 */
+  readonly activeViewId: string
+  /** 选择视图（点击或键盘由 SegmentedTabs 触发）。 */
+  onViewChange(viewId: string): void
   readonly reload: ReloadState
   onRefresh(): void
   readonly scope: PanelHeaderScope
   onSelectWorkspace(choice: WorkspaceChoice): void
+}
+
+/**
+ * 把视图元数据投影成 SegmentedTabs 的条目（id 对应 panel-tab-<id>，panelId 对应
+ * panel-view-<id>）。空列表返回 undefined（不渲染空 tablist）。
+ * @param views - 视图元数据。
+ * @returns 非空元组或 undefined。
+ */
+function tabItems(views: readonly AtelierView[]): readonly [SegmentedTab, ...SegmentedTab[]] | undefined {
+  const [first, ...rest] = views
+  if (first === undefined) return undefined
+  const item = (view: AtelierView): SegmentedTab => ({
+    value: view.id,
+    label: view.label,
+    id: `panel-tab-${view.id}`,
+    panelId: panelViewId(view.id),
+  })
+  return [item(first), ...rest.map(item)]
 }
 
 export function PanelHeader(props: PanelHeaderProps): ReactNode {
@@ -60,20 +72,7 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
   const notice = props.scope.notice
   // 提示的译文只算一次：`title` 与文本节点必须说同一句话。
   const noticeText = notice === undefined ? undefined : scopeNoticeText(t, notice)
-
-  const handleTabsKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    // 不抢浏览器 / 操作系统的修饰键组合。
-    if (event.altKey || event.ctrlKey || event.metaKey) return
-    const index = TABS.findIndex((tab) => tab.id === props.tab)
-    const move = panelTabKey(index, TABS.length, event.key)
-    if (!move.handled) return
-    event.preventDefault()
-    const next = TABS[move.next]
-    if (next === undefined) return
-    props.onTab(next.id)
-    // 自动激活：焦点跟着新页签走（未选中的 -1 项本来就不可聚焦）。
-    event.currentTarget.ownerDocument.getElementById(`panel-tab-${next.id}`)?.focus()
-  }
+  const tabs = tabItems(props.views)
 
   return (
     <header className={nsClass('panel-header')}>
@@ -89,28 +88,15 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
       </div>
 
       <div className="panel-header-tabs-row">
-        <div
-          className="panel-tabs"
-          role="tablist"
-          aria-label={t('panel.tabs.label')}
-          onKeyDown={handleTabsKeyDown}
-        >
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              id={`panel-tab-${tab.id}`}
-              className={`panel-tab${props.tab === tab.id ? ' active' : ''}`}
-              aria-selected={props.tab === tab.id}
-              aria-controls={panelViewId(tab.id)}
-              tabIndex={props.tab === tab.id ? 0 : -1}
-              onClick={() => props.onTab(tab.id)}
-            >
-              {t(tab.key)}
-            </button>
-          ))}
-        </div>
+        {tabs !== undefined && (
+          <SegmentedTabs
+            className="panel-tabs"
+            label={t('panel.tabs.label')}
+            items={tabs}
+            value={props.activeViewId}
+            onChange={props.onViewChange}
+          />
+        )}
 
         <div className="panel-header-tools">
           {/* 票 #108：提示的文案在**渲染点**翻（数据层只带 textKey + params）。

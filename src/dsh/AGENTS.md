@@ -4,7 +4,7 @@
 
 ## 本模块定位
 
-bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`）与浏览器翼（`src/dsh/client/`）：宿主翼把领域服务挂到 Cordis 上下文、注册 HTTP 路由、把 DSH 事件折成纯域输入；浏览器翼负责 slots 注册、slot 契约与 chunk 契约 / 加载（工作空间 / 会话数据由宿主标准 hooks 经 slot props 交付，不在连接器自建读面）。两翼不共享实现，只共享 contract 的 DTO（wire 是它的投影）。
+bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`）与浏览器翼（`src/dsh/client/`）：宿主翼把领域服务挂到 Cordis 上下文、注册 HTTP 路由、把 DSH 事件折成纯域输入；浏览器翼负责 slots 注册（两座 + `main` 声明的 `agentAtelier.views` 子槽与四个内置条目）、slot 契约与页签来源快照、chunk 契约 / 加载（工作空间 / 会话数据由宿主标准 hooks 经 slot props 交付，不在连接器自建读面）。两翼不共享实现，只共享 contract 的 DTO（wire 是它的投影）。
 
 ## 常用命令
 
@@ -19,7 +19,7 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 - `src/dsh/host/` entries：`src/contract/index.ts`、`src/yaml/index.ts`、`src/catalog/index.ts`、`src/catalog/ports.ts`、`src/resolve/index.ts`、`src/providers/index.ts`、`src/providers/fs/index.ts`、`src/assembly/index.ts`、`src/control/index.ts`；node 全允许；cordis 只 type-only。
 - `src/dsh/client/` entries：`src/contract/index.ts`、`src/control/index.ts` 与 `src/client/index.ts`；node 为空；cordis false；平台 external 取 `scripts/platform-runtime.mjs` 的清单（`react` 与 automatic JSX 运行时合成的 `react/jsx-runtime`）。浏览器翼各层放开 type-only 的 `@deepseek-ai/*`；运行期只许宿主平台模块 `ui-primitives`，且 `dsh/client` 层不在此列（[ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)）。
 
-宿主只经领域入口读实现，不深路径取；浏览器翼不能读 host、不能用 node，也不能共享宿主实现。dsh/client 只剩 slots 注册、slot 契约与 chunk-loader，泛 UI 已进 client 包；连接器不读取宿主客户端服务（`ClientContext` 无 `get`），范围数据由 `main` 座位的标准 hooks（`useWorkspaces` / `useSessions`）经 `PropsRuntime<'main'>` 交付。
+宿主只经领域入口读实现，不深路径取；浏览器翼不能读 host、不能用 node，也不能共享宿主实现。dsh/client 只剩 slots 注册、slot 契约 / 页签来源快照与 chunk-loader，泛 UI 已进 client 包；连接器不读取宿主客户端服务（`ClientContext` 无 `get`），范围数据由 `main` 座位的标准 hooks（`useWorkspaces` / `useSessions`）经 `PropsRuntime<'main'>` 交付，页签来源快照经注册面 `inject` 的 `useViews` 交付。
 
 ## 关键符号与落点
 
@@ -35,8 +35,9 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 | `src/dsh/host/ui-host.ts` | `applyUiHost`、`handleControlRequest`。在 `ctx.webServer` 注册一组 exact 路由；补 origin / host fence、请求大小上限、response-close → AbortController；缺服务时 warning 且不挂路由。`connection` 服务在而 `admit` 不可调用时，围栏恒拒 403（并 warn 一次）而不是退成「没有围栏」；`admit()` 抛错同样 403。挂载不失败是裁决：面板是运维唯一的自救入口（清单第 3 项）。 |
 | `src/dsh/host/wire.ts` | `dispatchControlRequest`、`CONTROL_BASE_PATH = '/agent-atelier'`、`CONTROL_ROUTE_PATHS`。固定路由清单以该常量为准（含 `prompt-preview`）；mutation 要 JSON content-type + `x-dsh-agent-atelier: 1`；cwd 缺失/坏值退用户全局，非字符串才是 400。 |
 | `src/dsh/host/fs.ts` | `optionalFileSystem`：没有宿主 `fs` 服务时返回 `undefined`，发现回退 Node。 |
-| `src/dsh/client/index.ts` | `apply` / `inject`。两个 slots 注册（`sidebar.panellist` 行 + `main` 面板）取宿主真实声明（`main` 取 `ui-layout`、`sidebar.panellist` 取 `ui-sidebar`，不镜像 slot 形状；`slots` 服务面取 `ui-renderer` 的 `SlotRegistry`）；`apply` 仍在 `ctx.effect` 中注册 zh / en 字典，并安装全局译者运行时（主 bundle 组件经 `useTranslator` 取当前 `t` / `T`，`main` 不声明 locale 座位）。`main` 注册不再声明 `inject`（scope 注入已删除），`ClientContext` 不再有 `get`；页面实现由 client 公共入口注入。 |
-| `src/dsh/client/slot-contracts.ts` | 本插件 slot 契约的唯一类型声明落点：合并宿主 `ui-slots` 的 slot 表（条目槽 `agentAtelier.views`）与全局座位上的两个数据钩子（`useWorkspaces` / `useSessions`）；导出条目槽 owner 类型与四个内置条目 id 常量。`AgentControlPage` 经 `PropsRuntime<'main'>` 消费钩子并把 `useWorkspaces` 下传给 `AgentsWorkspace`。只做类型，不进 package `exports`；client 层作为窄入口 type-only import。 |
+| `src/dsh/client/index.ts` | `apply` / `inject`。两个 slots 注册（`sidebar.panellist` 行 + `main` 面板）取宿主真实声明（`main` 取 `ui-layout`、`sidebar.panellist` 取 `ui-sidebar`，不镜像 slot 形状；`slots` 服务面取 `ui-renderer` 的 `SlotRegistry` 的 `inject` / `register` / `entriesOfSlot` / `subscribe`）；`apply` 在 `ctx.effect` 中注册 zh / en 字典、安装全局译者运行时（主 bundle 组件经 `useTranslator` 取当前 `t` / `T`，`main` 不声明 locale 座位），并在另一 effect 中创建页签来源快照源（`views-source.ts`）。`main` 注册声明 `children: { 'agentAtelier.views': { kind: 'list', scope: 'root' } }` 与 `inject: () => ({ useViews })`（注册面 `AtelierMainInjected`，不是 scope 注入；B-2 形状），并把 `PropsRuntime<'main'>` 所需钩子 + `PropsRenderSlots<'agentAtelier.views'>` + `AtelierMainInjected` 显式写进 `AgentControlPageProps`；`inject('agentAtelier.views', ...)` 在子槽声明时同步注册四个内置条目（`agents` / `models` / `prompts` / `history`，带 order 与 `panel.tab.*` label thunk，组件来自 `ATELIER_VIEW_COMPONENTS`）。`ClientContext` 无 `get`；页面实现由 client 公共入口注入。 |
+| `src/dsh/client/slot-contracts.ts` | 本插件 slot 契约的唯一类型声明落点：合并宿主 `ui-slots` 的 slot 表（条目槽 `agentAtelier.views`）与全局座位上的两个数据钩子（`useWorkspaces` / `useSessions`）；导出条目槽 owner 类型 `AtelierViewsOwner`、四个内置条目 id 常量 `ATELIER_VIEW_IDS` / `AtelierViewId`，以及页签来源契约 `AtelierView` / `AtelierViewsSnapshot` / `AtelierMainInjected`（`useViews` 选择钩子，B-2）。`AgentControlPage` 经 `PropsRuntime<'main'>` 消费数据钩子、经 `AtelierMainInjected` 消费 `useViews`，把 `views` / `renderViews` 下传给 `AgentsWorkspace`。只做类型与常量，不进 package `exports`；client 层作为窄入口 type-only import。 |
+| `src/dsh/client/views-source.ts` | 页签来源快照源（`createViewsSnapshotSource`）：`entriesOfSlot('agentAtelier.views')` + 本地 label 解析（thunk 或字符串，缺省回退 id；不运行期 import 宿主 `resolveSlotLabel`）+ `slots.subscribe` / `locale.subscribe` 失效通知，汇成 `getSnapshot` / `subscribe` 源；无变化时引用稳定，条目增删与 locale 切换驱动新快照。第三方条目按元数据进入页签，未知 id 不崩。 |
 | `src/dsh/client/chunk-loader.ts` | 三个 `load*Chunk`：构建态由 `scripts/build-client.mjs` 换成 `require.async`；源码体只给类型与构建形状，未构建即抛。 |
 
 ## 测试 seam
@@ -44,6 +45,8 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 - `test/host-*.test.ts`：`host-failures`（07b 在真实 host 上的两条腿）、`host-llm-events`（07a 探针，失败台账的可观测量在此覆盖；仓内没有名为 observability 的测试文件）、`host-summon`（AgentLoop + subagent）、`host-system-prompt`（prompt registry + assembly sink）、`host-tools`（tool registry + summon 行）。
 - `test/host-wiring.test.ts`：wire dispatcher 的校验 / 状态映射与 cwd 作用域回退；证明 HTTP 入口不另造域规则。
 - `test/failures-wiring.test.ts`：两条腿的 delegating / attempt-only 与卸载生命周期。
+- `test/dsh-client-apply.test.ts`：连接器注册面（假 slots / locale：`main` 子槽声明与 `useViews` 注入面、四个内置条目与 label thunk、页签来源快照与第三方条目、卸载清理）。
+- `test/host-client-views.test.tsx`：jsdom slot bench（真实 `SlotRegistry` / renderer / locale）：条目常驻、切 `hidden` 不卸载、`SegmentedTabs` 键盘切换、locale 切换后页签标签与视图文案更新。
 - 领域行为（compose / plan / commit / chain）由 `test/control-*.test.ts` 覆盖，本页不复制。
 
 ## 不做的事
@@ -52,9 +55,10 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 - wire 不实现编辑语义：它只校验信封、调 `ControlClient` / control core 的公共面并序列化结果。
 - 宿主翼不运行期 import 宿主包：DSH 的服务 / 事件形状用本地结构化镜像；`@deepseek-ai/cordis` 目前只 type-only。浏览器翼放开 type-only，运行期只许宿主平台模块 `ui-primitives`（见依赖方向）。
 - 浏览器翼不 import 宿主 `ui-workspace` / `ui-session` 的真实类型声明：它们与 slot 契约里的钩子声明在同一编译单元里互斥（编译期报错）；两个钩子的快照用结构化切片声明。
-- 连接器不注入 scope、不自建 observable / `ScopeSource` 订阅链、不 `ctx.get` 读宿主客户端服务：工作空间 / 会话范围由宿主标准 hooks（`PropsRuntime<'main'>`）交付；首帧推导与 `sessionStorage` 记忆留在 client。
+- 连接器不注入 scope、不自建 observable / `ScopeSource` 订阅链、不 `ctx.get` 读宿主客户端服务：工作空间 / 会话范围由宿主标准 hooks（`PropsRuntime<'main'>`）交付；首帧推导与 `sessionStorage` 记忆留在 client。页签来源快照源只投影 `agentAtelier.views` 条目元数据，不承担范围数据，也不运行期 import 宿主 `resolveSlotLabel` / `dsh-client-store`。
 - 浏览器翼不 import host、不碰 `node:*`、不共享宿主实现；两翼只共享 contract DTO。
 - 浏览器翼的 type-only 宿主类型 import 只用于取真实声明（slot 注册面、shim 类型），不进入运行期；全局译者运行时只在主 bundle 生效，边界止于连接器 / chunk 接口（独立 chunk 仍经 `ChunkTranslator` 收 `t`）。
+- 浏览器翼不在 `main` 的 `SlotMap` 条目上再合并第二次（`ui-layout` 已声明），也不给 `main` 追加 slot 级 `inject.hooks`；页签来源走注册面 `inject` 的 `AtelierMainInjected` 并显式写进组件 props（宿主不从选项反推）。
 - dsh 不承载泛 UI 组件：那是 client 包的职责（包抽象 2 已落地）。
 
 ## 收口边界

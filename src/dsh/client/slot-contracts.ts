@@ -23,6 +23,33 @@ export interface AtelierViewsOwner {
   readonly activeViewId: string
 }
 
+/** 视图条目的页签元数据：由条目槽账本投影而来（id 按条目元数据、标签按当前语言解析）。 */
+export interface AtelierView {
+  /** 条目 id（list 槽的 `options.id`）；第三方条目按同一契约进入页签。 */
+  readonly id: string
+  /** 当前语言下的页签名（label thunk 解析结果；条目未提供 label 时回退 id）。 */
+  readonly label: string
+}
+
+/** 页签来源快照：条目增删、顺序变化或 locale 切换后重新投影。 */
+export interface AtelierViewsSnapshot {
+  /** 按条目账本顺序（priority / order）排列的全部视图。 */
+  readonly views: readonly AtelierView[]
+}
+
+/**
+ * `main` 注册面 `inject` 的返回面（#151 B-2）：把视图快照选择钩子作为 props
+ * 交给 `AgentControlPage`。宿主不会从注册选项反推这个面，组件 props 必须显式写出。
+ */
+export interface AtelierMainInjected {
+  /**
+   * 订阅页签来源快照并按 `selector` 投影；条目增删或语言变化时驱动组件重渲染。
+   * @param selector - 快照到组件所需值的纯投影。
+   * @returns 当前投影结果。
+   */
+  readonly useViews: <T>(selector: (snapshot: AtelierViewsSnapshot) => T) => T
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** 四个内置视图与第三方视图共用的条目槽；全部条目常驻，按 `activeViewId` 切 `hidden`。 */

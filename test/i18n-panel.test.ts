@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * 票 #95 的端到端验收：同一份组件代码，换个译者座位就换语言。
  *
@@ -13,7 +14,7 @@
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { AgentControlIcon } from '../src/client/ui-react/agent-control-icon.tsx'
 import { PanelHeader } from '../src/client/ui-react/panel-header.tsx'
@@ -22,18 +23,12 @@ import { STALE_SCOPE_NOTICE, bootstrapScopeChoice } from '../src/client/ui-core/
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
 import { UNAVAILABLE_WORKSPACES, workspacesHook } from './support/scope-hooks.ts'
+import { builtinViews, testViews } from './support/views.tsx'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
 import type { SaveState } from '../src/client/features/page.tsx'
 import type { ControlClient, ControlSnapshot } from '../src/control/index.ts'
 import type { WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
-
-beforeAll(() => {
-  const g = globalThis as unknown as Record<string, unknown>
-  g.window = { innerWidth: 1280, addEventListener: () => {}, removeEventListener: () => {} }
-  g.document = { documentElement: {} }
-  g.getComputedStyle = () => ({ fontSize: '16px' })
-})
 
 const AGENT: AgentDefinition = {
   agentName: 'fast-agent',
@@ -93,6 +88,8 @@ function renderWorkspace(t: typeof testT): string {
     initialSnapshot: SNAPSHOT,
     initialChoice: USER_CHOICE,
     useWorkspaces: UNAVAILABLE_WORKSPACES,
+    views: testViews(t),
+    renderViews: (owner) => builtinViews(owner.activeViewId),
   })))
 }
 
@@ -112,8 +109,9 @@ function sliceBetween(text: string, from: string, to: string): string {
 
 function renderHeader(t: typeof testT): string {
   return withTranslator(t, () => renderToStaticMarkup(h(PanelHeader, {
-    tab: 'agents',
-    onTab: () => {},
+    views: testViews(t),
+    activeViewId: 'agents',
+    onViewChange: () => {},
     reload: { status: 'idle' },
     onRefresh: () => {},
     scope: { choice: USER_CHOICE, choices: [USER_CHOICE], status: 'ready' },
@@ -172,8 +170,9 @@ describe('面板标题与侧栏标签随座位换语言', () => {
 
   it('失败态把 message 作为参数透传，模板来自字典', () => {
     const html = withTranslator(testTEn, () => renderToStaticMarkup(h(PanelHeader, {
-      tab: 'agents',
-      onTab: () => {},
+      views: testViews(testTEn),
+      activeViewId: 'agents',
+      onViewChange: () => {},
       reload: { status: 'failed', message: 'boom' },
       onRefresh: () => {},
       scope: { choice: USER_CHOICE, choices: [USER_CHOICE], status: 'ready' },
@@ -205,7 +204,10 @@ describe('主壳批次二：整页英文（#102）', () => {
   it('历史视图整块换英文（标题 / 计数 / 空态）', () => {
     const html = withTranslator(testTEn, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT, initialSnapshot: SNAPSHOT, initialChoice: USER_CHOICE,
-      useWorkspaces: UNAVAILABLE_WORKSPACES, initialTab: 'history',
+      useWorkspaces: UNAVAILABLE_WORKSPACES,
+      views: testViews(testTEn),
+      renderViews: (owner) => builtinViews(owner.activeViewId),
+      initialTab: 'history',
     })))
     const history = sliceBetween(html, 'id="panel-view-history"', '</section>')
     expect(history).toContain('History')
@@ -217,7 +219,10 @@ describe('主壳批次二：整页英文（#102）', () => {
   it('历史视图中文侧逐字不变', () => {
     const html = withTranslator(testT, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT, initialSnapshot: SNAPSHOT, initialChoice: USER_CHOICE,
-      useWorkspaces: UNAVAILABLE_WORKSPACES, initialTab: 'history',
+      useWorkspaces: UNAVAILABLE_WORKSPACES,
+      views: testViews(testT),
+      renderViews: (owner) => builtinViews(owner.activeViewId),
+      initialTab: 'history',
     })))
     expect(html).toContain('操作历史')
     expect(html).toContain('0 笔 · 0 文件')
@@ -345,6 +350,8 @@ describe('端到端：英文座位下整块面板零中文（票 #108）', () =>
       initialSnapshot: SNAPSHOT,
       initialChoice: USER_CHOICE,
       useWorkspaces: UNAVAILABLE_WORKSPACES,
+      views: testViews(t),
+      renderViews: (owner) => builtinViews(owner.activeViewId),
       initialTab: tab,
       initialNotice: initialNotice as never,
     })))
@@ -409,6 +416,8 @@ describe('端到端：英文座位下整块面板零中文（票 #108）', () =>
       initialChoice: boot.choice,
       initialNotice: STALE_SCOPE_NOTICE,
       useWorkspaces: workspacesHook(STALE_WORKSPACES),
+      views: testViews(t),
+      renderViews: (owner) => builtinViews(owner.activeViewId),
       storage: STALE_STORAGE,
     })))
 

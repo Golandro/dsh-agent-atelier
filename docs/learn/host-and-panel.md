@@ -20,13 +20,15 @@
 
 ### slots 注册
 
-DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），两座注册的类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；连接器安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。面板的工作空间 / 会话范围由宿主 `main` 座位的标准 hooks（`useWorkspaces` / `useSessions`）经 `PropsRuntime<'main'>` 交付，连接器不再向 `main` 注册注入 scope。注册上下文与运行时的落点见 [`ClientContext`](../reference/dsh.md#clientcontext) 与 [`AtelierLocaleFace`](../reference/client.md#atelierlocaleface)。
+DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），两座注册的类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；连接器安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。面板的工作空间 / 会话范围由宿主 `main` 座位的标准 hooks（`useWorkspaces` / `useSessions`）经 `PropsRuntime<'main'>` 交付，连接器不再向 `main` 注册注入 scope。
+
+面板内部只有一条子槽 `agentAtelier.views`（list / root，owner 只给 `{ activeViewId }`）：`main` 注册时声明它，连接器启动时同步注册四个内置视图条目（`agents` / `models` / `prompts` / `history`，带 order 与 label thunk），组件入口见 [`ATELIER_VIEW_COMPONENTS`](../reference/client.md#atelierviewcomponents)。第三方插件按同一 owner / hidden 契约注册条目，页签自动出现在面板里。页签来源（条目枚举 + 标签解析 + slots / locale 订阅）汇成一个快照源，经注册面注入的 [`AtelierMainInjected`](../reference/client.md#ateliermaininjected)（`useViews`）交给壳；全部条目常驻、只切 `hidden`，不卸载编辑器与草稿。注册上下文与运行时的落点见 [`ClientContext`](../reference/dsh.md#clientcontext) 与 [`AtelierLocaleFace`](../reference/client.md#atelierlocaleface)。
 
 ## 浏览器侧
 
 ### 界面翼
 
-浏览器侧泛 UI 能力域：面板壳、页面状态机、泛 UI 组件与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`。工作空间 / 会话范围经宿主标准 hooks 交付，纯推导留在 ui-core。面板中文标签与四个页签（智能体 / 模型关联 / 系统提示词 / 操作历史）都在这一侧（[client README](../client/README.md)）。
+浏览器侧泛 UI 能力域：面板壳、页面状态机、泛 UI 组件与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`。工作空间 / 会话范围经宿主标准 hooks 交付，纯推导留在 ui-core。主页面（`AgentsWorkspace`）持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，通过 React 上下文把纯 props 切片供给四个条目薄适配层；业务视图只收纯 props，页签条用宿主 `SegmentedTabs`（←/→/Home/End 自动激活 + 焦点跟随），页签文案与视图文案随全局译者运行时换语言（[client README](../client/README.md)）。
 
 ### 面板 chunk
 
@@ -39,7 +41,7 @@ editor / list / registry 三个懒加载的独立浏览器发布产物；各自�
 ## 一份完整链路
 
 1. 安装入口把 [宿主插件行](#宿主插件行)放进 profile，core 行提供两个注册表与 `agentControl`，provider 行注册文件系统来源，assembly 行提供兼容组装，summon 行注册 `summon_agent`，ui-host 行只挂 [控制路由](#控制路由)。
-2. 面板通过 [slots 注册](#slots-注册)出现在侧栏；页面加载 [面板 chunk](#面板-chunk)，通过 [`ControlClient`](../reference/control.md#controlclient) 调用固定路由。
+2. 面板通过 [slots 注册](#slots-注册)出现在侧栏，`agentAtelier.views` 的四个内置条目常驻渲染；页面加载 [面板 chunk](#面板-chunk)，通过 [`ControlClient`](../reference/control.md#controlclient) 调用固定路由。
 3. 用户编辑时，客户端走草稿写管线发 `/plan` 与 `/commit`；control 生成 [写入计划](writing.md#写入计划)并原子落盘，结果回到操作历史。
 
 <details>

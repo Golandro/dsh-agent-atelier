@@ -229,7 +229,9 @@
 .agent-atelier-page .panel-workspace-option-check { flex: none; color: var(--dsw-alias-state-business-primary); }
 .agent-atelier-page .panel-workspace-option-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); }
 .agent-atelier-page .panel-header-tabs-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 12px; }
-.agent-atelier-page .panel-tabs { flex: 1 1 auto; display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; }
+/* 页签条由宿主 SegmentedTabs 接管（自带 grid 布局 / 指示条 / 键盘）：这里只给
+   flex 行里的占位与最小宽度，不覆写它的 display。 */
+.agent-atelier-page .panel-tabs { flex: 1 1 auto; min-width: 0; }
 .agent-atelier-page .panel-tab { flex: none; position: relative; padding: 6px 9px 8px; border: 0; border-radius: var(--dsw-radius-xs); background: transparent; color: var(--dsw-alias-label-tertiary); font-family: inherit; font-size: 13px; line-height: 20px; white-space: nowrap; cursor: pointer; }
 .agent-atelier-page .panel-tab:hover,
 .agent-atelier-page .panel-tab.active { color: var(--dsw-alias-label-primary); }

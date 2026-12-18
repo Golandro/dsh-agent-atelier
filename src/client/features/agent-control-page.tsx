@@ -10,7 +10,8 @@ import { useTranslator } from '../ui-react/translator-runtime.tsx'
 import { AgentsWorkspace } from './page.tsx'
 import * as pageStyles from './styles.css'
 
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { AtelierMainInjected, AtelierView, AtelierViewsOwner, AtelierViewsSnapshot } from '../../dsh/client/slot-contracts.ts'
 import type {} from '../../dsh/client/slot-contracts.ts'
 import type { ReactNode } from 'react'
 
@@ -20,6 +21,11 @@ const PAGE_TEST_ID = 'agent-atelier-page'
 /** 取整份快照的稳定选择函数（避免每次渲染换选择器引用）。 */
 function selectSnapshot<T>(snapshot: T): T {
   return snapshot
+}
+
+/** 取视图快照的稳定选择函数（避免每次渲染换选择器引用）。 */
+function selectViews(snapshot: AtelierViewsSnapshot): readonly AtelierView[] {
+  return snapshot.views
 }
 
 /** `sessionStorage`，隐私模式下可能抛错：拿不到就不记住。 */
@@ -40,14 +46,22 @@ function sessionStorageOf(): Pick<Storage, 'getItem' | 'setItem'> | undefined {
  * 票 #154：工作空间 / 会话范围改由宿主 `main` 座位的标准 hooks 提供（`PropsRuntime<'main'>`），
  * 在顶层无条件调用；首帧用 hook 快照 + sessionStorage 同步推导 `initialChoice`，
  * 首次快照直接带 cwd。不再经连接器 `inject` 的 `scope` 读服务，也不订阅自建链。
+ *
+ * 票 #155：`main` 注册声明 `agentAtelier.views` 子槽；本壳声明 `PropsRenderSlots<'agentAtelier.views'>`
+ * 与注册面注入的 `AtelierMainInjected`，顶层调用 `useViews` 取页签元数据，把
+ * `renderSlot('agentAtelier.views', { activeViewId })` 包成 `renderViews` 回调交给页面。
  */
 export type AgentControlPageProps = Pick<PropsRuntime<'main'>, 'useWorkspaces' | 'useSessions'>
+  & PropsRenderSlots<'agentAtelier.views'>
+  & AtelierMainInjected
 
 export function AgentControlPage(props: AgentControlPageProps): ReactNode {
   const { t, T } = useTranslator()
   // 宿主全局座位上的两个数据钩子：顶层无条件调用（票 #154）。
   const workspaces = props.useWorkspaces(selectSnapshot)
   const sessions = props.useSessions(selectSnapshot)
+  // 页签来源：注册面 inject 提供的视图快照选择钩子（顶层无条件调用）。
+  const views = props.useViews(selectViews)
   // useState 惰性初始化：整个面板生命周期共用一个存储面与一个 HTTP 客户端实例。
   const [storage] = useState(sessionStorageOf)
   const [client] = useState(createHttpControlClient)
@@ -74,6 +88,8 @@ export function AgentControlPage(props: AgentControlPageProps): ReactNode {
           initialNotice={boot.staleRemembered === undefined ? undefined : STALE_SCOPE_NOTICE}
           useWorkspaces={props.useWorkspaces}
           storage={storage}
+          views={views}
+          renderViews={(owner: AtelierViewsOwner) => props.renderSlot('agentAtelier.views', owner)}
         />
       </div>
     )

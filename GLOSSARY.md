@@ -267,7 +267,7 @@ _Avoid_: 子节（会与宿主 section 混淆）
 ### 界面与宿主
 
 **界面翼（client）**:
-浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import 取真实声明，运行期只经宿主平台模块 `ui-primitives` 访问宿主（ADR-0012）；工作空间 / 会话范围经宿主标准 hooks（`useWorkspaces` / `useSessions`）读取，纯推导留在 ui-core，不自建订阅链。
+浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import 取真实声明，运行期只经宿主平台模块 `ui-primitives` 访问宿主（ADR-0012）；工作空间 / 会话范围经宿主标准 hooks（`useWorkspaces` / `useSessions`）读取，纯推导留在 ui-core，不自建订阅链。四个内置视图是 `agentAtelier.views` 子槽的条目（薄适配层只拿 owner，业务视图收纯 props），页签条由宿主 `SegmentedTabs` 渲染，页签来源取条目元数据与 locale 订阅。
 _Owner_: client
 
 **面板 chunk（client chunk）**:
@@ -287,7 +287,7 @@ _Owner_: dsh
 _Owner_: dsh
 
 **slots 注册（slots registration）**:
-DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），注册类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；连接器在 `apply` 安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。
+DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），注册类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；`main` 声明唯一 child slot `agentAtelier.views` 并经注册面 `inject` 提供 `useViews`（页签来源快照：条目账本 + label thunk + slots / locale 订阅），四个内置视图在 `apply` 时同步注册为轻量条目（带 order 与 label thunk），第三方按同一 owner / hidden 契约注册。连接器在 `apply` 安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。
 _Owner_: dsh
 
 **全局译者运行时（global translator runtime）**:

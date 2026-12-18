@@ -426,12 +426,15 @@ describe('挂在系统提示词页（不新增页签）', () => {
     expect(html).toContain('还没有任何模型条目')
   })
 
-  it('页签仍是 4 值封闭联合（预览不新增第五个页签）', () => {
+  it('内置视图条目仍是四个（预览不新增第五个页签）', () => {
     const types = readFileSync(join(import.meta.dirname, '../../src/client/ui-core/panel-types.ts'), 'utf8')
     expect(types).toContain("export type PanelTab = 'agents' | 'models' | 'prompts' | 'history'")
-    const header = readFileSync(join(import.meta.dirname, '../../src/client/ui-react/panel-header.tsx'), 'utf8')
-    // 头部仍只有四个页签项（硬编码 4 项）。
-    expect((header.match(/id: '(agents|models|prompts|history)'/g) ?? []).length).toBe(4)
+    const contract = readFileSync(join(import.meta.dirname, '../../src/dsh/client/slot-contracts.ts'), 'utf8')
+    expect(contract).toContain("ATELIER_VIEW_IDS = ['agents', 'models', 'prompts', 'history']")
+    const connector = readFileSync(join(import.meta.dirname, '../../src/dsh/client/index.ts'), 'utf8')
+    // 连接器仍只注册四个内置条目（预览挂在 prompts 页内，不是第五个条目）。
+    expect((connector.match(/name: 'agentAtelier\.views'/g) ?? []).length).toBe(4)
+    expect(connector).not.toContain("id: 'preview'")
   })
 })
 

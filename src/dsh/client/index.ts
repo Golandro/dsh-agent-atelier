@@ -10,31 +10,40 @@
  * 票 #154：工作空间 / 会话数据链迁到宿主标准 hooks（`PropsRuntime<'main'>` 的
  * `useWorkspaces` / `useSessions`）；`main` 注册不再经 `inject` 注入 scope，连接器
  * 也不再读取宿主客户端服务（`ctx.get` 面随之移除）。
+ *
+ * 票 #155：`main` 声明唯一 child slot `agentAtelier.views`；四个内置条目在 `apply`
+ * 时同步注册为轻量 React 入口，页签来源（条目账本 + 标签 thunk + slots / locale 订阅）
+ * 汇入快照源，经注册面 `inject` 的 `useViews` 暴露给 `AgentControlPage`。
  */
+import { useSyncExternalStore } from 'react'
 import {
+  ATELIER_VIEW_COMPONENTS,
   AgentControlIcon,
   AgentControlPage,
   atelierTranslator,
   installTranslatorRuntime,
   registerAtelierLocales,
 } from '../../client/index.ts'
+import { createViewsSnapshotSource } from './views-source.ts'
 
+import type { AtelierMainInjected, AtelierViewsSnapshot } from './slot-contracts.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from './slot-contracts.ts'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { AtelierLocaleFace } from '../../client/index.ts'
+import type { ViewsSnapshotSource } from './views-source.ts'
 
 export { AgentControlIcon, AgentControlPage }
-export type { AgentControlPageProps } from '../../client/index.ts'
+export type { AgentControlPageProps, AtelierMainInjected } from '../../client/index.ts'
 
 /** 侧栏行 id 与对应 `main` 面板键：同一字符串，两个座。 */
 const PANEL_ID = 'agent-atelier'
 
 /** 本插件 `apply` 收到的客户端上下文。 */
 export interface ClientContext {
-  /** 宿主 slots 注册服务（只取连接器用到的注入等待与注册两面，类型取宿主 `SlotRegistry`）。 */
-  readonly slots: Pick<SlotRegistry, 'inject' | 'register'>
+  /** 宿主 slots 注册服务（注册、等待声明与页签来源需要的账本 / 订阅面，类型取宿主 `SlotRegistry`）。 */
+  readonly slots: Pick<SlotRegistry, 'inject' | 'register' | 'entriesOfSlot' | 'subscribe'>
   /** 宿主字典服务（#90 探针一：`inject` 等待服务，与到达顺序无关）。 */
   readonly locale: AtelierLocaleFace
   /** 注册随上下文销毁的资源（cordis 的 effect）。 */
@@ -44,7 +53,19 @@ export interface ClientContext {
 /** 本入口等待的 cordis 客户端服务。 */
 export const inject = ['slots', 'locale'] as const
 
-/** 注册「智能体工坊」面板：左栏一行 + 该行选中的中央 `main` 面板。 */
+/**
+ * 把页签来源快照源包成注册面 `inject` 的 `useViews` 选择钩子。
+ * @param source - 视图快照源（getSnapshot / subscribe）。
+ * @returns `AtelierMainInjected['useViews']`。
+ */
+function createUseViews(source: ViewsSnapshotSource): AtelierMainInjected['useViews'] {
+  return function useViews<T>(selector: (snapshot: AtelierViewsSnapshot) => T): T {
+    const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot)
+    return selector(snapshot)
+  }
+}
+
+/** 注册「智能体工坊」面板：左栏一行 + 该行选中的中央 `main` 面板 + 四个视图条目。 */
 export function apply(ctx: ClientContext): void {
   // 字典与全局译者运行时在首帧渲染前安装；effect 负责卸载（清理订阅，重挂载不泄漏）。
   ctx.effect(() => {
@@ -56,6 +77,12 @@ export function apply(ctx: ClientContext): void {
     }
   }, 'agent-atelier: locale')
   const t = atelierTranslator(ctx.locale)
+
+  // 页签来源：条目账本 + label thunk + slots / locale 订阅汇成一个快照源。
+  const viewsSource = createViewsSnapshotSource(ctx.slots, ctx.locale)
+  ctx.effect(() => () => { viewsSource.dispose() }, 'agent-atelier: views source')
+  const injected: AtelierMainInjected = { useViews: createUseViews(viewsSource) }
+
   ctx.slots.inject('sidebar.panellist', () =>
     ctx.slots.register(
       {
@@ -74,7 +101,32 @@ export function apply(ctx: ClientContext): void {
       {
         name: 'main',
         key: PANEL_ID,
+        children: { 'agentAtelier.views': { kind: 'list', scope: 'root' } },
+        inject: (): AtelierMainInjected => injected,
       },
       AgentControlPage,
     ))
+  ctx.slots.inject('agentAtelier.views', () => {
+    const disposers = [
+      ctx.slots.register(
+        { name: 'agentAtelier.views', id: 'agents', order: 10, label: () => t('panel.tab.agents') },
+        ATELIER_VIEW_COMPONENTS.agents,
+      ),
+      ctx.slots.register(
+        { name: 'agentAtelier.views', id: 'models', order: 20, label: () => t('panel.tab.models') },
+        ATELIER_VIEW_COMPONENTS.models,
+      ),
+      ctx.slots.register(
+        { name: 'agentAtelier.views', id: 'prompts', order: 30, label: () => t('panel.tab.prompts') },
+        ATELIER_VIEW_COMPONENTS.prompts,
+      ),
+      ctx.slots.register(
+        { name: 'agentAtelier.views', id: 'history', order: 40, label: () => t('panel.tab.history') },
+        ATELIER_VIEW_COMPONENTS.history,
+      ),
+    ]
+    return () => {
+      for (const dispose of disposers) dispose()
+    }
+  })
 }

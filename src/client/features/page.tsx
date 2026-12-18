@@ -1,5 +1,5 @@
 /**
- * 智能体工作区（票 05；票 37 接入工作空间范围）。
+ * 智能体工作区（票 05；票 37 接入工作空间范围；票 #155 视图条目化）。
  *
  * 布局：usePaneLayout + PaneSplitter 双栏——
  *   左 = 懒加载 ListChunk.AgentListView（同样的 loading / 失败 / 重试处理）
@@ -7,21 +7,18 @@
  *        全部回退 / plan 预览 chips / 保存状态）+ EditorMount；未选中时占位提示。
  *   容器宽度放不下两侧最小宽度时（styles.css 的 `@container pane`）切单栏：
  *        列表隐藏、编辑器独占主视图；JS 不再参与该决策。
- *   头部 = 题头行（标题 + 工作空间选择器）+ 页签行（智能体 / 模型关联 / 系统提示词 /
- *        操作历史 + 状态 / 刷新目录）；四个视图都保持挂载（hidden 切换），选中 agent、
- *        草稿与滚动位置不丢。
+ *   头部 = 题头行（标题 + 工作空间选择器）+ 页签行（SegmentedTabs，来自视图条目
+ *        元数据）+ 状态 / 刷新目录；四个内置视图经 `agentAtelier.views` 子槽渲染、
+ *        全部保持挂载（hidden 切换），选中 agent、草稿与滚动位置不丢。
  *
  * 数据流：页面持有本组件作用域内的一个 createHttpControlClient() 实例（由壳传入）；
  *   onSelect → compose(agentName, {cwd}) → ComposedAgentDocument；
  *   drafts 按「工作空间 + agent」分桶（Record<scopeKey, Record<agentName, Record<blockId, string>>>），
  *   草稿文本与块原文一致时清除（不打扰编辑器，仅记账）。
  *
- * 范围（票 37 / ADR-0007）：`choice` 决定每次调用的 cwd；用户全局 = 不传 cwd。
- *   切换 = invalidate → snapshot(新 cwd) → 重新 compose（与刷新目录同一条管线），
- *   选中与草稿按工作空间分开保存，切回还原。服务端回退（`snapshot.scope`）由头部
- *   提示与选择器警示态呈现，但只在快照与当前选择同代时判断——切换途中手里还是
- *   上一个范围的快照，拿它判「已回退」会报出与事实相反的警告。切换失败则退回原
- *   选择：选择器显示的范围必须与屏幕上实际读到的范围一致。
+ * 票 #155 边界：本组件仍是纯 props 主页面，持有 snapshot / drafts / save / reports /
+ *   focus 回调等共享状态；它通过 React 上下文把纯 props 切片提供给四个条目薄组件，
+ *   并只经 `renderViews` 回调渲染子槽（不接触宿主 renderer，也不把宿主细节带进视图）。
  *
  * 保存流程（票面验收：写操作必须经 /plan 预览 + /commit）：
  *   drafts → DocumentEdit[]（kind: 'setBlockText'）→ plan(agentName, edits, {cwd})
@@ -31,22 +28,15 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ControlClientError, abortError, errorMessage, isAbortError } from '../../control/client-errors.ts'
-import { diagnosticText } from '../../control/diagnostic-text.ts'
-import { useAbortableLoad } from '../ui-react/abortable-load.ts'
-import { nsClass } from '../ui-core/class-names.ts'
-import { loadListChunk } from '../../dsh/client/chunk-loader.ts'
 import { routeFocusRequest } from '../ui-core/panel-focus.ts'
-import { panelViewId } from '../ui-core/panel-types.ts'
-import { RegistryMount } from '../ui-react/registry-mount.tsx'
 import { REGISTRY_WRITE_BUSY, createRegistryWriter } from '../ui-core/registry-writes.ts'
 import { previewHandlerOf } from '../ui-core/preview-request.ts'
-import { EditorMount } from '../ui-react/editor-mount.tsx'
-import { AdvisorPanel } from './advisor.tsx'
-import { OperationHistory } from './operation-history.tsx'
+import { nsClass } from '../ui-core/class-names.ts'
 import { PanelHeader } from '../ui-react/panel-header.tsx'
-import { PaneSplitter, PANE_CONTENT_MIN_REM, PANE_LIST_MIN_REM, usePaneLayout } from '../ui-react/pane.tsx'
+import { usePaneLayout } from '../ui-react/pane.tsx'
 import { workspaceChoiceLabel } from '../ui-react/workspace-select.tsx'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
+import { ViewRuntimeProvider } from './view-runtime.tsx'
 import {
   USER_CHOICE,
   choiceKey,
@@ -58,14 +48,31 @@ import {
 } from '../ui-core/workspace-scope.ts'
 
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
-import type { ControlClient, ComposedAgentDocument, ControlSnapshot, DocumentEdit, RegistryEdit, WritePlan, WriteReport } from '../../control/index.ts'
-import type { AgentListViewProps, PanelFocus, PromptPreviewHandler, RegistryDestination, RegistryWriteOutcome } from '../../dsh/client/chunk-contracts.ts'
+import type { AtelierView, AtelierViewsOwner } from '../../dsh/client/slot-contracts.ts'
+import type {
+  ControlClient,
+  ComposedAgentDocument,
+  ControlSnapshot,
+  DocumentEdit,
+  RegistryEdit,
+  WriteReport,
+} from '../../control/index.ts'
+import type {
+  PanelFocus,
+  PromptPreviewHandler,
+  RegistryDestination,
+  RegistryWriteOutcome,
+} from '../../dsh/client/chunk-contracts.ts'
 import type { FocusPending } from '../ui-core/panel-focus.ts'
 import type { HistoryEntry } from './operation-history.tsx'
-import type { PanelTab, ReloadState } from '../ui-core/panel-types.ts'
+import type { ReloadState } from '../ui-core/panel-types.ts'
 import type { ScopeNotice, WorkspaceChoice, WorkspaceListLike, WorkspaceRow } from '../ui-core/workspace-scope.ts'
-import type { CSSProperties, ReactNode } from 'react'
+import type { DocState, SaveState } from './views.tsx'
+import type { ViewRuntime } from './view-runtime.tsx'
+import type { ReactNode } from 'react'
+
+export { DocStatus, EditorToolbar, PlanPreview } from './views.tsx'
+export type { DocState, SaveState } from './views.tsx'
 
 export interface AgentsWorkspaceProps {
   /** 页面持有的控制面客户端实例（快照取自壳；compose/plan/commit/invalidate 走这里）。 */
@@ -80,18 +87,13 @@ export interface AgentsWorkspaceProps {
   readonly useWorkspaces: SnapshotSelectorHook<WorkspaceListLike>
   /** 记住范围选择的存储面（壳从 `sessionStorage` 取得后下传）；缺席时不记住。 */
   readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | undefined
-  /** 首帧页签；缺省智能体（壳不传，测试 / 嵌入方可渲染指定页签）。 */
-  readonly initialTab?: PanelTab | undefined
+  /** 当前视图元数据（壳经 `useViews` 快照下传）；页签顺序即条目账本顺序。 */
+  readonly views: readonly AtelierView[]
+  /** 渲染 `agentAtelier.views` 子槽的全部条目（壳把宿主 `renderSlot` 绑定成回调下传）。 */
+  renderViews(owner: AtelierViewsOwner): ReactNode
+  /** 首帧视图 id；缺省智能体（壳不传，测试 / 嵌入方可渲染指定视图）。 */
+  readonly initialTab?: string | undefined
 }
-
-type DocState = 'idle' | 'loading' | 'ready' | 'error'
-
-export type SaveState =
-  | { readonly status: 'idle' }
-  | { readonly status: 'planning' }
-  | { readonly status: 'planned'; readonly plan: WritePlan; readonly edits: readonly DocumentEdit[] }
-  | { readonly status: 'committing'; readonly plan: WritePlan; readonly edits: readonly DocumentEdit[] }
-  | { readonly status: 'failed'; readonly message: string }
 
 /** 一个工作空间内部的状态：选中项与草稿（切回时原样还原）。 */
 interface ScopeLocalState {
@@ -117,7 +119,7 @@ function selectSnapshot<T>(snapshot: T): T {
 
 export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
   const { client } = props
-  const { t, T } = useTranslator()
+  const { t } = useTranslator()
   const containerRef = useRef<HTMLDivElement | null>(null)
 
   /* ── 范围（票 37）：选择器当前值 + 宿主列表 ── */
@@ -165,8 +167,8 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
   const [reload, setReload] = useState<ReloadState>({ status: 'idle' })
   const [registryWriteBusy, setRegistryWriteBusy] = useState(false)
   const [advisorOpen, setAdvisorOpen] = useState(false)
-  /* 面板页签：智能体 / 模型关联 / 系统提示词 / 操作历史。四个视图都保持挂载。 */
-  const [tab, setTab] = useState<PanelTab>(props.initialTab ?? 'agents')
+  /* 当前视图 id（字符串）：内置条目与第三方条目共用同一 owner 契约；全部保持挂载。 */
+  const [activeViewId, setActiveViewId] = useState<string>(props.initialTab ?? 'agents')
   /* 跨页聚焦：只有目的页的视图收到 focus，避免两页重复消费同一个目标。 */
   const [pendingFocus, setPendingFocus] = useState<FocusPending | null>(null)
 
@@ -219,7 +221,6 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
 
   const pane = usePaneLayout(containerRef)
 
-  const agent = selected !== null ? snapshot.agents.find((a) => a.agentName === selected) : undefined
   const draftsForAgent = selected !== null ? (drafts[selected] ?? EMPTY_DRAFTS) : EMPTY_DRAFTS
   const dirtyCount = Object.keys(draftsForAgent).length
   const saveBusy = save.status === 'planning' || save.status === 'committing'
@@ -250,9 +251,9 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
 
   /* ── 页签 / 聚焦通道（票 60） ── */
 
-  /** 手动切页签：作废未消费的跳转目标，避免回到旧页后再误跳。 */
-  const handleTab = (next: PanelTab): void => {
-    setTab(next)
+  /** 手动切视图：作废未消费的跳转目标，避免回到旧页后再误跳。 */
+  const handleViewChange = (next: string): void => {
+    setActiveViewId(next)
     setPendingFocus(null)
   }
 
@@ -264,7 +265,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
    */
   const handleFocusRequest = (focus: PanelFocus, destination?: RegistryDestination): void => {
     const outcome = routeFocusRequest(focus, destination, snapshot)
-    setTab(outcome.tab)
+    setActiveViewId(outcome.tab)
     if (outcome.selection !== null) handleSelect(outcome.selection)
     setPendingFocus(outcome.pending)
   }
@@ -504,360 +505,84 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
 
   /* ── 渲染 ── */
 
-  // 单栏/双栏由 styles.css 的 `@container pane` 决定；这里只标记「有没有打开编辑器」。
-  const pageClass = `${nsClass('agents-page')}${selected !== null ? '' : ' editor-closed'}`
   const workspaceTitle = workspaceChoiceLabel(t, choice)
 
+  // 共享状态切片：主页面持有全部状态与回调，视图条目薄组件只拿 owner 与这份上下文。
+  const runtime: ViewRuntime = {
+    agents: {
+      snapshot,
+      selected,
+      draftsForAgent,
+      dirtyCount,
+      doc,
+      docState,
+      docError,
+      save,
+      saveBusy,
+      advisorOpen,
+      onToggleAdvisor: () => setAdvisorOpen((open) => !open),
+      workspaceTitle,
+      pane: {
+        listWidth: pane.listWidth,
+        min: pane.minList,
+        max: pane.maxListWidth,
+        onResize: pane.setListWidth,
+        onReset: pane.resetListWidth,
+      },
+      onSelect: handleSelect,
+      onDraftText: handleDraftText,
+      onSaveBlock: handleSaveBlock,
+      onRevertBlock: handleRevertBlock,
+      onSaveAll: handleSaveAll,
+      onRevertAll: handleRevertAll,
+      onCancelPlan: handleCancelPlan,
+      onConfirmCommit: confirmCommit,
+      onRetryCompose: () => setComposeAttempt((attempt) => attempt + 1),
+    },
+    models: {
+      snapshot,
+      focus: pendingFocus?.destination === 'models' ? pendingFocus.focus : null,
+      onFocusConsumed: handleFocusConsumed,
+      onRequestFocus: handleFocusRequest,
+      onRegistryWrite: handleRegistryWrite,
+      registryWriteBusy,
+      onChainReport: handleChainReport,
+    },
+    prompts: {
+      snapshot,
+      focus: pendingFocus?.destination === 'prompts' ? pendingFocus.focus : null,
+      onFocusConsumed: handleFocusConsumed,
+      onRequestFocus: handleFocusRequest,
+      onRegistryWrite: handleRegistryWrite,
+      registryWriteBusy,
+      onChainReport: handleChainReport,
+      onPreviewRequest: handlePreviewRequest,
+    },
+    history: {
+      plan: save.status === 'planned' || save.status === 'committing' ? save.plan : null,
+      reports,
+    },
+  }
+
   return (
-    <>
+    <ViewRuntimeProvider value={runtime}>
       <PanelHeader
-        tab={tab}
-        onTab={handleTab}
+        views={props.views}
+        activeViewId={activeViewId}
+        onViewChange={handleViewChange}
         reload={reload}
         onRefresh={handleInvalidate}
         scope={{ choice, choices, status: listStatus, notice: scopeNotice }}
         onSelectWorkspace={handleSelectWorkspace}
       />
 
-      {/* 测量锚点放在始终可见的 wrapper：切到其它页签时 .agents-page 虽然 hidden，
+      {/* 测量锚点放在始终可见的 wrapper：切到其它视图时 .agents-page 虽然 hidden，
           列表宽度仍按面板真实宽度夹取，切回来不会掉回最小值。 */}
       <div className={nsClass('panel-body')} ref={containerRef}>
-        <div
-          className={pageClass}
-          id={panelViewId('agents')}
-          role="tabpanel"
-          aria-labelledby="panel-tab-agents"
-          hidden={tab !== 'agents'}
-          style={{ '--list-width': `${Math.round(pane.listWidth)}px` } as CSSProperties}
-        >
-          <div className={nsClass('agent-list')}>
-            <LazyAgentListView snapshot={snapshot} selected={selected} onSelect={handleSelect} />
-          </div>
-
-          {selected !== null && (
-            <PaneSplitter
-              label={t('panel.editor.splitterLabel', {
-                listMin: String(PANE_LIST_MIN_REM),
-                editorMin: String(PANE_CONTENT_MIN_REM),
-              })}
-              value={pane.listWidth}
-              min={pane.minList}
-              max={pane.maxListWidth}
-              onResize={pane.setListWidth}
-              onReset={pane.resetListWidth}
-            />
-          )}
-
-          {selected !== null && (
-            <section className={nsClass('agent-editor')}>
-              <div className="editor-head">
-                <div className="editor-titlebar">
-                  <span className="editor-title">{agent?.name ?? selected}</span>
-                  {doc !== null && (
-                    <span className={`tag ${doc.source === 'bundled' ? 'tag-bundled' : 'tag-user'}`}>
-                      {/* 只读后缀走参数化的整条键：拼串会让后半段落在守卫的盲区外。 */}
-                      {doc.source === 'bundled'
-                        ? t('panel.editor.layerTagReadonly', { layer: layerLabel(t, doc.source) })
-                        : layerLabel(t, doc.source)}
-                    </span>
-                  )}
-                  <span className="editor-path" title={doc?.path ?? ''}>
-                    <code className="editor-path-text">{doc?.path ?? ''}</code>
-                  </span>
-                  <span className="editor-spacer" />
-                  <div className="editor-utils">
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      aria-pressed={advisorOpen}
-                      onClick={() => setAdvisorOpen(!advisorOpen)}
-                    >
-                      {t('panel.editor.advisorToggle')}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-icon editor-close"
-                      aria-label={t('panel.editor.closeAria', { name: selected })}
-                      title={t('panel.editor.closeHint')}
-                      onClick={() => handleSelect(null)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                </div>
-
-                <EditorToolbar
-                  dirtyCount={dirtyCount}
-                  save={save}
-                  busy={saveBusy}
-                  onRevertAll={handleRevertAll}
-                  onSaveAll={handleSaveAll}
-                />
-              </div>
-
-              <PlanPreview save={save} onCancel={handleCancelPlan} onConfirm={confirmCommit} />
-
-              <div className="editor-body">
-                <DocStatus
-                  state={docState}
-                  error={docError}
-                  onRetry={() => setComposeAttempt((a) => a + 1)}
-                />
-                {/* 挂载器从全局运行时取当前座位并下传到编辑器 chunk（票 #101 / #153）。 */}
-                {docState === 'ready' && doc !== null && (
-                  <EditorMount
-                    agentName={doc.agentName}
-                    framing={doc.framing}
-                    blocks={doc.blocks}
-                    drafts={draftsForAgent}
-                    readonly={doc.source === 'bundled'}
-                    onDraftText={handleDraftText}
-                    onSaveBlock={handleSaveBlock}
-                    onRevertBlock={handleRevertBlock}
-                  />
-                )}
-              </div>
-
-              {advisorOpen && (
-                <div className={nsClass('advisor-panel')}>
-                  <AdvisorPanel snapshot={snapshot} selectedAgent={selected} workspaceTitle={workspaceTitle} onSelectAgent={handleSelect} />
-                </div>
-              )}
-            </section>
-          )}
-
-          {selected === null && (
-            <div className={nsClass('pane-placeholder')}>
-              <T k="panel.placeholder.title" as="p" />
-              <T k="panel.placeholder.hint" as="p" className="dim" />
-              <button
-                type="button"
-                className="btn btn-sm"
-                aria-pressed={advisorOpen}
-                onClick={() => setAdvisorOpen(!advisorOpen)}
-              >
-                {t(advisorOpen ? 'panel.advisor.close' : 'panel.advisor.open')}
-              </button>
-              {advisorOpen && (
-                <div className={nsClass('advisor-panel')}>
-                  <AdvisorPanel snapshot={snapshot} selectedAgent={selected} workspaceTitle={workspaceTitle} onSelectAgent={handleSelect} />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <section
-          className={nsClass('registry-view')}
-          id={panelViewId('models')}
-          role="tabpanel"
-          aria-labelledby="panel-tab-models"
-          hidden={tab !== 'models'}
-        >
-          {/* 挂载器从全局运行时取当前座位并下传到 registry chunk（票 #100 / #153）。 */}
-          <RegistryMount
-            view="models"
-            snapshot={snapshot}
-            focus={pendingFocus?.destination === 'models' ? pendingFocus.focus : null}
-            onFocusConsumed={handleFocusConsumed}
-            onRequestFocus={handleFocusRequest}
-            onRegistryWrite={handleRegistryWrite}
-            registryWriteBusy={registryWriteBusy}
-            onChainReport={handleChainReport}
-          />
-        </section>
-
-        <section
-          className={nsClass('registry-view')}
-          id={panelViewId('prompts')}
-          role="tabpanel"
-          aria-labelledby="panel-tab-prompts"
-          hidden={tab !== 'prompts'}
-        >
-          <RegistryMount
-            view="prompts"
-            snapshot={snapshot}
-            focus={pendingFocus?.destination === 'prompts' ? pendingFocus.focus : null}
-            onFocusConsumed={handleFocusConsumed}
-            onRequestFocus={handleFocusRequest}
-            onRegistryWrite={handleRegistryWrite}
-            registryWriteBusy={registryWriteBusy}
-            onChainReport={handleChainReport}
-            onPreviewRequest={handlePreviewRequest}
-          />
-        </section>
-
-        <OperationHistory
-          plan={save.status === 'planned' || save.status === 'committing' ? save.plan : null}
-          reports={reports}
-          hidden={tab !== 'history'}
-        />
+        {props.renderViews({ activeViewId })}
       </div>
-    </>
+    </ViewRuntimeProvider>
   )
-}
-
-
-/* ── 编辑器三块可测接缝（票 #102） ────────────────────────────────────
- *
- * 这三块原本内联在页面里，静态渲染够不着（选中 agent 只能靠交互产生），于是
- * 它们的文案永远没有断言。抽成收 props 的函数后，测试可以直接渲染它们——
- * 键化后的文案才有「断言渲染结果」这条路可走，而不是只靠基线数字。
- */
-
-/** 编辑器工具条：脏计数 / 保存状态 + 回退与保存两个动作。 */
-export interface EditorToolbarProps {
-  readonly dirtyCount: number
-  readonly save: SaveState
-  readonly busy: boolean
-  onRevertAll(): void
-  onSaveAll(): void
-}
-
-export function EditorToolbar(props: EditorToolbarProps): ReactNode {
-  const { save, dirtyCount } = props
-  const { T } = useTranslator()
-  return (
-    <div className="editor-toolbar">
-      <span className="editor-status">
-        {dirtyCount === 0
-          ? <T k="panel.editor.noDirty" className="dim" />
-          : (
-            <span className="editor-dirty-chip">
-              <T k="panel.editor.dirtyCount" params={{ count: String(dirtyCount) }} className="lbl-full" />
-              <T k="panel.editor.dirtyCountCompact" params={{ count: String(dirtyCount) }} className="lbl-tiny" />
-            </span>
-            )}
-      </span>
-      <span className="editor-tool-sep" aria-hidden="true">·</span>
-      {save.status === 'planning' && <T k="panel.editor.planning" className="dim" />}
-      {save.status === 'committing' && <T k="panel.editor.committing" className="dim" />}
-      {save.status === 'failed' && <T k="panel.editor.saveFailed" params={{ message: save.message }} className="save-failed" role="alert" />}
-      <span className="editor-spacer" />
-      <button
-        type="button"
-        className="btn btn-sm"
-        disabled={dirtyCount === 0 || props.busy}
-        onClick={props.onRevertAll}
-      >
-        <T k="panel.editor.revertAll" className="lbl-full" />
-        <T k="panel.editor.revertAllCompact" className="lbl-compact" />
-      </button>
-      <button
-        type="button"
-        className="btn btn-sm btn-primary"
-        disabled={dirtyCount === 0 || props.busy}
-        onClick={props.onSaveAll}
-      >
-        <T k="panel.editor.saveAll" className="lbl-full" />
-        <T k="panel.editor.saveAllCompact" className="lbl-compact" />
-      </button>
-    </div>
-  )
-}
-
-/** 计划预览：拒绝清单（逐条 code + 序号）或待写入确认。 */
-export interface PlanPreviewProps {
-  readonly save: SaveState
-  onCancel(): void
-  onConfirm(): void
-}
-
-export function PlanPreview(props: PlanPreviewProps): ReactNode {
-  const { save } = props
-  const { t, T } = useTranslator()
-  if (save.status !== 'planned') return null
-  if (save.plan.rejections.length > 0) {
-    return (
-      <div className="plan-rejects" role="alert">
-        <T k="panel.editor.planRejected" as="div" className="dim" />
-        {save.plan.rejections.map((rejection, i) => (
-          <div key={i} className="plan-reject-row">
-            <span className="tag tag-err">{rejection.code}</span>
-            <T k="panel.editor.editIndex" className="dim" params={{ index: String(rejection.editIndex) }} />
-            <span>{diagnosticText(t, rejection, rejection.message)}</span>
-          </div>
-        ))}
-      </div>
-    )
-  }
-  const entries = save.plan.entries
-  return (
-    <div className="plan-preview">
-      {entries.length > 0
-        ? (
-          <>
-            <div className="plan-chips">
-              {entries.map((entry, i) => (
-                <span key={i} className="plan-chip">
-                  <code>{entry.file}</code>
-                  {` · ${entry.blockIds.join(' / ')}`}
-                </span>
-              ))}
-            </div>
-            <span className="editor-spacer" />
-            <button type="button" className="btn btn-sm" onClick={props.onCancel}>
-              {t('panel.editor.cancel')}
-            </button>
-            <button type="button" className="btn btn-sm btn-primary" onClick={props.onConfirm}>
-              {t('panel.editor.confirmWrite', { count: String(entries.length) })}
-            </button>
-          </>
-        )
-        : <T k="panel.editor.nothingToWrite" className="dim" />}
-      {entries.length === 0 && <span className="editor-spacer" />}
-      {entries.length === 0 && (
-        <button type="button" className="btn btn-sm" onClick={props.onCancel}>
-          {t('panel.editor.cancel')}
-        </button>
-      )}
-    </div>
-  )
-}
-
-/** 文档状态区：加载中 / 失败（带 message 与重试）/ 就绪（交给挂载器）。 */
-export interface DocStatusProps {
-  readonly state: DocState
-  readonly error: string
-  onRetry(): void
-}
-
-export function DocStatus(props: DocStatusProps): ReactNode {
-  const { t, T } = useTranslator()
-  if (props.state === 'loading') {
-    return <T k="panel.editor.docLoading" as="div" className="doc-editor-status" />
-  }
-  if (props.state === 'error') {
-    return (
-      <div className="doc-editor-status doc-editor-status-error" role="alert">
-        <T k="panel.editor.docFailed" as="p" params={{ message: props.error }} />
-        <button type="button" className="btn btn-sm" onClick={props.onRetry}>{t('shell.retry')}</button>
-      </div>
-    )
-  }
-  return null
-}
-
-/* ── 懒加载列表（与编辑器同样的 loading / 失败 / 重试处理） ───────────── */
-
-function LazyAgentListView(props: Omit<AgentListViewProps, 't'>): ReactNode {
-  // chunk 加载与失败重试走共享状态机（票 26 / 簇 G）；重试重跑同一个 loader。
-  const chunk = useAbortableLoad(() => loadListChunk())
-  const { t, T } = useTranslator()
-
-  if (chunk.status === 'loading') {
-    return <T k="list.mount.loading" as="div" className="list-chunk-status" />
-  }
-  if (chunk.status === 'error') {
-    return (
-      <div className="list-chunk-status list-chunk-status-error" role="alert">
-        <T k="list.mount.failed" as="p" params={{ message: chunk.error }} />
-        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{t('shell.retry')}</button>
-      </div>
-    )
-  }
-  const ListView = chunk.value.AgentListView as (p: AgentListViewProps) => ReactNode
-  return <ListView {...props} t={t} />
 }
 
 /* ── 小工具 ─────────────────────────────────────────────────────────── */
@@ -872,24 +597,4 @@ function linkAbort(signal: AbortSignal | undefined, controller: AbortController)
   const onAbort = (): void => controller.abort()
   signal.addEventListener('abort', onAbort, { once: true })
   return () => signal.removeEventListener('abort', onAbort)
-}
-
-/**
- * 来源层标签（视图文案，照搬原型 model.ts 的 layerLabel）。
- *
- * 票 #102：**收座位、返回译文**（与 #100 / #101 的盲区助手同一形状，`t` 放第一个
- * 参数）。返回值拼进 JSX 子节点，守卫在拼接表达式里就停，看不见这些字面量
- * （简报 §12）——手工清点才数得到。
- *
- * 键复用批次一列表 chunk 的 `list.layer.*`：层标签是**跨视图共用的同一套文案**，
- * 编辑器头与列表行必须说同一个词，所以不另立一组 `panel.editor.layer.*`。
- */
-function layerLabel(t: AtelierT<AtelierKey, AtelierDict>, source: ComposedAgentDocument['source']): string {
-  switch (source) {
-    case 'project-dsh': return t('list.layer.projectDsh')
-    case 'project-agents': return t('list.layer.projectAgents')
-    case 'user-dsh': return t('list.layer.userDsh')
-    case 'user-agents': return t('list.layer.userAgents')
-    case 'bundled': return t('list.layer.bundled')
-  }
 }

@@ -11,11 +11,17 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { ATELIER_VIEW_IDS } from '../src/dsh/client/slot-contracts.ts'
 
-import type { SessionListLike, WorkspaceListLike } from '../src/client/index.ts'
+import type { AgentControlPageProps, SessionListLike, WorkspaceListLike } from '../src/client/index.ts'
+import type {
+  AtelierMainInjected,
+  AtelierView,
+  AtelierViewsSnapshot,
+} from '../src/dsh/client/slot-contracts.ts'
 import type {
   GlobalStandardProps,
   LocaleNamespaceMap,
   PropsRuntime,
+  PropsRenderSlots,
   ScopeOf,
   SlotMap,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -45,6 +51,23 @@ describe('slot 契约（编译期）', () => {
 
   it('本仓不合并 LocaleNamespaceMap（agentAtelier 不是宿主 locale 命名空间）', () => {
     expectTypeOf<'agentAtelier' extends keyof LocaleNamespaceMap ? true : false>().toEqualTypeOf<false>()
+  })
+
+  it('页签来源快照与注入面：useViews 是按快照投影的选择钩子', () => {
+    expectTypeOf<AtelierViewsSnapshot['views']>().toEqualTypeOf<readonly AtelierView[]>()
+    expectTypeOf<AtelierMainInjected['useViews']>().toEqualTypeOf<
+      <T>(selector: (snapshot: AtelierViewsSnapshot) => T) => T
+    >()
+  })
+
+  it('AgentControlPageProps 显式组合 main 数据钩子、子槽渲染面与注入面', () => {
+    expectTypeOf<AgentControlPageProps['useViews']>().toEqualTypeOf<AtelierMainInjected['useViews']>()
+    expectTypeOf<AgentControlPageProps['renderSlot']>()
+      .toEqualTypeOf<PropsRenderSlots<'agentAtelier.views'>['renderSlot']>()
+    expectTypeOf<AgentControlPageProps['useWorkspaces']>()
+      .toEqualTypeOf<GlobalStandardProps['useWorkspaces']>()
+    expectTypeOf<AgentControlPageProps['useSessions']>()
+      .toEqualTypeOf<GlobalStandardProps['useSessions']>()
   })
 })
 

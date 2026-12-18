@@ -101,12 +101,16 @@ describe('主壳注入预览回调（chunk 拿不到 http-client）', () => {
     expect(seenCwd).toBeUndefined()
   })
 
-  it('page.tsx 把回调传给 prompts 的 RegistryMount（模型关联页不传）', () => {
+  it('页面把回调放进 prompts 视图切片，视图只把它传给 prompts 的 RegistryMount（模型关联页不传）', () => {
     const page = sourceOf('src/client/features/page.tsx')
-    // 判据是「prompts 的挂载点传了、models 的没传」；切片边界按 TSX 自闭合标签收。
-    const promptsMount = page.slice(page.indexOf('view="prompts"'))
-    expect(promptsMount.slice(0, promptsMount.indexOf('/>'))).toContain('onPreviewRequest={handlePreviewRequest}')
-    const modelsMount = page.slice(page.indexOf('view="models"'))
+    const modelsSlice = page.slice(page.indexOf('models: {'), page.indexOf('prompts: {'))
+    expect(modelsSlice).not.toContain('onPreviewRequest')
+    const promptsSlice = page.slice(page.indexOf('prompts: {'), page.indexOf('history: {'))
+    expect(promptsSlice).toContain('onPreviewRequest: handlePreviewRequest')
+    const views = sourceOf('src/client/features/views.tsx')
+    const promptsMount = views.slice(views.indexOf('view="prompts"'))
+    expect(promptsMount.slice(0, promptsMount.indexOf('/>'))).toContain('onPreviewRequest={props.onPreviewRequest}')
+    const modelsMount = views.slice(views.indexOf('view="models"'))
     expect(modelsMount.slice(0, modelsMount.indexOf('/>'))).not.toContain('onPreviewRequest')
   })
 

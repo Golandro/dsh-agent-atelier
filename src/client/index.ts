@@ -2,6 +2,8 @@
 export { AgentControlPage } from './features/agent-control-page.tsx'
 export type { AgentControlPageProps } from './features/agent-control-page.tsx'
 export { AgentControlIcon } from './ui-react/agent-control-icon.tsx'
+export { ATELIER_VIEW_COMPONENTS } from './features/view-entries.tsx'
+export type { AtelierMainInjected } from '../dsh/client/slot-contracts.ts'
 export type {
   SessionListLike,
   WorkspaceListLike,

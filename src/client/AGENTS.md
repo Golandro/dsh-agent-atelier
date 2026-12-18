@@ -14,13 +14,13 @@
 
 ## 文件与职责
 
-- `src/client/ui-core/`：纯逻辑、类型与写管线，包括首帧范围推导、页签 / 聚焦模型、registry 写通道与命名空间类。
-- `src/client/ui-react/`：React 绑定与可复用组件，包括侧栏图标、abortable-load、chunk 挂载器、页头、工作区选择与拖拽分栏。
+- `src/client/ui-core/`：纯逻辑、类型与写管线，包括首帧范围推导、视图 / 聚焦模型（`PanelTab` 只覆盖内置聚焦目的地，`panelViewId` 接受任意视图 id）、registry 写通道与命名空间类；`panelTabKey` 已删除（键盘契约交给宿主 `SegmentedTabs`）。
+- `src/client/ui-react/`：React 绑定与可复用组件，包括侧栏图标、abortable-load、chunk 挂载器、页头（视图元数据 → 宿主 `SegmentedTabs`，无本地键盘处理）、工作区选择与拖拽分栏。
 - `src/client/ui-react/translator-runtime.tsx`：全局译者运行时（票 #153）。`installTranslatorRuntime(locale)` 由连接器在 `apply` 安装，订阅 locale face 的 `getSnapshot()` / `subscribe()`，按 revision 产生新的 `t` 引用并重新封装 `T`（`createTransText(t)`）；主 bundle 组件经 `useTranslator()` 取 `t` / `T`，不保留显式 `t` props 通道。`installTranslatorRuntime` 经 `src/client/index.ts` 供连接器消费；`trans-text.tsx` 的 `TransText` / `createTransText` 保持平台无关。
-- `src/client/features/`：面板壳、工作区页面、顾问与操作历史，以及页面样式。
+- `src/client/features/`：面板壳、工作区页面、顾问与操作历史，以及页面样式。票 #155 起拆出 `views.tsx`（四个纯 props 业务视图，各自渲染 `role=tabpanel` 根）、`view-runtime.tsx`（主页面共享状态的 React 上下文）、`view-entries.tsx`（`ATELIER_VIEW_COMPONENTS` 薄入口表，只收 owner `{ activeViewId }`）；`page.tsx` 的 `AgentsWorkspace` 仍持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，经 `renderViews` 回调渲染 `agentAtelier.views` 子槽。
 - `src/client/chunks/`：editor / list / registry 三份发布 chunk 源码；registry chunk 内两个页（`model-links*` 模型关联、`prompts.tsx` + `prompt-model.ts` 系统提示词）共用同一份 chunk 私有件——`prompts.tsx` 复用 `model-detail.tsx` 的写反馈与 `model-links.ts` 的来源词表，页间共享只发生在 chunk 内部，跨 chunk 仍然互不引用。
 - 宿主原语复用（#156）：list / registry chunk 的按钮、标签、筛选胶囊、分段切换、输入、复选框、可用性开关、路径与字符图标换成 `@deepseek-ai/dsh-client-ui-primitives/client` 的 `Button` / `Tag` / `Pill` / `SegmentedControl` / `Input` / `Checkbox` / `Switch` / `PathLabel` 与宿主 icon，经宿主加载器解析；editor chunk 保持 react-free 自绘块头 DOM，`✓` / `↩` 仍由 `dataset.icon` 喂 CSS 伪元素（保留例外）。
-- `src/client/index.ts`：client 包公共入口，导出 `AgentControlPage`、`AgentControlIcon`、页面 props 与两个快照切片类型（`WorkspaceListLike` / `SessionListLike`）；DSH slots 适配只消费这一份。
+- `src/client/index.ts`：client 包公共入口，导出 `AgentControlPage`、`AgentControlIcon`、`ATELIER_VIEW_COMPONENTS`、页面 props、`AtelierMainInjected` 与两个快照切片类型（`WorkspaceListLike` / `SessionListLike`）；DSH slots 适配只消费这一份。
 - 三个发布入口：`src/client/chunks/editor/index.ts`（`createDocumentEditor`）、`src/client/chunks/list/index.tsx`（`AgentListView`）与 `src/client/chunks/registry/index.tsx`（`ModelRegistryView` / `PromptRegistryView`）；产物名由 `scripts/build-chunks.mjs` 固定为 `client.editor.js` / `client.list.js` / `client.registry.js`。
 
 ## 依赖方向
@@ -29,7 +29,7 @@ client 层只准跨包读取 contract、control 公共入口及 `client-errors` 
 
 译者边界：全局运行时只在主 bundle 生效，依赖可注入的 `AtelierLocaleFace`（`getSnapshot` / `subscribe` / `bind` / `register` 的结构镜像），不运行期依赖宿主；三个独立发布 chunk 不能回引主 bundle，仍由挂载器（`EditorMount` / `RegistryMount` / `LazyAgentListView`）经 `ChunkTranslator` 接收当前 `t`。
 
-范围数据边界：`AgentControlPage` 从 `PropsRuntime<'main'>` 拿 `useWorkspaces` / `useSessions`，顶层无条件调用后把 `useWorkspaces` 快照选择函数与存储面经 props 下传；`AgentsWorkspace` 仍是纯 props 组件。首帧用 hook 快照 + `sessionStorage` 同步调 `bootstrapScopeChoice({ workspaces, sessions, storage })`；范围推导保留 `workspace-scope.ts` 纯函数，输入为 `WorkspaceListLike` / `SessionListLike` 结构切片。不得 import 真实的 `ui-workspace/client` / `ui-session/client`。
+范围与视图边界：`AgentControlPage` 从 `PropsRuntime<'main'>` 拿 `useWorkspaces` / `useSessions`、从注册面 `AtelierMainInjected` 拿 `useViews`，顶层无条件调用后把 `useWorkspaces` 快照选择函数、存储面、`views`（视图元数据）与 `renderViews`（绑定 `renderSlot('agentAtelier.views', owner)` 的回调）经 props 下传；`AgentsWorkspace` 仍是纯 props 组件。首帧用 hook 快照 + `sessionStorage` 同步调 `bootstrapScopeChoice({ workspaces, sessions, storage })`；范围推导保留 `workspace-scope.ts` 纯函数，输入为 `WorkspaceListLike` / `SessionListLike` 结构切片。四个条目薄组件从 `view-runtime.tsx` 上下文读共享状态，业务视图（`views.tsx`）只收纯 props；宿主 renderer 细节不进业务组件，测试不经 renderer 也能渲染纯视图。不得 import 真实的 `ui-workspace/client` / `ui-session/client`。
 
 dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走 client 深路径。矩阵扫描根已收敛为 `src/`，三个 chunk 作为 client 子层各自封口：只读 control 与 `chunk-contracts`，不能回流主壳或互相引用；构建测试再从产物侧钉住互不依赖。
 
@@ -39,15 +39,16 @@ dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走
 
 | 落点 | 关键符号 / 事实 |
 | --- | --- |
-| `src/client/features/agent-control-page.tsx` | `AgentControlPage`。页面单 client 实例；壳只跑 loading / error / retry；经 `PropsRuntime<'main'>` 顶层无条件调用 `useWorkspaces` / `useSessions`，首帧用 hook 快照 + `sessionStorage` 调 `bootstrapScopeChoice({ workspaces, sessions, storage })` 得 `initialChoice`（首次快照即带 cwd）；把 `useWorkspaces` 与存储面经 props 下传给 `AgentsWorkspace`。 |
+| `src/client/features/agent-control-page.tsx` | `AgentControlPage`。页面单 client 实例；壳只跑 loading / error / retry；`AgentControlPageProps = Pick<PropsRuntime<'main'>, 'useWorkspaces' \| 'useSessions'> & PropsRenderSlots<'agentAtelier.views'> & AtelierMainInjected`。顶层无条件调用 `useWorkspaces` / `useSessions` / `useViews`，首帧用 hook 快照 + `sessionStorage` 调 `bootstrapScopeChoice({ workspaces, sessions, storage })` 得 `initialChoice`（首次快照即带 cwd）；把 `useWorkspaces`、存储面、`views` 与 `renderViews`（`renderSlot('agentAtelier.views', owner)`）经 props 下传给 `AgentsWorkspace`。 |
 | `src/client/ui-react/translator-runtime.tsx` | 全局译者运行时：`installTranslatorRuntime` 安装 / 清理订阅（重挂载不泄漏），`useTranslator()` 返回当前 revision 的 `t` 与封装的 `T`；同一 revision 引用稳定，revision 变化换新 `t` / `T`。 |
 | `src/client/ui-react/trans-text.tsx` | `TransText` / `createTransText(t)`：平台无关的译文字段实现（参数、语义元素、未注册键诊断），按 `t` 引用缓存绑定组件；全局 `T` 由运行时封装。 |
 | `src/client/ui-react/agent-control-icon.tsx`、`src/client/ui-core/scope-bootstrap.ts` | 纯侧栏图标，以及首帧范围推导 / 失效记忆提示；均不读取宿主实现。 |
-| `src/client/features/page.tsx` | `AgentsWorkspace`。纯 props 组件；四个视图保持挂载；drafts 按「工作空间 + agent」分桶；保存统一走 plan 预览再 commit；工作空间列表经下传的 `useWorkspaces` 快照选择函数读取（状态折算 `listStatusOf`），切换记忆经下传的 `storage` 写回。 |
+| `src/client/features/page.tsx` | `AgentsWorkspace`。纯 props 组件（`views` / `renderViews` / 范围与存储面）；持有共享状态与当前视图 id（字符串，容纳第三方条目）；drafts 按「工作空间 + agent」分桶；保存统一走 plan 预览再 commit；工作空间列表经下传的 `useWorkspaces` 快照选择函数读取（状态折算 `listStatusOf`），切换记忆经下传的 `storage` 写回；用 `ViewRuntimeProvider` 提供四个视图的纯 props 切片，经 `renderViews({ activeViewId })` 渲染子槽。 |
+| `src/client/features/views.tsx`、`view-runtime.tsx`、`view-entries.tsx` | 四个纯 props 业务视图（`AgentsView` / `ModelsView` / `PromptsView` / `HistoryView`，各自渲染 tabpanel 根并保持常驻）；主页面共享状态上下文（`ViewRuntime` / `useViewRuntime`）；`ATELIER_VIEW_COMPONENTS` 薄入口表（只收 owner `activeViewId`，不读宿主 renderer）。 |
 | `src/client/ui-react/abortable-load.ts` | `createAbortableLoad` 与 `useAbortableLoad`；列表、编辑器、registry 与壳快照共用同一状态机。 |
 | `src/client/ui-react/editor-mount.tsx`、`src/client/ui-react/registry-mount.tsx` | chunk 的 React 包装；chunk 只收纯数据与回调，不收 client / service 对象。 |
 | `src/client/ui-core/workspace-scope.ts`、`src/client/ui-core/scope-bootstrap.ts` | 范围优先级：记住的选择 → 当前会话 cwd → 最近活跃工作区 → 用户全局；输入改为宿主 hook 快照的结构切片，缺失或坏值退化，不抛；`bootstrapScopeChoice({ workspaces, sessions, storage })` 做首帧推导与失效记忆写回，`SCOPE_STORAGE_KEY` / `writeRemembered` 保留。 |
-| `src/client/ui-react/panel-header.tsx`、`src/client/ui-core/panel-types.ts`、`src/client/ui-core/panel-focus.ts` | 四页签、页签键盘契约与跨页聚焦路由。 |
+| `src/client/ui-react/panel-header.tsx`、`src/client/ui-core/panel-types.ts`、`src/client/ui-core/panel-focus.ts` | 页签条由 `SegmentedTabs` 渲染（`{ value, label, id, panelId }`，←/→/Home/End 自动激活 + 焦点跟随，宿主实现）；页头只投影视图元数据、不保留本地键盘处理；`panelViewId` 对任意视图 id 生成 `panel-view-<id>`；`PanelTab` 与 `panel-focus.ts` 保留内置视图与跨页聚焦路由。 |
 | `src/client/features/advisor.tsx`、`src/client/features/operation-history.tsx` | 顾问只渲染 snapshot 的 findings / assemblies；历史只呈现真实 commit 报告与 plan 预览。 |
 | `src/client/ui-react/pane.tsx`、`src/client/ui-core/class-names.ts` | 拖拽夹取与插件命名空间类。 |
 | `src/client/ui-core/registry-writes.ts` | 无 React / host 的纯写管线：逐条 `applyRegistryEdit`，折叠报告与 wire failure，成功批次后一次 read-back。 |
@@ -59,9 +60,10 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 
 - `test/client-build.test.ts`：主 bundle 轻壳与三个 chunk 的产物形状、外部依赖和自包含边界。
 - `test/chunk-primitives.test.tsx`：jsdom 下经修好的宿主桩真实加载 `ui-primitives`（不靠 stub），断言 list / registry chunk 的宿主原语 DOM 契约；`test/chunk-i18n.test.ts` 的密封舱断言同钉宿主运行期依赖只限 `ui-primitives`（editor chunk 为零）。
-- `test/panel-focus.test.ts`、`test/panel-header.test.ts`、`test/panel-shell.test.ts`：页签、页头、聚焦与壳行为。
+- `test/panel-focus.test.ts`、`test/panel-header.test.ts`、`test/panel-shell.test.ts`：页签、页头（`SegmentedTabs` 真实 tablist 的 jsdom 键盘切换）、聚焦与壳行为；纯视图元素经 `test/support/views.tsx` 渲染，不经宿主 renderer。
 - `test/workspace-scope.test.ts`、`test/agent-control-page.test.tsx`：范围纯推导（首帧 cwd、记忆优先、失效退化、列表不可用）与壳的数据链（首次快照 cwd、失效提示、降级）。
-- `test/dsh-client-apply.test.ts`：连接器注册面（两座注册、无 locale 座位、`main` 无 `inject`、全局译者运行时安装 / 清理）。
+- `test/dsh-client-apply.test.ts`：连接器注册面（两座注册、无 locale 座位、`main` 子槽声明与 `useViews` 注入面、四个内置条目、页签来源快照与第三方条目、全局译者运行时安装 / 清理）。
+- `test/host-client-views.test.tsx`：jsdom slot bench（真实 `SlotRegistry` / renderer / locale，挂载真的 `apply` 与 `main` 面板）：全部条目常驻、切 `activeViewId` 只切 `hidden` 不卸载、`SegmentedTabs` 键盘切换、locale 切换后页签标签与视图文案更新。
 - `test/advisor-panel.test.ts`、`test/registry-chunk.test.ts`、`test/abortable-load.test.ts`：顾问、chunk 挂载与共享状态机。
 - `test/registry-prompts-page.test.ts`：系统提示词页的生效声明卡片、草稿分桶与脏标记、`setSysPrompt`、回读失败保留草稿、写反馈只出现一次，以及高亮的 effect 结构（TS AST 断言，含 CSS 断点与常量同源断言）。
 - 写路径由 `test/control-client.test.ts` 与 `test/host-wiring.test.ts` 覆盖协议，界面测试不复制协议。
@@ -71,7 +73,8 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 - 不 import `node:*`、不执行磁盘 I/O、不读环境变量。
 - 不运行期 import `ui-primitives` 以外的 `@deepseek-ai/*`（type-only import 可以），不从 `src/dsh/host/` 取实现。
 - 不 import 宿主 `ui-workspace` / `ui-session` 的真实类型声明：它们与 slot 契约（`src/dsh/client/slot-contracts.ts`）的钩子声明在同一编译单元里互斥。
-- 不自建工作空间 / 会话订阅链或 `ScopeSource` 读面；数据经宿主标准 hooks（`PropsRuntime<'main'>`）与 props 下传，`AgentsWorkspace` / `PanelHeader` / `WorkspaceSelect` 保持纯 props。
+- 不自建工作空间 / 会话订阅链或 `ScopeSource` 读面；数据经宿主标准 hooks（`PropsRuntime<'main'>`）与 props 下传，`AgentsWorkspace` / `PanelHeader` / `WorkspaceSelect` 保持纯 props。页签来源快照源只投影 `agentAtelier.views` 条目元数据（条目账本 + 本地 label 解析 + slots / locale 订阅），不承担范围数据。
+- 不把宿主 renderer / slot 细节写进业务组件；四个条目只拿 owner `{ activeViewId }`、共享状态走 React 上下文；不在页头或页面硬编码页签清单；不重新引入本地页签键盘处理或运行期 import 宿主 `resolveSlotLabel` / `dsh-client-store`。
 - 主 bundle 组件不收显式 `t` props（全局运行时之外的显式座位只存在于 chunk 接口 `ChunkTranslator`）；测试 / 嵌入通过可注入 locale face 安装同一运行时。
 - 不在视图里重算列表查询、模型链或装配计划。
 - chunk 不 import 主 bundle 或另一个发布 chunk；插件样式只由主 bundle 注入（宿主原语自身样式由宿主提供）。

@@ -1,26 +1,28 @@
+// @vitest-environment jsdom
 /**
- * 面板头部 / 选择器 / 操作历史 / 页签键盘的行为锚点（票 05；票 37；票 60）。
+ * 面板头部 / 选择器 / 操作历史 / 页签条的行为锚点（票 05；票 37；票 60；票 #155）。
  *
- * 组件级 seam：用 react-dom/server 渲染静态标记，不依赖宿主 DOM。
- * 覆盖：题头行的页面标题与工作空间选择器（三态）、四页签行（智能体 / 模型关联 /
- * 系统提示词 / 操作历史）+ 状态区 + 刷新按钮、选择器选项列表的 ARIA 关系、
- * 页签键盘纯规则与操作历史。
+ * 组件级 seam：静态标记用 react-dom/server 断言，不经宿主 renderer；页签条的键盘
+ * 行为用 jsdom + real SegmentedTabs 断言（←/→/Home/End 自动激活并带入焦点）。
  */
+import { useState } from 'react'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { OperationHistory } from '../src/client/features/operation-history.tsx'
 import { PanelHeader } from '../src/client/ui-react/panel-header.tsx'
-import { panelTabKey, panelViewId } from '../src/client/ui-core/panel-types.ts'
+import { panelViewId } from '../src/client/ui-core/panel-types.ts'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { WORKSPACE_LIST_ID, WorkspaceListbox, workspaceChoiceLabel, workspaceOptionId, workspaceSelectKey } from '../src/client/ui-react/workspace-select.tsx'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
+import { testViews } from './support/views.tsx'
 
 import type { WritePlan } from '../src/control/index.ts'
+import type { AtelierView } from '../src/dsh/client/slot-contracts.ts'
 import type { HistoryEntry } from '../src/client/features/operation-history.tsx'
 import type { PanelHeaderScope } from '../src/client/ui-react/panel-header.tsx'
-import type { PanelTab } from '../src/client/ui-core/panel-types.ts'
 import type { WorkspaceChoice } from '../src/client/ui-core/workspace-scope.ts'
 
 const noop = (): void => {}
@@ -31,16 +33,24 @@ function defaultScope(overrides: Partial<PanelHeaderScope> = {}): PanelHeaderSco
   return { choice: USER_CHOICE, choices: [USER_CHOICE], status: 'ready', ...overrides }
 }
 
-function renderHeader(tab: PanelTab, scope: PanelHeaderScope = defaultScope(), t: typeof testT = testT): string {
+function renderHeader(
+  activeViewId: string,
+  scope: PanelHeaderScope = defaultScope(),
+  t: typeof testT = testT,
+  views: readonly AtelierView[] = testViews(t),
+): string {
   return withTranslator(t, () => renderToStaticMarkup(h(PanelHeader, {
-    tab,
-    onTab: noop,
+    views,
+    activeViewId,
+    onViewChange: noop,
     reload: { status: 'idle' },
     onRefresh: noop,
     scope,
     onSelectWorkspace: noop,
   })))
 }
+
+afterEach(cleanup)
 
 describe('插件面板头部', () => {
   it('题头行右侧是工作空间选择器，主要页签在第二行', () => {
@@ -73,8 +83,9 @@ describe('插件面板头部', () => {
     expect(html).toContain('工作区列表不可用')
   })
 
-  it('页签顺序为 智能体 → 模型关联 → 系统提示词 → 操作历史，配置占位已退场', () => {
+  it('页签来源是 entries 元数据：顺序为 智能体 → 模型关联 → 系统提示词 → 操作历史，配置占位已退场', () => {
     const html = renderHeader('agents')
+    expect(html).toContain('role="tablist"')
     expect(html).toContain('智能体')
     expect(html).toContain('模型关联')
     expect(html).toContain('系统提示词')
@@ -101,6 +112,7 @@ describe('插件面板头部', () => {
     expect(html).toContain('aria-controls="panel-view-history"')
     expect(panelViewId('models')).toBe('panel-view-models')
     expect(panelViewId('prompts')).toBe('panel-view-prompts')
+    expect(panelViewId('third-party-view')).toBe('panel-view-third-party-view')
   })
 
   it('roving tabindex：只有当前页签可 Tab 进入', () => {
@@ -109,24 +121,75 @@ describe('插件面板头部', () => {
     expect((html.match(/tabindex="-1"/g) ?? []).length).toBe(3)
     expect(html).toMatch(/id="panel-tab-models"[^>]*tabindex="0"/)
   })
+
+  it('第三方条目按元数据进入页签（未知 id 不崩）', () => {
+    const views: readonly AtelierView[] = [
+      ...testViews(testT),
+      { id: 'third-party-view', label: 'Probe view' },
+    ]
+    const html = renderHeader('third-party-view', defaultScope(), testT, views)
+    expect(html).toContain('id="panel-tab-third-party-view"')
+    expect(html).toContain('aria-controls="panel-view-third-party-view"')
+    expect(html).toMatch(/aria-selected="true"[^>]*>Probe view<\/button>/)
+  })
 })
 
-describe('页签键盘契约', () => {
-  it('←/→ 循环、Home/End 首尾（↑/↓ 交还默认行为）', () => {
-    expect(panelTabKey(0, 4, 'ArrowRight')).toEqual({ handled: true, next: 1 })
-    expect(panelTabKey(3, 4, 'ArrowRight')).toEqual({ handled: true, next: 0 })
-    expect(panelTabKey(0, 4, 'ArrowLeft')).toEqual({ handled: true, next: 3 })
-    expect(panelTabKey(1, 4, 'Home')).toEqual({ handled: true, next: 0 })
-    expect(panelTabKey(1, 4, 'End')).toEqual({ handled: true, next: 3 })
-    expect(panelTabKey(1, 4, 'ArrowDown')).toEqual({ handled: false, next: 1 })
-    expect(panelTabKey(1, 4, 'ArrowUp')).toEqual({ handled: false, next: 1 })
+describe('页签条键盘契约（SegmentedTabs 真实 tablist）', () => {
+  function StatefulHeader(props: { readonly views: readonly AtelierView[] }): ReturnType<typeof PanelHeader> {
+    const [activeViewId, setActiveViewId] = useState('agents')
+    return h(PanelHeader, {
+      views: props.views,
+      activeViewId,
+      onViewChange: setActiveViewId,
+      reload: { status: 'idle' },
+      onRefresh: noop,
+      scope: defaultScope(),
+      onSelectWorkspace: noop,
+    })
+  }
+
+  it('←/→ 循环、Home/End 首尾：自动激活并把焦点带到新页签', () => {
+    withTranslator(testT, () => {
+      const view = render(h(StatefulHeader, { views: testViews(testT) }))
+      const agentsTab = view.getByRole('tab', { name: '智能体' })
+      const modelsTab = view.getByRole('tab', { name: '模型关联' })
+      const historyTab = view.getByRole('tab', { name: '操作历史' })
+      expect(agentsTab.getAttribute('aria-selected')).toBe('true')
+
+      fireEvent.keyDown(agentsTab, { key: 'ArrowRight' })
+      expect(modelsTab.getAttribute('aria-selected')).toBe('true')
+      expect(document.activeElement).toBe(modelsTab)
+
+      fireEvent.keyDown(modelsTab, { key: 'ArrowLeft' })
+      expect(agentsTab.getAttribute('aria-selected')).toBe('true')
+      expect(document.activeElement).toBe(agentsTab)
+
+      fireEvent.keyDown(agentsTab, { key: 'End' })
+      expect(historyTab.getAttribute('aria-selected')).toBe('true')
+      expect(document.activeElement).toBe(historyTab)
+
+      fireEvent.keyDown(historyTab, { key: 'ArrowRight' })
+      expect(agentsTab.getAttribute('aria-selected')).toBe('true')
+      expect(document.activeElement).toBe(agentsTab)
+
+      fireEvent.keyDown(agentsTab, { key: 'Home' })
+      expect(agentsTab.getAttribute('aria-selected')).toBe('true')
+      expect(document.activeElement).toBe(agentsTab)
+    })
   })
 
-  it('不认领的键交还默认行为；非法下标回落到第一个', () => {
-    expect(panelTabKey(1, 4, 'Tab')).toEqual({ handled: false, next: 1 })
-    expect(panelTabKey(1, 4, 'Enter')).toEqual({ handled: false, next: 1 })
-    expect(panelTabKey(-1, 4, 'ArrowRight')).toEqual({ handled: true, next: 1 })
-    expect(panelTabKey(0, 0, 'ArrowRight')).toEqual({ handled: false, next: 0 })
+  it('点击页签切换当前视图；不认领的键不改变选择', () => {
+    withTranslator(testT, () => {
+      const view = render(h(StatefulHeader, { views: testViews(testT) }))
+      const agentsTab = view.getByRole('tab', { name: '智能体' })
+      const promptsTab = view.getByRole('tab', { name: '系统提示词' })
+      fireEvent.click(promptsTab)
+      expect(promptsTab.getAttribute('aria-selected')).toBe('true')
+      expect(agentsTab.getAttribute('aria-selected')).toBe('false')
+      fireEvent.keyDown(promptsTab, { key: 'ArrowDown' })
+      expect(promptsTab.getAttribute('aria-selected')).toBe('true')
+      expect(agentsTab.getAttribute('aria-selected')).toBe('false')
+    })
   })
 })
 
