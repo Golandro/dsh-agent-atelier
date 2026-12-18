@@ -11,6 +11,7 @@
  * 变化不会触发 sync；只有外部状态真正变化（回退块 / 保存后重组 / 结构切换 /
  * 只读切换）才调一次 `sync`，避免每次击键都打扰 CodeMirror。
  */
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useRef } from 'react'
 import { useAbortableLoad } from './abortable-load.ts'
 import { useTranslator } from './translator-runtime.tsx'
@@ -96,7 +97,7 @@ export function EditorMount(props: EditorMountProps): ReactNode {
     return (
       <div className="doc-editor-status doc-editor-status-error" role="alert">
         <T k="editor.mount.failed" as="p" params={{ message: chunk.error }} />
-        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{t('shell.retry')}</button>
+        <Button variant="outline" size="sm" onClick={chunk.retry}>{t('shell.retry')}</Button>
       </div>
     )
   }

@@ -28,11 +28,11 @@ DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist
 
 ### 界面翼
 
-浏览器侧泛 UI 能力域：面板壳、页面状态机、泛 UI 组件与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`。工作空间 / 会话范围经宿主标准 hooks 交付，纯推导留在 ui-core。主页面（`AgentsWorkspace`）持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，通过 React 上下文把纯 props 切片供给四个条目薄适配层；业务视图只收纯 props，页签条用宿主 `SegmentedTabs`（←/→/Home/End 自动激活 + 焦点跟随），页签文案与视图文案随全局译者运行时换语言（[client README](../client/README.md)）。
+浏览器侧泛 UI 能力域：面板壳、页面状态机、泛 UI 组件与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`。工作空间 / 会话范围经宿主标准 hooks 交付，纯推导留在 ui-core。主页面（`AgentsWorkspace`）持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，通过 React 上下文把纯 props 切片供给四个条目薄适配层；业务视图只收纯 props，页签条用宿主 `SegmentedTabs`（←/→/Home/End 自动激活 + 焦点跟随），页签文案与视图文案随全局译者运行时换语言。主 bundle 的页头刷新、编辑器 chrome / 工具条、计划预览、顾问、操作历史与失败重试同样复用宿主 `Button` / `Tag` / `PathLabel` 与宿主 icon（路径标签取代 `.editor-path` 与 RTL 技巧；`WorkspaceSelect` 保留自定义 combobox 只换图标）；样式收口在 `.agent-atelier-page` 下、每个视图根保留显式 `[hidden]` 规则（[client README](../client/README.md)）。
 
 ### 面板 chunk
 
-editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与挂载器交换形状，样式由主 bundle 注入。
+editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与挂载器交换形状，样式由主 bundle 注入。list / registry chunk 的控件复用宿主 `ui-primitives`；editor chunk 保持 react-free 自绘块头（`✓` / `↩` 由 `dataset.icon` 喂 CSS 伪元素，保留为例外）。
 
 ### 草稿写管线
 

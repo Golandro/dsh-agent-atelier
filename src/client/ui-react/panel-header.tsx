@@ -11,9 +11,12 @@
  * 把条目元数据投影成 `{ value, label, id, panelId }` 并回传选中的视图 id（不保留
  * 本地键盘处理）。选择器与状态提示都由页面算好（纯 props）：头部不读服务、不推导范围。
  *
+ * 票 #157：刷新按钮换成宿主 `Button` + 宿主 icon（普通组件组合，不设 header 扩展点）；
+ * 其余状态文本仍是页面算好的只读提示，不换原语。
+ *
  * 译者座位：主 bundle 组件经全局译者运行时取 `t` / `T`，头部不接收显式 `t` props。
  */
-import { SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconRefreshOutlineRegular, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { scopeNoticeText } from '../../control/diagnostic-text.ts'
 import { nsClass } from '../ui-core/class-names.ts'
 import { panelViewId } from '../ui-core/panel-types.ts'
@@ -121,16 +124,15 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
               {t('panel.refresh.failed', { message: props.reload.message })}
             </span>
           )}
-          <button
-            type="button"
-            className="btn btn-sm btn-icon panel-refresh"
+          <Button
+            variant="ghost"
+            size="sm"
             aria-label={t('panel.refresh.label')}
             title={t('panel.refresh.hint')}
             disabled={reloading}
             onClick={props.onRefresh}
-          >
-            ↻
-          </button>
+            icon={<IconRefreshOutlineRegular />}
+          />
         </div>
       </div>
     </header>

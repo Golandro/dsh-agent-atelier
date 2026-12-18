@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * 顾问面板的规划渲染（票 04）：通道表来自 `snapshot.assemblies`，不再维护
  * 静态表；缺 key 时显示不可用，lint 与断点高亮也都由规划驱动。

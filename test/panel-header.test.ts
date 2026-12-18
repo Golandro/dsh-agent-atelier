@@ -63,6 +63,46 @@ describe('插件面板头部', () => {
     expect(html.indexOf('panel-header-tabs-row')).toBeLessThan(html.indexOf('panel-tabs'))
   })
 
+  it('刷新按钮换成宿主 Button + 宿主 icon：保留可访问名 / title / 禁用与点击行为', () => {
+    let refreshed = 0
+    withTranslator(testT, () => {
+      const view = render(h(PanelHeader, {
+        views: testViews(testT),
+        activeViewId: 'agents',
+        onViewChange: noop,
+        reload: { status: 'idle' },
+        onRefresh: () => { refreshed += 1 },
+        scope: defaultScope(),
+        onSelectWorkspace: noop,
+      }))
+      const button = view.getByRole('button', { name: '刷新目录' })
+      expect(button.getAttribute('title')).toBe('刷新目录（invalidate）')
+      expect(button.querySelector('svg[data-icon="dsw-icon-refresh-outline-regular"]')).not.toBeNull()
+      expect(button.textContent).not.toContain('↻')
+      fireEvent.click(button)
+      expect(refreshed).toBe(1)
+    })
+    cleanup()
+    withTranslator(testT, () => {
+      const view = render(h(PanelHeader, {
+        views: testViews(testT),
+        activeViewId: 'agents',
+        onViewChange: noop,
+        reload: { status: 'reloading' },
+        onRefresh: noop,
+        scope: defaultScope(),
+        onSelectWorkspace: noop,
+      }))
+      expect((view.getByRole('button', { name: '刷新目录' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+  })
+
+  it('工作空间选择器的 caret 换成宿主 icon（不再显示字符 ▾）', () => {
+    const html = renderHeader('agents')
+    expect(html).toContain('data-icon="dsw-icon-chevron-down-outline-regular"')
+    expect(html).not.toContain('▾')
+  })
+
   it('选择器是 listbox combobox 形态：闭合时不指向不存在的弹层', () => {
     const html = renderHeader('agents', defaultScope({ choice: ALPHA, choices: [USER_CHOICE, ALPHA] }))
     expect(html).toContain('role="combobox"')
@@ -210,6 +250,8 @@ describe('工作空间选择器选项', () => {
     expect(html).toContain('aria-selected="true"')
     expect(html).toContain('/work/alpha')
     expect(html).toContain('只扫用户级与随包根')
+    expect(html).toContain('data-icon="dsw-icon-check-outline-regular"')
+    expect(html).not.toContain('✓')
   })
 
   it('标题为空时回退到路径末段（座位是第一个参数）', () => {

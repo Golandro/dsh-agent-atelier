@@ -632,6 +632,8 @@
 - 命名空间类只负责 DevTools 可读性与插件归属，不参与 CSS 选择器；样式作用域锚点是 `PAGE_ROOT_CLASS`（`.agent-atelier-page`），主样式表 `src/client/features/styles.css` 以其为根。
 - `PAGE_ROOT_CLASS` 也是分栏拖拽态的挂载锚点：`pane.tsx` 用 `closest` 找页面根。
 - 命名空间字符串必须来自 `PLUGIN_NS_CLASS` 变量，不在 JSX 中硬编码；chunk 内部只使用各自的局部类名（如 `cm-fm-head`、`registry-*`），保持主样式注入。
+- 主 bundle 控件自票 #157 起使用宿主 `ui-primitives`（`Button` / `Tag` / `PathLabel` / 宿主 icon；页头刷新、编辑器 chrome / 工具条、计划预览、顾问、操作历史、空态与失败重试均为普通组件组合，不设 header / editor 扩展点）；旧自绘控件样式（`.tag*` / `.btn-primary` / `.btn-icon` / `.panel-tab` / `.panel-refresh` / `.editor-path` 含 RTL 技巧等）已从 `styles.css` 删除；`.btn` / `.btn-sm` 只为 editor chunk 块头按钮保留，`.input` / `.select` 为 chunk textarea 与原生 `<select>` 保留。
+- CSS 仍全部挂在 `.agent-atelier-page` 下，注入机制仍是 `CSS_STYLE_MARKER`（`dsh-agent-atelier#page`）+ 幂等 `ensure()`；每个视图根（`.agents-page` / `.registry-view` / `.history-view`）显式声明 `[hidden] { display: none }`；接受宿主 renderer 在 slot 位置生成的 `[data-slot]` / `[data-slot-item]` 包装（`display: contents`），不写跨 outlet 的直接子选择器。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -719,6 +721,7 @@
 
 - 映射固定：`project-dsh` → `tag-workspace`；`user-dsh` → `tag-user`；其余（built-in）→ `tag-bundled`。
 - 返回的 token 由 registry chunk 私有的 `tag-tone.ts` 映射到宿主 `Tag` 的 tone（`tag-workspace` → `info`、`tag-user` → `neutral`、`tag-bundled` → `outline`）；视图不直接给宿主 `Tag` 挂旧 `.tag-*` 样式类，token 不包含译文、不随语言变化。
+- 旧 `.tag-*` 样式类已在票 #157 从主样式表退役，token 只作为 chunk 内部到宿主 `TagTone` 的映射键；主 bundle 的状态 / 来源标签直接给宿主 `Tag` 传 tone（`outline` / `neutral` / `info` / `success` / `warning` / `danger` / `quiet`）。
 - 调用方通常组合使用：`sourceTagClass(row.source)` 提供标签色映射 token（经 `toneOf`），`registryLayerLabel(t, row.source)` 负责可读文本；搜索 haystack 用来源原值而非 token 或译文。
 - 同文件的 `relationTagClass` 处理层关系色 token（`covers` → `tag-ok`，`shadows` / `covered` → `tag-warn`，无关系 → `null`），视图同样经 `toneOf` 映射到宿主 `Tag` tone；与本函数职责分开。
 
@@ -999,6 +1002,7 @@
 
 - 键集合固定为 `ATELIER_VIEW_IDS` 的四个 id：`agents` / `models` / `prompts` / `history`；每个值是一个 React 函数组件，只接收 owner `{ activeViewId: string }`。
 - 条目组件从主页面提供的 React 上下文读取共享状态，再以纯 props 交给业务视图（`AgentsView` / `ModelsView` / `PromptsView` / `HistoryView`）；业务视图渲染各自的 `role=tabpanel` 根：`id=panel-view-<id>`、`aria-labelledby=panel-tab-<id>`、`hidden=activeViewId !== id`。
+- 视图根由主样式表的显式 `[hidden] { display: none }` 规则隐藏（`agents-page` / `registry-view` / `history-view`），不依赖跨 outlet 的直接子选择器；业务视图内的控件（编辑器 chrome / 工具条 / 计划预览 / 文档状态 / 空态 / 重试）自票 #157 起复用宿主 `Button` / `Tag` / `PathLabel` 与宿主 icon。
 - 视图保持常驻；切换 `activeViewId` 只改 `hidden`、不卸载组件。条目组件本身不懒加载 chunk——list / registry / editor chunk 仍由业务视图内既有挂载器按需加载。
 - 第三方视图不通过本表扩展；它们按 `agentAtelier.views` 同一 owner / hidden 契约自行注册，内置与第三方在页签来源与渲染上无特权差异。
 
@@ -1168,7 +1172,7 @@
 
 ### 相关测试
 
-- `test/dsh-client-apply.test.ts`（slots 注册、`main` 子槽声明 / `useViews` 注入面、四个内置条目与页签来源快照、无 locale 座位与字典 / 运行时生命周期）、`test/i18n-types.test.ts`（座位推导类型断言）、`test/host-client-t-seat.test.tsx`（宿主译者座位）、`test/host-client-views.test.tsx`（真实 slot bench：条目常驻、`hidden` 切换、locale 文案更新）、`test/client-build.test.ts`（主壳与 chunk 产物形状、加载器替换）、`test/prompt-preview-seam.test.ts`（类型围栏）、`test/workspace-scope.test.ts`（范围推导与降级）、`test/agent-control-page.test.tsx`（首帧 cwd 与降级）。
+- `test/dsh-client-apply.test.ts`（slots 注册、`main` 子槽声明 / `useViews` 注入面、四个内置条目与页签来源快照、无 locale 座位与字典 / 运行时生命周期）、`test/i18n-types.test.ts`（座位推导类型断言）、`test/host-client-t-seat.test.tsx`（宿主译者座位）、`test/host-client-views.test.tsx`（真实 slot bench：条目常驻、`hidden` 切换、locale 文案更新）、`test/client-build.test.ts`（主壳与 chunk 产物形状、加载器替换、样式 marker 与 external）、`test/main-primitives.test.tsx`（主 bundle 控件 DOM 契约与交互）、`test/pane-layout-css.test.ts`（样式作用域、视图根 `[hidden]` 与旧样式退役）、`test/prompt-preview-seam.test.ts`（类型围栏）、`test/workspace-scope.test.ts`（范围推导与降级）、`test/agent-control-page.test.tsx`（首帧 cwd 与降级）。
 
 ## WorkspaceListLike
 

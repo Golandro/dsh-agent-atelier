@@ -58,3 +58,74 @@ describe('分栏布局（CSS 容器查询）', () => {
     expect(css).toContain(`.agent-atelier-page .models-page .models-body { grid-template-columns: minmax(0, 1fr); }`)
   })
 })
+
+/** 去掉注释后收集所有样式规则的选择器列表（at-rule 的前导不算规则）。 */
+function styleSelectors(source: string): string[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '')
+  const selectors: string[] = []
+  const stack: ('at' | 'rule')[] = []
+  let buffer = ''
+  for (const ch of code) {
+    if (ch === '{') {
+      const prelude = buffer.trim()
+      buffer = ''
+      if (prelude.startsWith('@')) {
+        stack.push('at')
+      } else {
+        selectors.push(prelude)
+        stack.push('rule')
+      }
+    } else if (ch === '}') {
+      buffer = ''
+      stack.pop()
+    } else if (ch === ';') {
+      buffer = ''
+    } else {
+      buffer += ch
+    }
+  }
+  return selectors
+}
+
+describe('主 bundle 样式收口与 DOM 契约（#157）', () => {
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, '')
+
+  it('全部规则仍挂在 .agent-atelier-page 下', () => {
+    const selectors = styleSelectors(css)
+    expect(selectors.length).toBeGreaterThan(0)
+    for (const rule of selectors) {
+      for (const part of rule.split(',')) {
+        expect(part.trim(), part).toContain('.agent-atelier-page')
+      }
+    }
+  })
+
+  it('三个视图根保留显式 [hidden] { display: none } 规则', () => {
+    expect(code).toMatch(/\.agents-page\[hidden\]\s*\{\s*display:\s*none;\s*\}/)
+    expect(code).toMatch(/\.registry-view\[hidden\]\s*\{\s*display:\s*none;\s*\}/)
+    expect(code).toMatch(/\.history-view\[hidden\]\s*\{\s*display:\s*none;\s*\}/)
+  })
+
+  it('已被宿主原语替换且无保留调用点的旧控件样式已删除', () => {
+    // 标签、主按钮 / 图标按钮、旧页签、编辑器路径（含 rtl 技巧）、刷新 / 关闭旧样式。
+    expect(code).not.toMatch(/\.tag\b/)
+    expect(code).not.toContain('.btn-primary')
+    expect(code).not.toContain('.btn-icon')
+    expect(code).not.toMatch(/\.panel-tab(?!s)/)
+    expect(code).not.toContain('.panel-refresh')
+    expect(code).not.toContain('.editor-path')
+    expect(code).not.toContain('direction: rtl')
+    expect(code).not.toMatch(/\.editor-close(?!d)/)
+  })
+
+  it('保留编辑器 chunk / 未替换组件仍需要的样式', () => {
+    // 编辑器 chunk 块头按钮仍是自绘 DOM（无法用 React 原语）。
+    expect(code).toMatch(/\.btn\s*\{/)
+    expect(code).toMatch(/\.btn-sm\s*\{/)
+    // chunk 的 textarea 仍挂 .input 外观。
+    expect(code).toMatch(/\.input\s*\{/)
+    // 原生 select 与 WorkspaceSelect 保留。
+    expect(code).toMatch(/\.select\s*\{/)
+    expect(code).toMatch(/\.panel-workspace\s*\{/)
+  })
+})

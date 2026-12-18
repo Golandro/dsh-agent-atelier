@@ -267,11 +267,11 @@ _Avoid_: 子节（会与宿主 section 混淆）
 ### 界面与宿主
 
 **界面翼（client）**:
-浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import 取真实声明，运行期只经宿主平台模块 `ui-primitives` 访问宿主（ADR-0012）；工作空间 / 会话范围经宿主标准 hooks（`useWorkspaces` / `useSessions`）读取，纯推导留在 ui-core，不自建订阅链。四个内置视图是 `agentAtelier.views` 子槽的条目（薄适配层只拿 owner，业务视图收纯 props），页签条由宿主 `SegmentedTabs` 渲染，页签来源取条目元数据与 locale 订阅。
+浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import 取真实声明，运行期只经宿主平台模块 `ui-primitives` 访问宿主（ADR-0012）；工作空间 / 会话范围经宿主标准 hooks（`useWorkspaces` / `useSessions`）读取，纯推导留在 ui-core，不自建订阅链。四个内置视图是 `agentAtelier.views` 子槽的条目（薄适配层只拿 owner，业务视图收纯 props），页签条由宿主 `SegmentedTabs` 渲染，页签来源取条目元数据与 locale 订阅。主 bundle 与 list / registry chunk 的控件复用宿主 `ui-primitives`（`Button` / `Tag` / `PathLabel` / icon 等），样式收口在 `.agent-atelier-page` 下并由主 bundle 幂等注入；editor chunk 的块头自绘 DOM 与 `dataset.icon` 的 `✓` / `↩` 是保留例外。
 _Owner_: client
 
 **面板 chunk（client chunk）**:
-editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与宿主服务读取适配交换形状，样式由主 bundle 注入，当前文案由挂载器经 `ChunkTranslator` 传入当前 `t`。
+editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与宿主服务读取适配交换形状，样式由主 bundle 注入，当前文案由挂载器经 `ChunkTranslator` 传入当前 `t`。list / registry 的控件经宿主 `ui-primitives`；editor chunk 保持 react-free 自绘块头（`✓` / `↩` 例外）。
 _Owner_: client
 
 **草稿写管线（panel write pipeline）**:

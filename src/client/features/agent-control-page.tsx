@@ -1,4 +1,5 @@
 /** 面板壳：唯一 HTTP client 与快照状态机；工作区业务流程在 page.tsx。 */
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useState } from 'react'
 
 import { createHttpControlClient } from '../../control/http-client.ts'
@@ -100,7 +101,7 @@ export function AgentControlPage(props: AgentControlPageProps): ReactNode {
       <div className={PAGE_ROOT_CLASS} data-testid={PAGE_TEST_ID}>
         <div className="list-chunk-status" role="alert">
           <T k="shell.snapshot.failed" as="p" params={{ message: page.error }} />
-          <button type="button" className="btn btn-sm" onClick={page.retry}>{t('shell.retry')}</button>
+          <Button variant="outline" size="sm" onClick={page.retry}>{t('shell.retry')}</Button>
         </div>
       </div>
     )

@@ -6,7 +6,10 @@
  * - 原型的虚拟 FS 与操作日志不移植（Q2 最小口径）。
  *
  * 刷新目录入口已移到面板头部；本视图只呈现数据，不再自带工具栏/折叠态。
+ *
+ * 票 #157：标签换成宿主 `Tag`（范围 / 成功 / 失败三档 tone），视图布局不变。
  */
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { nsClass } from '../ui-core/class-names.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
 import { panelViewId } from '../ui-core/panel-types.ts'
@@ -91,15 +94,15 @@ function renderReport(t: HistoryT, entry: HistoryEntry, index: number): ReactNod
       <h5>
         {t('history.entryIndex', { index: String(index + 1) })}
         {' '}
-        <span className="tag tag-scope">{entry.workspace}</span>
+        <Tag tone="neutral">{entry.workspace}</Tag>
       </h5>
       {entry.report.results.map((result, i) => {
         const file = result.ok ? result.file : (result.file ?? t('history.unknownFile'))
         return (
           <div key={i} className="write-row">
-            <span className={`tag ${result.ok ? 'tag-ok' : 'tag-err'}`}>
+            <Tag tone={result.ok ? 'success' : 'danger'}>
               {result.ok ? t('history.written') : t('history.failed')}
-            </span>
+            </Tag>
             <code className="fs-path">{file}</code>
             {!result.ok && (
               <span className="dim">

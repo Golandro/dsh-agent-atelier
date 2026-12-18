@@ -11,6 +11,7 @@
  * - 样式归属：页面样式仍由主 bundle 的 data-plugin 标记注入；挂载器与 chunk
  *   都不建 style 元素，宿主 claimStyles/removeOwnedStyles 不会摘掉页面样式。
  */
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useAbortableLoad } from './abortable-load.ts'
 import { useTranslator } from './translator-runtime.tsx'
 import { loadRegistryChunk } from '../../dsh/client/chunk-loader.ts'
@@ -61,7 +62,7 @@ export function RegistryMount(props: RegistryMountProps): ReactNode {
     return (
       <div className="list-chunk-status list-chunk-status-error" role="alert">
         <p>{failedCopy(t, props.view, chunk.error)}</p>
-        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{t('shell.retry')}</button>
+        <Button variant="outline" size="sm" onClick={chunk.retry}>{t('shell.retry')}</Button>
       </div>
     )
   }

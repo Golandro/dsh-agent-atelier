@@ -7,8 +7,12 @@
  * 弹层是 `role="listbox"`，选项是 `role="option"`。键盘：↓/↑ 循环、Home/End 跳首尾、
  * Enter/Space 选择、Esc 关闭、Tab 关闭并让焦点自然离开、外部点击关闭。
  *
+ * 票 #157：本体仍是自定义 combobox（不替换成原生 select），只把 caret 与选中态字符
+ * 图标换成宿主 icon。
+ *
  * 渲染是纯 props → 标记，静态渲染测试（react-dom/server）可以覆盖闭合态与选项列表。
  */
+import { IconCheckOutlineRegular, IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useRef, useState } from 'react'
 
 import { USER_CHOICE, choiceKey } from '../ui-core/workspace-scope.ts'
@@ -87,7 +91,7 @@ export function WorkspaceListbox(props: WorkspaceListboxProps): ReactNode {
             <span className="panel-workspace-option-main">
               <span className="panel-workspace-option-title">{workspaceChoiceLabel(t, choice)}</span>
               {key === props.selectedKey
-                ? <span className="panel-workspace-option-check" aria-hidden>✓</span>
+                ? <IconCheckOutlineRegular className="panel-workspace-option-check" size={12} />
                 : null}
             </span>
             <span className="panel-workspace-option-path">
@@ -270,7 +274,7 @@ export function WorkspaceSelect(props: WorkspaceSelectProps): ReactNode {
         onKeyDown={onKeyDown}
       >
         <span className="panel-workspace-label">{label}</span>
-        <span className="panel-workspace-caret" aria-hidden>▾</span>
+        <IconChevronDownOutlineRegular className="panel-workspace-caret" size={12} />
       </button>
       {open && (
         <WorkspaceListbox

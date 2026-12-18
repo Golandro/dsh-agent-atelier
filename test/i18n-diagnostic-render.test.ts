@@ -190,7 +190,7 @@ describe('顾问面板：tier A 发现按渲染点翻译', () => {
     const html = renderAdvisor(keyed, testT)
     // code 是 wire 上的英文闭集值，原样上屏；不因为切了中文就翻译。
     expect(text(html)).toContain('unknown-alias')
-    expect(text(html)).toContain('tag-err')
+    expect(text(html)).toContain('data-tone="danger"')
   })
 
   it('切换语言时同一份快照实时换语言（不重新取数）', () => {

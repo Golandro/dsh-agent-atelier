@@ -233,6 +233,21 @@ describe('主 client bundle（轻壳）', () => {
     // 没有把 jsx-runtime 的 shim 内联进主壳（那是第二份运行时）。
     expect(inlinesJsxRuntime(main)).toBe(false)
   })
+
+  it('主 bundle 复用的宿主原语保持 external（不内联）', () => {
+    // #157：主 bundle 的 Button / Tag / PathLabel / 图标经宿主平台模块 ui-primitives
+    // 解析；产物必须把它作为 external require 留给宿主加载器。
+    expect(externalRequires(main).some((specifier) => PRIMITIVES_EXTERNALS.includes(specifier))).toBe(true)
+  })
+
+  it('页面样式仍以 plugin marker 幂等注入，且继续挂在 .agent-atelier-page 下', () => {
+    // #157：样式收口不改变注入机制（CSS_STYLE_MARKER = dsh-agent-atelier#page + ensure()），
+    // 也不放松作用域锚点。
+    expect(main).toContain('dsh-agent-atelier#page')
+    expect(main).toContain('function ensure()')
+    expect(main).toContain('style[data-plugin="')
+    expect(main).toContain('.agent-atelier-page')
+  })
 })
 
 describe('编辑器 chunk（lib/client.editor.js）', () => {

@@ -7,7 +7,7 @@
  * 这里断言的是用户可见结果：首次快照请求的 cwd、失效重选提示、列表不可用
  * 时的降级——不锁内部 hook 调用次数或订阅实现。
  */
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { AgentControlPage } from '../src/client/features/agent-control-page.tsx'
@@ -138,5 +138,31 @@ describe('面板壳：宿主 hook 数据链', () => {
       expect(view.container.textContent).toContain('工作区列表不可用')
     })
     expect(view.container.textContent).toContain('智能体工坊')
+  })
+
+  it('快照失败态的「重试」是宿主 Button，点击后重新请求并能恢复', async () => {
+    let attempts = 0
+    globalThis.fetch = (async () => {
+      attempts += 1
+      if (attempts === 1) {
+        return {
+          ok: false,
+          status: 500,
+          text: async () => JSON.stringify({ error: { code: 'internal', message: 'boom' } }),
+        } as unknown as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ snapshot: reply }),
+      } as unknown as Response
+    }) as typeof fetch
+    const view = render(<AgentControlPage {...pageProps({ items: [ALPHA], phase: 'ready' })} />)
+    await waitFor(() => expect(view.getByRole('alert').textContent).toContain('boom'))
+    const retry = view.getByRole('button', { name: '重试' })
+    expect(retry.className.split(' ')).not.toContain('btn')
+    fireEvent.click(retry)
+    await waitFor(() => expect(attempts).toBeGreaterThanOrEqual(2))
+    await waitFor(() => expect(view.container.textContent).toContain('智能体工坊'))
   })
 })

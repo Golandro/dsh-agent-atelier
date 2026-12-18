@@ -9,9 +9,13 @@
  *
  * 诊断非阻挡：发现是解读与建议，不是门禁。这里只做「对快照数据的视图级派生」，
  * 不重新实现 compose/resolve/写路径（别名→条目的命中直接取合并快照的首次出现条目）。
+ *
+ * 票 #157：标签换成宿主 `Tag`、按钮换成宿主 `Button`；原生 `<select>` 与表格布局保留。
  */
+import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useState } from 'react'
 import type { ChangeEvent as ReactChangeEvent, ReactNode } from 'react'
+import type { TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
 import { diagnosticText } from '../../control/diagnostic-text.ts'
@@ -247,20 +251,20 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
             {snapshot.agents.map((a) => <option key={a.agentName} value={a.agentName}>{a.agentName}</option>)}
           </select>
           <span className="editor-spacer" />
-          <button
-            type="button"
-            className={`btn btn-sm${switchKind === 'agent' ? ' btn-primary' : ''}`}
+          <Button
+            variant={switchKind === 'agent' ? 'primary' : 'outline'}
+            size="sm"
             onClick={() => setSwitchKind('agent')}
           >
             {t('advisor.plan.switchAgent')}
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm${switchKind === 'model' ? ' btn-primary' : ''}`}
+          </Button>
+          <Button
+            variant={switchKind === 'model' ? 'primary' : 'outline'}
+            size="sm"
             onClick={() => setSwitchKind('model')}
           >
             {t('advisor.plan.switchModel')}
-          </button>
+          </Button>
         </div>
         {plan === undefined
           ? <T k="advisor.plan.unavailable" className="dim" as="div" />
@@ -314,14 +318,14 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
               {t('advisor.alias.affected')}
               {affectedAgents.length > 0
                 ? affectedAgents.map((name) => (
-                  <button
+                  <Button
                     key={name}
-                    type="button"
-                    className="btn btn-sm"
+                    variant="outline"
+                    size="sm"
                     onClick={() => props.onSelectAgent(name)}
                   >
                     {name}
-                  </button>
+                  </Button>
                 ))
                 : <T k="advisor.alias.none" className="dim" />}
             </div>
@@ -356,12 +360,12 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
         </h4>
         <div className="card kb-card">
           <p>
-            <T k="advisor.kb.antiTag" className="tag tag-err" />
+            <Tag tone="danger">{t('advisor.kb.antiTag')}</Tag>
             {' '}
             {t('advisor.kb.antiExample')}
           </p>
           <p>
-            <T k="advisor.kb.recommendedTag" className="tag tag-ok" />
+            <Tag tone="success">{t('advisor.kb.recommendedTag')}</Tag>
             {' '}
             {t('advisor.kb.recommended')}
           </p>
@@ -505,7 +509,7 @@ function renderAssemblyPlan(
         ? <T k="advisor.lint.none" className="dim" as="div" />
         : plan.lints.map((lint, index) => (
           <div key={`${lint.code}-${index}`} className="finding hint">
-            <span className="tag tag-warn">{lint.code}</span>
+            <Tag tone="warning">{lint.code}</Tag>
             <span className="finding-msg">{lint.message}</span>
           </div>
         ))}
@@ -528,16 +532,16 @@ function renderFindingRow(
   agentName: string | undefined,
   onSelectAgent: (agentName: string) => void,
 ): ReactNode {
-  const tagClass = severity === 'error' ? 'tag tag-err' : severity === 'hint' ? 'tag tag-warn' : 'tag'
+  const tone: TagTone = severity === 'error' ? 'danger' : severity === 'hint' ? 'warning' : 'outline'
   return (
     <div key={key} className={`finding ${severity ?? 'info'}`}>
-      <span className={tagClass}>{code}</span>
+      <Tag tone={tone}>{code}</Tag>
       <span className="finding-msg">{message}</span>
       {agentName !== undefined && agentName !== ''
         && (
-          <button type="button" className="btn btn-sm" onClick={() => onSelectAgent(agentName)}>
+          <Button variant="outline" size="sm" onClick={() => onSelectAgent(agentName)}>
             {t('advisor.finding.open')}
-          </button>
+          </Button>
         )}
     </div>
   )

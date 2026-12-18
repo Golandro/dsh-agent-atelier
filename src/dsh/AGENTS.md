@@ -17,7 +17,7 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 矩阵：
 
 - `src/dsh/host/` entries：`src/contract/index.ts`、`src/yaml/index.ts`、`src/catalog/index.ts`、`src/catalog/ports.ts`、`src/resolve/index.ts`、`src/providers/index.ts`、`src/providers/fs/index.ts`、`src/assembly/index.ts`、`src/control/index.ts`；node 全允许；cordis 只 type-only。
-- `src/dsh/client/` entries：`src/contract/index.ts`、`src/control/index.ts` 与 `src/client/index.ts`；node 为空；cordis false；平台 external 取 `scripts/platform-runtime.mjs` 的清单（`react` 与 automatic JSX 运行时合成的 `react/jsx-runtime`）。浏览器翼各层放开 type-only 的 `@deepseek-ai/*`；运行期只许宿主平台模块 `ui-primitives`，且 `dsh/client` 层不在此列（[ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)）。
+- `src/dsh/client/` entries：`src/contract/index.ts`、`src/control/index.ts` 与 `src/client/index.ts`；node 为空；cordis false；平台 external 取 `scripts/platform-runtime.mjs` 的清单（`react` 与 automatic JSX 运行时合成的 `react/jsx-runtime`）。浏览器翼各层放开 type-only 的 `@deepseek-ai/*`；运行期只许宿主平台模块 `ui-primitives`（主 bundle 与 list / registry chunk 的控件经它取宿主原语；editor chunk 保持 react-free 自绘例外），且 `dsh/client` 层不在此列（[ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)）。
 
 宿主只经领域入口读实现，不深路径取；浏览器翼不能读 host、不能用 node，也不能共享宿主实现。dsh/client 只剩 slots 注册、slot 契约 / 页签来源快照与 chunk-loader，泛 UI 已进 client 包；连接器不读取宿主客户端服务（`ClientContext` 无 `get`），范围数据由 `main` 座位的标准 hooks（`useWorkspaces` / `useSessions`）经 `PropsRuntime<'main'>` 交付，页签来源快照经注册面 `inject` 的 `useViews` 交付。
 
@@ -53,7 +53,7 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 
 - 宿主不解析 frontmatter、不判层、不重算链：这些由 catalog / resolve / control 的公共入口完成。
 - wire 不实现编辑语义：它只校验信封、调 `ControlClient` / control core 的公共面并序列化结果。
-- 宿主翼不运行期 import 宿主包：DSH 的服务 / 事件形状用本地结构化镜像；`@deepseek-ai/cordis` 目前只 type-only。浏览器翼放开 type-only，运行期只许宿主平台模块 `ui-primitives`（见依赖方向）。
+- 宿主翼不运行期 import 宿主包：DSH 的服务 / 事件形状用本地结构化镜像；`@deepseek-ai/cordis` 目前只 type-only。浏览器翼放开 type-only，运行期只许宿主平台模块 `ui-primitives`（主 bundle 与 list / registry chunk 的控件经它取原语；editor chunk 例外，见依赖方向）。
 - 浏览器翼不 import 宿主 `ui-workspace` / `ui-session` 的真实类型声明：它们与 slot 契约里的钩子声明在同一编译单元里互斥（编译期报错）；两个钩子的快照用结构化切片声明。
 - 连接器不注入 scope、不自建 observable / `ScopeSource` 订阅链、不 `ctx.get` 读宿主客户端服务：工作空间 / 会话范围由宿主标准 hooks（`PropsRuntime<'main'>`）交付；首帧推导与 `sessionStorage` 记忆留在 client。页签来源快照源只投影 `agentAtelier.views` 条目元数据，不承担范围数据，也不运行期 import 宿主 `resolveSlotLabel` / `dsh-client-store`。
 - 浏览器翼不 import host、不碰 `node:*`、不共享宿主实现；两翼只共享 contract DTO。

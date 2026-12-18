@@ -112,7 +112,7 @@ export function SourceTag(props: { readonly t: RegistryTranslator; readonly row:
 `tag` chip、`btn` 按钮、`dim` 灰字**当时不抽本地组件**。2026-12-01 迁移时实测过：`tag` 有 19 处类名是
 表达式（`'tag ' + sourceTagClass(...)`、`\`tag \${tone}\``），`btn` 有 33 处子节点
 不是译文（图标、两个 label、`×`、`↻`），抽出来只会得到一个传 5 个 props 的浅包装。
-它们用 TSX 直接写，可读性已经够了。（2026-12-18 #156 起 list / registry chunk 的控件改用宿主 `ui-primitives`；原语来自宿主包，不是本仓再包一层。）
+它们用 TSX 直接写，可读性已经够了。（2026-12-18 #156 起 list / registry chunk 的控件、#157 起主 bundle 的控件改用宿主 `ui-primitives`；原语来自宿主包，不是本仓再包一层。）
 
 ## 逐形状对照表
 

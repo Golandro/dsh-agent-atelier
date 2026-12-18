@@ -5,7 +5,12 @@
  * panel-tab-<id>、role=tabpanel、hidden = activeViewId !== id）；全部常驻、只切
  * hidden 不卸载。共享状态与回调由条目薄适配层经上下文转成各视图的纯 props；
  * 编辑器 / 列表 / registry chunk 仍由视图内的既有挂载器懒加载，加载态与重试不动。
+ *
+ * 票 #157：编辑器 chrome / 工具条 / 计划预览 / 文档状态与本页按钮换成宿主
+ * `ui-primitives` 的 `Button` / `Tag` / `PathLabel` 与宿主 icon；原 `.editor-path` DOM
+ * 与 `direction: rtl` 技巧退役。原生 `<select>`、CodeMirror 与 `PaneSplitter` 保留。
  */
+import { Button, IconCloseOutlineRegular, PathLabel, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { diagnosticText } from '../../control/diagnostic-text.ts'
 import { loadListChunk } from '../../dsh/client/chunk-loader.ts'
 import { useAbortableLoad } from '../ui-react/abortable-load.ts'
@@ -174,35 +179,35 @@ export function AgentsView(props: AgentsViewProps): ReactNode {
             <div className="editor-titlebar">
               <span className="editor-title">{agent?.name ?? selected}</span>
               {doc !== null && (
-                <span className={`tag ${doc.source === 'bundled' ? 'tag-bundled' : 'tag-user'}`}>
+                <Tag
+                  tone={doc.source === 'bundled' ? 'outline' : 'neutral'}
+                  className="editor-layer-tag"
+                >
                   {/* 只读后缀走参数化的整条键：拼串会让后半段落在守卫的盲区外。 */}
                   {doc.source === 'bundled'
                     ? t('panel.editor.layerTagReadonly', { layer: layerLabel(t, doc.source) })
                     : layerLabel(t, doc.source)}
-                </span>
+                </Tag>
               )}
-              <span className="editor-path" title={doc?.path ?? ''}>
-                <code className="editor-path-text">{doc?.path ?? ''}</code>
-              </span>
+              <PathLabel path={doc?.path ?? ''} className="editor-doc-path" />
               <span className="editor-spacer" />
               <div className="editor-utils">
-                <button
-                  type="button"
-                  className="btn btn-sm"
+                <Button
+                  variant="outline"
+                  size="sm"
                   aria-pressed={props.advisorOpen}
                   onClick={props.onToggleAdvisor}
                 >
                   {t('panel.editor.advisorToggle')}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-icon editor-close"
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
                   aria-label={t('panel.editor.closeAria', { name: selected })}
                   title={t('panel.editor.closeHint')}
                   onClick={() => props.onSelect(null)}
-                >
-                  ×
-                </button>
+                  icon={<IconCloseOutlineRegular />}
+                />
               </div>
             </div>
 
@@ -250,14 +255,14 @@ export function AgentsView(props: AgentsViewProps): ReactNode {
         <div className={nsClass('pane-placeholder')}>
           <T k="panel.placeholder.title" as="p" />
           <T k="panel.placeholder.hint" as="p" className="dim" />
-          <button
-            type="button"
-            className="btn btn-sm"
+          <Button
+            variant="outline"
+            size="sm"
             aria-pressed={props.advisorOpen}
             onClick={props.onToggleAdvisor}
           >
             {t(props.advisorOpen ? 'panel.advisor.close' : 'panel.advisor.open')}
-          </button>
+          </Button>
           {props.advisorOpen && (
             <div className={nsClass('advisor-panel')}>
               <AdvisorPanel snapshot={snapshot} selectedAgent={selected} workspaceTitle={props.workspaceTitle} onSelectAgent={props.onSelect} />
@@ -351,24 +356,24 @@ export function EditorToolbar(props: EditorToolbarProps): ReactNode {
       {save.status === 'committing' && <T k="panel.editor.committing" className="dim" />}
       {save.status === 'failed' && <T k="panel.editor.saveFailed" params={{ message: save.message }} className="save-failed" role="alert" />}
       <span className="editor-spacer" />
-      <button
-        type="button"
-        className="btn btn-sm"
+      <Button
+        variant="outline"
+        size="sm"
         disabled={dirtyCount === 0 || props.busy}
         onClick={props.onRevertAll}
       >
         <T k="panel.editor.revertAll" className="lbl-full" />
         <T k="panel.editor.revertAllCompact" className="lbl-compact" />
-      </button>
-      <button
-        type="button"
-        className="btn btn-sm btn-primary"
+      </Button>
+      <Button
+        variant="primary"
+        size="sm"
         disabled={dirtyCount === 0 || props.busy}
         onClick={props.onSaveAll}
       >
         <T k="panel.editor.saveAll" className="lbl-full" />
         <T k="panel.editor.saveAllCompact" className="lbl-compact" />
-      </button>
+      </Button>
     </div>
   )
 }
@@ -384,7 +389,7 @@ export function PlanPreview(props: PlanPreviewProps): ReactNode {
         <T k="panel.editor.planRejected" as="div" className="dim" />
         {save.plan.rejections.map((rejection, i) => (
           <div key={i} className="plan-reject-row">
-            <span className="tag tag-err">{rejection.code}</span>
+            <Tag tone="danger">{rejection.code}</Tag>
             <T k="panel.editor.editIndex" className="dim" params={{ index: String(rejection.editIndex) }} />
             <span>{diagnosticText(t, rejection, rejection.message)}</span>
           </div>
@@ -407,20 +412,20 @@ export function PlanPreview(props: PlanPreviewProps): ReactNode {
               ))}
             </div>
             <span className="editor-spacer" />
-            <button type="button" className="btn btn-sm" onClick={props.onCancel}>
+            <Button variant="outline" size="sm" onClick={props.onCancel}>
               {t('panel.editor.cancel')}
-            </button>
-            <button type="button" className="btn btn-sm btn-primary" onClick={props.onConfirm}>
+            </Button>
+            <Button variant="primary" size="sm" onClick={props.onConfirm}>
               {t('panel.editor.confirmWrite', { count: String(entries.length) })}
-            </button>
+            </Button>
           </>
         )
         : <T k="panel.editor.nothingToWrite" className="dim" />}
       {entries.length === 0 && <span className="editor-spacer" />}
       {entries.length === 0 && (
-        <button type="button" className="btn btn-sm" onClick={props.onCancel}>
+        <Button variant="outline" size="sm" onClick={props.onCancel}>
           {t('panel.editor.cancel')}
-        </button>
+        </Button>
       )}
     </div>
   )
@@ -436,7 +441,7 @@ export function DocStatus(props: DocStatusProps): ReactNode {
     return (
       <div className="doc-editor-status doc-editor-status-error" role="alert">
         <T k="panel.editor.docFailed" as="p" params={{ message: props.error }} />
-        <button type="button" className="btn btn-sm" onClick={props.onRetry}>{t('shell.retry')}</button>
+        <Button variant="outline" size="sm" onClick={props.onRetry}>{t('shell.retry')}</Button>
       </div>
     )
   }
@@ -457,7 +462,7 @@ function LazyAgentListView(props: Omit<AgentListViewProps, 't'>): ReactNode {
     return (
       <div className="list-chunk-status list-chunk-status-error" role="alert">
         <T k="list.mount.failed" as="p" params={{ message: chunk.error }} />
-        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{t('shell.retry')}</button>
+        <Button variant="outline" size="sm" onClick={chunk.retry}>{t('shell.retry')}</Button>
       </div>
     )
   }
