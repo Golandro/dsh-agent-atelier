@@ -56,7 +56,7 @@ license: MIT
 
 ## 内容红线
 
-- 只写仓库相对路径或允许根（开发根、`.vendor/deepseek-harness` DSH 参考根、运行时 `$DSH_HOME` 根）；禁止 base URI、带 scheme URI、`file://`、机器绝对路径、越界路径段。
+- 只写仓库相对路径或允许根（开发根、`.vendor/deepseek-harness` DSH 参考根、运行时 `$DSH_HOME` 根）；禁止 base URI、带 scheme URI、file 协议 URI、机器绝对路径、越界路径段。
 - 不写 `path:line` 锚点（行号会漂）；反引号包裹的 `src/...` 路径必须存在（anchors 守卫）。
 - 不复制签名/字段形状；签名与类型真相在源码，文档只写契约、行为与指针。
 - 每个 fenced code block 必须显式分类：`ts`/`tsx`/`js` 由 TypeScript 按当前源码检查且不得标 `not-code`；其它语言加 `not-code`（如 ```bash not-code）。

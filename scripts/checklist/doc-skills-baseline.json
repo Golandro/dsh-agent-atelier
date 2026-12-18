@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "command": "node scripts/check.mjs --write-doc-skills-baseline",
+  "values": {
+    "skills": 6
+  }
+}

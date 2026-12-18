@@ -28,7 +28,20 @@ export function listTopLevelDirs(dir) {
     .sort()
 }
 
-/** 现行规范文档（不含 research / archive 冻结快照）。 */
+export const SKILLS_DIR = '.agents/skills'
+
+/** 项目 Skills 入口：`.agents/skills/<name>/SKILL.md`（直接子目录，按路径排序）。 */
+export function collectSkillDocs(root) {
+  const base = join(root, SKILLS_DIR)
+  if (!existsSync(base)) return []
+  return readdirSync(base, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({ name: entry.name, file: `${SKILLS_DIR}/${entry.name}/SKILL.md` }))
+    .filter((skill) => existsSync(join(root, skill.file)))
+    .sort((a, b) => a.file.localeCompare(b.file))
+}
+
+/** 现行规范文档（不含 research / archive 冻结快照；含项目 Skills 的 SKILL.md）。 */
 export function collectCurrentDocs(root) {
   const files = []
   for (const entry of ROOT_ENTRY_DOCS) {
@@ -57,6 +70,7 @@ export function collectCurrentDocs(root) {
       if (existsSync(join(root, guide))) files.push(guide)
     }
   }
+  for (const skill of collectSkillDocs(root)) files.push(skill.file)
   return [...new Set(files)].sort()
 }
 
@@ -72,6 +86,30 @@ export function collectDomainLayout(root) {
     : []
   const docsPages = docsDirs.filter((domain) => existsSync(join(root, 'docs', domain, 'README.md')))
   return { srcDirs, docsDirs, docsPages }
+}
+
+/** 去掉行内代码段（支持单/多反引号定界）。 */
+function stripInlineCode(line) {
+  let out = ''
+  let index = 0
+  while (index < line.length) {
+    if (line[index] !== '`') {
+      out += line[index]
+      index += 1
+      continue
+    }
+    let run = 1
+    while (line[index + run] === '`') run += 1
+    const delim = '`'.repeat(run)
+    const close = line.indexOf(delim, index + run)
+    if (close === -1) {
+      out += line.slice(index, index + run)
+      index += run
+      continue
+    }
+    index = close + run
+  }
+  return out
 }
 
 /** 去掉围栏代码块与行内代码后的正文行（保留原始行号）。 */
@@ -90,7 +128,7 @@ export function markdownProseLines(text) {
       out.push({ line: index + 1, text: '' })
       continue
     }
-    out.push({ line: index + 1, text: line.replace(/`[^`]*`/g, '') })
+    out.push({ line: index + 1, text: stripInlineCode(line) })
   }
   return out
 }

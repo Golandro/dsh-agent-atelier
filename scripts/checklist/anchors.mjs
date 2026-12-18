@@ -85,14 +85,14 @@ export function parseBarePaths(text, source = '') {
 }
 
 /**
- * 裸路径存在性判定（ticket 17）：`.scratch`/`docs` 的 markdown 与 `README.md` 里
+ * 裸路径存在性判定（ticket 17）：`.scratch`/`docs`/`.agents/skills` 的 markdown 与 `README.md` 里
  * 每一处反引号包裹的 `src/...` 都必须真实存在。只认 workspace 相对路径——
  * 裸令牌是「本仓地址」陈述，不套锚点的 DSH 源码树回退。
  * @returns {{problems: string[], tokens: number, files: number}}
  */
 export function analyzeBarePaths(root = ROOT) {
   const files = []
-  for (const base of [join(root, '.scratch'), join(root, 'docs')]) {
+  for (const base of [join(root, '.scratch'), join(root, 'docs'), join(root, '.agents', 'skills')]) {
     for (const f of listFiles(base, base)) if (f.endsWith('.md')) files.push(join(base, f))
   }
   if (existsSync(join(root, 'README.md'))) files.push(join(root, 'README.md'))
@@ -110,7 +110,7 @@ export function analyzeBarePaths(root = ROOT) {
 
 function collectAnchors(root = ROOT) {
   const files = []
-  for (const base of [join(root, '.scratch'), join(root, 'docs')]) {
+  for (const base of [join(root, '.scratch'), join(root, 'docs'), join(root, '.agents', 'skills')]) {
     for (const f of listFiles(base, base)) if (f.endsWith('.md')) files.push(join(base, f))
   }
   for (const f of ['AGENTS.md', 'README.md']) if (existsSync(join(root, f))) files.push(join(root, f))

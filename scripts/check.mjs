@@ -29,10 +29,11 @@
  *   领域文档   → checklist/doc-domains.mjs      src/<domain> ↔ docs/<domain>/README.md 双向齐备 + 索引一致 + 基线（#144）
  *   文档索引   → checklist/doc-index.mjs        docs/README.md 索引登记存在、逐篇登记、状态合法 + 基线（#144）
  *   必备小节   → checklist/doc-sections.mjs     能力域 README 状态行 + 五个固定小节 + 基线（#144）
+ *   项目 Skills → checklist/doc-skills.mjs       `.agents/skills/<name>/SKILL.md` 目录形状与 frontmatter（不评价知识内容）
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
  *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
  *
- * 默认 17 项（self-test + 上表后 16 项）。`scratch` 是可选步骤（票 #112）：探针目录
+ * 默认 18 项（self-test + 上表后 17 项）。`scratch` 是可选步骤（票 #112）：探针目录
  * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
  * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
  *
@@ -61,6 +62,7 @@
  *   node scripts/check.mjs --write-doc-domains-baseline      重写领域文档基线
  *   node scripts/check.mjs --write-doc-index-baseline        重写文档索引基线
  *   node scripts/check.mjs --write-doc-sections-baseline     重写必备小节基线
+ *   node scripts/check.mjs --write-doc-skills-baseline       重写项目 Skills 基线
  *   基线更新 SOP 见 docs/README.md「守卫与基线更新 SOP」。
  */
 import { writeFileSync } from 'node:fs'
@@ -79,6 +81,7 @@ import { docExamplesGuard } from './checklist/doc-examples.mjs'
 import { docIndexGuard } from './checklist/doc-index.mjs'
 import { docLinksGuard } from './checklist/doc-links.mjs'
 import { docSectionsGuard } from './checklist/doc-sections.mjs'
+import { docSkillsGuard } from './checklist/doc-skills.mjs'
 import { docUrlsGuard } from './checklist/doc-urls.mjs'
 import { BASELINE_PATH as UI_COPY_BASELINE_PATH, buildBaseline as buildUiCopyBaseline, collectUiCopy, formatKeys, runUiCopy } from './checklist/ui-copy.mjs'
 import { bold, cyan, dim, green, red, reportStep } from './checklist/ui.mjs'
@@ -93,6 +96,7 @@ const DOC_GUARD_WRITES = new Map([
   ['--write-doc-domains-baseline', docDomainsGuard],
   ['--write-doc-index-baseline', docIndexGuard],
   ['--write-doc-sections-baseline', docSectionsGuard],
+  ['--write-doc-skills-baseline', docSkillsGuard],
 ])
 
 function main() {

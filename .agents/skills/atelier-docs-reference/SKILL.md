@@ -31,10 +31,10 @@ Reference 手工写每个公开导出的契约与行为，读者已经懂概念�
 ## 交叉链接与红线
 
 - 每个条目正文至少一个 Markdown 链接指向真实存在的 `docs/learn/*.md` heading 锚点（只链文件不带锚点不算）。
-- Learn/Guides 围栏外每次公共导出 inline-code 提及都必须链接到它绑定的 Reference 条目（标签包住反引号），如 [`DocumentEdit`](../reference/control.md#documentedit)（链接目标按实际域/条目）。
+- Learn/Guides 围栏外每次公共导出 inline-code 提及都必须链接到它绑定的 Reference 条目（标签包住反引号），如 ``[`DocumentEdit`](../reference/control.md#documentedit)``（链接目标按实际域/条目）。
 - 不复制签名/字段类型；签名真相在源码；不写 `path:line`；反引号 `src/...` 必须存在（anchors 守卫）。
 - 代码块显式分类：`ts`/`tsx`/`js` 由 TypeScript 按当前源码检查且不得标 `not-code`；其它语言加 `not-code`；条目优先用调用方/测试指针代替代码块。
-- 只写仓库相对链接或允许根；禁止 base URI、带 scheme URI、`file://`、机器绝对路径；中文正文为主，英文术语/标识符保留原文；术语用 `GLOSSARY.md`。
+- 只写仓库相对链接或允许根；禁止 base URI、带 scheme URI、file 协议 URI、机器绝对路径；中文正文为主，英文术语/标识符保留原文；术语用 `GLOSSARY.md`。
 - 新 reference 页：登记 `docs/README.md` 跨域专题表并写 `状态：**现行专题（YYYY-MM-DD）**。`；同提交更新基线。改/删条目 heading 需在 `scripts/checklist/doc-urls-baseline.json` 的 `aliases` 声明后再重写。
 
 ## 验证与基线

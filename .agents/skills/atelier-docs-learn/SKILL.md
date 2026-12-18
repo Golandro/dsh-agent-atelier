@@ -21,7 +21,7 @@ Learn 教概念：读者第一次见到的概念在 Learn 有且只有一个 hom
 - 概念名与 `GLOSSARY.md` 一致，不在同页或跨页用同义词替换；同一概念只在它的 Learn heading 定义一次。
 - 中文正文为主，英文术语/标识符保留原文；句子短、一句一个想法、陈述事实；不写模糊限制或广告腔。
 - 不复制签名/字段类型；签名真相在源码，不写 `path:line`；反引号 `src/...` 必须真实存在（anchors 守卫）。
-- 公共导出：Learn 围栏外每次 inline-code 提及公共导出都必须链接到其 Reference 条目（标签包住反引号），锚点是符号名小写 slug，例如 [`AgentSourceProvider`](../reference/contract.md#agentsourceprovider)、[`AgentRegistry`](../reference/contract.md#agentregistry)。每次提及都要链，不只第一次。
+- 公共导出：Learn 围栏外每次 inline-code 提及公共导出都必须链接到其 Reference 条目（标签包住反引号），锚点是符号名小写 slug，例如 ``[`AgentSourceProvider`](../reference/contract.md#agentsourceprovider)``、``[`AgentRegistry`](../reference/contract.md#agentregistry)``。每次提及都要链，不只第一次。
 - 代码块：每个 fenced block 必须显式分类；`ts`/`tsx`/`js` 由 TypeScript 按当前源码检查且不得标 `not-code`；shell/输出/配置/模板等加 `not-code`（如 ```bash not-code、```text not-code）。Learn 页通常不需要代码块；示例只留解问题的内容，不写教程。
 - 一个事实只有一个 home：其它 Learn/Guides/Reference 需要时写一行 gloss 并链接过来。Reference 条目依赖你的 heading 锚点链接回 Learn，改名前先核对影响。
 

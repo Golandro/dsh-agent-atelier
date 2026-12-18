@@ -36,10 +36,13 @@ multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-conte
 - **Docs move with code**: changing a capability domain's boundary, public entry,
   invariant, or document layout updates the matching README / module `AGENTS.md` /
   `docs/README.md` / ADR in the same commit. `docs/README.md` is the single explicit
-  index of current normative docs; register new, moved, retired, and archived pages
-  there. Module-level development guides live at `src/<domain>/AGENTS.md` and are
-  created on demand — when the module is exposed by `package.json` exports or sees
-  high-frequency development work — never batch-created for all domains. Conventions:
+  index of current normative docs and project skills; register new, moved, retired,
+  and archived pages there. Module-level development guides live at
+  `src/<domain>/AGENTS.md` and are created on demand — when the module is exposed by
+  `package.json` exports or sees high-frequency development work — never
+  batch-created for all domains. Project skills live at
+  `.agents/skills/<name>/SKILL.md`; directory name equals frontmatter `name`, and
+  `description` is required. Conventions:
   `docs/adr/0011-document-organization-and-reader-split.md`.
 - **Fact-check primary sources first**: consult `docs/agents/harness-facts.md`
   before host-API, patch, or subagent fact-checks. It is a reference: grep the
@@ -73,6 +76,9 @@ multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-conte
   shape, directory layout, layering).
 - **Docs index & conventions** → `docs/README.md` — reach before adding or moving
   docs, or when changing module boundaries, public entries, or invariants.
+- **Project skills** → `.agents/skills/` — reach when adding, editing, renaming, or
+  removing a project skill; layout, frontmatter, index, links, and URL baselines are
+  guarded, while the skill's knowledge content is not reviewed.
 - **Spec & ticket archive** → `.scratch/agents-manager/` — `spec.md` holds the
   product consensus; new issues are tracked on GitHub.
 - **Harness facts** → `docs/agents/harness-facts.md` — reach before host-API

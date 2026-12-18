@@ -20,6 +20,7 @@ import { analyzeDocDomains, docDomainsGuard } from './doc-domains.mjs'
 import { analyzeDocIndex, docIndexGuard } from './doc-index.mjs'
 import { analyzeDocLinks, docLinksGuard } from './doc-links.mjs'
 import { analyzeDocSections, docSectionsGuard } from './doc-sections.mjs'
+import { analyzeDocSkills, docSkillsGuard } from './doc-skills.mjs'
 import { defineDocGuard } from './doc-guard.mjs'
 import { collectHeadingAnchors, extractMarkdownLinks, findStatusLine } from './doc-utils.mjs'
 import { analyzeUiCopy, DICTIONARY_EXPORT, extractDictionaryKeys, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
@@ -661,10 +662,11 @@ function selfTest() {
     put('docs/archive/a.md', '# a\n[broken](missing.md)\n')
     put('src/alpha/index.ts', 'export const a = 1\n')
     put('src/alpha/AGENTS.md', '# guide\n[ref](../../docs/reference/topic.md)\n')
+    put('.agents/skills/alpha/SKILL.md', '# alpha\n\n[ref](../../../docs/README.md)\n')
     const linksGood = analyzeDocLinks(ldir)
     check('doc-links：合法相对链接零问题，research / archive 冻结快照不扫', linksGood.problems.length === 0)
-    check('doc-links：learn / guides 现行文档纳入扫描', linksGood.scanned.includes('docs/learn/README.md') && linksGood.scanned.includes('docs/guides/quick-starts/start.md') && !linksGood.scanned.includes('docs/research/r.md'))
-    check('doc-links：抽取链接时跳过围栏与行内代码', extractMarkdownLinks('a [x](b.md) `[y](gone.md)`\n```\n[z](gone2.md)\n```\n').map((l) => l.target).join(',') === 'b.md')
+    check('doc-links：learn / guides 与项目 Skills 现行文档纳入扫描', linksGood.scanned.includes('docs/learn/README.md') && linksGood.scanned.includes('docs/guides/quick-starts/start.md') && linksGood.scanned.includes('.agents/skills/alpha/SKILL.md') && !linksGood.scanned.includes('docs/research/r.md'))
+    check('doc-links：抽取链接时跳过围栏与行内代码（含多反引号）', extractMarkdownLinks('a [x](b.md) `[y](gone.md)` ``[`z`](../gone2.md)``\n```\n[z](gone2.md)\n```\n').map((l) => l.target).join(',') === 'b.md')
     check('doc-links：计数进入基线（version / command / values）', (() => {
       const built = docLinksGuard.buildBaseline(linksGood)
       return built.version === 1 && built.command === 'node scripts/check.mjs --write-doc-links-baseline'
@@ -695,6 +697,10 @@ function selfTest() {
     check('doc-links：learn / guides 里的断链同样必报', (() => {
       put('docs/learn/broken.md', '# broken\n\n[gone](../missing-learn.md)\n')
       return analyzeDocLinks(ldir).problems.some((p) => p.includes('断链') && p.includes('docs/learn/broken.md') && p.includes('../missing-learn.md'))
+    })())
+    check('doc-links：项目 Skills 里的断链同样必报', (() => {
+      put('.agents/skills/broken/SKILL.md', '# broken\n\n[gone](../../../docs/missing.md)\n')
+      return analyzeDocLinks(ldir).problems.some((p) => p.includes('断链') && p.includes('.agents/skills/broken/SKILL.md') && p.includes('../../../docs/missing.md'))
     })())
 
     // doc-guard harness：共享基线壳自身的判定、结果形状与 baseline 注入语义。
@@ -811,6 +817,7 @@ function selfTest() {
       write('docs/alpha/README.md', '# alpha\n')
       write('src/alpha/index.ts', 'export const a = 1\n')
       write('src/alpha/AGENTS.md', '# guide\n')
+      write('.agents/skills/demo/SKILL.md', '---\nname: demo\ndescription: Use when testing.\n---\n\n# Demo\n')
       write('docs/reference/topic.md', `# topic\n\n状态：**${topicStatus}（2026-12-17）**。\n`)
       write('docs/agents/note.md', '# note\n')
       write('docs/adr/0001-x.md', '# adr\n')
@@ -851,6 +858,12 @@ function selfTest() {
         '| [README.md](../README.md) | a | b |',
         '| [AGENTS.md](../AGENTS.md) | a | b |',
         '| [GLOSSARY.md](../GLOSSARY.md) | a | b |',
+        '',
+        '## 项目 Skills（`.agents/skills/`）',
+        '',
+        '| Skill | 用途 | 入口 |',
+        '| --- | --- | --- |',
+        '| [demo/SKILL.md](../.agents/skills/demo/SKILL.md) | x | `SKILL.md` |',
         '',
         '## 能力域',
         '',
@@ -899,9 +912,9 @@ function selfTest() {
     const goodDir = join(idir, 'good')
     writeIndexFixture(goodDir)
     const indexGood = analyzeDocIndex(goodDir)
-    check('doc-index：完整索引树零问题且计数入基线', indexGood.problems.length === 0 && indexGood.counts.documents === 13 && indexGood.counts.quickStarts === 1 && indexGood.counts.learn === 2 && indexGood.counts.guides === 2 && indexGood.counts.reference === 1 && indexGood.counts.archive === undefined)
+    check('doc-index：完整索引树零问题且计数入基线', indexGood.problems.length === 0 && indexGood.counts.documents === 13 && indexGood.counts.skills === 1 && indexGood.counts.quickStarts === 1 && indexGood.counts.learn === 2 && indexGood.counts.guides === 2 && indexGood.counts.reference === 1 && indexGood.counts.archive === undefined)
     const built = docIndexGuard.buildBaseline(indexGood)
-    check('doc-index：基线字段 version / command / values', built.version === 1 && built.command === 'node scripts/check.mjs --write-doc-index-baseline' && built.values.documents === 13 && built.values.quickStarts === 1 && built.values.learn === 2 && built.values.guides === 2)
+    check('doc-index：基线字段 version / command / values', built.version === 1 && built.command === 'node scripts/check.mjs --write-doc-index-baseline' && built.values.documents === 13 && built.values.skills === 1 && built.values.quickStarts === 1 && built.values.learn === 2 && built.values.guides === 2)
     check('doc-index：基线漂移与缺失指引重跑命令', docIndexGuard.judge(indexGood, { ...built, values: { ...built.values, adr: 0 } }).problems.some((p) => p.includes('--write-doc-index-baseline'))
       && docIndexGuard.judge(indexGood, null).problems.some((p) => p.includes('--write-doc-index-baseline')))
     const unregisteredDir = join(idir, 'unregistered')
@@ -930,8 +943,44 @@ function selfTest() {
     writeIndexFixture(guideDir)
     writeFileSync(join(guideDir, 'docs/guides/extra.md'), '# extra\n')
     check('doc-index：Guides 漏登记必报', analyzeDocIndex(guideDir).problems.some((p) => p.includes('漏登记') && p.includes('docs/guides/extra.md')))
+    const skillDir = join(idir, 'skill-unregistered')
+    writeIndexFixture(skillDir)
+    mkdirSync(join(skillDir, '.agents/skills/extra'), { recursive: true })
+    writeFileSync(join(skillDir, '.agents/skills/extra/SKILL.md'), '---\nname: extra\ndescription: Use when testing.\n---\n')
+    check('doc-index：Skills 漏登记必报', analyzeDocIndex(skillDir).problems.some((p) => p.includes('漏登记') && p.includes('.agents/skills/extra/SKILL.md')))
   } finally {
     rmSync(indexTree.dir, { recursive: true, force: true })
+  }
+
+  // 项目 Skills 守卫：只核对目录形状与 frontmatter，不评价知识内容。
+  const skillTree = makeTree('check-doc-skills-')
+  try {
+    const { dir: skdir, put } = skillTree
+    put('.agents/skills/alpha/SKILL.md', '---\nname: alpha\ndescription: Use when testing alpha.\n---\n\n# alpha\n')
+    const skillsGood = analyzeDocSkills(skdir)
+    check('doc-skills：合法 skill 零问题且计数入基线', skillsGood.problems.length === 0 && skillsGood.skills === 1)
+    const builtSkills = docSkillsGuard.buildBaseline(skillsGood)
+    check('doc-skills：基线字段 version / command / values', builtSkills.version === 1 && builtSkills.command === 'node scripts/check.mjs --write-doc-skills-baseline' && builtSkills.values.skills === 1)
+    check('doc-skills：基线漂移与缺失指引重跑命令', docSkillsGuard.judge(skillsGood, { ...builtSkills, values: { ...builtSkills.values, skills: 2 } }).problems.some((p) => p.includes('--write-doc-skills-baseline')) && docSkillsGuard.judge(skillsGood, null).problems.some((p) => p.includes('--write-doc-skills-baseline')))
+    mkdirSync(join(skdir, '.agents/skills/empty'), { recursive: true })
+    check('doc-skills：缺少 SKILL.md 必报', analyzeDocSkills(skdir).problems.some((p) => p.includes('缺少 SKILL.md') && p.includes('.agents/skills/empty/SKILL.md')))
+    put('.agents/skills/loose.md', '# loose\n')
+    check('doc-skills：Skills 根目录下的平铺文件必报', analyzeDocSkills(skdir).problems.some((p) => p.includes('只允许 <name>/SKILL.md') && p.includes('.agents/skills/loose.md')))
+    put('.agents/skills/no-frontmatter/SKILL.md', '# no frontmatter\n')
+    check('doc-skills：缺少 frontmatter 必报', analyzeDocSkills(skdir).problems.some((p) => p.includes('缺少 YAML frontmatter') && p.includes('.agents/skills/no-frontmatter/SKILL.md')))
+    put('.agents/skills/bad-yaml/SKILL.md', '---\nname: [\n---\n')
+    check('doc-skills：YAML 解析失败必报', analyzeDocSkills(skdir).problems.some((p) => p.includes('frontmatter YAML 解析失败') && p.includes('.agents/skills/bad-yaml/SKILL.md')))
+    put('.agents/skills/other/SKILL.md', '---\nname: alpha\ndescription: x\n---\n')
+    const mismatch = analyzeDocSkills(skdir).problems
+    check('doc-skills：frontmatter name 与目录名不一致/重复都必报', mismatch.some((p) => p.includes('与目录名「other」不一致')) && mismatch.some((p) => p.includes('重复 skill name')))
+    put('.agents/skills/Bad_Name/SKILL.md', '---\nname: Bad_Name\ndescription: x\n---\n')
+    check('doc-skills：name 非 kebab-case 必报', analyzeDocSkills(skdir).problems.some((p) => p.includes('frontmatter name 非法') && p.includes('Bad_Name')))
+    put('.agents/skills/no-desc/SKILL.md', '---\nname: no-desc\n---\n')
+    check('doc-skills：缺少 description 必报', analyzeDocSkills(skdir).problems.some((p) => p.includes('description 必须是非空字符串') && p.includes('.agents/skills/no-desc/SKILL.md')))
+    put('.agents/skills/long-desc/SKILL.md', `---\nname: long-desc\ndescription: ${'x'.repeat(1025)}\n---\n`)
+    check('doc-skills：description 超过 1024 字符必报', analyzeDocSkills(skdir).problems.some((p) => p.includes('description 超长') && p.includes('.agents/skills/long-desc/SKILL.md')))
+  } finally {
+    rmSync(skillTree.dir, { recursive: true, force: true })
   }
 
   // 概念指标：GLOSSARY / 概念地图解析、阈值触发、基线字段与漂移提示（只报表不阻断）。
@@ -1326,6 +1375,8 @@ function selfTest() {
       && checkManifestEntry('/docs/reference/contract.md') !== null
       && checkManifestEntry('~/repo/a.md') !== null
       && checkManifestEntry('$HOME/a.md') !== null
+      && checkManifestEntry('.agents/skills/demo/SKILL.md') === null
+      && checkManifestEntry('.agents/skills/demo/SKILL.md#heading') === null
       && checkManifestEntry('docs/reference/contract.md#agent') === null)
     const baseUriScan = analyzeDocUrls(dur, { baseline: { ...firstUrls.baseline, urls: [...firstUrls.baseline.urls, 'https://example.com/x.md'] } })
     check('文档 URL：URL 清单含 base URI 必报', baseUriScan.problems.some((p) => p.includes('base URI')))

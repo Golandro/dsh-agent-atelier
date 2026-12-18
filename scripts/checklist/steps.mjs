@@ -23,6 +23,7 @@ import { runDocExamples } from './doc-examples.mjs'
 import { runDocIndex } from './doc-index.mjs'
 import { runDocLinks } from './doc-links.mjs'
 import { runDocSections } from './doc-sections.mjs'
+import { runDocSkills } from './doc-skills.mjs'
 import { runDocUrls } from './doc-urls.mjs'
 import { runMatrix } from './matrix.mjs'
 import { runPinGuard } from './pin-guard.mjs'
@@ -48,6 +49,7 @@ export const STEPS = [
   { label: '领域文档', run: runDocDomains },
   { label: '文档索引', run: runDocIndex },
   { label: '必备小节', run: runDocSections },
+  { label: '项目 Skills', run: runDocSkills },
   { label: 'anchors', run: runAnchors },
 ]
 

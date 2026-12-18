@@ -26,8 +26,8 @@ import { bold, red } from './ui.mjs'
 export const DOC_URLS_BASELINE_PATH = 'scripts/checklist/doc-urls-baseline.json'
 export const DOC_URLS_WRITE_COMMAND = 'node scripts/check.mjs --write-doc-urls-baseline'
 
-const PAGE_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9._/@-]*\.md$/
-const URL_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9._/@-]*\.md(?:#[^\s#]+)?$/
+const PAGE_PATH_RE = /^(?:[A-Za-z0-9]|\.[A-Za-z0-9_@-])[A-Za-z0-9._/@-]*\.md$/
+const URL_PATH_RE = /^(?:[A-Za-z0-9]|\.[A-Za-z0-9_@-])[A-Za-z0-9._/@-]*\.md(?:#[^\s#]+)?$/
 
 /** 去掉围栏代码块，保留行号与行内代码（路径根校验看正文与 inline-code）。 */
 function nonFencedLines(text) {

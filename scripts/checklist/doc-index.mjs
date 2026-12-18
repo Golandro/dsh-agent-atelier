@@ -14,6 +14,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { ROOT } from './paths.mjs'
 import {
+  collectSkillDocs,
   findStatusLine,
   listTopLevelDirs,
   repoRelative,
@@ -62,6 +63,13 @@ const CATEGORIES = [
     heading: '## 根入口',
     disk: (root) => ROOT_ENTRY_DOCS.filter((file) => existsSync(join(root, file))),
     checkPath: (rel) => ROOT_ENTRY_DOCS.includes(rel),
+  },
+  {
+    key: 'skills',
+    label: '项目 Skills',
+    heading: '## 项目 Skills（`.agents/skills/`）',
+    disk: (root) => collectSkillDocs(root).map((skill) => skill.file),
+    checkPath: (rel) => /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(rel),
   },
   {
     key: 'moduleAgents',
@@ -141,10 +149,10 @@ export function analyzeDocIndex(root = ROOT) {
   try {
     indexText = readFileSync(join(root, INDEX_PATH), 'utf8')
   } catch {
-    return { counts: { documents: 0, quickStarts: 0, learn: 0, guides: 0, root: 0, domains: 0, moduleAgents: 0, reference: 0, agents: 0, adr: 0 }, problems: [`读不到 ${INDEX_PATH}`] }
+    return { counts: { documents: 0, quickStarts: 0, learn: 0, guides: 0, root: 0, skills: 0, domains: 0, moduleAgents: 0, reference: 0, agents: 0, adr: 0 }, problems: [`读不到 ${INDEX_PATH}`] }
   }
   const lines = indexText.split(/\r?\n/)
-  const counts = { documents: 0, quickStarts: 0, learn: 0, guides: 0, root: 0, domains: 0, moduleAgents: 0, reference: 0, agents: 0, adr: 0 }
+  const counts = { documents: 0, quickStarts: 0, learn: 0, guides: 0, root: 0, skills: 0, domains: 0, moduleAgents: 0, reference: 0, agents: 0, adr: 0 }
   const indexDir = join(root, 'docs')
 
   for (const category of CATEGORIES) {
@@ -199,7 +207,9 @@ export function analyzeDocIndex(root = ROOT) {
         problems.push(`漏登记：${rel} 未出现在 ${INDEX_PATH}「${category.label}」`)
       }
     }
-    if (category.key !== 'archive') {
+    if (category.key === 'skills') {
+      counts.skills = registered.size
+    } else if (category.key !== 'archive') {
       counts[category.key] = registered.size
       counts.documents += registered.size
     }
@@ -238,8 +248,8 @@ export const docIndexGuard = defineDocGuard({
   measure: (scan) => ({ ...scan.counts }),
   detail: ({ scan, problems }) => problems.length > 0
     ? `${problems.length} 处问题（索引 ${scan.counts.documents} 篇现行文档）`
-    : `${scan.counts.documents} 篇现行文档全登记：快速开始 ${scan.counts.quickStarts} · Learn ${scan.counts.learn} · Guides ${scan.counts.guides} · 根入口 ${scan.counts.root} · 能力域 ${scan.counts.domains} · 模块 AGENTS ${scan.counts.moduleAgents} · 专题 ${scan.counts.reference} · 协作 ${scan.counts.agents} · ADR ${scan.counts.adr}`,
-  writeDetail: (scan) => `文档索引基线已重写（${scan.counts.documents} 篇现行文档${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）`,
+    : `${scan.counts.documents} 篇现行文档全登记：快速开始 ${scan.counts.quickStarts} · Learn ${scan.counts.learn} · Guides ${scan.counts.guides} · 根入口 ${scan.counts.root} · Skills ${scan.counts.skills} · 能力域 ${scan.counts.domains} · 模块 AGENTS ${scan.counts.moduleAgents} · 专题 ${scan.counts.reference} · 协作 ${scan.counts.agents} · ADR ${scan.counts.adr}`,
+  writeDetail: (scan) => `文档索引基线已重写（${scan.counts.documents} 篇现行文档 · ${scan.counts.skills} 个 Skills${scan.problems.length > 0 ? ` · ${scan.problems.length} 处问题` : ''}）`,
 })
 
 export const runDocIndex = docIndexGuard.run

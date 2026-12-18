@@ -27,10 +27,10 @@ Guide = 一个任务、一份做法，标题按开发者会搜索的说法；Qui
 ## 写作红线
 
 - 不教概念、不重复定义；概念写 `[概念名](../learn/...md#anchor)` 链接到 Learn home；术语用 `GLOSSARY.md` 定义。
-- 公共导出：围栏外每次 inline-code 提及都必须链接到其 Reference 条目（标签包住反引号），锚点为符号名小写 slug，如 [`DocumentEdit`](../../reference/control.md#documentedit)。每次提及都要链。
+- 公共导出：围栏外每次 inline-code 提及都必须链接到其 Reference 条目（标签包住反引号），锚点为符号名小写 slug，如 ``[`DocumentEdit`](../../reference/control.md#documentedit)``。每次提及都要链。
 - 每个 fenced code block 必须显式分类：`ts`/`tsx`/`js`/`javascript` 由 doc-examples 守卫按当前源码与 package 入口做类型检查，必须可编译且不得标 `not-code`；shell/输出/配置/Markdown 等加 `not-code`（如 ```bash not-code、```text not-code、```markdown not-code）。JS/TS 示例要自包含（import 齐全、变量齐全），不要拆成缺上下文的片段；列表项里的代码块保持正确缩进与围栏闭合。
 - 不复制签名/字段形状；签名与类型真相在源码，不写 `path:line`；反引号 `src/...` 必须存在。
-- 只写仓库相对链接或允许根（开发根、`.vendor/deepseek-harness`、运行时 `$DSH_HOME`）；禁止 base URI、带 scheme URL、`file://`、机器绝对路径。
+- 只写仓库相对链接或允许根（开发根、`.vendor/deepseek-harness`、运行时 `$DSH_HOME`）；禁止 base URI、带 scheme URL、file 协议 URI、机器绝对路径。
 - 中文正文为主，英文术语与标识符保留原文；短句、陈述事实、不写广告腔。
 - 改/删已有 heading 会改变已发布锚点：在 `scripts/checklist/doc-urls-baseline.json` 的 `aliases` 声明后再重写；纯新增页面由 writer 写入。
 

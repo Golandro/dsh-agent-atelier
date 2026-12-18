@@ -1,6 +1,6 @@
 # 文档索引与维护约定
 
-状态：**2026-12-17 概念化完成**；能力域表与跨域专题按当前代码核对（含 2026-12-01 client / TSX 事实；包抽象 3；裁决见 [ADR-0008](adr/0008-domain-package-layout.md)）。本页是全部现行规范文档的唯一显式索引：先回答「去哪一页」，不复制分页结论；分页负责职责、不变量、入口、符号与测试 seam，签名真相在源码。组织约定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)，来源为规格 [#139](https://github.com/Golandro/dsh-agent-atelier/issues/139)。
+状态：**2026-12-17 概念化完成**；能力域表与跨域专题按当前代码核对（含 2026-12-01 client / TSX 事实；包抽象 3；裁决见 [ADR-0008](adr/0008-domain-package-layout.md)）。本页是全部现行规范文档与项目 Skills 的唯一显式索引：先回答「去哪一页」，不复制分页结论；分页负责职责、不变量、入口、符号与测试 seam，签名真相在源码。组织约定见 [ADR-0011](adr/0011-document-organization-and-reader-split.md)，来源为规格 [#139](https://github.com/Golandro/dsh-agent-atelier/issues/139)。
 
 第一次使用先走快速开始；学习概念按 Learn 的顺序读；具体任务看 Guides；查符号、字段与行为契约去 Reference（跨域专题）。
 
@@ -43,6 +43,19 @@
 | [README.md](../README.md) | 使用者 / 安装者 | 项目定位、命令、安装与 DSH vendor 说明 |
 | [AGENTS.md](../AGENTS.md) | 开发 agent / 维护者 | 仓库级工作规则与协作入口 |
 | [GLOSSARY.md](../GLOSSARY.md) | 所有读者 | 领域术语；概念地图的词条与此对齐 |
+
+## 项目 Skills（`.agents/skills/`）
+
+项目级预置技能：一个目录一个 skill，入口固定为 `.agents/skills/<name>/SKILL.md`。本表只登记入口；知识内容由 skill 自己维护、守卫不评审；目录形状、frontmatter、索引、链接、示例与 URL 纳入文档维护（守卫：项目 Skills / 文档索引 / 文档链接 / 文档示例 / 文档 URL / anchors）。
+
+| Skill | 用途 | 入口 |
+| --- | --- | --- |
+| [atelier-docs-maintenance](../.agents/skills/atelier-docs-maintenance/SKILL.md) | 文档维护：落点、单索引、同提交更新、守卫与基线 | `SKILL.md` |
+| [atelier-docs-learn](../.agents/skills/atelier-docs-learn/SKILL.md) | Learn 概念页：概念 home、学习地图、交叉链接 | `SKILL.md` |
+| [atelier-docs-guides](../.agents/skills/atelier-docs-guides/SKILL.md) | Guides 与按 mode 的快速开始：任务形状、示例与链接 | `SKILL.md` |
+| [atelier-docs-reference](../.agents/skills/atelier-docs-reference/SKILL.md) | Reference 条目：八项模板、覆盖绑定、交叉链接 | `SKILL.md` |
+| [lsp-autopilot](../.agents/skills/lsp-autopilot/SKILL.md) | agent-lsp 高层工具选型与升级判定 | `SKILL.md` |
+| [lsp-surgical](../.agents/skills/lsp-surgical/SKILL.md) | agent-lsp 原子工具、编辑与诊断微操 | `SKILL.md` |
 
 ## 能力域
 
@@ -176,9 +189,9 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 
 `pnpm run check` 的静态守卫由 `scripts/check.mjs` 编排：`self-test` 固定首位，其余步骤表、可选开关（`--scratch`）与执行顺序以 `scripts/checklist/steps.mjs` 为准；失败提示与 `--write-*` 命令以 `scripts/check.mjs` 头部与 `scripts/checklist/report.mjs` 为准；不新增 CI。
 
-八项文档守卫（doc-coverage / doc-examples / doc-crosslinks / doc-links / doc-urls / doc-domains / doc-index / doc-sections）共享 `scripts/checklist/doc-guard.mjs` 的基线协议：守卫只提供扫描（`analyze`）与计数 / 文案，基线载入、构建、漂移判定、结果形状与 `--write-*` 写回由该模块统一实现；基线仍是一份守卫一份只读 JSON，不合并。文档覆盖守卫按 Tier A/B 公共导出与 `docs/reference/` 条目双向核对：公共导出必须有唯一条目，条目必须绑定公共导出或列入显式白名单，同名符号按所属域 / 导出页消歧义；`scripts/checklist/coverage-matrix.mjs` 保留为独立只读报表 CLI。文档示例守卫要求每个 fenced code block 显式分类：`ts` / `tsx` / `js` 块由 TypeScript 按当前源码检查（不得标 `not-code`），其余语言块必须带 `not-code`。文档交叉链接守卫要求 `docs/learn/` 与 `docs/guides/` 围栏外的每个公共导出 inline-code 提及都链接到其绑定条目，且每个 Reference 条目至少链接一个真实存在的 Learn heading 锚点。文档 URL 守卫维护现行文档的已发布 URL 清单（每页与每个 heading anchor，均写仓库相对路径、不写 base URI）：页面离开清单必须在基线 `redirects` 声明新页面，锚点离开清单必须在 `aliases` 声明新锚点或父页（永久保留，目标须存在、可链式解析且不得成环）；同时禁止文档与清单出现 base URI、带 scheme 的 URI、机器绝对路径或允许根之外的路径根，允许的根只有开发根、DSH 参考根（默认 `.vendor/deepseek-harness`）与运行时 `$DSH_HOME` 根。基线管理遵循 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。日常做法：
+九项文档守卫（doc-coverage / doc-examples / doc-crosslinks / doc-links / doc-urls / doc-domains / doc-index / doc-sections / doc-skills）共享 `scripts/checklist/doc-guard.mjs` 的基线协议：守卫只提供扫描（`analyze`）与计数 / 文案，基线载入、构建、漂移判定、结果形状与 `--write-*` 写回由该模块统一实现；基线仍是一份守卫一份只读 JSON，不合并。文档覆盖守卫按 Tier A/B 公共导出与 `docs/reference/` 条目双向核对：公共导出必须有唯一条目，条目必须绑定公共导出或列入显式白名单，同名符号按所属域 / 导出页消歧义；`scripts/checklist/coverage-matrix.mjs` 保留为独立只读报表 CLI。文档示例守卫要求每个 fenced code block 显式分类：`ts` / `tsx` / `js` 块由 TypeScript 按当前源码检查（不得标 `not-code`），其余语言块必须带 `not-code`。文档交叉链接守卫要求 `docs/learn/` 与 `docs/guides/` 围栏外的每个公共导出 inline-code 提及都链接到其绑定条目，且每个 Reference 条目至少链接一个真实存在的 Learn heading 锚点。文档 URL 守卫维护现行文档的已发布 URL 清单（每页与每个 heading anchor，均写仓库相对路径、不写 base URI）：页面离开清单必须在基线 `redirects` 声明新页面，锚点离开清单必须在 `aliases` 声明新锚点或父页（永久保留，目标须存在、可链式解析且不得成环）；同时禁止文档与清单出现 base URI、带 scheme 的 URI、机器绝对路径或允许根之外的路径根，允许的根只有开发根、DSH 参考根（默认 `.vendor/deepseek-harness`）与运行时 `$DSH_HOME` 根。项目 Skills 守卫（doc-skills）只核对 `.agents/skills/<name>/SKILL.md` 的目录形状与 YAML frontmatter（`name` 与目录名一致且为 kebab-case ≤64 字符、`description` 必填且 ≤1024 字符），不评价知识内容；项目 Skills 的 `SKILL.md` 视为现行文档，同样参与文档示例、文档链接、文档 URL 与 anchors 扫描，并在本页「项目 Skills」表登记。基线管理遵循 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。日常做法：
 
-1. 改动文档、增删能力域、增删链接或登记新文档后，按守卫失败提示运行对应的 `node scripts/check.mjs --write-<guard>-baseline`；一次只重写一份，不手改 JSON。
+1. 改动文档、增删能力域、增删链接、登记新文档或增删项目 Skills 后，按守卫失败提示运行对应的 `node scripts/check.mjs --write-<guard>-baseline`；一次只重写一份，不手改 JSON。
 2. 审阅基线 diff：`values` 只应反映本次改动带来的计数变化；出现意外变化先查漏登记或断链。
 3. 基线 JSON 与触发改动的文档 / 代码同提交，commit 说明写清为什么变化；不为让守卫变绿而放宽扫描或删除守卫。
 4. 带日期的 `docs/research/` 与 `docs/archive/` 是冻结快照，不参与链接扫描与基线。
@@ -189,9 +202,10 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 文档组织与维护的决定以 [ADR-0011](adr/0011-document-organization-and-reader-split.md) 为准（唯一显式索引、同提交更新、入口文档边界、ADR 不可变、数字与清单、基线管理）；本页只补执行细则：
 
 - **文档落点**：学习文档放 `docs/learn/`；任务指南放 `docs/guides/`（按 mode 的快速开始放 `docs/guides/quick-starts/`）；能力域目录只放该域的 README；跨域专题放 `docs/reference/`；协作规则放 `docs/agents/`；开发 agent 指南放 `src/<domain>/AGENTS.md`（按需创建，判据见 `AGENTS.md`）；历史快照放 `docs/archive/`；带日期研究放 `docs/research/`。
+- **项目 Skills**：放 `.agents/skills/<name>/SKILL.md`；目录名 = frontmatter `name`（kebab-case，≤64 字符），`description` 必填且 ≤1024 字符；新增、移动、重命名或删除 skill 同一提交更新本页「项目 Skills」表与相关基线；知识内容不归守卫评审。
 - **新增能力域**：先在 `src/` 下建 `<domain>/index.ts` 公共入口、矩阵层行与 self-test，再在本页加一行、建分页。
 - **子入口**：子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/observable.ts`。
-- **路径与锚点**：文档里反引号包裹的 `src/...` 令牌会被 anchors 守卫逐条检查，只写已存在的路径；不写 `path:line` 锚点（行号会漂）；不存在的未来路径不要放进反引号。
+- **路径与锚点**：文档与项目 Skills 里反引号包裹的 `src/...` 令牌会被 anchors 守卫逐条检查，只写已存在的路径；不写 `path:line` 锚点（行号会漂）；不存在的未来路径不要放进反引号。
 - **移动代码**：同步改入口、矩阵、测试 import 与本页链接，不要靠放宽扫描过关；禁止 `utils/`、`shared/`、`common/` 垃圾抽屉，共享代码必须归某个能力域。
 - **守卫扩展**：新增文档守卫扩展现有 `pnpm run check`；不新增 CI，不引入 CODEOWNERS。
 
@@ -306,6 +320,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：文档示例全量分类与检查（审计 F4）——新增文档示例守卫（`scripts/checklist/doc-examples.mjs` 与基线）：现行文档每个 fenced code block 必须显式分类，`ts` / `tsx` / `js` 块由 TypeScript 按当前源码和 package 入口检查（不依赖 `lib/`），其余块追加 `not-code`；补全 `i18n.md` / `tsx.md` / `library-api.md` 的示例上下文，使全部 10 个 TS / TSX / JS 块可编译；静态守卫与说明统一为 15 项（`self-test` + 14 步），自测补分类 / 类型错误 / TSX / 基线断言。
 - 2026-12-17：文档交叉链接守卫（审计 F5）——新增 `scripts/checklist/doc-crosslinks.mjs` 与基线：Learn / Guides（含 quick-starts）围栏外公共导出 inline-code 提及必须链接到按域绑定的 Reference 条目，每个 Reference 条目至少链接一个真实 Learn heading 锚点；补 `contract.md` 的 `AssemblySection` 与 `resolve.md` 的 `DEGRADED_FAILURES` / `RATE_LIMIT_STREAK` 条目，为全部 140 个条目补 Learn 概念链接；静态守卫与说明统一为 16 项（`self-test` + 15 步），文档守卫共七项。
 - 2026-12-17：文档 URL 清单与路径根守卫（审计 F7）——新增 `scripts/checklist/doc-urls.mjs` 与基线 `doc-urls-baseline.json`：已发布 URL 清单覆盖现行文档每页与每个 heading anchor（仓库相对路径，不写 base URI），页面 / 锚点离开清单分别以 `redirects` / `aliases` 声明并永久保留（历史 `docs/reference/agent-assembly.md` / `docs/reference/core-design.md` 迁往 `docs/archive/` 与 `#9-预览读面` 锚点登记在内），目标须存在、可链式解析且不得成环；文档与清单禁止 base URI、带 scheme 的 URI、机器绝对路径与不在允许根内的路径根（只允许开发根、DSH 参考根与运行时 `$DSH_HOME` 根）；`paths.mjs` 的 `DSH_SOURCE` 默认值改为开发根 `.vendor/deepseek-harness`，清洗文档里的旧 home 与临时目录路径；静态守卫与说明统一为 17 项（`self-test` + 16 步），文档守卫共八项。
+- 2026-12-18：项目 Skills 纳入文档维护——新增「项目 Skills」索引表（登记 6 个 `.agents/skills/<name>/SKILL.md`）与 `doc-skills` 守卫（只核对目录形状与 YAML frontmatter：`name` 与目录名一致且为 kebab-case ≤64 字符、`description` 必填且 ≤1024 字符，不评价知识内容）；项目 Skills 的 `SKILL.md` 纳入现行文档范围，参与文档示例、文档链接、文档 URL（URL 清单含 skill 页与 heading anchor）与 anchors 扫描；skill 示例中的伪链接收为多反引号行内代码，`file 协议 URI` 文案规避路径根扫描；静态守卫统一为 18 项（`self-test` + 17 步），文档守卫共九项；doc-links / doc-examples / doc-urls / doc-index / doc-skills 基线随文档与 Skills 计数变化重写。
 
 ## 本页不做的事
 
@@ -313,3 +328,4 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 不把 ADR、协作规则、参考专题、研究记录或归档当能力域；它们在本页单列登记，不占能力域表的行。
 - 不维护 `package.json` 的 exports、`cordis.patch.yml` 的行语义；那是 ADR 与安装面的事。
 - 不替能力域决定内部结构；分页没写清的边界回到该域的收口票。
+- 不评审项目 skill 的知识内容；只维护目录形状、frontmatter、索引、链接、示例、URL 与基线。
