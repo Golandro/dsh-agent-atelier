@@ -2,7 +2,7 @@
   "version": 1,
   "command": "node scripts/check.mjs --write-doc-examples-baseline",
   "values": {
-    "files": 63,
+    "files": 64,
     "blocks": 51,
     "checked": 10,
     "notCode": 41

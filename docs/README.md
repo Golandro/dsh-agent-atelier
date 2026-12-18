@@ -161,6 +161,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 | [0009](adr/0009-prompt-preview-data-source.md) | 提示词预览的数据来源：宿主装配产物优先，静态 config 回退 |
 | [0010](adr/0010-diagnostic-wire-keys.md) | 诊断跨 wire 键化：并行字段，`message` 永久保留 |
 | [0011](adr/0011-document-organization-and-reader-split.md) | 文档组织与读者划分：能力域为模块单位、单一显式索引与同提交维护 |
+| [0012](adr/0012-browser-wing-host-type-access.md) | 浏览器翼的宿主类型接入与 `ui-primitives` 运行期例外
 
 ## 研究记录（`docs/research/`）
 

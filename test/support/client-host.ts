@@ -18,6 +18,16 @@
  * `createSlotRenderer` and `LocaleRuntime`; only the module *transport* is
  * faked, exactly as the host's own browser does it.
  *
+ * ## The loader shape the shim copies
+ *
+ * The host's module table (`packages/client/modules/src/client/system.ts`) keys a
+ * package-local chunk as `<module id>/<chunk file name>`: a `load()` carrying a
+ * `chunk` registers under that composite key, and a factory's `require('./x.js')`
+ * resolves against its own package id. `dsh-client-ui-primitives` registers five
+ * modules from one file that way (the entry plus four inline chunks), so a shim
+ * keyed by `id` alone makes them overwrite each other. The shim below follows the
+ * host key, so the package materializes for real — no stand-in is needed.
+ *
  * ## The seat contract under test
  *
  * `createTransText(t)` caches its bound component by the **`t` reference**. The
@@ -41,6 +51,9 @@ const requireHere = createRequire(import.meta.url)
  * installs) actually reaches — the bench's real dependency set, not a guess.
  * Packages that publish no browser face (`dsh-client-store`, `dsh-api-*`) are
  * absent: the page resolves those as plain ESM, which `PLAIN_ESM` covers.
+ *
+ * `dsh-client-ui-primitives` is a host platform module (`PLATFORM_MODULES`); it
+ * materializes through the same channel as every other bundle here.
  */
 const SLOT_BENCH_CLIENT_BUNDLES: readonly string[] = [
   'dsh-client-modules',
@@ -60,6 +73,7 @@ const SLOT_BENCH_CLIENT_BUNDLES: readonly string[] = [
   'dsh-api-workspace-controller',
   'dsh-api-remote-access',
   'dsh-client-locale',
+  'dsh-client-ui-primitives',
 ]
 
 /**
@@ -68,22 +82,24 @@ const SLOT_BENCH_CLIENT_BUNDLES: readonly string[] = [
  */
 const PLAIN_ESM = new Set(['@deepseek-ai/dsh-client-store'])
 
-/** Installed module factories, by bundle id. */
+/**
+ * Installed module factories, keyed the way the host keys them: a bundle id,
+ * or `<bundle id>/<chunk file name>` for a package-local chunk.
+ */
 const factories = new Map<string, ModuleFactory>()
-/** Evaluated module exports, by bundle id (one instance per id, as in a page). */
+/** The bundle a chunk key belongs to; a factory's `./x.js` resolves against it. */
+const owners = new Map<string, string>()
+/** Evaluated module exports, by module-table key (one instance per key, as in a page). */
 const evaluated = new Map<string, unknown>()
 
 /**
- * Bundles that exist only as a browser face whose lazy chunks are not shipped
- * in the package.
- *
- * `dsh-client-ui-primitives` splits its heavy renderers (shiki, katex, …) into
- * `lib/client.<lang>.js` chunks the HOST's bundler emits; the published package
- * carries `lib/client.js` alone, so evaluating it dies on `./client.json.js`.
- * The slot bench never renders those primitives, so a minimal stand-in answers
- * for them. This is a transport stub, not a copy of any behaviour under test.
+ * Resolve a specifier to its module-table key the way the host does: an exact
+ * registration wins, otherwise a `/client` sub-path means the bundle's entry.
  */
-const PRIMITIVE_STUBS: readonly string[] = ['IconChevronDownOutlineRegular', 'Menu']
+function resolveModuleId(specifier: string): string {
+  if (factories.has(specifier)) return specifier
+  return specifier.endsWith('/client') ? specifier.slice(0, -'/client'.length) : specifier
+}
 
 /** Whether an import failure is just "this package has no browser bundle". */
 function isMissingModule(error: unknown): boolean {
@@ -91,21 +107,17 @@ function isMissingModule(error: unknown): boolean {
   return code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND'
 }
 
-/** The stand-in for a browser face whose lazy chunks the package does not ship. */
-function primitiveStub(id: string): unknown | undefined {
-  if (!id.includes('dsh-client-ui-primitives')) return undefined
-  const module: Record<string, unknown> = {}
-  for (const name of PRIMITIVE_STUBS) module[name] = () => null
-  return module
-}
-
 /**
  * Resolve one id the way the page's loader does: platform modules first, then
- * any bundle the page registered, then the primitives stand-in. A missing id is
- * a loud failure — a silently undefined module would surface later as an
- * unrelated `reading 'x'` error.
+ * any bundle the page registered. A missing id is a loud failure — a silently
+ * undefined module would surface later as an unrelated `reading 'x'` error.
+ *
+ * Inside a factory, `./<file>` is a package-local chunk of that factory's own
+ * bundle, so it resolves to the composite key (`<bundle id>/<file>`), never to a
+ * sibling package's chunk.
  */
-function loadModule(id: string): unknown {
+function loadModule(specifier: string): unknown {
+  const id = resolveModuleId(specifier)
   if (evaluated.has(id)) return evaluated.get(id)
   if (id === 'react' || id.startsWith('react/') || id === 'react-dom' || id.startsWith('react-dom/') || PLAIN_ESM.has(id)) {
     const module = requireHere(id)
@@ -114,14 +126,10 @@ function loadModule(id: string): unknown {
   }
   const factory = factories.get(id)
   if (factory !== undefined) {
-    const module = factory(loadModule)
+    const owner = owners.get(id) ?? id
+    const module = factory((request) => loadModule(request.startsWith('./') ? `${owner}/${request.slice(2)}` : request))
     evaluated.set(id, module)
     return module
-  }
-  const stub = primitiveStub(id)
-  if (stub !== undefined) {
-    evaluated.set(id, stub)
-    return stub
   }
   throw new Error(`client-host: no registered module for "${id}"`)
 }
@@ -144,8 +152,11 @@ export async function installSlotBenchRuntime(): Promise<void> {
   const globals = globalThis as unknown as Record<string, unknown>
   globals.window = globals.window ?? globals
   globals.__ModuleLoader__ = {
-    load({ id, factory }: { readonly id: string; readonly factory: ModuleFactory }): void {
-      factories.set(id, factory)
+    load({ id, chunk, factory }: { readonly id: string; readonly chunk?: string | undefined; readonly factory: ModuleFactory }): void {
+      // 与宿主同键：带 chunk 的注册记 `<id>/<chunk>`，否则五个同包模块会互相覆盖。
+      const key = chunk === undefined ? id : `${id}/${chunk}`
+      factories.set(key, factory)
+      if (chunk !== undefined) owners.set(key, id)
     },
   }
 

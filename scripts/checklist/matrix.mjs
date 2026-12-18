@@ -2,13 +2,14 @@
  * import 矩阵检查（ticket 16 / 17）：TS AST 判定，不读 `lib/`。
  *
  * 扫描根为 `src/`；泛 UI 与三个 chunk 源码统一归 client 层。
- * 跨层只准公共入口；`@deepseek-ai/*` 只在 dsh/host 且 type-only（P1 现状，
- * 运行期放开归 P2/ADR-0004）；node:fs 只在 providers/dsh/host。
+ * 跨层只准公共入口；`@deepseek-ai/*` 的边界按翼分（ADR-0012）：宿主翼（dsh/host）
+ * 只认 cordis 且 type-only；浏览器翼（client / dsh/client / 三个 chunk）放开 type-only，
+ * 运行期只对宿主平台模块 `ui-primitives` 开例外；node:fs 只在 providers/dsh/host。
  */
 import { readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import ts from 'typescript'
-import { REACT_EXTERNALS } from '../jsx-runtime.mjs'
+import { PRIMITIVES_EXTERNALS, PLATFORM_EXTERNALS } from '../platform-runtime.mjs'
 import { listFiles } from './files.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
 import { ROOT } from './paths.mjs'
@@ -44,15 +45,22 @@ export const CLIENT_ENTRIES = [
 ]
 
 /**
- * 平台注入的运行时模块白名单（client 与 dsh/client 两层共用）：`react` 本体，
- * 以及 automatic JSX 转换合成的 `react/jsx-runtime`。后者不出现在源码 AST 里
- * （转译期才合成），所以必须写进白名单，否则它是一条未被守卫覆盖的运行时依赖。
+ * 平台注入的运行时模块白名单：`react` 本体，以及 automatic JSX 转换合成的
+ * `react/jsx-runtime`。后者不出现在源码 AST 里（转译期才合成），所以必须写进
+ * 白名单，否则它是一条未被守卫覆盖的运行时依赖。
  *
- * **单一真相**（票 #110）：直接取构建链的 `REACT_EXTERNALS`，不在这里抄第二份。
- * 「矩阵放行哪些 external」与「构建把哪些标成 external」是同一个决定，抄两份就会
- * 漂移成「守卫说允许、产物却没这个 external」或反过来。
+ * **单一真相**（票 #110 → #151 Q19-2）：整份平台 external 清单取
+ * `scripts/platform-runtime.mjs`，不在这里抄第二份。「矩阵放行哪些 external」与
+ * 「构建把哪些标成 external」是同一个决定，抄两份就会漂移成「守卫说允许、产物却没这个
+ * external」或反过来。
  */
-export const PLATFORM_RUNTIME = REACT_EXTERNALS
+export const PLATFORM_RUNTIME = PLATFORM_EXTERNALS
+
+/**
+ * 浏览器翼允许运行期 import 的宿主包（#151 Q4 / Q9）：只有宿主平台模块
+ * `ui-primitives`（bare 与 `/client` 子路径）。
+ */
+export const HOST_RUNTIME = PRIMITIVES_EXTERNALS
 
 /** 三个发布 chunk 仍各自封口：只读 control 公共入口与 chunk-contracts。 */
 export const CHUNK_ENTRIES = [
@@ -66,8 +74,11 @@ export const CHUNK_ENTRIES = [
  * 且仅 type-only（Q5 的运行期 `Service` 例外在 P2 生效）；`external` = 由宿主
  * 平台注入的运行时模块白名单（client 层的 `react` 与 automatic JSX 合成的
  * `react/jsx-runtime` 都由模块加载器提供，打包时保持 external）；
- * `thirdParty` = 浏览器 client：第三方库随主包或 chunk 打包（自带 vendor），但宿主包
- * （`@deepseek-ai/*`）与 `node:*` 不许进来——界面翼只与宿主共享 contract（ticket 17）。
+ * `thirdParty` = 浏览器 chunk：第三方库随 chunk 打包（自带 vendor）；
+ * `hostTypeOnly` = 浏览器翼（client / dsh/client / 三个 chunk）：`@deepseek-ai/*` 放开
+ * type-only import（#151 Q6，编译期拿到宿主真实声明）；`hostRuntime` 列出该层允许运行期
+ * import 的宿主包——只有宿主平台模块 `ui-primitives`，且只在主 bundle 源与 list / registry chunk；
+ * 缺省即「只准 type-only」。宿主翼（dsh/host）仍只认 cordis 且 type-only。
  */
 const IMPORT_MATRIX = [
   { name: 'contract', dir: 'src/contract/', entries: [], node: [], cordis: false },
@@ -81,11 +92,11 @@ const IMPORT_MATRIX = [
   { name: 'assembly', dir: 'src/assembly/', entries: ['src/contract/index.ts'], node: [], cordis: false },
   { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts'], node: ['node:path'], cordis: false },
   // 发布 chunk 是 client 包的子层而非独立包：保留各自的封口，防止互相或向主壳回流。
-  { name: 'client/chunk-editor', dir: 'src/client/chunks/editor/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true },
-  { name: 'client/chunk-list', dir: 'src/client/chunks/list/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true },
-  { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true },
-  { name: 'client', dir: 'src/client/', entries: CLIENT_ENTRIES, node: [], cordis: false, external: PLATFORM_RUNTIME },
-  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/client/index.ts'], node: [], cordis: false, external: PLATFORM_RUNTIME },
+  { name: 'client/chunk-editor', dir: 'src/client/chunks/editor/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true },
+  { name: 'client/chunk-list', dir: 'src/client/chunks/list/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
+  { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
+  { name: 'client', dir: 'src/client/', entries: CLIENT_ENTRIES, node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
+  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/client/index.ts'], node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true },
   { name: 'dsh/host', dir: 'src/dsh/host/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts', 'src/assembly/index.ts', 'src/control/index.ts'], node: true, cordis: true },
   { name: 'entry', dir: null, entries: PUBLIC_ENTRIES, node: [], cordis: false },
 ]
@@ -197,13 +208,18 @@ export function analyzeImportMatrix(root = ROOT) {
         }
       } else if (layer.cordis && source === '@deepseek-ai/cordis') {
         if (imp.runtime) problems.push(`矩阵：${where} 运行期引用 "${source}"（dsh 层本票只准 type-only，Q5 的运行期例外在 P2）`)
-      } else if (layer.thirdParty === true) {
-        // 浏览器 chunk 自带 vendor：第三方库随包打进 chunk；宿主包不许跨翼。
-        if (source.startsWith('@deepseek-ai/')) {
-          problems.push(`矩阵：${where} 引用宿主包 "${source}"（${layer.name} 与宿主翼只共享 contract）`)
+      } else if (layer.hostTypeOnly === true && source.startsWith('@deepseek-ai/')) {
+        // 浏览器翼：type-only 放开；运行期只对宿主平台模块开例外（#151 Q4 / Q9）。
+        if (imp.runtime && layer.hostRuntime?.includes(source) !== true) {
+          const allowed = layer.hostRuntime === undefined
+            ? '运行期一律禁止'
+            : `运行期只准 ${layer.hostRuntime.join('、')}`
+          problems.push(`矩阵：${where} 运行期引用宿主包 "${source}"（${layer.name} 层宿主包只准 type-only，${allowed}）`)
         }
+      } else if (layer.thirdParty === true) {
+        // 浏览器 chunk 自带 vendor：第三方库随包打进 chunk（宿主包已在上一分支判定）。
       } else if (Array.isArray(layer.external) && layer.external.includes(source)) {
-        // 平台注入的运行时模块（client 层 react），打包时保持 external。
+        // 平台注入的运行时模块（react 运行时面），打包时保持 external。
       } else {
         problems.push(`矩阵：${where} 引用外部包 "${source}"（${layer.name} 层不准依赖任何包）`)
       }

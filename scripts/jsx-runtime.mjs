@@ -3,8 +3,8 @@
  * 平台提供（宿主 `packages/client/web/src/seed.ts` 里有该 platform seed）。
  *
  * 这是构建链与产物守卫共用的**唯一一份**决定：
- *   - `scripts/build-chunks.mjs` 把它交给 esbuild，并把 `REACT_EXTERNALS` 当
- *     chunk 的 external 集合；
+ *   - `scripts/build-chunks.mjs` 把它交给 esbuild；chunk 的 external 集合是
+ *     `scripts/platform-runtime.mjs` 的 `PLATFORM_EXTERNALS`（本面的 React 运行时面加宿主平台模块）；
  *   - `test/client-build.test.ts` 用同一份配置跑一个含 JSX 的探针构建，断言
  *     jsx-runtime 真的是 external require、没有被内联成第二份运行时。
  *

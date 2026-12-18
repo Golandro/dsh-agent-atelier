@@ -16,7 +16,7 @@
 ## 心智模型与不变量
 
 - **唯一接触面，两翼不共享实现**：宿主翼与浏览器翼只共享 contract 的 DTO；浏览器翼不能读 host、不能用 node，dsh/client 只剩 slots / chunk-loader / 宿主服务读取，泛 UI 归 client 包。
-- **结构化镜像，不 vendor 宿主**：宿主服务与事件形状在 `src/dsh/host/` 里用本地结构化镜像读取，不 vendor / 不运行期 import 宿主包；`@deepseek-ai/cordis` 目前只 type-only（运行期 Service 基类归 ADR-0004 的 P2）。
+- **结构化镜像，不 vendor 宿主**：宿主服务与事件形状在 `src/dsh/host/` 里用本地结构化镜像读取，不 vendor / 不运行期 import 宿主包；`@deepseek-ai/cordis` 目前只 type-only（运行期 Service 基类归 ADR-0004 的 P2）。浏览器翼相反的一半：type-only import 宿主包取真实声明，运行期只对宿主平台模块 `ui-primitives` 开例外（[ADR-0012](../adr/0012-browser-wing-host-type-access.md)）。
 - **wire 只校验信封**：只校验信封、调 control 公共面并序列化结果，不实现域规则；mutation 要 JSON content-type + `x-dsh-agent-atelier: 1`；cwd 缺失 / 坏值退用户全局，非字符串才是 400。
 - **插件行是安装面**：省略 config（或给 `{}`）依序挂 core / assembly / summon / providers 是包根 `main` 的兼容承诺；`role: 'ui-host'` 只挂控制路由；`./assembly` 子路径与 `apply` 同义。
 - **缺服务不伪造能力**：缺服务时 warning 且不挂路由，不编造规划；`connection` 服务在而 `admit` 不可调用时围栏恒拒 403 而不是退成「没有围栏」；读不到 tools / skills 时目录快照标 `incomplete`；刷新失败保留上一份目录并追加独立来源的过期说明。

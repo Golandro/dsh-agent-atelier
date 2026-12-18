@@ -8,7 +8,7 @@
 
 浏览器界面翼负责「智能体工坊」面板：持有唯一 HTTP control client、展示快照四页签（智能体 / 模型关联 / 系统提示词 / 操作历史）、懒加载编辑器与列表 / registry chunk、把草稿走 `/plan` → `/commit` 的写管线，并维护工作空间范围与操作历史。
 
-界面翼只消费 control 的线形契约与纯数据；不实现 compose / resolve / 查询求值，不访问 `node:*` 或宿主包。chunk 是自包含浏览器产物，列表与 registry 的平台 external 只有 React 运行时面（`react` 与 automatic JSX 转换合成的 `react/jsx-runtime`），编辑器 chunk 不依赖 React。
+界面翼只消费 control 的线形契约与纯数据；不实现 compose / resolve / 查询求值，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`（[ADR-0012](../adr/0012-browser-wing-host-type-access.md)）。chunk 是自包含浏览器产物，列表与 registry 的平台 external 是 `scripts/platform-runtime.mjs` 的平台清单（React 运行时面 `react` 与 automatic JSX 转换合成的 `react/jsx-runtime`，加宿主平台模块 `ui-primitives`），编辑器 chunk 不依赖 React，也不取宿主原语。
 
 ## 概念地图
 

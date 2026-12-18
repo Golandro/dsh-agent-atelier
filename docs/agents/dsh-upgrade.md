@@ -53,7 +53,7 @@ git ls-files --stage -- .vendor/deepseek-harness
 cat .vendor/deepseek-harness/.dsh-vendor-pin
 ```
 
-修改 `package.json`：把所有宿主 `@deepseek-ai/*` 的精确 pin 改为 `TARGET_VERSION`，peer 与 dev 分层保持现状（运行时消费的宿主包进 `peerDependencies`，测试专用包只进 `devDependencies`）；`@deepseek-ai/cordis`、`@deepseek-ai/schemastery`、`@deepseek-ai/cordis-plugin-include`、`@deepseek-ai/cordis-plugin-loader` 四个独立版本谱系保持独立范围，并与 vendor 的 `vendor/<dir>/package.json` 对齐。同步修改 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 条目版本号。
+修改 `package.json`：把所有宿主 `@deepseek-ai/*` 的精确 pin 改为 `TARGET_VERSION`，peer 与 dev 分层保持现状（运行时消费的宿主包进 `peerDependencies`，测试专用包只进 `devDependencies`；仅 type-only 消费的宿主包——如取 slot 声明的 `dsh-client-ui-sidebar` 及其传递类型依赖——与浏览器产物运行期 require 的宿主**平台模块**——如 `dsh-client-ui-primitives`，由宿主加载器解析、不进 `dsh.client.inject`——都只进 `devDependencies`，分层依据见 [ADR-0012](../adr/0012-browser-wing-host-type-access.md)）；`@deepseek-ai/cordis`、`@deepseek-ai/schemastery`、`@deepseek-ai/cordis-plugin-include`、`@deepseek-ai/cordis-plugin-loader` 四个独立版本谱系保持独立范围，并与 vendor 的 `vendor/<dir>/package.json` 对齐。同步修改 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 条目版本号。
 
 安装并核对（DSH 会话沙箱内若全局 store 不可写，追加 `--store-dir "$PWD/.pnpm-store"`）：
 

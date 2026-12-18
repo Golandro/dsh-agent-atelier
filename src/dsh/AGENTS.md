@@ -17,7 +17,7 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 矩阵：
 
 - `src/dsh/host/` entries：`src/contract/index.ts`、`src/yaml/index.ts`、`src/catalog/index.ts`、`src/catalog/ports.ts`、`src/resolve/index.ts`、`src/providers/index.ts`、`src/providers/fs/index.ts`、`src/assembly/index.ts`、`src/control/index.ts`；node 全允许；cordis 只 type-only。
-- `src/dsh/client/` entries：`src/contract/index.ts`、`src/control/index.ts` 与 `src/client/index.ts`；node 为空；cordis false；`react` 与 automatic JSX 运行时合成的 `react/jsx-runtime` 作为平台注入 external。
+- `src/dsh/client/` entries：`src/contract/index.ts`、`src/control/index.ts` 与 `src/client/index.ts`；node 为空；cordis false；平台 external 取 `scripts/platform-runtime.mjs` 的清单（`react` 与 automatic JSX 运行时合成的 `react/jsx-runtime`）。浏览器翼各层放开 type-only 的 `@deepseek-ai/*`；运行期只许宿主平台模块 `ui-primitives`，且 `dsh/client` 层不在此列（[ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)）。
 
 宿主只经领域入口读实现，不深路径取；浏览器翼不能读 host、不能用 node，也不能共享宿主实现。dsh/client 只剩 slots / chunk-loader / 宿主服务读取，泛 UI 已进 client 包。
 
@@ -37,6 +37,7 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 | `src/dsh/host/fs.ts` | `optionalFileSystem`：没有宿主 `fs` 服务时返回 `undefined`，发现回退 Node。 |
 | `src/dsh/client/index.ts` | `apply` / `inject`。两个 slots 注册（`sidebar.panellist` 行 + `main` 面板）；页面实现由 client 公共入口注入。 |
 | `src/dsh/client/agent-control-scope.ts` | `createAgentControlScope`：惰性读 workspaces / sessions，并接 sessionStorage 记忆。 |
+| `src/dsh/client/slot-contracts.ts` | 本插件 slot 契约的唯一类型声明落点：合并宿主 `ui-slots` 的 slot 表（条目槽 `agentAtelier.views`）与全局座位上的两个数据钩子；导出条目槽 owner 类型与四个内置条目 id 常量。只做类型，不进 package `exports`。 |
 | `src/dsh/client/chunk-loader.ts` | 三个 `load*Chunk`：构建态由 `scripts/build-client.mjs` 换成 `require.async`；源码体只给类型与构建形状，未构建即抛。 |
 
 ## 测试 seam
@@ -50,7 +51,8 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 
 - 宿主不解析 frontmatter、不判层、不重算链：这些由 catalog / resolve / control 的公共入口完成。
 - wire 不实现编辑语义：它只校验信封、调 `ControlClient` / control core 的公共面并序列化结果。
-- 宿主包不运行期 import：DSH 的服务 / 事件形状用本地结构化镜像；`@deepseek-ai/cordis` 目前只 type-only。
+- 宿主翼不运行期 import 宿主包：DSH 的服务 / 事件形状用本地结构化镜像；`@deepseek-ai/cordis` 目前只 type-only。浏览器翼放开 type-only，运行期只许宿主平台模块 `ui-primitives`（见依赖方向）。
+- 浏览器翼不 import 宿主 `ui-workspace` / `ui-session` 的真实类型声明：它们与 slot 契约里的钩子声明在同一编译单元里互斥（编译期报错）；两个钩子的快照用结构化切片声明。
 - 浏览器翼不 import host、不碰 `node:*`、不共享宿主实现；两翼只共享 contract DTO。
 - dsh 不承载泛 UI 组件：那是 client 包的职责（包抽象 2 已落地）。
 
@@ -58,10 +60,10 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 
 - Cordis 运行期 Service 基类仍属 ADR-0004 的 P2，不属于包抽象 3；矩阵现在只放行 type-only，未来落地时要同时改矩阵、self-test 与 `package.json` peer 面。
 - 宿主翼与浏览器翼均已按当前代码写实；`src/assembly/` 是宿主读取装配域的唯一公共入口。
-- 宿主服务与事件形状只按本地结构化镜像消费，不 vendor、不运行期 import 宿主包；改宿主形状时按 [dsh-upgrade.md](../../docs/agents/dsh-upgrade.md) 的 SOP 核对。
+- 宿主翼的服务与事件形状只按本地结构化镜像消费，不 vendor、不运行期 import 宿主包；浏览器翼的类型来源是宿主包的发布声明（type-only）；改宿主形状时按 [dsh-upgrade.md](../../docs/agents/dsh-upgrade.md) 的 SOP 核对。
 
 ## 改动时同提交更新的文档
 
 - [docs/dsh/README.md](../../docs/dsh/README.md)：职责、概念地图、不变量或公共入口变化时同步。
 - [docs/README.md](../../docs/README.md)：能力域表、子入口清单或索引变化时同步。
-- 对应 ADR（如 [ADR-0004](../../docs/adr/0004-runtime-cordis-service-base.md)、[ADR-0008](../../docs/adr/0008-domain-package-layout.md)）与 `scripts/checklist/matrix.mjs` / `scripts/checklist/self-test.mjs`：入口或依赖面变化时同步。
+- 对应 ADR（如 [ADR-0004](../../docs/adr/0004-runtime-cordis-service-base.md)、[ADR-0008](../../docs/adr/0008-domain-package-layout.md)、[ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)）与 `scripts/checklist/matrix.mjs` / `scripts/checklist/self-test.mjs`：入口或依赖面变化时同步。

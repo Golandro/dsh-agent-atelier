@@ -45,7 +45,7 @@
 
 ## client 与 dsh 的耦合线
 
-dsh 不再承载泛客户端 UI。client 翼需要 DSH 结构时，只经 `src/dsh/client/` 暴露的 slots / chunk-loader / 宿主服务读取面接触宿主；宿主翼（`src/dsh/host/`）是唯一可运行期 import `@deepseek-ai/cordis` 的包。两翼之间不共享实现，只共享 contract 的 DTO（wire 是它的投影）。这条线是包抽象 2 的验收口径。
+dsh 不再承载泛客户端 UI。client 翼需要 DSH 结构时，只经 `src/dsh/client/` 暴露的 slots / chunk-loader / 宿主服务读取面接触宿主；宿主翼（`src/dsh/host/`）是唯一可运行期 import `@deepseek-ai/cordis` 的包。两翼之间不共享实现，只共享 contract 的 DTO（wire 是它的投影）。这条线是包抽象 2 的验收口径。**修订（#151，见 [ADR-0012](0012-browser-wing-host-type-access.md)）**：client 翼对宿主包不再一律禁止——type-only import 放开，运行期只对宿主平台模块 `ui-primitives` 开例外；接触面仍收在 `src/dsh/client/`。
 
 ## Considered Options
 

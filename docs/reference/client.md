@@ -979,6 +979,90 @@
 - `observableOf` 要求 `service` 是非空对象、其 `list` 是非空对象且提供函数的 `getSnapshot` 与 `subscribe`，否则返回 `undefined`；调用方（如 `agent-control-scope.ts` 与 `workspace-scope.ts` 的 `safeSnapshot`）把缺失当作「没有」并降级，绝不在渲染期抛错。
 - 该模块是 `ScopeSource.readWorkspaces/readSessions` 与宿主 `workspaces` / `sessions` 服务之间的唯一形状适配点。
 
+### C6 `src/dsh/client/slot-contracts.ts`：slot 契约
+
+- 本插件的唯一类型声明落点：以宿主 `ui-slots` 的 slot 表与全局钩子座位为唯一真相，本仓只做声明合并——合并出面板内部的条目槽 `agentAtelier.views`（list、root 作用域，owner 只给当前视图 id），并把宿主的工作空间 / 会话选择器钩子合并到全局座位上，快照类型就是 `WorkspaceListLike` / `SessionListLike` 两个结构切片。
+- 导出条目槽的 owner 类型与四个内置条目 id 常量（顺序即页签顺序）。契约只供本包内部使用，不进 `package.json` 的 `exports`。
+- 边界：钩子的快照类型是结构化声明，不是宿主真实声明的转述——真实的 `ui-workspace` / `ui-session` 类型与本模块进入同一个编译单元会冲突，浏览器翼不得 import 它们。类型契约由 `test/slot-contracts.test.ts` 在编译期断言。
+
 ### 相关测试
 
 - `test/dsh-client-apply.test.ts`（slots 注册与字典生命周期）、`test/i18n-types.test.ts`（座位推导类型断言）、`test/host-client-t-seat.test.tsx`（宿主译者座位）、`test/client-build.test.ts`（主壳与 chunk 产物形状、加载器替换）、`test/prompt-preview-seam.test.ts`（类型围栏）、`test/workspace-scope.test.ts`（范围推导与降级）。
+## WorkspaceListLike
+
+### 1. 一句话职责
+
+面板读取宿主工作空间列表时认的**结构切片**：只认形状、不认宿主的品牌类型。它回答「列表里有哪些工作区、列表是否就绪」，不回答范围选择怎么定。
+
+### 2. 定义 / 入口
+
+定义在 `src/client/ui-core/workspace-scope.ts`，经 `src/client/index.ts` 公共入口导出。浏览器侧的 slot 契约（`src/dsh/client/slot-contracts.ts`）把它定为宿主工作空间选择器钩子交付给面板的快照类型。
+
+### 3. 行为契约
+
+- `items` 是工作区行：每行带工作区 id、宿主目录路径、标题、所属会话 id 列表、创建与最近修改时间。
+- `state` 与 `phase` 可选；`phase` 为 pending 表示列表还没就绪，此时 `items` 可能只是空占位。
+- 字段缺失或形状不对时由读取方按「列表不可用」处理，类型本身不做校验。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯类型，没有运行期状态。
+- 形状是宿主工作空间快照的子集：宿主新增字段不影响本仓；但字段改名不会在编译期暴露，宿主升级时按升版 SOP 核对。
+
+### 5. 错误与失败语义
+
+类型不抛错。读取失败（服务缺席、快照抛错）由范围读取退化成「没有列表」，面板仍可用。
+
+### 6. 扩展点
+
+需要新字段时在本切片上加成员，并由读取方对缺失做降级；不要为此 import 宿主的 `ui-workspace` 类型——它与本仓的钩子声明在同一编译单元里互斥。
+
+### 7. 示例或测试指针
+
+- 调用方：`src/client/ui-core/workspace-scope.ts` 的推导函数与范围读取。
+- 测试：`test/workspace-scope.test.ts`（推导与降级）、`test/slot-contracts.test.ts`（钩子快照类型的编译期断言）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
+- [ADR-0012](../adr/0012-browser-wing-host-type-access.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## SessionListLike
+
+### 1. 一句话职责
+
+面板读取宿主会话列表时认的**结构切片**：只取范围推导要用的会话字段，不认宿主的品牌类型。它回答「哪个会话是当前正在看的、各会话最近何时更新」，不维护任何会话状态。
+
+### 2. 定义 / 入口
+
+定义在 `src/client/ui-core/workspace-scope.ts`，经 `src/client/index.ts` 公共入口导出。浏览器侧的 slot 契约（`src/dsh/client/slot-contracts.ts`）把它定为宿主会话选择器钩子交付给面板的快照类型。
+
+### 3. 行为契约
+
+- `byId` 以会话 id 为键。每行只读三个可选字段：工作目录、最近更新时间，以及各视图的保留计数。
+- 「当前会话」的判法：主视图保留计数大于零的那一行；多行同时命中时取最近更新时间最大者，保证确定性。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯类型，没有运行期状态。
+- 形状是宿主会话列表状态的子集：宿主新增字段不影响本仓；字段改名不会在编译期暴露，宿主升级时按升版 SOP 核对。
+
+### 5. 错误与失败语义
+
+类型不抛错。行上字段缺失时推导按「没有这项信息」跳过该行，不影响其余行。
+
+### 6. 扩展点
+
+需要新字段时在本切片上加可选成员，并让推导对缺失保持容错；不要为此 import 宿主的 `ui-session` 类型——它与本仓的钩子声明在同一编译单元里互斥。
+
+### 7. 示例或测试指针
+
+- 调用方：`src/client/ui-core/workspace-scope.ts` 的当前会话与最近工作区推导。
+- 测试：`test/workspace-scope.test.ts`、`test/slot-contracts.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
+- [ADR-0012](../adr/0012-browser-wing-host-type-access.md)、[GLOSSARY](../../GLOSSARY.md)

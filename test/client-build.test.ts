@@ -13,9 +13,13 @@
  *
  * JSX 口径（票 110）：全局 automatic runtime，TSX 直接编译成对
  * `react/jsx-runtime` 的 require，由宿主平台 seed 提供。断言不写死「应该有哪些
- * 外部」，而是**从真实产物里抽出非相对 require**，再与源码的 JSX 事实对照：
- * 有 JSX 就必须有 jsx-runtime 的 external require，且产物里不许出现内联的
+ * 外部」，而是**从真实产物里抽出非相对 require**，再与源码的实际 import 对照：
+ * 有 JSX 就必须有 jsx-runtime 的 external require，源码运行期 import 了哪个平台模块，
+ * 产物就必须把它留成 external require（而不是内联），且产物里不许出现内联的
  * jsx-runtime shim（那会让每个 chunk 各带一份运行时）。
+ *
+ * 平台 external 清单（#151 Q19-2）：唯一来源 `scripts/platform-runtime.mjs`——React 运行时面加
+ * 宿主平台模块 `ui-primitives`（bare 与 `/client`）。import 矩阵与 chunk 构建读同一份。
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -25,7 +29,8 @@ import { runInNewContext } from 'node:vm'
 import * as React from 'react'
 import * as JsxRuntime from 'react/jsx-runtime'
 import ts from 'typescript'
-import { REACT_EXTERNALS } from '../scripts/jsx-runtime.mjs'
+import { PLATFORM_EXTERNALS } from '../scripts/platform-runtime.mjs'
+import { scanImports } from '../scripts/checklist/matrix.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -35,25 +40,42 @@ const PACKAGE_NAME = 'dsh-agent-atelier'
 const CHUNK_NAME_RE = /^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/
 
 /**
- * 平台注入的 react 运行时面：`react` 本体 + automatic JSX 转换合成的
- * `react/jsx-runtime`。宿主的 platform seed（`packages/client/web/src/seed.ts`）
- * 两个都给；集合本身取自构建链的那一份（`scripts/jsx-runtime.mjs`），测试不再
- * 手抄第二份名单——「构建说 external 的是这两个」与「产物里 require 的是这两个」
- * 对不上时，下面的断言会当场炸。
+ * 平台注入的运行时模块清单：React 运行时面（`react` 本体 + automatic JSX 转换合成的
+ * `react/jsx-runtime`）加宿主平台模块 `ui-primitives`。集合取自构建链的那一份
+ * （`scripts/platform-runtime.mjs`），测试不手抄第二份名单——「构建说 external 的是这些」与
+ * 「产物里 require 的是这些」对不上时，下面的断言会当场炸。
  */
-const PLATFORM_RUNTIME = [...REACT_EXTERNALS]
+const PLATFORM_RUNTIME: readonly string[] = PLATFORM_EXTERNALS
 
 /**
- * 一个产物**应该**出现的外部 require 集合——由源码事实推出，不是手写常量：
- * `react` 恒需（每个发布 chunk 都直接 import 它），`react/jsx-runtime` 当且仅当
- * 该条目的源码树里真的有 JSX 节点（automatic runtime 才会合成那条 require）。
+ * 一个产物**应该**出现的外部 require 集合——由源码的实际 import 推出，不是手写常量：
+ * 平台清单里每个成员，当且仅当该条目的源码树真的用到它时才算数。`react` 与
+ * `ui-primitives` 看源码的运行期 import；`react/jsx-runtime` 不出现在源码 AST 里
+ * （转译期才合成），所以看该树里有没有 JSX 节点。
  *
- * 今天三个发布 chunk 的源码是 0 个 JSX 节点（`h()` 写法），所以它们的外部集合
- * 恰好只有 `react`；`src/client`（page.tsx 17 个节点）与 JSX 探针则两个都要。
- * 迁移到 TSX 的那一天，这条期望自己会翻面，不需要有人回来改测试。
+ * 今天没有任何源码运行期 import `ui-primitives`，所以期望集合里没有它；三个发布 chunk 的源码
+ * 是 0 个 JSX 节点（`h()` 写法），外部集合恰好只有 `react`；`src/client`（page.tsx
+ * 17 个节点）与 JSX 探针则两个 React 面都要。换成宿主原语或迁移到 TSX 的那一天，这条期望
+ * 自己会翻面，不需要有人回来改测试。
  */
 function expectedExternals(sourceDir: string): string[] {
-  return countJsxNodes(sourceDir) > 0 ? [...PLATFORM_RUNTIME].sort() : ['react']
+  return PLATFORM_RUNTIME.filter((specifier) => sourceUsesPlatformModule(sourceDir, specifier)).sort()
+}
+
+/** 该源码树是否真的在运行期用到一个平台模块（判定口径与 import 矩阵同一份 AST 实现）。 */
+function sourceUsesPlatformModule(sourceDir: string, specifier: string): boolean {
+  if (specifier === 'react/jsx-runtime') return countJsxNodes(sourceDir) > 0
+  const walk = (dir: string, out: string[] = []): string[] => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name)
+      if (statSync(path).isDirectory()) walk(path, out)
+      else if (/\.tsx?$/.test(name) && !name.endsWith('.d.ts')) out.push(path)
+    }
+    return out
+  }
+  return walk(join(ROOT, sourceDir)).some((path) =>
+    scanImports(path, readFileSync(path, 'utf8')).some((imp) => imp.source === specifier && imp.runtime),
+  )
 }
 
 /**

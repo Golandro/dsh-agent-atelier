@@ -4,7 +4,7 @@
 
 ## 本模块定位
 
-浏览器界面翼：面板壳、页面状态机、ui-core / ui-react / features 泛 UI 与三个发布 chunk 源码。它只消费 control 公共面与线形契约，不实现 compose / resolve / 查询求值，不访问 `node:*` 或宿主包。
+浏览器界面翼：面板壳、页面状态机、ui-core / ui-react / features 泛 UI 与三个发布 chunk 源码。它只消费 control 公共面与线形契约，不实现 compose / resolve / 查询求值，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`。
 
 ## 常用命令
 
@@ -23,7 +23,7 @@
 
 ## 依赖方向
 
-client 层只准跨包读取 contract、control 公共入口及 `client-errors` / `http-client` / `diagnostic-text` 子入口，加上 dsh/client 的 `chunk-contracts` / `chunk-loader` / `observable` 三个窄入口。node 与 cordis 均为空；第三方库只进入浏览器产物，`@deepseek-ai/*` 仍禁止。
+client 层只准跨包读取 contract、control 公共入口及 `client-errors` / `http-client` / `diagnostic-text` 子入口，加上 dsh/client 的 `chunk-contracts` / `chunk-loader` / `observable` 三个窄入口。node 与 cordis 均为空；第三方库只进入浏览器产物。`@deepseek-ai/*` 的 type-only import 放开（编译期取宿主真实声明）；运行期只许宿主平台模块 `@deepseek-ai/dsh-client-ui-primitives`（bare 与 `/client`），editor chunk 除外——它是 react-free 的 IIFE 产物。平台 external 清单（React 运行时面加 `ui-primitives`）的唯一来源是 `scripts/platform-runtime.mjs`，import 矩阵、chunk 构建与构建测试读同一份。裁决见 [ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)。
 
 dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走 client 深路径。矩阵扫描根已收敛为 `src/`，三个 chunk 作为 client 子层各自封口：只读 control 与 `chunk-contracts`，不能回流主壳或互相引用；构建测试再从产物侧钉住互不依赖。
 
@@ -59,7 +59,8 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 ## 不做的事
 
 - 不 import `node:*`、不执行磁盘 I/O、不读环境变量。
-- 不 import `@deepseek-ai/*`，不从 `src/dsh/host/` 取实现。
+- 不运行期 import `ui-primitives` 以外的 `@deepseek-ai/*`（type-only import 可以），不从 `src/dsh/host/` 取实现。
+- 不 import 宿主 `ui-workspace` / `ui-session` 的真实类型声明：它们与 slot 契约（`src/dsh/client/slot-contracts.ts`）的钩子声明在同一编译单元里互斥。
 - 不在视图里重算列表查询、模型链或装配计划。
 - chunk 不 import 主 bundle 或另一个发布 chunk；样式只由主 bundle 注入。
 - 不做 UI 状态持久化（除工作空间选择的 sessionStorage 记忆）。
@@ -74,4 +75,5 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 
 - [docs/client/README.md](../../docs/client/README.md)：职责、概念地图、不变量或公共入口变化时同步。
 - [docs/README.md](../../docs/README.md)：能力域表、子入口清单或索引变化时同步。
+- `scripts/platform-runtime.mjs`：平台 external 清单变化时同步矩阵、chunk 构建与 [ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)。
 - 对应 ADR（如 [ADR-0008](../../docs/adr/0008-domain-package-layout.md)）、`scripts/checklist/matrix.mjs` / `scripts/build-chunks.mjs` 与 `test/client-build.test.ts`：入口或产物形状变化时同步。

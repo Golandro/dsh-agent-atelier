@@ -246,7 +246,14 @@ function selfTest() {
       put('src/client/bad-other-runtime.ts', 'import { jsx } from \'preact/jsx-runtime\'\nexport const element = (type: unknown) => jsx(type as never, {})\n')
       check('matrix client 层仍拒绝别的 jsx 运行时（白名单只放行 react 的）', checkImportMatrix(mtmp).some((p) => p.includes('src/client/bad-other-runtime.ts:1') && p.includes('preact/jsx-runtime')))
       rmSync(join(mtmp, 'src/client/bad-other-runtime.ts'))
-      // 三个发布 chunk 收进 client 包；第三方库随包 vendor，宿主包与 node:* 仍禁止。
+      // #151 §8：浏览器翼（client / dsh/client / 三个 chunk）放开 type-only `@deepseek-ai/*`；
+      // 运行期只对宿主平台模块 ui-primitives（bare 与 `/client`）开例外，且只在主 bundle 源。
+      put('src/client/host-types.ts', 'import type { SlotMap } from \'@deepseek-ai/dsh-client-ui-slots/client\'\nexport type Views = keyof SlotMap\n')
+      put('src/dsh/client/host-types.ts', 'export type Ctx = import(\'@deepseek-ai/dsh-client-ui-slots/client\').SlotMap\n')
+      put('src/client/primitives.ts', 'import { Button } from \'@deepseek-ai/dsh-client-ui-primitives/client\'\nimport { Checkbox } from \'@deepseek-ai/dsh-client-ui-primitives\'\nexport const controls = [Button, Checkbox]\n')
+      check('matrix client 与 dsh/client 放行 type-only 宿主包', checkImportMatrix(mtmp).length === 0)
+      check('matrix client 层放行 ui-primitives 运行期（bare 与 /client）', checkImportMatrix(mtmp).length === 0)
+      // 三个发布 chunk 收进 client 包；第三方库随包 vendor，node:* 仍禁止。
       put('src/client/chunks/editor/index.ts', 'import type { ChunkProps } from \'../../../dsh/client/chunk-contracts.ts\'\nimport { layoutDocument } from \'./layout.ts\'\nexport const props: ChunkProps = { p: layoutDocument() }\n')
       put('src/client/chunks/editor/layout.ts', 'import { EditorState } from \'@codemirror/state\'\nexport function layoutDocument(): string { return EditorState.allowMultipleSelections.toString() }\n')
       put('src/client/chunks/list/rows.ts', 'export const rows: string[] = []\n')
@@ -254,6 +261,11 @@ function selfTest() {
       put('src/client/chunks/registry/pane.tsx', 'export const pane = 1\n')
       put('src/client/chunks/registry/index.tsx', 'import { createElement as h } from \'react\'\nimport { evaluateAgentQuery } from \'../../../control/index.ts\'\nimport type { ChunkProps } from \'../../../dsh/client/chunk-contracts.ts\'\nimport { pane } from \'./pane.tsx\'\nexport const view = (props: ChunkProps) => h(\'div\', null, evaluateAgentQuery(), pane, props)\n')
       check('matrix client 三个 chunk 子层零违规（白名单 + vendor 第三方库）', checkImportMatrix(mtmp).length === 0)
+      put('src/client/chunks/editor/host-types.ts', 'import type { SlotMap } from \'@deepseek-ai/dsh-client-ui-slots/client\'\nexport type Views = keyof SlotMap\n')
+      put('src/client/chunks/list/host-types.ts', 'import type { SlotMap } from \'@deepseek-ai/dsh-client-ui-slots/client\'\nexport type Views = keyof SlotMap\n')
+      put('src/client/chunks/list/primitives.ts', 'import { Button } from \'@deepseek-ai/dsh-client-ui-primitives/client\'\nexport const control = Button\n')
+      put('src/client/chunks/registry/primitives.ts', 'import { Checkbox } from \'@deepseek-ai/dsh-client-ui-primitives\'\nexport const control = Checkbox\n')
+      check('matrix chunk 三层放行 type-only 宿主包，list / registry 放行 ui-primitives 运行期', checkImportMatrix(mtmp).length === 0)
       const violation = (name, file, content, needle) => {
         put(file, content)
         check(name, checkImportMatrix(mtmp).some((p) => p.includes(needle)))
@@ -282,7 +294,15 @@ function selfTest() {
       // 类型查询 import('…') 不许当越层后门（#97）：三条通道各来一发，加一条正例。
       // 断言带上判定文本，防止「碰巧因为别的规则红」冒充覆盖。
       violation('matrix chunk 类型查询越层应报错', 'src/client/chunks/list/bad-type-deep.ts', 'export type LEAK = import(\'../../../catalog/index.ts\').A\n', 'bad-type-deep.ts:1 相对引用 "../../../catalog/index.ts" 越层')
-      violation('matrix chunk 类型查询引用宿主包应报错', 'src/client/chunks/list/bad-type-host.ts', 'export type Ctx = import(\'@deepseek-ai/cordis\').Context\n', 'bad-type-host.ts:1 引用宿主包 "@deepseek-ai/cordis"')
+      // 运行期例外的边界（#151 Q4 / Q9）：editor chunk、dsh/client 与 ui-primitives 以外的宿主包仍禁。
+      violation('matrix chunk-editor 运行期引用 ui-primitives 应报错', 'src/client/chunks/editor/bad-primitives.ts', 'import { Button } from \'@deepseek-ai/dsh-client-ui-primitives/client\'\n', 'bad-primitives.ts:1 运行期引用宿主包 "@deepseek-ai/dsh-client-ui-primitives/client"')
+      violation('matrix dsh/client 运行期引用 ui-primitives 应报错', 'src/dsh/client/bad-primitives.ts', 'import { Button } from \'@deepseek-ai/dsh-client-ui-primitives\'\n', 'bad-primitives.ts:1 运行期引用宿主包 "@deepseek-ai/dsh-client-ui-primitives"')
+      violation('matrix client 运行期引用 ui-primitives 以外的宿主包应报错', 'src/client/bad-host-runtime.ts', 'import type {} from \'@deepseek-ai/dsh-client-ui-slots/client\'\nimport { SlotCore } from \'@deepseek-ai/dsh-client-ui-slots/client\'\n', 'bad-host-runtime.ts:2 运行期引用宿主包 "@deepseek-ai/dsh-client-ui-slots/client"')
+      violation('matrix client 副作用 import 宿主包应报错', 'src/client/bad-host-side-effect.ts', 'import \'@deepseek-ai/dsh-client-ui-primitives/locales\'\n', 'bad-host-side-effect.ts:1 运行期引用宿主包')
+      violation('matrix list chunk 运行期引用 ui-primitives 以外的宿主包应报错', 'src/client/chunks/list/bad-host-runtime.ts', 'import { Button } from \'@deepseek-ai/dsh-client-ui-primitives/client\'\nimport { SlotCore } from \'@deepseek-ai/dsh-client-ui-slots/client\'\n', 'bad-host-runtime.ts:2 运行期引用宿主包')
+      violation('matrix dsh/host type-only 引用 cordis 以外的宿主包应报错', 'src/dsh/host/bad-host-type.ts', 'import type { SlotMap } from \'@deepseek-ai/dsh-client-ui-slots/client\'\n', 'bad-host-type.ts:1 引用外部包 "@deepseek-ai/dsh-client-ui-slots/client"')
+      put('src/client/chunks/list/type-query-host.ts', 'export type Ctx = import(\'@deepseek-ai/dsh-client-ui-slots/client\').SlotMap\n')
+      check('matrix chunk 类型查询宿主包按 type-only 放行', !checkImportMatrix(mtmp).some((p) => p.includes('type-query-host.ts')))
       // contract 层对任何包一律报「引用外部包」（既有判定，非本票新增）。
       violation('matrix contract 类型查询引用宿主包应报错', 'src/contract/bad-type-host.ts', 'export type Ctx = import(\'@deepseek-ai/cordis\').Context\n', 'bad-type-host.ts:1 引用外部包 "@deepseek-ai/cordis"')
       violation('matrix client 类型查询引用 node 内置应报错', 'src/client/bad-type-node.ts', 'export type S = import(\'node:fs\').Stats\n', 'bad-type-node.ts:1 引用 "node:fs"')

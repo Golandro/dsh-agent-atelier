@@ -5,8 +5,8 @@
  * expects:
  *
  *   src/client/chunks/editor/index.ts   → lib/client.editor.js   (IIFE, react-free CodeMirror)
- *   src/client/chunks/list/index.tsx    → lib/client.list.js     (CJS, external = react + react/jsx-runtime)
- *   src/client/chunks/registry/index.tsx → lib/client.registry.js (CJS, external = react + react/jsx-runtime)
+ *   src/client/chunks/list/index.tsx    → lib/client.list.js     (CJS, external = 平台清单)
+ *   src/client/chunks/registry/index.tsx → lib/client.registry.js (CJS, external = 平台清单)
  *
  * Q4 ruling (2026-10-19): browser release artifact, local, no CDN, fully lazy.
  * Vite (an existing devDependency) produces the self-contained browser bundle;
@@ -15,21 +15,26 @@
  * `require.async('./client.<name>.js')` resolves against (DSH `client/modules`
  * `client/system.ts`: `CLIENT_CHUNK` name rule + classic script-tag import).
  * The chunk name MUST stay `client.<name>.js`; the list and registry chunks'
- * only externals are the platform `react` seed word and the synthesized
- * `react/jsx-runtime` (automatic JSX runtime — never inlined), and the editor
- * chunk's IIFE global name stays unique (only IIFE chunks get one).
+ * externals are exactly the platform list in `scripts/platform-runtime.mjs` (the
+ * `react` seed word, the synthesized `react/jsx-runtime` — automatic JSX
+ * runtime, never inlined — and the host platform module `ui-primitives`, which the
+ * host's module loader resolves as bare or `/client`), and the editor chunk's IIFE
+ * global name stays unique (only IIFE chunks get one).
  *
  * JSX 口径（票 110）：与 `tsconfig.json`（`jsx: "react-jsx"`）、
  * `scripts/build-client.mjs`（`ts.JsxEmit.ReactJSX`）一致，都是 automatic
  * runtime；具体的 esbuild 选项与 external 集合来自 `scripts/jsx-runtime.mjs`
  * ——产物守卫读同一份，不会出现「配置说 automatic、产物却内联了第二份运行时」。
+ *
+ * 平台 external 清单（#151 Q19-2）：取 `scripts/platform-runtime.mjs` 的
+ * `PLATFORM_EXTERNALS`，import 矩阵与 `test/client-build.test.ts` 读同一份。
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { buildChunk } from './chunk-build.mjs'
-import { REACT_EXTERNALS } from './jsx-runtime.mjs'
+import { PLATFORM_EXTERNALS } from './platform-runtime.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGE_NAME = 'dsh-agent-atelier'
@@ -75,7 +80,7 @@ const listCode = await buildChunk({
   root: ROOT,
   entry: 'src/client/chunks/list/index.tsx',
   formats: ['cjs'],
-  external: REACT_EXTERNALS,
+  external: PLATFORM_EXTERNALS,
   outDir: join(STAGE_DIR, 'list'),
 })
 const listBundle = wrapChunk({
@@ -87,7 +92,7 @@ const registryCode = await buildChunk({
   root: ROOT,
   entry: 'src/client/chunks/registry/index.tsx',
   formats: ['cjs'],
-  external: REACT_EXTERNALS,
+  external: PLATFORM_EXTERNALS,
   outDir: join(STAGE_DIR, 'registry'),
 })
 const registryBundle = wrapChunk({
