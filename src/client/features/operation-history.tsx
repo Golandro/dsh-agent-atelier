@@ -8,19 +8,18 @@
  * 刷新目录入口已移到面板头部；本视图只呈现数据，不再自带工具栏/折叠态。
  */
 import { nsClass } from '../ui-core/class-names.ts'
-import { createTransText } from '../ui-react/trans-text.tsx'
+import { useTranslator } from '../ui-react/translator-runtime.tsx'
 import { panelViewId } from '../ui-core/panel-types.ts'
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import { diagnosticText } from '../../control/diagnostic-text.ts'
 import type { WritePlan, WriteReport } from '../../control/index.ts'
 import type { ReactNode } from 'react'
+import type { BoundTransText } from '../ui-react/trans-text.tsx'
 
 /** 本组件的译者座位（票 #102）。 */
 type HistoryT = AtelierT<AtelierKey, AtelierDict>
 
 export interface OperationHistoryProps {
-  /** 译者座位（票 #102）：标题、计数、空态与逐条报告都从这里取。 */
-  readonly t: HistoryT
   /** 待写入预览（plan 成功后出现）；null 表示当前没有待确认的写入。 */
   readonly plan: WritePlan | null
   /** 历史报告，最新在前；每条带写入时的工作空间名（票 37，视图侧包装，不改 WriteReport）。 */
@@ -37,6 +36,7 @@ export interface HistoryEntry {
 }
 
 export function OperationHistory(props: OperationHistoryProps): ReactNode {
+  const { t, T } = useTranslator()
   const fileCount = props.reports.reduce((n, entry) => n + entry.report.results.length, 0)
   const empty = props.reports.length === 0 && props.plan === null
 
@@ -49,27 +49,26 @@ export function OperationHistory(props: OperationHistoryProps): ReactNode {
       hidden={props.hidden === true}
     >
       <div className="history-head">
-        <h2 className="history-title">{props.t('history.title')}</h2>
+        <h2 className="history-title">{t('history.title')}</h2>
         <span className="dim">
-          {props.t('history.count', {
+          {t('history.count', {
             reports: String(props.reports.length),
             files: String(fileCount),
           })}
         </span>
       </div>
       <div className="history-body">
-        {props.plan !== null && props.plan.entries.length > 0 && renderPendingPlan(props.t, props.plan)}
+        {props.plan !== null && props.plan.entries.length > 0 && renderPendingPlan(T, props.plan)}
         {empty
-          ? <div className="dim history-empty">{props.t('history.empty')}</div>
-          : props.reports.map((entry, index) => renderReport(props.t, entry, index))}
+          ? <div className="dim history-empty">{t('history.empty')}</div>
+          : props.reports.map((entry, index) => renderReport(t, entry, index))}
       </div>
     </section>
   )
 }
 
 /** 待写入预览：逐 entry 一个 chip（文件 · 覆盖块），确认按钮在编辑器 chrome。 */
-function renderPendingPlan(t: HistoryT, plan: WritePlan): ReactNode {
-  const T = createTransText(t)
+function renderPendingPlan(T: BoundTransText, plan: WritePlan): ReactNode {
   return (
     <section className="history-sec">
       <T k="history.pendingTitle" as="h5" params={{ count: String(plan.entries.length) }} />

@@ -14,6 +14,7 @@ import { ATELIER_VIEW_IDS } from '../src/dsh/client/slot-contracts.ts'
 import type { SessionListLike, WorkspaceListLike } from '../src/client/index.ts'
 import type {
   GlobalStandardProps,
+  LocaleNamespaceMap,
   PropsRuntime,
   ScopeOf,
   SlotMap,
@@ -40,6 +41,10 @@ describe('slot 契约（编译期）', () => {
       items: WorkspaceListLike['items']
       byId: SessionListLike['byId']
     }>()
+  })
+
+  it('本仓不合并 LocaleNamespaceMap（agentAtelier 不是宿主 locale 命名空间）', () => {
+    expectTypeOf<'agentAtelier' extends keyof LocaleNamespaceMap ? true : false>().toEqualTypeOf<false>()
   })
 })
 

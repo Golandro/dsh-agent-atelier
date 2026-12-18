@@ -12,6 +12,7 @@
  *   都不建 style 元素，宿主 claimStyles/removeOwnedStyles 不会摘掉页面样式。
  */
 import { useAbortableLoad } from './abortable-load.ts'
+import { useTranslator } from './translator-runtime.tsx'
 import { loadRegistryChunk } from '../../dsh/client/chunk-loader.ts'
 import { nsClass } from '../ui-core/class-names.ts'
 
@@ -20,7 +21,7 @@ import type { ReactNode } from 'react'
 
 export type RegistryViewKind = 'models' | 'prompts'
 
-export interface RegistryMountProps extends RegistryViewProps {
+export interface RegistryMountProps extends Omit<RegistryViewProps, 't'> {
   readonly view: RegistryViewKind
 }
 
@@ -30,7 +31,7 @@ export interface RegistryMountProps extends RegistryViewProps {
  * 不用「表 + `t(table[view].loading)`」：那是动态键，提取器看不到值（#87 Q8）。
  * 页名也不再拼进模板串——`t(`${label}加载中…`)` 同样是动态键。
  */
-function loadingCopy(t: RegistryMountProps['t'], view: RegistryViewKind): string {
+function loadingCopy(t: RegistryViewProps['t'], view: RegistryViewKind): string {
   switch (view) {
     case 'models':
       return t('registry.mount.models.loading')
@@ -39,7 +40,7 @@ function loadingCopy(t: RegistryMountProps['t'], view: RegistryViewKind): string
   }
 }
 
-function failedCopy(t: RegistryMountProps['t'], view: RegistryViewKind, message: string): string {
+function failedCopy(t: RegistryViewProps['t'], view: RegistryViewKind, message: string): string {
   switch (view) {
     case 'models':
       return t('registry.mount.models.failed', { message })
@@ -51,15 +52,16 @@ function failedCopy(t: RegistryMountProps['t'], view: RegistryViewKind, message:
 export function RegistryMount(props: RegistryMountProps): ReactNode {
   // chunk 懒加载与失败重试走共享状态机（票 26 / 簇 G）。
   const chunk = useAbortableLoad(loadRegistryChunk)
+  const { t } = useTranslator()
 
   if (chunk.status === 'loading') {
-    return <div className="list-chunk-status">{loadingCopy(props.t, props.view)}</div>
+    return <div className="list-chunk-status">{loadingCopy(t, props.view)}</div>
   }
   if (chunk.status === 'error') {
     return (
       <div className="list-chunk-status list-chunk-status-error" role="alert">
-        <p>{failedCopy(props.t, props.view, chunk.error)}</p>
-        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{props.t('shell.retry')}</button>
+        <p>{failedCopy(t, props.view, chunk.error)}</p>
+        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{t('shell.retry')}</button>
       </div>
     )
   }
@@ -71,7 +73,7 @@ export function RegistryMount(props: RegistryMountProps): ReactNode {
     <div className={nsClass('registry-mount')}>
       <View
         // 译者座位随 props 下传到 chunk（票 #100）：chunk 拿不到 ctx.locale。
-        t={props.t}
+        t={t}
         snapshot={props.snapshot}
         focus={props.focus ?? null}
         onFocusConsumed={props.onFocusConsumed}

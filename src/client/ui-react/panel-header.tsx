@@ -18,10 +18,10 @@
 import { scopeNoticeText } from '../../control/diagnostic-text.ts'
 import { nsClass } from '../ui-core/class-names.ts'
 import { panelTabKey, panelViewId } from '../ui-core/panel-types.ts'
-import { createTransText } from './trans-text.tsx'
+import { useTranslator } from './translator-runtime.tsx'
 import { WorkspaceSelect } from './workspace-select.tsx'
 
-import type { AtelierDict, AtelierKey, AtelierT, NoParamKeys } from '../locales/index.ts'
+import type { AtelierDict, AtelierKey, NoParamKeys } from '../locales/index.ts'
 import type { KeyboardEvent, ReactNode } from 'react'
 import type { PanelTab, ReloadState } from '../ui-core/panel-types.ts'
 import type { ScopeListStatus, ScopeNotice, WorkspaceChoice } from '../ui-core/workspace-scope.ts'
@@ -52,12 +52,10 @@ export interface PanelHeaderProps {
   onRefresh(): void
   readonly scope: PanelHeaderScope
   onSelectWorkspace(choice: WorkspaceChoice): void
-  /** 译者座位（票 #95）：面板标题、页签名与状态区文案都从这里取。 */
-  readonly t: AtelierT<AtelierKey, AtelierDict>
 }
 
 export function PanelHeader(props: PanelHeaderProps): ReactNode {
-  const { t } = props
+  const { t, T } = useTranslator()
   const reloading = props.reload.status === 'reloading'
   const notice = props.scope.notice
   // 提示的译文只算一次：`title` 与文本节点必须说同一句话。
@@ -77,14 +75,11 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
     event.currentTarget.ownerDocument.getElementById(`panel-tab-${next.id}`)?.focus()
   }
 
-  const T = createTransText(t)
-
   return (
     <header className={nsClass('panel-header')}>
       <div className="panel-header-top">
         <T k="panel.title" as="div" className="panel-header-title" />
         <WorkspaceSelect
-          t={props.t}
           choice={props.scope.choice}
           choices={props.scope.choices}
           status={props.scope.status}

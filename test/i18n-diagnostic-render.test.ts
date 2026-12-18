@@ -24,7 +24,7 @@ import { diagnosticText } from '../src/control/diagnostic-text.ts'
 import { poolReasonLabel } from '../src/client/chunks/registry/alias-detail.ts'
 import { writeLinesOf } from '../src/client/chunks/registry/model-detail.ts'
 import { zh } from '../src/client/locales/zh.ts'
-import { testT, testTEn } from './support/i18n.ts'
+import { testT, testTEn, withTranslator } from './support/i18n.ts'
 
 import type { ControlSnapshot } from '../src/control/index.ts'
 import type { PromptPreviewView } from '../src/dsh/client/chunk-contracts.ts'
@@ -91,12 +91,11 @@ function advisorSnapshot(findings: ControlSnapshot['findings']): ControlSnapshot
 }
 
 function renderAdvisor(findings: ControlSnapshot['findings'], t: typeof testT): string {
-  return renderToStaticMarkup(h(AdvisorPanel, {
-    t,
+  return withTranslator(t, () => renderToStaticMarkup(h(AdvisorPanel, {
     snapshot: advisorSnapshot(findings),
     selectedAgent: 'atlas',
     onSelectAgent: () => {},
-  }))
+  })))
 }
 
 describe('顾问面板：tier A 发现按渲染点翻译', () => {
@@ -195,12 +194,12 @@ describe('顾问面板：tier A 发现按渲染点翻译', () => {
 
   it('切换语言时同一份快照实时换语言（不重新取数）', () => {
     const snapshot = advisorSnapshot(keyed)
-    const zh = renderToStaticMarkup(h(AdvisorPanel, {
-      t: testT, snapshot, selectedAgent: 'atlas', onSelectAgent: () => {},
-    }))
-    const en = renderToStaticMarkup(h(AdvisorPanel, {
-      t: testTEn, snapshot, selectedAgent: 'atlas', onSelectAgent: () => {},
-    }))
+    const zh = withTranslator(testT, () => renderToStaticMarkup(h(AdvisorPanel, {
+      snapshot, selectedAgent: 'atlas', onSelectAgent: () => {},
+    })))
+    const en = withTranslator(testTEn, () => renderToStaticMarkup(h(AdvisorPanel, {
+      snapshot, selectedAgent: 'atlas', onSelectAgent: () => {},
+    })))
     expect(text(zh)).toContain('指名了别名')
     expect(text(en)).toContain('names alias')
     // 同一对象渲染两次得到两种语言：翻译只发生在渲染点。
@@ -223,11 +222,10 @@ describe('操作历史：写失败行按渲染点翻译', () => {
   }
 
   function renderHistory(t: typeof testT): string {
-    return renderToStaticMarkup(h(OperationHistory, {
-      t,
+    return withTranslator(t, () => renderToStaticMarkup(h(OperationHistory, {
       plan: null,
       reports: [{ report, workspace: 'Alpha' }],
-    }))
+    })))
   }
 
   it('中文座位：写失败原因显示中文', () => {
@@ -252,9 +250,9 @@ describe('操作历史：写失败行按渲染点翻译', () => {
         message: 'EACCES: permission denied',
       }],
     }
-    const html = renderToStaticMarkup(h(OperationHistory, {
-      t: testTEn, plan: null, reports: [{ report: plain, workspace: 'Alpha' }],
-    }))
+    const html = withTranslator(testTEn, () => renderToStaticMarkup(h(OperationHistory, {
+      plan: null, reports: [{ report: plain, workspace: 'Alpha' }],
+    })))
     expect(text(html)).toContain('EACCES: permission denied')
     noBareKey(text(html))
   })
@@ -273,17 +271,17 @@ describe('计划预览：拒绝行按渲染点翻译', () => {
   }
 
   it('中文座位显示中文，英文座位显示英文', () => {
-    const zh = renderToStaticMarkup(h(PlanPreview, {
-      t: testT, save: { status: 'planned', plan, edits: [] } as never,
+    const zh = withTranslator(testT, () => renderToStaticMarkup(h(PlanPreview, {
+      save: { status: 'planned', plan, edits: [] } as never,
       onCancel: () => {}, onConfirm: () => {},
-    }))
+    })))
     expect(text(zh)).toContain('模型「ghost」不在 /fixtures/registry.yaml 里')
     noBareKey(text(zh))
 
-    const en = renderToStaticMarkup(h(PlanPreview, {
-      t: testTEn, save: { status: 'planned', plan, edits: [] } as never,
+    const en = withTranslator(testTEn, () => renderToStaticMarkup(h(PlanPreview, {
+      save: { status: 'planned', plan, edits: [] } as never,
       onCancel: () => {}, onConfirm: () => {},
-    }))
+    })))
     expect(text(en)).toContain('model "ghost" is not in /fixtures/registry.yaml')
     expect(text(en)).not.toMatch(CJK)
     noBareKey(text(en))

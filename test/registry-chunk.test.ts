@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { ModelRegistryView, PromptRegistryView } from '../src/client/chunks/registry/index.tsx'
 import { RegistryMount } from '../src/client/ui-react/registry-mount.tsx'
 
-import { testT, testTEn } from './support/i18n.ts'
+import { testT, testTEn, withTranslator } from './support/i18n.ts'
 
 import type { AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlSnapshot } from '../src/control/index.ts'
@@ -108,7 +108,7 @@ describe('registry chunk 视图', () => {
 
 describe('registry 挂载器', () => {
   it('首帧是加载态，带页名与加载中样式，不会白屏', () => {
-    const html = renderToStaticMarkup(h(RegistryMount, { view: 'models', t: testT, snapshot: snapshotWith([]) }))
+    const html = withTranslator(testT, () => renderToStaticMarkup(h(RegistryMount, { view: 'models', snapshot: snapshotWith([]) })))
     expect(html).toContain('list-chunk-status')
     expect(html).toContain('模型关联加载中…')
   })

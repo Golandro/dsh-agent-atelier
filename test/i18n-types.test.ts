@@ -116,16 +116,20 @@ describe('类型层验收：坏输入在编译期报错', () => {
     expect(codesOf('seat-without-locale.ts')).toEqual(['TS2339'])
   })
 
-  it('组件要求 t 但注册没声明 locale → TS2345（注册点报错）', () => {
-    expect(codesOf('seat-component-needs-t.ts')).toEqual(['TS2345'])
+  it('组件要求 t 但注册没声明 locale → TS2769（宿主真实注册面报错，不再合成 t）', () => {
+    expect(codesOf('seat-component-needs-t.ts')).toEqual(['TS2769'])
   })
 
-  it('locale 写成未注册的命名空间 → TS2322', () => {
-    expect(codesOf('seat-wrong-namespace.ts')).toEqual(['TS2322'])
+  it('不合并 LocaleNamespaceMap：locale 写成 agentAtelier → TS2769', () => {
+    expect(codesOf('seat-wrong-namespace.ts')).toEqual(['TS2769'])
   })
 
   it('声明了 locale 但键域写错 → TS2345', () => {
     expect(codesOf('seat-key-domain.ts')).toEqual(['TS2345'])
+  })
+
+  it('AgentControlPageProps 不再有由 locale 座位合成的 t → TS2339', () => {
+    expect(codesOf('panel-props-no-t.ts')).toEqual(['TS2339'])
   })
 })
 
@@ -177,6 +181,7 @@ describe('类型层验收：正向对照', () => {
       'no-param-key-with-params.ts', 'seat-component-needs-t.ts', 'seat-key-domain.ts', 'seat-ok.ts',
       'seat-without-locale.ts', 'seat-wrong-namespace.ts', 'variadic-form-misreports.ts', 'wrong-key.ts',
       'wrong-param-name-far.ts', 'wrong-param-name.ts',
+      'panel-props-no-t.ts',
       'diag-ok.ts', 'diag-unknown-key.ts', 'diag-missing-slot.ts', 'diag-never-key.ts',
       'trans-text-bad-key.ts',
     ]

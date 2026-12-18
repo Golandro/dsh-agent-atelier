@@ -20,7 +20,7 @@
 
 ### slots 注册
 
-DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），并懒加载本包 chunk；泛 UI 组件由 client 公共入口注入。座位与注册选项的形状见 [`ClientSlots`](../reference/dsh.md#clientslots)。
+DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），两座注册的类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；连接器安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。注册上下文与运行时的落点见 [`ClientContext`](../reference/dsh.md#clientcontext) 与 [`AtelierLocaleFace`](../reference/client.md#atelierlocaleface)。
 
 ## 浏览器侧
 

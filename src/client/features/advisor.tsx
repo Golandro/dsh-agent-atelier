@@ -13,9 +13,10 @@
 import { useState } from 'react'
 import type { ChangeEvent as ReactChangeEvent, ReactNode } from 'react'
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
-import { createTransText } from '../ui-react/trans-text.tsx'
+import { useTranslator } from '../ui-react/translator-runtime.tsx'
 import { diagnosticText } from '../../control/diagnostic-text.ts'
 import type { ControlFinding, ControlSnapshot } from '../../control/index.ts'
+import type { BoundTransText } from '../ui-react/trans-text.tsx'
 
 /** 本组件的译者座位（票 #102）。 */
 type AdvisorT = AtelierT<AtelierKey, AtelierDict>
@@ -26,8 +27,6 @@ type AgentScanItem = Extract<ControlFinding, { readonly origin: 'agent-scan' }>
 type RegistryLayerItem = Extract<ControlFinding, { readonly origin: 'registry-layer' }>
 
 export interface AdvisorPanelProps {
-  /** 译者座位（票 #102）：本面板的每一段文案都从这里取。 */
-  readonly t: AdvisorT
   readonly snapshot: ControlSnapshot
   /** 当前选中的 agent（通道表的选择器与发现的「打开」跳转用）；可为 null。 */
   readonly selectedAgent: string | null
@@ -119,8 +118,8 @@ function sectionDependencies(t: AdvisorT, section: SnapshotSection): string {
 }
 
 export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
-  const { snapshot, t } = props
-  const T = createTransText(t)
+  const { snapshot } = props
+  const { t, T } = useTranslator()
   const [switchKind, setSwitchKind] = useState<'agent' | 'model'>('agent')
   const [aliasDraft, setAliasDraft] = useState('')
   const [targetDraft, setTargetDraft] = useState('')
@@ -265,7 +264,7 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
         </div>
         {plan === undefined
           ? <T k="advisor.plan.unavailable" className="dim" as="div" />
-          : renderAssemblyPlan(t, plan, switchKind)}
+          : renderAssemblyPlan(t, T, plan, switchKind)}
         <T k="advisor.plan.aliasOrderNote" className="dim advisor-note" as="p" />
       </section>
 
@@ -437,10 +436,10 @@ export function AdvisorPanel(props: AdvisorPanelProps): ReactNode {
  */
 function renderAssemblyPlan(
   t: AdvisorT,
+  T: BoundTransText,
   plan: SnapshotPlan,
   switchKind: 'agent' | 'model',
 ): ReactNode {
-  const T = createTransText(t)
   const breakpointsBySection = breakpointDimensions(plan)
   const switchBreakpoint = plan.breakpoints.find((breakpoint) => breakpoint.dimension === switchKind)
   const switchName = switchLabel(t, switchKind)

@@ -17,3 +17,4 @@ export { ATELIER_NS, atelierTranslator, registerAtelierLocales } from './locales
 export { en, zh } from './locales/index.ts'
 export type { AtelierDict, AtelierKey, AtelierLocaleFace } from './locales/index.ts'
 export type { AtelierT, Placeholders, PropsLocale } from '../contract/index.ts'
+export { installTranslatorRuntime } from './ui-react/translator-runtime.tsx'

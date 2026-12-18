@@ -27,7 +27,7 @@ import { WorkspaceListbox, workspaceChoiceLabel } from '../src/client/ui-react/w
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { AgentsWorkspace } from '../src/client/features/page.tsx'
 import type { ControlClient } from '../src/control/index.ts'
-import { testT, testTEn } from './support/i18n.ts'
+import { testT, testTEn, withTranslator } from './support/i18n.ts'
 
 import type { EditorHooks, HeadMeta } from '../src/client/chunks/editor/chrome.ts'
 import type { AgentDefinition } from '../src/contract/index.ts'
@@ -251,16 +251,16 @@ describe('编辑器与 registry 挂载器的加载态走字典', () => {
       onSaveBlock: noop,
       onRevertBlock: noop,
     }
-    expect(renderToStaticMarkup(h(EditorMount, { ...props, t: testT }))).toContain('编辑器加载中…')
-    expect(renderToStaticMarkup(h(EditorMount, { ...props, t: testTEn }))).toContain('Loading editor…')
+    expect(withTranslator(testT, () => renderToStaticMarkup(h(EditorMount, props)))).toContain('编辑器加载中…')
+    expect(withTranslator(testTEn, () => renderToStaticMarkup(h(EditorMount, props)))).toContain('Loading editor…')
   })
 
   it('registry 挂载器：两个页名的加载态各自成键', () => {
     const snapshot = snapshotWith([])
-    expect(renderToStaticMarkup(h(RegistryMount, { view: 'models', t: testT, snapshot }))).toContain('模型关联加载中…')
-    expect(renderToStaticMarkup(h(RegistryMount, { view: 'prompts', t: testT, snapshot }))).toContain('系统提示词加载中…')
-    expect(renderToStaticMarkup(h(RegistryMount, { view: 'models', t: testTEn, snapshot }))).toContain('Loading model links…')
-    expect(renderToStaticMarkup(h(RegistryMount, { view: 'prompts', t: testTEn, snapshot }))).toContain('Loading system prompts…')
+    expect(withTranslator(testT, () => renderToStaticMarkup(h(RegistryMount, { view: 'models', snapshot })))).toContain('模型关联加载中…')
+    expect(withTranslator(testT, () => renderToStaticMarkup(h(RegistryMount, { view: 'prompts', snapshot })))).toContain('系统提示词加载中…')
+    expect(withTranslator(testTEn, () => renderToStaticMarkup(h(RegistryMount, { view: 'models', snapshot })))).toContain('Loading model links…')
+    expect(withTranslator(testTEn, () => renderToStaticMarkup(h(RegistryMount, { view: 'prompts', snapshot })))).toContain('Loading system prompts…')
   })
 })
 
@@ -274,15 +274,14 @@ describe('工作空间选择器与盲区助手', () => {
   })
 
   it('弹层与触发件的 aria / title 都走字典', () => {
-    const render = (t: typeof testT): string => renderToStaticMarkup(h(WorkspaceListbox, {
+    const render = (t: typeof testT): string => withTranslator(t, () => renderToStaticMarkup(h(WorkspaceListbox, {
       choices: [USER_CHOICE],
       selectedKey: 'user',
       activeIndex: 0,
       listId: 'list',
       onSelect: noop,
       onHover: noop,
-      t,
-    }))
+    })))
     expect(render(testT)).toContain('aria-label="工作空间"')
     expect(render(testT)).toContain('只扫用户级与随包根')
     expect(render(testTEn)).toContain('aria-label="Workspace"')
@@ -303,14 +302,13 @@ describe('模型行组件的兜底文案走座位', () => {
 
 describe('整页英文：本批文案全部退场（端到端穿透）', () => {
   it('渲染整块面板：本批挂在页面上的文案一条中文都不剩', () => {
-    const html = renderToStaticMarkup(h(AgentsWorkspace, {
+    const html = withTranslator(testTEn, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT,
       initialSnapshot: snapshotWith([AGENT]),
       initialChoice: USER_CHOICE,
       scope: { readWorkspaces: () => undefined, readSessions: () => undefined },
       initialTab: 'agents',
-      t: testTEn,
-    }))
+    })))
     // 两个 registry 挂载器的加载态（本批）
     expect(html).toContain('Loading model links…')
     expect(html).toContain('Loading system prompts…')
@@ -325,14 +323,13 @@ describe('整页英文：本批文案全部退场（端到端穿透）', () => {
   it('列表 chunk 是懒加载的：整页渲染时它还是加载态（那两条属批次二）', () => {
     // 这一条把「chunk 不在页面渲染树里」钉住——列表 chunk 的文案只能靠
     // 直接渲染 chunk 视图来验（上面的 describe），不能靠整页 HTML。
-    const html = renderToStaticMarkup(h(AgentsWorkspace, {
+    const html = withTranslator(testT, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT,
       initialSnapshot: snapshotWith([AGENT]),
       initialChoice: USER_CHOICE,
       scope: { readWorkspaces: () => undefined, readSessions: () => undefined },
       initialTab: 'agents',
-      t: testT,
-    }))
+    })))
     expect(html).toContain('列表加载中…')
     expect(html).not.toContain('搜索名称 / 描述')
   })

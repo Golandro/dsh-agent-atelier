@@ -35,7 +35,7 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 | `src/dsh/host/ui-host.ts` | `applyUiHost`、`handleControlRequest`。在 `ctx.webServer` 注册一组 exact 路由；补 origin / host fence、请求大小上限、response-close → AbortController；缺服务时 warning 且不挂路由。`connection` 服务在而 `admit` 不可调用时，围栏恒拒 403（并 warn 一次）而不是退成「没有围栏」；`admit()` 抛错同样 403。挂载不失败是裁决：面板是运维唯一的自救入口（清单第 3 项）。 |
 | `src/dsh/host/wire.ts` | `dispatchControlRequest`、`CONTROL_BASE_PATH = '/agent-atelier'`、`CONTROL_ROUTE_PATHS`。固定路由清单以该常量为准（含 `prompt-preview`）；mutation 要 JSON content-type + `x-dsh-agent-atelier: 1`；cwd 缺失/坏值退用户全局，非字符串才是 400。 |
 | `src/dsh/host/fs.ts` | `optionalFileSystem`：没有宿主 `fs` 服务时返回 `undefined`，发现回退 Node。 |
-| `src/dsh/client/index.ts` | `apply` / `inject`。两个 slots 注册（`sidebar.panellist` 行 + `main` 面板）；页面实现由 client 公共入口注入。 |
+| `src/dsh/client/index.ts` | `apply` / `inject`。两个 slots 注册（`sidebar.panellist` 行 + `main` 面板）取宿主真实声明（`main` 取 `ui-layout`、`sidebar.panellist` 取 `ui-sidebar`，不镜像 slot 形状；`slots` 服务面取 `ui-renderer` 的 `SlotRegistry`）；`apply` 仍在 `ctx.effect` 中注册 zh / en 字典，并安装全局译者运行时（主 bundle 组件经 `useTranslator` 取当前 `t` / `T`，`main` 不声明 locale 座位）。页面实现由 client 公共入口注入。 |
 | `src/dsh/client/agent-control-scope.ts` | `createAgentControlScope`：惰性读 workspaces / sessions，并接 sessionStorage 记忆。 |
 | `src/dsh/client/slot-contracts.ts` | 本插件 slot 契约的唯一类型声明落点：合并宿主 `ui-slots` 的 slot 表（条目槽 `agentAtelier.views`）与全局座位上的两个数据钩子；导出条目槽 owner 类型与四个内置条目 id 常量。只做类型，不进 package `exports`。 |
 | `src/dsh/client/chunk-loader.ts` | 三个 `load*Chunk`：构建态由 `scripts/build-client.mjs` 换成 `require.async`；源码体只给类型与构建形状，未构建即抛。 |
@@ -54,6 +54,7 @@ bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`�
 - 宿主翼不运行期 import 宿主包：DSH 的服务 / 事件形状用本地结构化镜像；`@deepseek-ai/cordis` 目前只 type-only。浏览器翼放开 type-only，运行期只许宿主平台模块 `ui-primitives`（见依赖方向）。
 - 浏览器翼不 import 宿主 `ui-workspace` / `ui-session` 的真实类型声明：它们与 slot 契约里的钩子声明在同一编译单元里互斥（编译期报错）；两个钩子的快照用结构化切片声明。
 - 浏览器翼不 import host、不碰 `node:*`、不共享宿主实现；两翼只共享 contract DTO。
+- 浏览器翼的 type-only 宿主类型 import 只用于取真实声明（slot 注册面、shim 类型），不进入运行期；全局译者运行时只在主 bundle 生效，边界止于连接器 / chunk 接口（独立 chunk 仍经 `ChunkTranslator` 收 `t`）。
 - dsh 不承载泛 UI 组件：那是 client 包的职责（包抽象 2 已落地）。
 
 ## 收口边界

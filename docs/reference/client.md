@@ -63,7 +63,7 @@
 
 - **定义**：`src/client/locales/zh.ts`，`typeof zh`。
 - **公共出口**：经 `src/client/locales/index.ts` 再导出，并由 `src/client/index.ts` 导出。
-- **消费方**：`src/contract/locale.ts` 的 `AtelierT`、`NoParamKeys`、`WithParamKeys`、`Placeholders`；`src/dsh/client/index.ts` 的命名空间注册类型。
+- **消费方**：`src/contract/locale.ts` 的 `AtelierT`、`NoParamKeys`、`WithParamKeys`、`Placeholders`；`src/dsh/client/index.ts` 的 `AtelierLocaleFace` 结构镜像与全局译者运行时。
 
 ### 3. 行为契约
 
@@ -96,6 +96,51 @@
 - 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [src/contract/AGENTS.md](../../src/contract/AGENTS.md)、[ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## AtelierLocaleFace
+
+### 1. 一句话职责
+
+`AtelierLocaleFace` 是主 bundle 对宿主 `ctx.locale` 服务的**结构镜像**：只保留本仓用到的三参单语注册、`bind` 与 revision 可观测面（`getSnapshot()` / `subscribe()`）；它不复制宿主字典实现，也不运行期 import 宿主包。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/client/locales/index.ts`（`AtelierLocaleFace` 与 `AtelierLocaleSnapshot`），由 `src/client/index.ts` 导出类型。
+- **实现方**：宿主 `ctx.locale`（`LocaleRuntime`）结构满足它；测试 / 嵌入传入自己的 locale face。
+- **消费方**：`src/dsh/client/index.ts` 的 `ClientContext.locale`、`registerAtelierLocales`、`atelierTranslator` 与 `src/client/ui-react/translator-runtime.tsx` 的 `installTranslatorRuntime`。
+
+### 3. 行为契约
+
+- `register(namespace, locale, dict)`：单语三参注册，返回注销函数；中英两份字典分别注册到同一 `ATELIER_NS`。
+- `bind(namespace)`：返回读取活动语言的 `AtelierT`；宿主实现按命名空间返回稳定引用，读语言发生在调用时。
+- `getSnapshot()`：返回带单调 `revision` 的快照切片（同一 revision 内引用稳定）；`subscribe(listener)` 在活动语言或字典变化时通知，返回取消订阅函数。
+- 运行时只在 revision 变化时重新派生 `t` 引用并重新封装 `T`，不依赖 `bind` 自身是否换引用。
+
+### 4. 不变量与状态 / 生命周期
+
+- 该类型只是结构镜像，不进运行期产物；宿主 `ctx.locale` 与测试假 face 都按同一形状实现。
+- 运行时在 `apply` 中安装并由 `ctx.effect` 卸载：卸载释放订阅，插件重挂载不叠加订阅。
+- 不合并宿主 `LocaleNamespaceMap`：本仓注册条目的组件不再从 locale 座位取 `t`。
+
+### 5. 错误与失败语义
+
+- locale face 缺失或宿主服务未就绪由宿主 `inject` 的依赖等待决定是否调用 `apply`；镜像本身不提供错误 Union。
+- 运行时未安装而生成了依赖译者的组件渲染会显式抛错，提醒先由连接器安装或测试 / 嵌入安装同一运行时；不存在隐式回退字典。
+
+### 6. 扩展点
+
+- 若宿主 locale 观测面改形（如 revision 字段改名），同步修改本镜像与 `test/dsh-client-apply.test.ts` 的假 face；不要运行期 import 宿主 locale 包。
+- 新增需要观察的语言状态先判断是否属于主 bundle；chunk 仍只经 `ChunkTranslator` 收当前 `t`。
+
+### 7. 示例或测试指针
+
+- 行为测试：`test/dsh-client-apply.test.ts`（假 locale face 驱动 `apply` 安装 / 清理与 revision 更新）、`test/translator-runtime.test.tsx`（同一 revision 稳定、revision 变化换引用）。
+- 宿主契约测试：`test/host-client-t-seat.test.tsx` 保留为宿主渲染器 locale 座位契约。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[ADR-0012](../adr/0012-browser-wing-host-type-access.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## registryLayerLabel
 
@@ -146,25 +191,25 @@
 
 ### 1. 一句话职责
 
-`createTransText` 把显式译者座位 `t` 预置成一个绑定组件，用于把「键 → 文本 + 一个语义元素」直接写成 JSX；它不是通用 HTML 包装器，也不引入 context 或订阅。
+`createTransText` 是平台无关的 `TransText` 实现：把译者 `t` 预置成一个绑定组件，用于把「键 → 文本 + 一个语义元素」直接写成 JSX；主 bundle 的全局 `T` 由运行时在每个 locale revision 上重新封装它。它不是通用 HTML 包装器，也不引入 context 或订阅。
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/client/ui-react/trans-text.tsx`；同文件导出 `TransText`、`TransTextTag`、`TransTextOptions`、`BoundTransText` 与 `UnregisteredTranslationKeyError`。
-- **出口边界**：ui-react 域内原语；features/ 与 ui-react/ 可用，chunks 不可直接 import（TSX 规范与 import 矩阵）。
+- **定义**：`src/client/ui-react/trans-text.tsx`；同文件导出 `TransText`、`TransTextTag`、`TransTextOptions`、`BoundTransText` 与 `UnregisteredTranslationKeyError`；全局封装在 `src/client/ui-react/translator-runtime.tsx`。
+- **出口边界**：ui-react 域内原语；主 bundle 消费方经 `translator-runtime.tsx` 的 `useTranslator()` 取全局 `T`，ui-react 内可由运行时直接 `createTransText(t)`；chunks 不可直接 import（TSX 规范与 import 矩阵）。
 
 ### 3. 行为契约
 
 - `createTransText(t, options?)` 返回预绑定组件；`as` 只开放 `span`、`p`、`div`、`b`、`th`、`h4`、`h5`、`summary`，缺省 `span`，每个分支穷举渲染，不开放任意标签。
 - 只开放展示属性 `className`、`id`、`role`、`title`、`dir`、`aria-hidden`；不接收 `children`，事件、布局与业务态留给调用点或更高层组件。
 - 键必须属于 `AtelierKey`；带参键的 `params` 由字典占位符推导并要求恰好覆盖，无参键禁止传 `params`。
-- `TransText` 是显式传 `t` 的形态（也可传 `strict`）；`createTransText` 的绑定形态把 `t` 闭包在工厂里，调用点只写 `<T k="..." />`。
+- `TransText(t, props)` 是平台无关实现函数（给定译者 `t` 渲染一个语义元素）；`createTransText(t, options?)` 的绑定形态把它封装成 `T`，把 `t` 闭包在工厂里，调用点只写 `<T k="..." />`。不保留显式 `t` props 组件通道，主 bundle 组件统一经全局运行时取 `T`。
 - 缺省 `strict: false`；未注册键的处理语义见第 5 条。
 
 ### 4. 不变量与状态 / 生命周期
 
 - 绑定按 `t` 引用缓存于 `WeakMap`，且 `loose` / `strict` 两种变体分别缓存：同一 `t` + 同一 `strict` 返回同一组件类型，普通重渲染不 remount。
-- 宿主在语言切换时铸造新的 `t`；新 `t` 得到新绑定组件，叶子文本随之换语言；绑定组件本身不持有语言状态、不订阅 locale。
+- 全局运行时的 `useTranslator()` 在 locale revision 变化时产生新的 `t` 引用并重新调用 `createTransText(t)`（宿主渲染器的 locale 座位路径同样按 revision 换引用）；新 `t` 得到新绑定组件，叶子文本随之换语言；绑定组件本身不持有语言状态、不订阅 locale。主 bundle 组件不保留显式 `t` props 通道；chunk 仍走 `ChunkTranslator`。
 - `warnedKeys` 是模块级 `Set`，跨座位对同一个键只报告一次。
 
 ### 5. 错误与失败语义
@@ -183,7 +228,7 @@
 ### 7. 示例或测试指针
 
 - 测试：`test/trans-text.test.tsx`（语义元素、展示属性、带参键、绑定缓存、未注册键一次报告与 strict 抛出）、`test/i18n-types.test.ts`（类型层错键/参数）、`test/host-client-t-seat.test.tsx`。
-- 调用方：`src/client/features/` 与 `src/client/ui-react/` 下的文案渲染；chunk 侧不 import 本模块。
+- 调用方：`src/client/ui-react/translator-runtime.tsx` 封装 `T`，`src/client/features/` 与 `src/client/ui-react/` 组件经全局运行时取文案；chunk 侧不 import 本模块。
 
 ### 8. 相关链接
 
@@ -950,10 +995,10 @@
 
 ### C1 `src/dsh/client/index.ts`：slots 注册面
 
-- **导出**：`apply`、`inject`（等待 `slots` 与 `locale`）、`ClientContext`、`ClientSlots`、`LocaleNamespace`、`SlotName`、`RegistrationOptions`、`ComposedRegistrationProps`；为保持既有入口面 re-export `AgentControlPage`、`AgentControlIcon` 与类型 `AgentControlPageProps`。
-- **注册**：`apply` 用 `ctx.effect` 注册 zh+en 字典（`registerAtelierLocales`）并回收 disposer；`inject('sidebar.panellist', ...)` 注册侧栏行（`id = 'agent-atelier'`、`order: 5`），`label` 是 `() => t('panel.title')` thunk（宿主解析标签并在语言变化时重读，故不声明 `locale` 座位）；同一 id 通过 `inject('main', ...)` 注册中央面板，声明 `locale: ATELIER_NS`，并通过 `inject` 提供 `scope`（`createAgentControlScope((name) => ctx.get(name))` 的结果）。
-- **类型护栏**：`ClientSlots.register` 写成函数类型属性（参数逆变生效）并对组件 props 包 `NoInfer`，座位只能来自注册选项的 `locale`；`AtelierLocaleNamespaces` 把 `agentAtelier` 映射到 `AtelierKey` / `AtelierDict`，声明了命名空间才得到 `PropsLocale` 的 `t`。类型测试在 `test/i18n-types.test.ts` 对真签名断言「没声明座位却解构 `t`」与「声明了但键域写错」；行为测试 `test/dsh-client-apply.test.ts`。
-- **边界**：本模块只把宿主上下文接到 `src/client/index.ts` 公共入口；不承载泛 UI，不 import 宿主包。
+- **导出**：`apply`、`inject`（等待 `slots` 与 `locale`）、`ClientContext`；为保持既有入口面 re-export `AgentControlPage`、`AgentControlIcon` 与类型 `AgentControlPageProps`。`ClientSlots` / `RegistrationOptions` / `SlotOwnerProps` 等宿主 slot 形状结构镜像已删除。
+- **注册**：`apply` 在 `ctx.effect` 中注册 zh+en 字典（`registerAtelierLocales`）并调用 `installTranslatorRuntime(ctx.locale)` 安装全局译者运行时，卸载时一并向运行时释放订阅与字典 disposer；`inject('sidebar.panellist', ...)` 注册侧栏行（`id = 'agent-atelier'`、`order: 5`），`label` 是 `() => t('panel.title')` thunk（宿主解析标签并在语言变化时重读，不声明 `locale` 座位）；同一 id 通过 `inject('main', ...)` 注册中央面板，`inject` 提供 `scope`（`createAgentControlScope((name) => ctx.get(name))` 的结果），**不声明 `locale` 座位、不合并 `LocaleNamespaceMap`**。
+- **类型来源**：`ClientContext.slots` 取宿主 `ui-renderer` 的 `SlotRegistry` 两个面（`inject` / `register`）；`main` 的 `SlotMap` 条目取 `ui-layout`、`sidebar.panellist` 取 `ui-sidebar`（均 type-only import 宿主发布声明）；`ClientContext.locale` 仍用 `AtelierLocaleFace` 结构镜像。类型测试在 `test/i18n-types.test.ts` 用宿主真实注册面断言「不合并 `agentAtelier` locale」「未声明座位时 props 无 `t`」「`AgentControlPageProps` 无 `t`」；行为测试 `test/dsh-client-apply.test.ts`。
+- **边界**：本模块只把宿主上下文接到 `src/client/index.ts` 公共入口；不承载泛 UI，不运行期 import 宿主包。
 
 ### C2 `src/dsh/client/agent-control-scope.ts`：宿主范围适配
 
@@ -984,6 +1029,12 @@
 - 本插件的唯一类型声明落点：以宿主 `ui-slots` 的 slot 表与全局钩子座位为唯一真相，本仓只做声明合并——合并出面板内部的条目槽 `agentAtelier.views`（list、root 作用域，owner 只给当前视图 id），并把宿主的工作空间 / 会话选择器钩子合并到全局座位上，快照类型就是 `WorkspaceListLike` / `SessionListLike` 两个结构切片。
 - 导出条目槽的 owner 类型与四个内置条目 id 常量（顺序即页签顺序）。契约只供本包内部使用，不进 `package.json` 的 `exports`。
 - 边界：钩子的快照类型是结构化声明，不是宿主真实声明的转述——真实的 `ui-workspace` / `ui-session` 类型与本模块进入同一个编译单元会冲突，浏览器翼不得 import 它们。类型契约由 `test/slot-contracts.test.ts` 在编译期断言。
+
+### C7 `src/client/ui-react/translator-runtime.tsx`：全局译者运行时
+
+- `installTranslatorRuntime(locale)` 由连接器在 `apply` 调用（也供测试 / 嵌入传入可注入 locale face）：读取 `locale.getSnapshot().revision` 与 `bind(ATELIER_NS)`，生成新的 `t` 引用并调用 `createTransText(t)` 封装当前 `T`；订阅 `locale.subscribe`，revision 变化时发布新快照并通知已挂载组件。再次安装先释放上一份订阅（全局只有一个运行时）；返回的卸载函数释放订阅并清空运行时，过期卸载函数是空操作。
+- `useTranslator()` 经 `useSyncExternalStore` 读取当前 `{ revision, t, T }`：同一 revision 内 `t` / `T` 引用稳定，revision 变化产生新 `t` 与新 `T`（`T` 仍等于 `createTransText(t)`）。主 bundle 组件用它取文案，不再接收显式 `t` props；`EditorMount` / `RegistryMount` / `LazyAgentListView` 把当前 `t` 传给独立 chunk（`ChunkTranslator` 契约不变）。
+- 边界：运行时只依赖 `AtelierLocaleFace` 类型镜像与 `TransText` 原语，不直接依赖宿主；独立 chunk 不能回引主 bundle。行为测试见 `test/translator-runtime.test.tsx` 与 `test/dsh-client-apply.test.ts`。
 
 ### 相关测试
 

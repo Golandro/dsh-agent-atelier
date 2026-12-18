@@ -267,11 +267,11 @@ _Avoid_: 子节（会与宿主 section 混淆）
 ### 界面与宿主
 
 **界面翼（client）**:
-浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*` 或宿主包。
+浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import 取真实声明，运行期只经宿主平台模块 `ui-primitives` 访问宿主（ADR-0012）。
 _Owner_: client
 
 **面板 chunk（client chunk）**:
-editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与宿主服务读取适配交换形状，样式由主 bundle 注入。
+editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与宿主服务读取适配交换形状，样式由主 bundle 注入，当前文案由挂载器经 `ChunkTranslator` 传入当前 `t`。
 _Owner_: client
 
 **草稿写管线（panel write pipeline）**:
@@ -287,8 +287,13 @@ _Owner_: dsh
 _Owner_: dsh
 
 **slots 注册（slots registration）**:
-DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），并懒加载本包 chunk；泛 UI 组件由 client 公共入口注入。
+DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），注册类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；连接器在 `apply` 安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。
 _Owner_: dsh
+
+**全局译者运行时（global translator runtime）**:
+由连接器在 `apply` 安装、订阅可注入 locale face 的运行时：按 locale revision 生成新的 `t` 引用并重新封装 `T`（平台无关的 `TransText` 实现），主 bundle 组件经 `useTranslator()` 取当前译文，卸载清理订阅；独立 chunk 不经它，仍由挂载器经 `ChunkTranslator` 接收当前 `t`。
+_Owner_: client
+_Avoid_: 全局 `t`（泛指键服务）、locale 座位（本仓 `main` 不再声明的宿主注册选项）
 
 ### 文档守卫与基线
 

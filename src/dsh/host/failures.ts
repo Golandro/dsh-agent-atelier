@@ -140,8 +140,12 @@ export function mountFailureLedger(ctx: Context, recorder: FailureRecorder, opti
   })
 
   // Leg B: wrap the stream; never alter the chunks, never break on a record failure.
+  // The browser wing imports host UI declarations in the same program, which
+  // can merge the host `llm/stream` Events augmentation beside this local
+  // mirror; keep the mirror as the listener contract and bridge the merged
+  // overload at the registration call site.
   const stopStreams = ctx.on('llm/stream', (streamOptions, next) =>
-    wrapStream(next(), streamOptions, recorder, clock, warn, warnFinishDrift))
+    wrapStream(next(), streamOptions, recorder, clock, warn, warnFinishDrift) as never)
 
   return () => {
     stopErrors()
