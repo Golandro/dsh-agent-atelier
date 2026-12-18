@@ -13,7 +13,7 @@ JSX 编译口径（automatic runtime）见 `docs/client/README.md`；本文件�
 转换是**纯重构**：屏幕上出现的东西一个字节都不许变。
 
 1. **渲染结果不变**。属性名、属性值、属性**顺序**、文本内容、元素嵌套全部保持。
-   测试里大量 `toContain('class="tag tag-warn"')` 这类断言就是判据。
+   测试里大量 DOM 结构断言（类名、`data-*`、`aria-*` 与文本）就是判据。
 2. **属性顺序保持**。React 按对象字面量 / JSX 属性的书写顺序输出属性；
    `toContain('<option value="smart" selected="">smart</option>')` 这种断言会因为
    顺序颠倒而失败。照原样搬。
@@ -70,13 +70,14 @@ th / h4 / h5 / summary——按实测调用点开，不按「以后可能要用�
 不满足条件就**直接写 TSX**，别硬套 `<T>`：
 
 ```tsx
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { kindNoun } from '../../src/client/chunks/registry/model-links.ts'
 import type { RegistryRow } from '../../src/client/chunks/registry/registry-model.ts'
 import type { RegistryTranslator } from '../../src/dsh/client/chunk-contracts.ts'
 
 // 条件子节点、拼接、多子节点 → 普通 TSX
 export function ScopeTag(props: { readonly t: RegistryTranslator; readonly row: RegistryRow }) {
-  return <span className="tag tag-scope">{kindNoun(props.t, props.row.kind)}</span>
+  return <Tag tone="neutral">{kindNoun(props.t, props.row.kind)}</Tag>
 }
 ```
 
@@ -90,14 +91,16 @@ export function ScopeTag(props: { readonly t: RegistryTranslator; readonly row: 
 所以 chunk 里**只写普通 TSX**，不写 `<T k>`：
 
 ```tsx
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { sourceTagClass } from '../../src/client/chunks/registry/model-links.ts'
 import { registryLayerLabel } from '../../src/client/chunks/registry/registry-model.ts'
+import { toneOf } from '../../src/client/chunks/registry/tag-tone.ts'
 import type { RegistryRow } from '../../src/client/chunks/registry/registry-model.ts'
 import type { RegistryTranslator } from '../../src/dsh/client/chunk-contracts.ts'
 
 // chunks/registry/model-rows.tsx —— 合法
 export function SourceTag(props: { readonly t: RegistryTranslator; readonly row: RegistryRow }) {
-  return <span className={`tag ${sourceTagClass(props.row.source)}`}>{registryLayerLabel(props.t, props.row.source)}</span>
+  return <Tag tone={toneOf(sourceTagClass(props.row.source))}>{registryLayerLabel(props.t, props.row.source)}</Tag>
 }
 ```
 
@@ -106,10 +109,10 @@ export function SourceTag(props: { readonly t: RegistryTranslator; readonly row:
 
 ### 没有别的原语
 
-`tag` chip、`btn` 按钮、`dim` 灰字**不抽组件**。2026-12-01 迁移时实测过：`tag` 有 19 处类名是
+`tag` chip、`btn` 按钮、`dim` 灰字**当时不抽本地组件**。2026-12-01 迁移时实测过：`tag` 有 19 处类名是
 表达式（`'tag ' + sourceTagClass(...)`、`\`tag \${tone}\``），`btn` 有 33 处子节点
 不是译文（图标、两个 label、`×`、`↻`），抽出来只会得到一个传 5 个 props 的浅包装。
-它们用 TSX 直接写，可读性已经够了。
+它们用 TSX 直接写，可读性已经够了。（2026-12-18 #156 起 list / registry chunk 的控件改用宿主 `ui-primitives`；原语来自宿主包，不是本仓再包一层。）
 
 ## 逐形状对照表
 

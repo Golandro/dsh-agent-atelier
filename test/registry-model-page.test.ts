@@ -1,7 +1,8 @@
+// @vitest-environment jsdom
 /**
  * 票 63 模型关联页的行为锚点：空间/类别切换、选中规则、空态、行标与详情壳。
  *
- * 组件测试用 react-dom/server 只断言可见输出（本仓没有 DOM 环境）；切换规则、
+ * 组件测试用 react-dom/server 只断言可见输出（jsdom 只用于宿主原语经加载器真实物化）；切换规则、
  * 聚焦落点与空态判定走纯函数，事件处理器本身由列表的 role/option 结构锚定。
  */
 import { createElement as h } from 'react'

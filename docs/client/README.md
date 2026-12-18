@@ -8,7 +8,7 @@
 
 浏览器界面翼负责「智能体工坊」面板：持有唯一 HTTP control client、展示快照四页签（智能体 / 模型关联 / 系统提示词 / 操作历史）、懒加载编辑器与列表 / registry chunk、把草稿走 `/plan` → `/commit` 的写管线，并维护工作空间范围与操作历史。
 
-界面翼只消费 control 的线形契约与纯数据；不实现 compose / resolve / 查询求值，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`（[ADR-0012](../adr/0012-browser-wing-host-type-access.md)）。chunk 是自包含浏览器产物，列表与 registry 的平台 external 是 `scripts/platform-runtime.mjs` 的平台清单（React 运行时面 `react` 与 automatic JSX 转换合成的 `react/jsx-runtime`，加宿主平台模块 `ui-primitives`），编辑器 chunk 不依赖 React，也不取宿主原语。
+- 界面翼只消费 control 的线形契约与纯数据；不实现 compose / resolve / 查询求值，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`（[ADR-0012](../adr/0012-browser-wing-host-type-access.md)）。chunk 是自包含浏览器产物，列表与 registry 的平台 external 是 `scripts/platform-runtime.mjs` 的平台清单（React 运行时面 `react` 与 automatic JSX 转换合成的 `react/jsx-runtime`，加宿主平台模块 `ui-primitives`），编辑器 chunk 不依赖 React，也不取宿主原语。列表与 registry chunk 的控件已换成宿主 `Button` / `Tag` / `Pill` / `SegmentedControl` / `Input` / `Checkbox` / `Switch` / `PathLabel` 与宿主 icon；编辑器 chunk 的块头 chrome 仍是自绘 DOM（`✓` / `↩` 由 `dataset.icon` 喂 CSS 伪元素，保留为例外）。
 
 主 bundle 的文案经连接器安装的全局译者运行时（`useTranslator()` 取当前 `t` / `T`）：运行时订阅可注入 locale face 的 revision，按 revision 换新 `t` 引用并重新封装 `T`，卸载清理订阅；组件不收显式 `t` props。独立 chunk 不能回引主 bundle，仍由挂载器经 `ChunkTranslator` 接收当前 `t`。
 
@@ -27,7 +27,7 @@ JSX 口径（票 #110）：全仓统一 **automatic runtime**——`tsconfig.jso
 写法口径：界面翼组件**全部是 TSX**，`h()` / `createElement()` 保留可用但非推荐。转换判据（逐形状对照表、四个会咬人的坑、怎样证明渲染没变）见 [tsx.md](../reference/tsx.md)。**2026-12-01 起 `src/client/` 的 `h()` 调用为 0**：列表与 registry 两个 CJS chunk 现在真的 `require("react/jsx-runtime")` 了，不再靠合成探针钉形状（`test/client-build.test.ts` 的 `expectedExternals` 按源码 JSX 节点数自动判定，这条期望自己翻了面）。
 
 - **视图不重算域规则**：不在视图里重算列表查询、模型链或装配计划；chunk 只收纯数据与回调，不收 client / service 对象。
-- **chunk 各自封口**：三个发布 chunk 互不引用、不能回流主壳，样式只由主 bundle 注入；跨 chunk 与主壳只经 `chunk-contracts` 与挂载器交换形状（当前 `t` 经 `ChunkTranslator` 传入）。
+- **chunk 各自封口**：三个发布 chunk 互不引用、不能回流主壳，插件样式只由主 bundle 注入（宿主原语自身样式由宿主提供）；跨 chunk 与主壳只经 `chunk-contracts` 与挂载器交换形状（当前 `t` 经 `ChunkTranslator` 传入）。
 - **registry chunk 内两页共享私有件**：模型关联与系统提示词两页共用同一份 chunk 私有件（`prompts.tsx` 复用 `model-detail.tsx` 的写反馈与 `model-links.ts` 的来源词表），页间共享只发生在 chunk 内部，跨 chunk 仍然互不引用。
 - **预览投影发生在宿主侧**：`/prompt-preview` 拿到 `assembly` + 账本后立刻调 `buildPromptSegments`，随回答送出 `segments`。降级档（非完整档）没有装配产物，给的是空骨架（来源组按 `PROMPT_SOURCE_ORDER`、组内无段）；它不表示「装配了但没贡献」，那个区别只由 `degraded` 的在场表达，UI 在降级档不摆来源组。
 - **`plan-failed` 是唯一例外**：它属于 ① 的残缺形态——装配真的跑完了，`assembly` / `ledger` / `segments` 都是真数据，只有本仓规划算不出来（清单第 13 项）。所以 UI 在 `plan-failed` 下照摆来源组、照摆段数徽标（与 ① 档同一判据），只把档位标签换成 warn 色调；它既不是「装配失败」，也不是「装配了但没贡献」。按「降级档一律不摆来源组」写代码会把这一档做错。

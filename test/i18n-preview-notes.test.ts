@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * 票 #109：预览的 `notes` / `sideEffects` 键化。
  *

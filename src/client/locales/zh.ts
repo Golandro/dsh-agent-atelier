@@ -488,7 +488,6 @@ export const zh = {
   'registry.add.field.nameAria': '模型条目名',
   'registry.add.field.sysPrompt': 'sysPrompt（可空）',
   'registry.add.field.available': 'available（默认启用）',
-  'registry.add.aria.available': '新条目 available',
   'registry.add.submitDisabled': '写入不可用',
   'registry.add.problem.noProjectRootMerged': '合并视图的新增会写入工作区层；当前没有项目根（用户全局），不能新增模型条目。',
   'registry.add.problem.noProjectRoot': '当前没有项目根，工作区层不可写。',

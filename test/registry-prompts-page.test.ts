@@ -1,13 +1,15 @@
+// @vitest-environment jsdom
 /**
  * 票 68 系统提示词页的行为锚点，含票 79 的修复回归：生效声明卡片、草稿按范围
  * 分桶、脏标记、保存编辑（空串 = 移除字段）、回读失败保留草稿、写反馈只出现一次、
  * 只读谓词与宿主同源、跨页定位与高亮。
  *
- * 本仓没有 DOM 环境：组件测试只断言 react-dom/server 的可见输出，状态机部分走
+ * 静态渲染不跑 effect（jsdom 只用于宿主原语经模块加载器真实物化）：组件测试只断言 react-dom/server 的可见输出，状态机部分走
  * prompt-model 的纯函数；高亮的「消费后不清定时器」用 TS AST 钉住——源码字符串
  * 断言会匹配到任意空依赖 effect，AST 才真的定位到那一个 useEffect。
  */
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -389,7 +391,7 @@ describe('跨页定位与高亮', () => {
   })
 
   it('高亮退场定时器挂在空依赖 effect 上，焦点 effect 不返回清理函数', () => {
-    const source = readFileSync(new URL('../src/client/chunks/registry/prompts.tsx', import.meta.url), 'utf8')
+    const source = readFileSync(join(import.meta.dirname, '../src/client/chunks/registry/prompts.tsx'), 'utf8')
     const file = ts.createSourceFile('prompts.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     const effects = useEffectCalls(file)
     expect(effects.length).toBeGreaterThan(0)
@@ -507,8 +509,8 @@ describe('系统提示词页静态输出', () => {
 describe('写后清草稿的接线（票 79 第 1 条的结构侧）', () => {
   it('save 的写后回调经 draftsAfterWrite 落草稿，不自己判 changedCount', () => {
     // 判定本身在「回读失败保留草稿」一节按行为测；这里只钉「视图真的用了那个判定」——
-    // 没有 DOM 环境驱动不了 click → promise → setState，结构断言是剩下的那一层。
-    const source = readFileSync(new URL('../src/client/chunks/registry/prompts.tsx', import.meta.url), 'utf8')
+    // 静态渲染不跑 click → promise → setState，结构断言是剩下的那一层。
+    const source = readFileSync(join(import.meta.dirname, '../src/client/chunks/registry/prompts.tsx'), 'utf8')
     const save = source.slice(source.indexOf('const save = (card: PromptCard)'))
     const body = save.slice(0, save.indexOf('\n  }', save.indexOf('runWrite([')))
     expect(body).toContain('draftsAfterWrite(card, previous.drafts, outcome)')
@@ -518,11 +520,11 @@ describe('写后清草稿的接线（票 79 第 1 条的结构侧）', () => {
 
 describe('文档与词表跟代码一致（票 79 第 6 / 7 条）', () => {
   it('registry chunk 两页共享私有件，README 不得声称两页各自封口', () => {
-    const prompts = readFileSync(new URL('../src/client/chunks/registry/prompts.tsx', import.meta.url), 'utf8')
+    const prompts = readFileSync(join(import.meta.dirname, '../src/client/chunks/registry/prompts.tsx'), 'utf8')
     // 事实：系统提示词页确实跨页引模型关联页的私有件（写反馈与来源词表）。
     expect(prompts).toContain("from './model-detail.tsx'")
     expect(prompts).toContain("from './model-links.ts'")
-    const readme = readFileSync(new URL('../docs/client/README.md', import.meta.url), 'utf8')
+    const readme = readFileSync(join(import.meta.dirname, '../docs/client/README.md'), 'utf8')
     // chunk 级封口（不互相 import、不回流主壳）仍然成立，只否掉「页与页各自封口」。
     expect(readme).not.toContain('两个页各自封口')
     expect(readme).toContain('共用同一份 chunk 私有件')
@@ -538,14 +540,14 @@ describe('文档与词表跟代码一致（票 79 第 6 / 7 条）', () => {
       '../docs/client/README.md',
     ]
     for (const file of files) {
-      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).not.toContain('生效层')
+      expect(readFileSync(join(import.meta.dirname, file), 'utf8'), file).not.toContain('生效层')
     }
   })
 })
 
 describe('窄容器单栏', () => {
   it('CSS 的 @container prompts 断点与 prompt-model 的常量同源', () => {
-    const css = readFileSync(new URL('../src/client/features/styles.css', import.meta.url), 'utf8')
+    const css = readFileSync(join(import.meta.dirname, '../src/client/features/styles.css'), 'utf8')
     expect(css).toContain(`@container prompts (max-width: ${PROMPTS_SINGLE_COLUMN_REM}rem)`)
     const at = css.indexOf(`@container prompts (max-width: ${PROMPTS_SINGLE_COLUMN_REM}rem)`)
     expect(css.slice(at)).toMatch(/\.prompts-grid[^{]*\{[^}]*grid-template-columns: minmax\(0, 1fr\)/)

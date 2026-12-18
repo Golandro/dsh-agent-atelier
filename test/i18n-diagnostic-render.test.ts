@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * 诊断渲染点翻译（票 #105）：tier A 的 `messageKey` + `params` 在**渲染点**翻。
  *

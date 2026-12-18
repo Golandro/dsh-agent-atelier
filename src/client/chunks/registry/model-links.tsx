@@ -14,6 +14,16 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import {
+  Button,
+  IconChevronDownOutlineRegular,
+  IconChevronUpOutlineRegular,
+  IconCloseOutlineRegular,
+  Input,
+  SegmentedControl,
+  Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { SegmentedControlOption } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PanelFocus, RegistryDestination, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
 import { errorMessage, isAbortError } from '../../../control/index.ts'
 import type { ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
@@ -46,6 +56,7 @@ import {
   spaceTitle,
   stepSelection,
 } from './model-links.ts'
+import { toneOf } from './tag-tone.ts'
 
 import type {
   LayerCounts,
@@ -207,6 +218,19 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
   }
 
   const closeDetail = (): void => props.onState({ detailOpen: false })
+  const spaceOptions: readonly SegmentedControlOption<RegistrySpace>[] = SPACES.map((option) => {
+    const disabled = option === 'project' && !projectAvailable
+    return {
+      value: option,
+      label: spaceLabel(props.t, option),
+      title: spaceTitle(props.t, option),
+      ...(disabled ? { disabled: true } : {}),
+    }
+  })
+  const kindOptions: readonly SegmentedControlOption<RegistryKind>[] = [
+    { value: 'alias', label: kindNoun(props.t, 'alias') },
+    { value: 'model', label: kindNoun(props.t, 'model') },
+  ]
 
   return (
     <section
@@ -225,30 +249,19 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
           title={props.t('registry.page.models')}
           count={`${rows.length}/${allRows.length}`}
           headAction={
-            <div className="seg-switch" role="group" aria-label={props.t('registry.space.group')}>
-              {SPACES.map((option) => {
-                const disabled = option === 'project' && !projectAvailable
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    className={space === option ? 'active' : ''}
-                    aria-pressed={space === option}
-                    disabled={disabled}
-                    title={spaceTitle(props.t, option)}
-                    {...(disabled ? { 'aria-describedby': 'models-space-note' } : {})}
-                    onClick={() => props.onState({ space: option })}
-                  >
-                    {spaceLabel(props.t, option)}
-                  </button>
-                )
-              })}
-            </div>
+            <SegmentedControl
+              id="registry-space"
+              className="seg-control"
+              label={props.t('registry.space.group')}
+              value={space}
+              options={spaceOptions}
+              onChange={(next) => props.onState({ space: next })}
+            />
           }
           tools={
             <>
-              <input
-                className="input list-search"
+              <Input
+                className="list-search"
                 type="search"
                 value={state.text}
                 placeholder={state.kind === 'alias' ? props.t('registry.search.placeholder.alias') : props.t('registry.search.placeholder.model')}
@@ -256,24 +269,14 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
                 onChange={(event: ChangeEvent<HTMLInputElement>) => props.onState({ text: event.target.value })}
               />
               <div className="list-filter-row">
-                <div className="seg-switch" role="group" aria-label={props.t('registry.kind.group')}>
-                  <button
-                    type="button"
-                    className={state.kind === 'alias' ? 'active' : ''}
-                    aria-pressed={state.kind === 'alias'}
-                    onClick={() => props.onState({ kind: 'alias' })}
-                  >
-                    {kindNoun(props.t, 'alias')}
-                  </button>
-                  <button
-                    type="button"
-                    className={state.kind === 'model' ? 'active' : ''}
-                    aria-pressed={state.kind === 'model'}
-                    onClick={() => props.onState({ kind: 'model' })}
-                  >
-                    {kindNoun(props.t, 'model')}
-                  </button>
-                </div>
+                <SegmentedControl
+                  id="registry-kind"
+                  className="seg-control"
+                  label={props.t('registry.kind.group')}
+                  value={state.kind}
+                  options={kindOptions}
+                  onChange={(next) => props.onState({ kind: next })}
+                />
                 <select
                   className="select list-filter"
                   value={state.sort}
@@ -282,35 +285,37 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
                 >
                   {SORT_KEYS.map((key) => <option key={key} value={key}>{props.t('registry.sort.option', { field: sortLabel(props.t, key) })}</option>)}
                 </select>
-                <button
-                  type="button"
-                  className="btn-icon list-sort-dir"
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="list-sort-dir"
                   title={state.direction === 'asc' ? props.t('registry.sort.ascTitle') : props.t('registry.sort.descTitle')}
                   aria-label={state.direction === 'asc' ? props.t('registry.sort.asc') : props.t('registry.sort.desc')}
+                  icon={state.direction === 'asc'
+                    ? <IconChevronUpOutlineRegular />
+                    : <IconChevronDownOutlineRegular />}
                   onClick={() => props.onState({ direction: state.direction === 'asc' ? 'desc' : 'asc' })}
-                >
-                  {state.direction === 'asc' ? '↑' : '↓'}
-                </button>
-                <button
-                  type="button"
-                  className={state.onlyIssues ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+                />
+                <Button
+                  size="sm"
+                  variant={state.onlyIssues ? 'primary' : 'outline'}
                   aria-pressed={state.onlyIssues}
                   onClick={() => props.onState({ onlyIssues: !state.onlyIssues })}
                 >
                   {props.t('registry.filter.issues.only')}
-                </button>
+                </Button>
                 {state.kind === 'model' && props.onAddModel !== undefined
                   ? (
-                    <button
-                      type="button"
-                      className={state.addOpen ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+                    <Button
+                      size="sm"
+                      variant={state.addOpen ? 'primary' : 'outline'}
                       data-add-model="1"
                       aria-expanded={state.addOpen}
                       disabled={props.writeBusy === true}
                       onClick={() => props.onState({ addOpen: !state.addOpen })}
                     >
                       {state.addOpen ? props.t('registry.add.cancel') : props.t('registry.add.title')}
-                    </button>
+                    </Button>
                   )
                   : null}
               </div>
@@ -416,7 +421,7 @@ function EmptyState(props: EmptyStateProps): ReactNode {
       <div className="model-empty-title">{copy.title}</div>
       <div className="dim">{copy.body}</div>
       {props.reason === 'filtered'
-        ? <button type="button" className="btn btn-sm" onClick={props.onClear}>{props.t('registry.empty.clear')}</button>
+        ? <Button size="sm" variant="outline" className="list-empty-action" onClick={props.onClear}>{props.t('registry.empty.clear')}</Button>
         : null}
     </div>
   )
@@ -502,44 +507,45 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
         {props.addOpen
           ? (
             <>
-              <span className="tag tag-scope">{props.t('registry.add.tag')}</span>
+              <Tag tone={toneOf('tag-scope')}>{props.t('registry.add.tag')}</Tag>
               <span className="model-detail-name">{props.t('registry.add.title')}</span>
-              <span className="tag tag-dim">{spaceLabel(props.t, props.space)}</span>
+              <Tag tone={toneOf('tag-dim')}>{spaceLabel(props.t, props.space)}</Tag>
             </>
           )
           : row === null
             ? <span className="model-detail-name dim">{props.t('registry.detail.unselected')}</span>
             : (
               <>
-                <span className="tag tag-scope">{kindNoun(props.t, row.kind)}</span>
+                <Tag tone={toneOf('tag-scope')}>{kindNoun(props.t, row.kind)}</Tag>
                 <span className="model-detail-name" title={row.name}>{row.name}</span>
-                <span className={'tag ' + sourceTagClass(row.source)}>{registryLayerLabel(props.t, row.source)}</span>
-                {relationClass === null ? null : <span className={'tag ' + relationClass}>{layerRelationLabel(props.t, row.layer)}</span>}
+                <Tag tone={toneOf(sourceTagClass(row.source))}>{registryLayerLabel(props.t, row.source)}</Tag>
+                {relationClass === null ? null : <Tag tone={toneOf(relationClass)}>{layerRelationLabel(props.t, row.layer)}</Tag>}
                 {row.kind === 'alias'
                   ? (
-                    <button
-                      type="button"
-                      className="btn btn-sm model-detail-copy"
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="model-detail-copy"
                       data-copy="alias"
                       aria-label={props.t('registry.detail.copyAria', { name: row.name })}
                       onClick={props.onCopyName}
                     >
                       {copyLabel(props.t, props.copied)}
-                    </button>
+                    </Button>
                   )
                   : null}
               </>
             )}
         <span className="model-detail-fill" />
-        <button
-          type="button"
-          className="btn-icon model-detail-close"
+        <Button
+          size="sm"
+          variant="ghost"
+          className="model-detail-close"
           title={props.t('registry.detail.close')}
           aria-label={props.t('registry.detail.close')}
+          icon={<IconCloseOutlineRegular />}
           onClick={props.onClose}
-        >
-          {'×'}
-        </button>
+        />
       </div>
       <div className="model-detail-body">
         {props.addOpen

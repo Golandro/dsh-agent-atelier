@@ -6,8 +6,10 @@
  * 只由父级传入，箭头键与 Enter 的语义在页面层。
  */
 import type { ReactNode } from 'react'
+import { PathLabel, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'
 import type { RegistryRow } from './registry-model.ts'
+import { toneOf } from './tag-tone.ts'
 import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import {
   aliasTargetLabel,
@@ -39,6 +41,8 @@ export function ModelRowView(props: ModelRowViewProps): ReactNode {
     : route ?? props.t('registry.row.route.undeclared')
   const relationClass = relationTagClass(row.layer.kind)
   const tags = rowIssueTags(props.t, row)
+  const refCount = rowRefCount(row)
+  const pathLabel = rowPathLabel(props.t, row)
 
   return (
     <button
@@ -58,19 +62,17 @@ export function ModelRowView(props: ModelRowViewProps): ReactNode {
           ? <span className="model-row-route" title={route}>{route}</span>
           : null}
         <span className="model-row-flex" />
-        <span className={`model-ref-count${rowRefCount(row) === 0 ? ' none' : ''}`}>
+        <Tag tone={refCount === 0 ? 'quiet' : 'info'} className="model-ref-count">
           {rowRefLabel(props.t, row)}
-        </span>
+        </Tag>
       </span>
       <span className="model-row-sub">
-        <span className={`tag ${sourceTagClass(row.source)}`}>{registryLayerLabel(props.t, row.source)}</span>
-        {tags.map((tag) => <span key={tag.text} className={`tag ${tag.className}`}>{tag.text}</span>)}
+        <Tag tone={toneOf(sourceTagClass(row.source))}>{registryLayerLabel(props.t, row.source)}</Tag>
+        {tags.map((tag) => <Tag key={tag.text} tone={toneOf(tag.className)}>{tag.text}</Tag>)}
         {relationClass === null
           ? null
-          : <span className={`tag ${relationClass}`}>{layerRelationLabel(props.t, row.layer)}</span>}
-        <span className="model-row-path" title={rowPathLabel(props.t, row)}>
-          <code className="model-row-path-text">{rowPathLabel(props.t, row)}</code>
-        </span>
+          : <Tag tone={toneOf(relationClass)}>{layerRelationLabel(props.t, row.layer)}</Tag>}
+        <PathLabel path={pathLabel} className="model-row-path" />
       </span>
     </button>
   )

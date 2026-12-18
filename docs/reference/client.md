@@ -579,7 +579,7 @@
 - Props 为 `t`、`state`（`PromptPreviewPanelState`）、`agents`（页面已排序的 agent 名）、`wired`、可选 `onAgent` / `onRequest` / `onToggleGroup`；受控视图，只渲染状态并回调，没有 `useEffect`、IO、轮询或订阅，可在 SSR / 组件测试直接渲染。
 - 首部：标题、段数徽标（只在 `full` 与 `plan-failed` 档显示，其它降级档显示「本次未装配」）、说明与段内块数据源说明；没有 agent 时不渲染选择器并说明；读取按钮在 `!wired`、请求中或未选 agent 时禁用，点击才经 `onRequest` 发请求。
 - 请求态：未接入读面显示 `registry.preview.unwired`；`idle` 显示提示；`loading` 用 `role="status"`；`error` 用 `role="alert"` 展示错误原文并给重试按钮；`ready` 才取 `view`。
-- 档位口径：`degraded` 缺席为 `full`，否则取契约 `PromptPreviewTier`（含 `plan-failed`）；`full` 用 `tag-ok`，`static` / `plan-failed` 用 `tag-warn`，其余用 `tag-err`。`static` 档额外展示「非宿主装配结果」标签、本仓 `plan` 与生效 `staticConfig`；`missing` 与链解析报告按数据有无展示。
+- 档位口径：`degraded` 缺席为 `full`，否则取契约 `PromptPreviewTier`（含 `plan-failed`）；`full` 用 `tag-ok`，`static` / `plan-failed` 用 `tag-warn`，其余用 `tag-err`（chunk 私有 `toneOf` 把它们映射成宿主 `Tag` 的 tone）。`static` 档额外展示「非宿主装配结果」标签、本仓 `plan` 与生效 `staticConfig`；`missing` 与链解析报告按数据有无展示。
 - 来源组显示条件：`full` / `plan-failed` 或 `promptSegmentCount(view.segments) > 0` 才摆来源组；其它降级档不摆空组；`full` 即使 0 段也摆 7 个来源组。组标题含圈号、来源标题、段数与注册者；折叠由 `state.collapsed` 与 `onToggleGroup` 驱动，空组保留并显示空说明。
 - 段：多块（`previewPartsOf` 判定 `expandable`）用 `details` 展开，单块或空显示整段 `<pre>`；标注（改写、可见/不可见的遮蔽、层、规划别名、runtime context / tool 标签）来自模型；不可归因段单独一组；诊断信号与 notes 逐条列出。
 - 新鲜度条总是渲染：无 `view` 时值写「尚未读取」，`mtime` 恒显示「不可用」及说明，明确「不自动重载」；`scanId` 是每请求自增序号，不写成「数据代次」。
@@ -681,7 +681,7 @@
 
 - 封闭联合，空间只是 UI 展示概念；快照的 `registryLayers` 原样展示，不重算合并。
 - `merged` 永远没有自己的层；`project` 不可用时回退 `merged` 而非伪造层。
-- 空间展示词与来源标签互相独立：空间用 `spaceLabel`，行来源用 `registryLayerLabel` / `sourceTagClass`。
+- 空间展示词与来源标签互相独立：空间用 `spaceLabel`，行来源用 `registryLayerLabel` / `sourceTagClass`（视图层再把 `sourceTagClass` 的 token 映射成宿主 `Tag` tone）。
 
 ### 5. 错误与失败语义
 
@@ -707,20 +707,20 @@
 
 ### 1. 一句话职责
 
-`sourceTagClass` 把 registry 行的来源 `source` 映射到 CSS tag 类名（工作区 / 用户 / 内置）；只决定样式类，不产出展示文本。
+`sourceTagClass` 把 registry 行的来源 `source` 映射到旧 `tag-*` token（工作区 / 用户 / 内置）；视图层经 chunk 私有 `toneOf` 把 token 映射成宿主 `Tag` 的 tone，不产出展示文本。
 
 ### 2. 定义 / 入口
 
 - **定义**：`src/client/chunks/registry/model-links.ts`。
-- **消费方**：`src/client/chunks/registry/model-links.tsx`、`model-rows.tsx`、`model-detail.tsx`、`prompts.tsx`；与 `registryLayerLabel` 配合（一个给类名，一个给展示词）。
+- **消费方**：`src/client/chunks/registry/model-links.tsx`、`model-rows.tsx`、`model-detail.tsx`、`prompts.tsx`；与 `registryLayerLabel` 配合（一个给标签色 token，一个给展示词）。
 - **出口边界**：registry chunk 私有件，不在 client 公共入口。
 
 ### 3. 行为契约
 
 - 映射固定：`project-dsh` → `tag-workspace`；`user-dsh` → `tag-user`；其余（built-in）→ `tag-bundled`。
-- 类名与 `src/client/features/styles.css` 中的 tag 样式配套使用；不包含译文、不随语言变化。
-- 调用方通常组合使用：`sourceTagClass(row.source)` 负责颜色样式，`registryLayerLabel(t, row.source)` 负责可读文本；搜索 haystack 用来源原值而非类名或译文。
-- 同文件的 `relationTagClass` 处理层关系色（`covers` → `tag-ok`，`shadows` / `covered` → `tag-warn`，无关系 → `null`），与本函数职责分开。
+- 返回的 token 由 registry chunk 私有的 `tag-tone.ts` 映射到宿主 `Tag` 的 tone（`tag-workspace` → `info`、`tag-user` → `neutral`、`tag-bundled` → `outline`）；视图不直接给宿主 `Tag` 挂旧 `.tag-*` 样式类，token 不包含译文、不随语言变化。
+- 调用方通常组合使用：`sourceTagClass(row.source)` 提供标签色映射 token（经 `toneOf`），`registryLayerLabel(t, row.source)` 负责可读文本；搜索 haystack 用来源原值而非 token 或译文。
+- 同文件的 `relationTagClass` 处理层关系色 token（`covers` → `tag-ok`，`shadows` / `covered` → `tag-warn`，无关系 → `null`），视图同样经 `toneOf` 映射到宿主 `Tag` tone；与本函数职责分开。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -734,7 +734,7 @@
 
 ### 6. 扩展点
 
-- 新增来源时同步扩展 `sourceTagClass`、`registryLayerLabel`、`model-links.ts` 的行展示与样式表类名。
+- 新增来源时同步扩展 `sourceTagClass`、`toneOf`、`registryLayerLabel` 与 `model-links.ts` 的行展示。
 - 不要在本函数里加入展示文本；文本由译者座位助手负责。
 
 ### 7. 示例或测试指针

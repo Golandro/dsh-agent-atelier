@@ -29,7 +29,7 @@ import { runInNewContext } from 'node:vm'
 import * as React from 'react'
 import * as JsxRuntime from 'react/jsx-runtime'
 import ts from 'typescript'
-import { PLATFORM_EXTERNALS } from '../scripts/platform-runtime.mjs'
+import { PLATFORM_EXTERNALS, PRIMITIVES_EXTERNALS } from '../scripts/platform-runtime.mjs'
 import { scanImports } from '../scripts/checklist/matrix.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -53,27 +53,39 @@ const PLATFORM_RUNTIME: readonly string[] = PLATFORM_EXTERNALS
  * `ui-primitives` 看源码的运行期 import；`react/jsx-runtime` 不出现在源码 AST 里
  * （转译期才合成），所以看该树里有没有 JSX 节点。
  *
- * 今天没有任何源码运行期 import `ui-primitives`，所以期望集合里没有它；三个发布 chunk 的源码
- * 是 0 个 JSX 节点（`h()` 写法），外部集合恰好只有 `react`；`src/client`（page.tsx
- * 17 个节点）与 JSX 探针则两个 React 面都要。换成宿主原语或迁移到 TSX 的那一天，这条期望
- * 自己会翻面，不需要有人回来改测试。
+ * 今天 list / registry chunk 的运行期源码 import 了 `ui-primitives`，且 TSX 源码含 JSX，
+ * 所以它们的期望集合自动包含 `react`、`react/jsx-runtime` 与该 `ui-primitives` 说明符；
+ * 编辑器 chunk 仍是 react-free 的 IIFE，期望集合为空；`src/client`（page.tsx 等）与 JSX
+ * 探针则两个 React 面都要。换成宿主原语或迁移到 TSX 的那一天，这条期望自己会翻面，
+ * 不需要有人回来改测试。
  */
 function expectedExternals(sourceDir: string): string[] {
   return PLATFORM_RUNTIME.filter((specifier) => sourceUsesPlatformModule(sourceDir, specifier)).sort()
 }
 
+/** 某个构建入口对应的源码文件；主壳扫描不吃发布 chunk（chunk 有各自的入口与产物断言）。 */
+function sourceFiles(relativeDir: string): string[] {
+  const out: string[] = []
+  const root = join(ROOT, relativeDir)
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name)
+      if (statSync(path).isDirectory()) {
+        if (relativeDir === 'src/client' && dir === root && name === 'chunks') continue
+        walk(path)
+      } else if (/\.tsx?$/.test(name) && !name.endsWith('.d.ts')) {
+        out.push(path)
+      }
+    }
+  }
+  walk(root)
+  return out
+}
+
 /** 该源码树是否真的在运行期用到一个平台模块（判定口径与 import 矩阵同一份 AST 实现）。 */
 function sourceUsesPlatformModule(sourceDir: string, specifier: string): boolean {
   if (specifier === 'react/jsx-runtime') return countJsxNodes(sourceDir) > 0
-  const walk = (dir: string, out: string[] = []): string[] => {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name)
-      if (statSync(path).isDirectory()) walk(path, out)
-      else if (/\.tsx?$/.test(name) && !name.endsWith('.d.ts')) out.push(path)
-    }
-    return out
-  }
-  return walk(join(ROOT, sourceDir)).some((path) =>
+  return sourceFiles(sourceDir).some((path) =>
     scanImports(path, readFileSync(path, 'utf8')).some((imp) => imp.source === specifier && imp.runtime),
   )
 }
@@ -128,16 +140,8 @@ function buildJsxProbe(): string {
  * TSX 之后这里会自动变成非 0，断言随之翻面——不需要有人回来改期望。
  */
 function countJsxNodes(relativeDir: string): number {
-  const walk = (dir: string, out: string[] = []): string[] => {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name)
-      if (statSync(path).isDirectory()) walk(path, out)
-      else if (/\.tsx?$/.test(name) && !name.endsWith('.d.ts')) out.push(path)
-    }
-    return out
-  }
   let count = 0
-  for (const path of walk(join(ROOT, relativeDir))) {
+  for (const path of sourceFiles(relativeDir)) {
     const source = readFileSync(path, 'utf8')
     const file = ts.createSourceFile(path, source, ts.ScriptTarget.ES2022, true, path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
     const visit = (node: ts.Node): void => {
@@ -246,6 +250,7 @@ describe('编辑器 chunk（lib/client.editor.js）', () => {
     // 编辑器面是纯 DOM + CodeMirror，不经平台 react；automatic 口径不该给它凭空
     // 拉进 jsx-runtime（IIFE chunk 没有 require 通道，真拉进来会直接炸在真机上）。
     expect(externalRequires(editor)).toEqual([])
+    expect(externalRequires(editor).some((specifier) => PRIMITIVES_EXTERNALS.includes(specifier))).toBe(false)
     expect(editor).not.toContain('require("react")')
     expect(editor).not.toContain('require("react/jsx-runtime")')
     expect(inlinesJsxRuntime(editor)).toBe(false)
@@ -266,6 +271,7 @@ describe('列表 chunk（lib/client.list.js）', () => {
   it('暴露 AgentListView，外部依赖集合与源码的 JSX 事实一致', () => {
     expect(list).toContain('AgentListView')
     expect([...externalRequires(list)].sort()).toEqual(expectedExternals('src/client/chunks/list'))
+    expect(externalRequires(list).some((specifier) => PRIMITIVES_EXTERNALS.includes(specifier))).toBe(true)
     expect(inlinesJsxRuntime(list)).toBe(false)
   })
 
@@ -290,6 +296,7 @@ describe('registry chunk（lib/client.registry.js）', () => {
     expect(registry).toContain('ModelRegistryView')
     expect(registry).toContain('PromptRegistryView')
     expect([...externalRequires(registry)].sort()).toEqual(expectedExternals('src/client/chunks/registry'))
+    expect(externalRequires(registry).some((specifier) => PRIMITIVES_EXTERNALS.includes(specifier))).toBe(true)
     expect(inlinesJsxRuntime(registry)).toBe(false)
   })
 
@@ -321,6 +328,9 @@ describe('registry chunk（lib/client.registry.js）', () => {
       requested.push(specifier)
       if (specifier === 'react') return React
       if (specifier === 'react/jsx-runtime') return JsxRuntime
+      // 宿主平台模块清单里的 ui-primitives 由宿主加载器提供；这里只看工厂顶层形状，
+      // 不渲染组件，所以返回空模块即可（真实加载在 jsdom 宿主桩套件里验证）。
+      if (PRIMITIVES_EXTERNALS.includes(specifier)) return {}
       throw new Error(`unexpected chunk external: ${specifier}`)
     })
     expect(typeof exports.ModelRegistryView).toBe('function')
@@ -330,6 +340,7 @@ describe('registry chunk（lib/client.registry.js）', () => {
     // （它在平台面上），但产物断言那条会先炸，两条合起来才是完整判据。
     expect(requested.every((specifier) => PLATFORM_RUNTIME.includes(specifier))).toBe(true)
     expect(requested).toContain('react')
+    expect(requested.some((specifier) => PRIMITIVES_EXTERNALS.includes(specifier))).toBe(true)
   })
 })
 

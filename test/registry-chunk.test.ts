@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 /**
- * 票 59 / 63 / 68 registry chunk 的行为锚点（不依赖宿主 DOM）。
+ * 票 59 / 63 / 68 registry chunk 的行为锚点（SSR 静态输出；jsdom 只用于宿主原语加载）。
  *
  * 用 react-dom/server 渲染 chunk 视图：模型关联页（票 63）走列表外壳、纯数据
  * 计数与真实行；系统提示词页（票 68）走生效层卡片。挂载器首帧是加载态（静态

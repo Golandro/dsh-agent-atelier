@@ -1,8 +1,9 @@
+// @vitest-environment jsdom
 /**
  * 票 66 模型详情与字段的行为锚点：可用性事实与组折叠触发、引用 / 可达、
  * 删除门禁（接管 / 引用列表 / 确认）、新增校验与写结果词表。
  *
- * 本仓没有 DOM 环境：组件测试只断言 react-dom/server 的可见输出；写动作
+ * 静态渲染不跑 effect（jsdom 只用于宿主原语经加载器真实物化）：组件测试只断言 react-dom/server 的可见输出；写动作
  * 以 data 属性与文案锚定结构，真正的落盘归页面写通道（票 62）。
  */
 import { createElement as h } from 'react'
@@ -297,6 +298,14 @@ function tagAround(html: string, marker: string): string {
   const start = html.lastIndexOf('<', at)
   const end = html.indexOf('>', at)
   return html.slice(start, end + 1)
+}
+
+/** 可用性开关的 label 包裹层整体（Switch 原语是一个 role=switch 的 button）。 */
+function switchOf(html: string, name: string): string {
+  const at = html.indexOf('data-model-available="' + name + '"')
+  if (at < 0) return ''
+  const end = html.indexOf('</label>', at)
+  return html.slice(at, end)
 }
 
 const WRITE_EXTRAS: Partial<ModelsPageViewProps> = {
@@ -694,6 +703,8 @@ describe('模型详情静态输出', () => {
     const detail = detailOf(render(snapshot, { kind: 'model', selected: { kind: 'model', name: 'fast' } }, WRITE_EXTRAS))
     expect(detail).toContain('可用开关（available）')
     expect(detail).toContain('data-model-available="fast"')
+    expect(switchOf(detail, 'fast')).toContain('role="switch"')
+    expect(switchOf(detail, 'fast')).toContain('aria-checked="true"')
     expect(detail).toContain('生效值')
     expect(detail).toContain('声明值')
     expect(detail).toContain('指向本条目的别名（×2）')
@@ -791,7 +802,8 @@ describe('模型详情静态输出', () => {
 
   it('被覆盖的层行开关禁用，并说明去合并视图编辑', () => {
     const detail = detailOf(render(snapshot, { space: 'user', kind: 'model', selected: { kind: 'model', name: 'fast' } }, WRITE_EXTRAS))
-    expect(tagAround(detail, 'data-model-available="fast"')).toContain('disabled')
+    expect(switchOf(detail, 'fast')).toContain('role="switch"')
+    expect(switchOf(detail, 'fast')).toContain('disabled')
     expect(detail).toContain('本条声明被 project · .dsh 接管')
     expect(detail).toContain('切到合并视图')
   })
@@ -800,7 +812,9 @@ describe('模型详情静态输出', () => {
     const detail = detailOf(render(snapshot, { kind: 'model', selected: { kind: 'model', name: 'dsh-default' } }, WRITE_EXTRAS))
     expect(detail).toContain('（合成，无文件）')
     expect(detail).toContain('内置 / 合成条目只读')
-    expect(tagAround(detail, 'data-model-available="dsh-default"')).toContain('disabled')
+    expect(switchOf(detail, 'dsh-default')).toContain('role="switch"')
+    expect(switchOf(detail, 'dsh-default')).toContain('aria-checked="false"')
+    expect(switchOf(detail, 'dsh-default')).toContain('disabled')
     expect(detail).not.toContain('data-model-delete="dsh-default"')
   })
 

@@ -7,11 +7,13 @@
  * bundle 的 styles.css 认领。
  */
 import type { ChangeEvent, ReactNode } from 'react'
+import { Button, Checkbox, Input, PathLabel, Pill, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PanelFocus, RegistryDestination, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type { ControlSnapshot } from '../../../control/index.ts'
 import type { ModelRow, RegistrySpace } from './registry-model.ts'
 import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'
 import { rowPathLabel, sourceTagClass } from './model-links.ts'
+import { toneOf } from './tag-tone.ts'
 import { Fact } from './alias-detail.tsx'
 import {
   availabilityFactsOf,
@@ -78,7 +80,7 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
       <dl className="model-facts">
         <Fact label={props.t('registry.fact.space')}>{props.spaceName + ' · ' + registryLayerLabel(props.t, row.source)}</Fact>
         <Fact label={props.t('registry.fact.file')}>
-          <code>{rowPathLabel(props.t, row)}</code>
+          <PathLabel path={rowPathLabel(props.t, row)} />
         </Fact>
         <Fact label={props.t('registry.fact.route')}>
           <code>{row.route}</code>
@@ -89,11 +91,11 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
         <Fact label={props.t('registry.fact.layerRelation')}>{relationText(props.t, row)}</Fact>
         <Fact label={props.t('registry.fact.declared')}>
           {facts.declared === undefined ? (
-            <span className="tag tag-dim">{props.t('registry.model.noLayerDeclaration')}</span>
+            <Tag tone={toneOf('tag-dim')}>{props.t('registry.model.noLayerDeclaration')}</Tag>
           ) : (
-            <span className={'tag ' + (facts.declared ? 'tag-ok' : 'tag-warn')}>
+            <Tag tone={toneOf(facts.declared ? 'tag-ok' : 'tag-warn')}>
               {facts.declared ? props.t('registry.state.available') : props.t('registry.state.disabled')}
-            </span>
+            </Tag>
           )}
           <span className="dim">
             {' · ' +
@@ -104,9 +106,9 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
           </span>
         </Fact>
         <Fact label={props.t('registry.fact.effective')}>
-          <span className={'tag ' + (facts.effective ? 'tag-ok' : 'tag-warn')}>
+          <Tag tone={toneOf(facts.effective ? 'tag-ok' : 'tag-warn')}>
             {facts.effective ? props.t('registry.state.available') : props.t('registry.state.disabled')}
-          </span>
+          </Tag>
           <span className="dim">
             {' · ' + props.t('registry.model.afterMerge') + ' · ' + registryLayerLabel(props.t, facts.effectiveLayer)}
           </span>
@@ -114,7 +116,7 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
         <Fact label={props.t('registry.fact.group')}>
           <code>{facts.group}</code>
           {facts.group === row.name ? <span className="dim">{props.t('registry.model.defaultGroup')}</span> : null}
-          {facts.folded ? <span className="tag tag-warn">{props.t('registry.tag.groupDisabled')}</span> : null}
+          {facts.folded ? <Tag tone={toneOf('tag-warn')}>{props.t('registry.tag.groupDisabled')}</Tag> : null}
         </Fact>
       </dl>
       {facts.group === row.name && !facts.folded ? null : (
@@ -172,23 +174,20 @@ function AvailabilitySection(props: AvailabilitySectionProps): ReactNode {
     <section className="detail-sec model-avail">
       <h5 className="detail-sec-title">{props.t('registry.model.availabilityTitle')}</h5>
       <div className="model-avail-row">
-        <label className="model-avail-toggle">
-          <input
-            type="checkbox"
-            role="switch"
+        <label className="model-avail-toggle" data-model-available={props.row.name}>
+          <Switch
             checked={props.facts.declared === true}
             disabled={disabled}
-            data-model-available={props.row.name}
-            aria-label={props.t('registry.model.toggleAria', { name: props.row.name })}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => props.onToggleAvailable?.(event.target.checked)}
+            label={props.t('registry.model.toggleAria', { name: props.row.name })}
+            onChange={(next) => props.onToggleAvailable?.(next)}
           />
           {props.t('registry.model.declaredAvailable')}
         </label>
-        <span className={'tag ' + (props.facts.effective ? 'tag-ok' : 'tag-warn')}>
+        <Tag tone={toneOf(props.facts.effective ? 'tag-ok' : 'tag-warn')}>
           {props.t('registry.model.effectiveState', {
             state: props.facts.effective ? props.t('registry.state.available') : props.t('registry.state.disabled'),
           })}
-        </span>
+        </Tag>
       </div>
       <p className="dim model-avail-note">
         {props.t('registry.model.declaredLayer', { layer: registryLayerLabel(props.t, props.facts.declaredLayer) }) +
@@ -267,19 +266,19 @@ function GroupSection(props: GroupSectionProps): ReactNode {
         ))}
       </div>
       <div className="model-group-action-row">
-        <span className={'tag ' + (group.available ? 'tag-ok' : 'tag-warn')}>
+        <Tag tone={toneOf(group.available ? 'tag-ok' : 'tag-warn')}>
           {group.available ? props.t('registry.group.stateAvailable') : props.t('registry.group.stateDisabled')}
-        </span>
-        <button
-          type="button"
-          className="btn btn-sm"
+        </Tag>
+        <Button
+          size="sm"
+          variant="outline"
           data-model-group-toggle={group.name}
           data-model-group-action={action}
           disabled={disabled}
           onClick={() => props.onToggleGroup?.(action)}
         >
           {label}
-        </button>
+        </Button>
       </div>
       {props.writeBusy === true ? <p className="dim model-avail-note">{props.t('registry.group.busy')}</p> : null}
       {plan.blocked === undefined ? null : (
@@ -310,11 +309,11 @@ function GroupMemberRow(props: GroupMemberRowProps): ReactNode {
   const member = props.member
   const declared = member.declaredAvailable
   const foldTag = member.trigger ? (
-    <span className="tag tag-warn" data-group-trigger={member.name}>
-      {props.t('registry.group.trigger')}
+    <span data-group-trigger={member.name}>
+      <Tag tone={toneOf('tag-warn')}>{props.t('registry.group.trigger')}</Tag>
     </span>
   ) : declared === true && !member.effective ? (
-    <span className="tag tag-warn">{props.t('registry.group.folded')}</span>
+    <Tag tone={toneOf('tag-warn')}>{props.t('registry.group.folded')}</Tag>
   ) : null
   return (
     <div className="model-group-row" data-group-member={member.name}>
@@ -323,31 +322,31 @@ function GroupMemberRow(props: GroupMemberRowProps): ReactNode {
         {props.current ? <span className="dim">{' · ' + props.t('registry.group.thisOne')}</span> : null}
       </span>
       <code className="model-group-route">{member.route}</code>
-      <span className={'tag ' + sourceTagClass(member.declaredLayer)}>{registryLayerLabel(props.t, member.declaredLayer)}</span>
+      <Tag tone={toneOf(sourceTagClass(member.declaredLayer))}>{registryLayerLabel(props.t, member.declaredLayer)}</Tag>
       {declared === undefined ? (
-        <span className="tag tag-dim">{props.t('registry.model.noLayerDeclaration')}</span>
+        <Tag tone={toneOf('tag-dim')}>{props.t('registry.model.noLayerDeclaration')}</Tag>
       ) : (
-        <span className={'tag ' + (declared ? 'tag-ok' : 'tag-warn')}>
+        <Tag tone={toneOf(declared ? 'tag-ok' : 'tag-warn')}>
           {props.t('registry.group.memberDeclared', {
             state: declared ? props.t('registry.state.available') : props.t('registry.state.disabled'),
           })}
-        </span>
+        </Tag>
       )}
-      <span className={'tag ' + (member.effective ? 'tag-ok' : 'tag-warn')}>
+      <Tag tone={toneOf(member.effective ? 'tag-ok' : 'tag-warn')}>
         {props.t('registry.group.memberEffective', {
           state: member.effective ? props.t('registry.state.available') : props.t('registry.state.disabled'),
         })}
-      </span>
+      </Tag>
       {foldTag}
-      <span className="tag tag-dim">
+      <Tag tone={toneOf('tag-dim')}>
         {member.readOnly
           ? props.t('registry.group.readOnly')
           : member.editable
             ? props.t('registry.group.writableHere')
             : props.t('registry.group.notWritableHere')}
-      </span>
+      </Tag>
       {member.declaredPath === undefined ? null : (
-        <span className="dim model-group-path">{member.declaredPath}</span>
+        <PathLabel path={member.declaredPath} className="model-group-path" />
       )}
     </div>
   )
@@ -378,17 +377,15 @@ function AliasesSection(props: JumpProps): ReactNode {
       ) : (
         <div className="alias-chips">
           {aliases.map((alias) => (
-            <button
+            <Pill
               key={alias.alias}
-              type="button"
-              className="btn btn-sm alias-chip"
               title={registryLayerLabel(props.t, alias.source)}
               data-jump="alias"
               aria-label={props.t('registry.model.locateAliasAria', { name: alias.alias })}
               onClick={() => props.onRequestFocus?.({ kind: 'alias', name: alias.alias }, 'models')}
             >
               {alias.alias}
-            </button>
+            </Pill>
           ))}
         </div>
       )}
@@ -406,17 +403,15 @@ function FanInSection(props: JumpProps): ReactNode {
       ) : (
         <div className="alias-chips">
           {others.map((alias) => (
-            <button
+            <Pill
               key={alias.alias}
-              type="button"
-              className="btn btn-sm alias-chip"
               title={registryLayerLabel(props.t, alias.source)}
               data-jump="alias"
               aria-label={props.t('registry.model.locateAliasAria', { name: alias.alias })}
               onClick={() => props.onRequestFocus?.({ kind: 'alias', name: alias.alias }, 'models')}
             >
               {alias.alias}
-            </button>
+            </Pill>
           ))}
         </div>
       )}
@@ -435,15 +430,13 @@ function ReachSection(props: JumpProps): ReactNode {
         <div className="model-reach">
           {reach.map((entry) => (
             <div key={entry.agent} className="model-reach-row">
-              <button
-                type="button"
-                className="btn btn-sm alias-chip"
+              <Pill
                 data-jump="agent"
                 aria-label={props.t('registry.model.locateAgentAria', { name: entry.agent })}
                 onClick={() => props.onRequestFocus?.({ kind: 'agent', name: entry.agent })}
               >
                 {entry.agent}
-              </button>
+              </Pill>
               <span className="model-reach-via">
                 {props.t('registry.model.reachVia', { via: entry.via.join(' / ') })}
               </span>
@@ -478,15 +471,16 @@ function PromptSection(props: JumpProps): ReactNode {
           })}
         </p>
       )}
-      <button
-        type="button"
-        className="btn btn-sm alias-jump"
+      <Button
+        size="sm"
+        variant="outline"
+        className="alias-jump"
         data-jump="prompt"
         aria-label={props.t('registry.model.locatePromptAria', { name: props.row.name })}
         onClick={() => props.onRequestFocus?.({ kind: 'model', name: props.row.name }, 'prompts')}
       >
         {props.t('registry.model.gotoPrompts')}
-      </button>
+      </Button>
       <p className="dim model-avail-note">{props.t('registry.model.promptNote')}</p>
     </section>
   )
@@ -551,15 +545,16 @@ function deleteBody(props: DeleteSectionProps): ReactNode {
       {props.onRequestDelete === undefined ? (
         <p className="dim model-avail-note">{props.t('registry.delete.noWriteChannel')}</p>
       ) : (
-        <button
-          type="button"
-          className="btn btn-sm model-delete-btn"
+        <Button
+          size="sm"
+          variant="outline"
+          className="model-delete-btn"
           data-model-delete={props.row.name}
           disabled={props.writeBusy === true}
           onClick={props.onRequestDelete}
         >
           {props.t('registry.delete.title')}
-        </button>
+        </Button>
       )}
       {props.deleteConfirm ? (
         <div className="model-delete-confirm" role="group" aria-label={props.t('registry.delete.confirmGroup')}>
@@ -579,18 +574,19 @@ function deleteBody(props: DeleteSectionProps): ReactNode {
           </p>
           <p className="dim">{props.t('registry.delete.file', { path: gate.file ?? noFile })}</p>
           <div className="model-delete-actions">
-            <button
-              type="button"
-              className="btn btn-sm model-delete-btn"
+            <Button
+              size="sm"
+              variant="outline"
+              className="model-delete-btn"
               data-model-delete-confirm={props.row.name}
               disabled={props.writeBusy === true || props.onConfirmDelete === undefined}
               onClick={props.onConfirmDelete}
             >
               {props.t('registry.delete.confirm')}
-            </button>
-            <button type="button" className="btn btn-sm" onClick={props.onCancelDelete}>
+            </Button>
+            <Button size="sm" variant="outline" onClick={props.onCancelDelete}>
               {props.t('registry.common.cancel')}
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -604,16 +600,13 @@ function referenceList(t: RegistryTranslator, gate: ModelDeleteGate): ReactNode 
       <p className="dim">{t('registry.delete.refListTitle', { count: String(gate.refs.length) })}</p>
       <div className="alias-chips">
         {gate.refs.map((alias) => (
-          <button
+          <span
             key={alias.alias}
-            type="button"
-            className="btn btn-sm alias-chip"
             data-model-ref={alias.alias}
             title={registryLayerLabel(t, alias.source)}
-            disabled
           >
-            {alias.alias}
-          </button>
+            <Pill>{alias.alias}</Pill>
+          </span>
         ))}
       </div>
     </>
@@ -678,23 +671,19 @@ export function AddModelForm(props: AddModelFormProps): ReactNode {
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => props.onDraftChange?.({ sysPrompt: event.target.value })}
         />
       </label>
-      <label className="model-add-check">
-        <input
-          type="checkbox"
-          checked={props.draft.available}
-          aria-label={props.t('registry.add.aria.available')}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => props.onDraftChange?.({ available: event.target.checked })}
-        />
-        {props.t('registry.add.field.available')}
-      </label>
+      <Checkbox
+        checked={props.draft.available}
+        label={props.t('registry.add.field.available')}
+        onChange={(next) => props.onDraftChange?.({ available: next })}
+      />
       <ProblemList problems={props.check.problems} />
       <div className="model-add-actions">
-        <button type="button" className="btn btn-sm" onClick={props.onCancel}>
+        <Button size="sm" variant="outline" onClick={props.onCancel}>
           {props.t('registry.common.cancel')}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
+        </Button>
+        <Button
+          size="sm"
+          variant="primary"
           data-model-add-submit={props.draft.name}
           disabled={!canWrite}
           onClick={props.onSubmit}
@@ -702,7 +691,7 @@ export function AddModelForm(props: AddModelFormProps): ReactNode {
           {props.check.target === undefined
             ? props.t('registry.add.submitDisabled')
             : props.t('registry.add.writeTo', { layer: props.check.target.label })}
-        </button>
+        </Button>
       </div>
       <WriteFeedback t={props.t} write={props.write} />
     </section>
@@ -720,8 +709,7 @@ function AddField(props: AddFieldProps): ReactNode {
   return (
     <label className="model-add-field">
       <span className="model-add-label">{props.label}</span>
-      <input
-        className="input"
+      <Input
         value={props.value}
         aria-label={props.ariaLabel}
         onChange={(event: ChangeEvent<HTMLInputElement>) => props.onChange(event.target.value)}

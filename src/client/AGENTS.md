@@ -19,6 +19,7 @@
 - `src/client/ui-react/translator-runtime.tsx`：全局译者运行时（票 #153）。`installTranslatorRuntime(locale)` 由连接器在 `apply` 安装，订阅 locale face 的 `getSnapshot()` / `subscribe()`，按 revision 产生新的 `t` 引用并重新封装 `T`（`createTransText(t)`）；主 bundle 组件经 `useTranslator()` 取 `t` / `T`，不保留显式 `t` props 通道。`installTranslatorRuntime` 经 `src/client/index.ts` 供连接器消费；`trans-text.tsx` 的 `TransText` / `createTransText` 保持平台无关。
 - `src/client/features/`：面板壳、工作区页面、顾问与操作历史，以及页面样式。
 - `src/client/chunks/`：editor / list / registry 三份发布 chunk 源码；registry chunk 内两个页（`model-links*` 模型关联、`prompts.tsx` + `prompt-model.ts` 系统提示词）共用同一份 chunk 私有件——`prompts.tsx` 复用 `model-detail.tsx` 的写反馈与 `model-links.ts` 的来源词表，页间共享只发生在 chunk 内部，跨 chunk 仍然互不引用。
+- 宿主原语复用（#156）：list / registry chunk 的按钮、标签、筛选胶囊、分段切换、输入、复选框、可用性开关、路径与字符图标换成 `@deepseek-ai/dsh-client-ui-primitives/client` 的 `Button` / `Tag` / `Pill` / `SegmentedControl` / `Input` / `Checkbox` / `Switch` / `PathLabel` 与宿主 icon，经宿主加载器解析；editor chunk 保持 react-free 自绘块头 DOM，`✓` / `↩` 仍由 `dataset.icon` 喂 CSS 伪元素（保留例外）。
 - `src/client/index.ts`：client 包公共入口，导出 `AgentControlPage`、`AgentControlIcon`、页面 props 与两个快照切片类型（`WorkspaceListLike` / `SessionListLike`）；DSH slots 适配只消费这一份。
 - 三个发布入口：`src/client/chunks/editor/index.ts`（`createDocumentEditor`）、`src/client/chunks/list/index.tsx`（`AgentListView`）与 `src/client/chunks/registry/index.tsx`（`ModelRegistryView` / `PromptRegistryView`）；产物名由 `scripts/build-chunks.mjs` 固定为 `client.editor.js` / `client.list.js` / `client.registry.js`。
 
@@ -57,6 +58,7 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 ## 测试 seam
 
 - `test/client-build.test.ts`：主 bundle 轻壳与三个 chunk 的产物形状、外部依赖和自包含边界。
+- `test/chunk-primitives.test.tsx`：jsdom 下经修好的宿主桩真实加载 `ui-primitives`（不靠 stub），断言 list / registry chunk 的宿主原语 DOM 契约；`test/chunk-i18n.test.ts` 的密封舱断言同钉宿主运行期依赖只限 `ui-primitives`（editor chunk 为零）。
 - `test/panel-focus.test.ts`、`test/panel-header.test.ts`、`test/panel-shell.test.ts`：页签、页头、聚焦与壳行为。
 - `test/workspace-scope.test.ts`、`test/agent-control-page.test.tsx`：范围纯推导（首帧 cwd、记忆优先、失效退化、列表不可用）与壳的数据链（首次快照 cwd、失效提示、降级）。
 - `test/dsh-client-apply.test.ts`：连接器注册面（两座注册、无 locale 座位、`main` 无 `inject`、全局译者运行时安装 / 清理）。
@@ -72,7 +74,7 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 - 不自建工作空间 / 会话订阅链或 `ScopeSource` 读面；数据经宿主标准 hooks（`PropsRuntime<'main'>`）与 props 下传，`AgentsWorkspace` / `PanelHeader` / `WorkspaceSelect` 保持纯 props。
 - 主 bundle 组件不收显式 `t` props（全局运行时之外的显式座位只存在于 chunk 接口 `ChunkTranslator`）；测试 / 嵌入通过可注入 locale face 安装同一运行时。
 - 不在视图里重算列表查询、模型链或装配计划。
-- chunk 不 import 主 bundle 或另一个发布 chunk；样式只由主 bundle 注入。
+- chunk 不 import 主 bundle 或另一个发布 chunk；插件样式只由主 bundle 注入（宿主原语自身样式由宿主提供）。
 - 不做 UI 状态持久化（除工作空间选择的 sessionStorage 记忆）。
 
 ## 收口边界
