@@ -236,6 +236,52 @@
 - [i18n 索引](./i18n.md)、[TSX 写法规范](./tsx.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
 
+## installTranslatorRuntime
+
+### 1. 一句话职责
+
+`installTranslatorRuntime` 安装本插件的全局译者运行时：把一个可注入的 locale face 接成主 bundle 的 `t` / `T` 来源，按 locale revision 生成新的 `t` 引用并重新封装 `T`；连接器在 `apply` 调用它并在卸载时释放订阅。它不接收组件 props，也不负责 chunk 的 `ChunkTranslator`。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/client/ui-react/translator-runtime.tsx`；经 `src/client/index.ts` 公共入口导出，连接器 `src/dsh/client/index.ts` 的 `apply` 消费。
+- **参数与返回**：参数是 `AtelierLocaleFace` 结构镜像（`bind` / `register` / `getSnapshot` / `subscribe`）；返回卸载函数，释放 locale 订阅并清空运行时。
+- **配套 API**：同模块的 `useTranslator()` 供主 bundle 组件取当前 `{ revision, t, T }`（内部 API，不在公共入口导出）；`T` 由 `createTransText(t)` 封装。
+
+### 3. 行为契约
+
+- 安装时读取 `locale.getSnapshot().revision` 与 `bind(ATELIER_NS)`，生成 `t` 与 `T` 快照并订阅 `locale.subscribe`；revision 变化时换新的 `t` / `T` 引用并通知已挂载组件。同一 revision 内引用稳定，不因普通重渲染换型。
+- 全局只有一个运行时：再次安装先释放上一份 locale 订阅并清空旧快照；旧安装返回的 disposer 是过期空操作，不影响新安装。
+- 卸载清理订阅并清空快照；之后 `useTranslator()` 会明确抛错（未安装运行时），不静默返回空文案。
+- 测试 / 嵌入可传入可注入 locale face 安装同一运行时（见 `test/support/i18n.ts` 的 `withTranslator`）。
+
+### 4. 不变量与状态 / 生命周期
+
+- 订阅数不随组件挂载增长：运行时只在安装时订阅一次 locale face，组件经 `useSyncExternalStore` 订阅运行时快照。
+- 安装 / 卸载令牌（installation 计数）保证过期 dispose 不影响后一次安装；stale locale 回调不覆盖新快照。
+
+### 5. 错误与失败语义
+
+- 未安装运行时被 `useTranslator()` 读取时抛出明确错误，提醒连接器 `apply` 或测试安装缺失；不做内置兜底字典。
+- locale `bind` / `register` 的宿主异常原样冒泡，不吞；`getSnapshot().revision` 未推进时回调不重建快照。
+
+### 6. 扩展点
+
+- 新增主 bundle 文案仍走 `useTranslator()` 的 `t` / `T`；独立 chunk 不回引本运行时，继续经挂载器的 `ChunkTranslator` 收当前 `t`。
+- 不把宿主 locale 服务类型直接写进运行时；需要扩展 face 时改 `AtelierLocaleFace` 结构镜像并同步测试替身。
+
+### 7. 示例或测试指针
+
+- 测试：`test/translator-runtime.test.tsx`（安装 / 换 revision / 清理 / 重装不泄漏）、`test/dsh-client-apply.test.ts`（随 `apply` 安装与卸载清理）、`test/host-client-t-seat.test.tsx`（宿主渲染器 locale 座位）、`test/trans-text.test.tsx`（`T` 的绑定缓存）。
+- 调用方：`src/dsh/client/index.ts` 的 `apply`；主 bundle 组件经 `useTranslator()` 消费。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
+- [ADR-0012](../adr/0012-browser-wing-host-type-access.md)、[GLOSSARY](../../GLOSSARY.md)
+
+
 ## zh
 
 ### 1. 一句话职责
@@ -283,59 +329,6 @@
 - 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[ADR-0011](../adr/0011-document-organization-and-reader-split.md)、[GLOSSARY](../../GLOSSARY.md)
-
-## ScopeSource
-
-### 1. 一句话职责
-
-`ScopeSource` 是面板推导工作空间范围所需的宿主读取面（workspaces / sessions 快照 + 可选存储）；它回答「从哪里读范围输入」，不实现选择 UI、存储策略或默认值推导。
-
-### 2. 定义 / 入口
-
-- **定义**：`src/client/ui-core/workspace-scope.ts`（`ScopeSource`、`WorkspaceListLike`、`SessionListLike`、`WriteOnceStorage`）。
-- **公共出口**：`src/client/index.ts` 导出类型 `ScopeSource`、`SessionListLike`、`WorkspaceListLike`、`WriteOnceStorage`。
-- **宿主适配**：`src/dsh/client/agent-control-scope.ts` 的 `createAgentControlScope` 把 slots 上下文的 `workspaces` / `sessions` / `sessionStorage` 折成 `ScopeSource`（见文末 C2）。
-- **消费方**：`src/client/ui-core/scope-bootstrap.ts`、`src/client/ui-react/use-workspace-list.ts`、`src/client/features/page.tsx`、`src/client/features/agent-control-page.tsx`。
-
-### 3. 行为契约
-
-- 读取成员是**惰性函数**：`readWorkspaces()` 与 `readSessions()` 每次调用才去拿宿主快照，返回 `ObservableSnapshot<...> | undefined`；原因是宿主服务挂载顺序不保证，不能构造时缓存。
-- `storage` 可选，只要求 `getItem` / `setItem` 两个字符串读写方法；拿不到时仍可工作，只是不记住显式选择。
-- `snapshotScope(source)` 用 `safeRead` / `safeSnapshot` 包住读取与 `getSnapshot()`：读取抛错、形状不对、服务缺席都退化成 `{ items: [], list: undefined, sessions: undefined }`，不抛错。
-- 列表可用状态由 `listStatusOf` 折算：`undefined` → `unavailable`；`phase === 'pending'` → `pending`；其余 → `ready`。
-- 范围推导顺序固定：记住的显式选择（`REMEMBERED_USER = 'user'` 或 workspaceId）→ 当前会话 cwd（`retainedBy.mainView > 0`，多行命中取 `updatedAt` 最大；cwd 没匹配到已注册工作区时诚实落 `USER_CHOICE`，不跳去别的工作区）→ 最近活跃工作区（工作区内会话最新 `updatedAt`，无会话用 `createdAt`，同分取先出现）→ `USER_CHOICE`。
-- 记住的 workspace 已不在列表且 `listsReady !== false` 且列表非空时，`deriveChoice` 附带 `staleRemembered`；列表尚未就绪（`listsReady: false`）不算失效。
-- 存储键为 `SCOPE_STORAGE_KEY = 'dsh-agent-atelier/workspace-scope/v1'`；`choiceKey(choice)` 对用户全局返回 `user`，`cwdOf(choice)` 对用户全局返回 `undefined`（控制端口以「未指定」表达用户全局）。
-- `scopeNoticeOf` 的提示形状与 `DiagnosticWire` 同构（`severity`、兜底 `text`、可选 `textKey`、`params`）：列表不可用 → `warn` / `scopeNotice.listUnavailable`；选了 workspace 但快照 `projectRoot === null` → `warn` / `scopeNotice.fellBackToUser`；`projectRoot` 与所选路径不同 → `info` / `scopeNotice.projectRoot.path`（带 `path` 参数）；主动选「用户全局」不提示。`scopeSettled: false` 时跳过与快照相关的判断，但列表不可用照常提示。
-
-### 4. 不变量与状态 / 生命周期
-
-- 读取面是无状态结构；同一时刻一次 `snapshotScope` 的 workspaces 与 sessions 是同一代快照，不混合不同 tick 的读。
-- 推导是纯函数：相同输入得到相同 `DerivedChoice`；不依赖当前时间、不读取 `Date.now()`；`USER_CHOICE` 是冻结的唯一实例，便于相等比较。
-- `readRemembered` / `writeRemembered` 对存储抛错吞掉并视为「没有记住」；`scopeSettled: false` 只跳过与旧快照相关的提示。
-
-### 5. 错误与失败语义
-
-- 所有形状错误、缺服务、`getSnapshot` 抛错都在 `snapshotScope` 内被吞成空数据；调用方仍可使用面板并显示「列表不可用」。
-- 存储读抛错返回 `undefined`，写抛错静默忽略；无 abort、无异步 reject。
-- `deriveChoice` 不抛错：记住的 workspace 消失时重新推导并标 `staleRemembered`，没有任何可用信息时落到 `USER_CHOICE`。
-
-### 6. 扩展点
-
-- 宿主适配器只实现 `readWorkspaces` / `readSessions` / `storage` 三个成员（见 `src/dsh/client/agent-control-scope.ts`）；结构镜像（只认形状）禁止 import 宿主包。
-- 新范围来源或新提示类型在 `src/client/ui-core/workspace-scope.ts` 与 `src/contract/diagnostics.ts` 的 `ScopeNoticeKey` 闭集落点，再同步字典与渲染点。
-- 决策规则只在 ui-core，不允许在适配器或组件里另写一套默认值推导。
-
-### 7. 示例或测试指针
-
-- 测试：`test/workspace-scope.test.ts`（优先级、软回退、陈旧记忆、存储失败、提示）、`test/dsh-client-apply.test.ts`（宿主适配注入）、`test/panel-shell.test.ts`。
-- 调用方：`src/dsh/client/agent-control-scope.ts`、`src/client/ui-core/scope-bootstrap.ts`、`src/client/ui-react/use-workspace-list.ts`、`src/client/features/page.tsx`。
-
-### 8. 相关链接
-
-- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
-- [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
-- [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## layerRelationLabel
 
@@ -989,22 +982,16 @@
 - [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0010](../adr/0010-diagnostic-wire-keys.md)、[GLOSSARY](../../GLOSSARY.md)
 
-## 补充：dsh/client 浏览器接线（C1–C5 恢复）
+## 补充：dsh/client 浏览器接线（C1–C8）
 
 下列条目恢复旧 README 中 `src/dsh/client/` 的行为描述（恢复候选 C1–C5），与前面的符号条目互补；这些模块不是 client 域公共入口，但共同构成浏览器接线契约。
 
 ### C1 `src/dsh/client/index.ts`：slots 注册面
 
 - **导出**：`apply`、`inject`（等待 `slots` 与 `locale`）、`ClientContext`；为保持既有入口面 re-export `AgentControlPage`、`AgentControlIcon` 与类型 `AgentControlPageProps`。`ClientSlots` / `RegistrationOptions` / `SlotOwnerProps` 等宿主 slot 形状结构镜像已删除。
-- **注册**：`apply` 在 `ctx.effect` 中注册 zh+en 字典（`registerAtelierLocales`）并调用 `installTranslatorRuntime(ctx.locale)` 安装全局译者运行时，卸载时一并向运行时释放订阅与字典 disposer；`inject('sidebar.panellist', ...)` 注册侧栏行（`id = 'agent-atelier'`、`order: 5`），`label` 是 `() => t('panel.title')` thunk（宿主解析标签并在语言变化时重读，不声明 `locale` 座位）；同一 id 通过 `inject('main', ...)` 注册中央面板，`inject` 提供 `scope`（`createAgentControlScope((name) => ctx.get(name))` 的结果），**不声明 `locale` 座位、不合并 `LocaleNamespaceMap`**。
+- **注册**：`apply` 在 `ctx.effect` 中注册 zh+en 字典（`registerAtelierLocales`）并调用 `installTranslatorRuntime(ctx.locale)` 安装全局译者运行时，卸载时一并向运行时释放订阅与字典 disposer；`inject('sidebar.panellist', ...)` 注册侧栏行（`id = 'agent-atelier'`、`order: 5`），`label` 是 `() => t('panel.title')` thunk（宿主解析标签并在语言变化时重读，不声明 `locale` 座位）；同一 id 通过 `inject('main', ...)` 注册中央面板，**不声明 `inject`**（scope 注入已删除，票 #154）、**不声明 `locale` 座位、不合并 `LocaleNamespaceMap`**。`ClientContext` 只保留 `slots` / `locale` / `effect`，不再有 `get`；连接器不读取宿主客户端服务，范围数据经宿主标准 hooks（`PropsRuntime<'main'>`）由 `AgentControlPage` 消费。
 - **类型来源**：`ClientContext.slots` 取宿主 `ui-renderer` 的 `SlotRegistry` 两个面（`inject` / `register`）；`main` 的 `SlotMap` 条目取 `ui-layout`、`sidebar.panellist` 取 `ui-sidebar`（均 type-only import 宿主发布声明）；`ClientContext.locale` 仍用 `AtelierLocaleFace` 结构镜像。类型测试在 `test/i18n-types.test.ts` 用宿主真实注册面断言「不合并 `agentAtelier` locale」「未声明座位时 props 无 `t`」「`AgentControlPageProps` 无 `t`」；行为测试 `test/dsh-client-apply.test.ts`。
-- **边界**：本模块只把宿主上下文接到 `src/client/index.ts` 公共入口；不承载泛 UI，不运行期 import 宿主包。
-
-### C2 `src/dsh/client/agent-control-scope.ts`：宿主范围适配
-
-- `createAgentControlScope(get)` 返回 client 的 `ScopeSource`：`readWorkspaces` / `readSessions` 惰性调用 `observableOf(get('workspaces'))` 与 `observableOf(get('sessions'))`；`storage` 取 `sessionStorage`，在不存在或访问抛错（隐私模式等）时返回 `undefined`，此时面板仍可用但不记住范围。
-- 惰性读取是因为宿主服务挂载顺序不保证（插件可能先于 `ui-workspace` 加载）；缺失即「列表不可用」，不让渲染抛出。
-- 依赖方向：只读 `src/client/index.ts` 的公共类型与 `observable.ts`，不 import 宿主实现。
+- **边界**：本模块只把宿主上下文接到 `src/client/index.ts` 公共入口；不承载泛 UI，不运行期 import 宿主包；不自建 scope / observable 读面。
 
 ### C3 `src/dsh/client/chunk-contracts.ts`：跨 bundle 形状
 
@@ -1018,17 +1005,12 @@
 - 构建时由 `scripts/build-client.mjs` 把本模块实现替换为 `require.async('./client.<name>.js')` 转发（模块加载器按需加载包内资源并解析为 chunk 导出）；源码体只给类型检查与构建形状，未构建运行时调用会抛错 `chunk loading is only available inside the built client bundle`。
 - 主 bundle 保持轻壳；chunk 各自封口，互不引用也不回流主壳。
 
-### C5 `src/dsh/client/observable.ts`：可订阅快照形状读取
-
-- 导出 `ObservableSnapshot<T>`（`getSnapshot()` 与 `subscribe()`）与 `observableOf<T>(service: unknown)`；不 import 宿主包，按结构读取宿主服务。
-- `observableOf` 要求 `service` 是非空对象、其 `list` 是非空对象且提供函数的 `getSnapshot` 与 `subscribe`，否则返回 `undefined`；调用方（如 `agent-control-scope.ts` 与 `workspace-scope.ts` 的 `safeSnapshot`）把缺失当作「没有」并降级，绝不在渲染期抛错。
-- 该模块是 `ScopeSource.readWorkspaces/readSessions` 与宿主 `workspaces` / `sessions` 服务之间的唯一形状适配点。
-
 ### C6 `src/dsh/client/slot-contracts.ts`：slot 契约
 
 - 本插件的唯一类型声明落点：以宿主 `ui-slots` 的 slot 表与全局钩子座位为唯一真相，本仓只做声明合并——合并出面板内部的条目槽 `agentAtelier.views`（list、root 作用域，owner 只给当前视图 id），并把宿主的工作空间 / 会话选择器钩子合并到全局座位上，快照类型就是 `WorkspaceListLike` / `SessionListLike` 两个结构切片。
-- 导出条目槽的 owner 类型与四个内置条目 id 常量（顺序即页签顺序）。契约只供本包内部使用，不进 `package.json` 的 `exports`。
-- 边界：钩子的快照类型是结构化声明，不是宿主真实声明的转述——真实的 `ui-workspace` / `ui-session` 类型与本模块进入同一个编译单元会冲突，浏览器翼不得 import 它们。类型契约由 `test/slot-contracts.test.ts` 在编译期断言。
+- 导出条目槽的 owner 类型与四个内置条目 id 常量（顺序即页签顺序）。契约只供本包内部使用，不进 `package.json` 的 `exports`；client 层把它列为窄入口只做 type-only import。
+- 消费方式（票 #154）：`AgentControlPageProps = Pick<PropsRuntime<'main'>, 'useWorkspaces' | 'useSessions'>`，`AgentControlPage` 顶层无条件调用两个钩子，并把 `useWorkspaces` 快照选择函数经 props 传给 `AgentsWorkspace`；`useSessions` 只用于首帧 `bootstrapScopeChoice`。
+- 边界：钩子的快照类型是结构化声明，不是宿主真实声明的转述——真实的 `ui-workspace` / `ui-session` 类型与本模块进入同一个编译单元会冲突，浏览器翼不得 import 它们。类型契约由 `test/slot-contracts.test.ts` 在编译期断言，连接器注册类型由 `test/dsh-client-apply.test.ts` 与 `tsc --noEmit` 校验。
 
 ### C7 `src/client/ui-react/translator-runtime.tsx`：全局译者运行时
 
@@ -1036,24 +1018,35 @@
 - `useTranslator()` 经 `useSyncExternalStore` 读取当前 `{ revision, t, T }`：同一 revision 内 `t` / `T` 引用稳定，revision 变化产生新 `t` 与新 `T`（`T` 仍等于 `createTransText(t)`）。主 bundle 组件用它取文案，不再接收显式 `t` props；`EditorMount` / `RegistryMount` / `LazyAgentListView` 把当前 `t` 传给独立 chunk（`ChunkTranslator` 契约不变）。
 - 边界：运行时只依赖 `AtelierLocaleFace` 类型镜像与 `TransText` 原语，不直接依赖宿主；独立 chunk 不能回引主 bundle。行为测试见 `test/translator-runtime.test.tsx` 与 `test/dsh-client-apply.test.ts`。
 
+### C8 工作空间范围数据链：宿主标准 hooks 与首帧推导
+
+- **读取面**：`AgentControlPage` 经 `main` 座位的 `PropsRuntime<'main'>` 拿 `useWorkspaces` / `useSessions`（声明合并见 `src/dsh/client/slot-contracts.ts`），在顶层无条件调用；连接器 `main` 注册不再声明 `inject`，`ClientContext` 不再有 `get`，也不再经 `ctx.get` 读取宿主客户端服务。两个快照切片是 `WorkspaceListLike` / `SessionListLike`。
+- **首帧**：`bootstrapScopeChoice({ workspaces, sessions, storage })` 在壳的 `useState` 惰性初始化里同步执行；`workspaces` 缺席或形状不对按「列表不可用」处理，`storage` 是 `getItem` / `setItem` 的最小切片（`sessionStorage` 在隐私模式下拿不到时缺席，面板仍可用只是不记住）。`initialChoice` 的 `cwdOf` 直接进首次快照请求。
+- **推导规则**（`deriveChoice` / `scopeNoticeOf`，纯函数）：记住的显式选择（`REMEMBERED_USER = 'user'` 或 workspaceId）→ 当前会话 cwd（`retainedBy.mainView > 0`，多行命中取 `updatedAt` 最大；cwd 没匹配到已注册工作区时诚实落 `USER_CHOICE`，不跳去别的工作区）→ 最近活跃工作区（工作区内会话最新 `updatedAt`，无会话用 `createdAt`，同分取先出现）→ `USER_CHOICE`。`listStatusOf`：`undefined` → `unavailable`、`phase === 'pending'` → `pending`、其余 → `ready`。记住的 workspace 已不在列表且 `listsReady !== false` 且列表非空时带 `staleRemembered` 并写回新选择（`SCOPE_STORAGE_KEY = 'dsh-agent-atelier/workspace-scope/v1'`）；列表未就绪不算失效。提示形状与 `DiagnosticWire` 同构（`severity` / 兜底 `text` / `textKey` / `params`）：列表不可用、服务端回退、项目根不同三种提示；`scopeSettled: false` 时跳过与旧快照相关的判断。
+- **下传与纯 props**：`AgentsWorkspace` 经 props 收 `useWorkspaces` 快照选择函数、`storage` 与 `initialChoice`；`PanelHeader` / `WorkspaceSelect` 仍纯 props。`useWorkspaceList` 的订阅状态、`ScopeSource`、`WriteOnceStorage`、`observableOf` 已删除；`workspace-scope.ts` 保留纯推导，`scope-bootstrap.ts` 做首帧推导与失效写回。
+- **错误语义**：hook 快照缺席 / 形状不对落到用户全局（列表不可用提示）；存储读写抛错吞掉；`deriveChoice` 不抛错。
+- **测试**：`test/workspace-scope.test.ts`、`test/agent-control-page.test.tsx`、`test/panel-shell.test.ts`、`test/i18n-panel.test.ts`、`test/chunk-i18n.test.ts`、`test/dsh-client-apply.test.ts`。
+
 ### 相关测试
 
-- `test/dsh-client-apply.test.ts`（slots 注册与字典生命周期）、`test/i18n-types.test.ts`（座位推导类型断言）、`test/host-client-t-seat.test.tsx`（宿主译者座位）、`test/client-build.test.ts`（主壳与 chunk 产物形状、加载器替换）、`test/prompt-preview-seam.test.ts`（类型围栏）、`test/workspace-scope.test.ts`（范围推导与降级）。
+- `test/dsh-client-apply.test.ts`（slots 注册、无 locale 座位、`main` 无 `inject` 与字典 / 运行时生命周期）、`test/i18n-types.test.ts`（座位推导类型断言）、`test/host-client-t-seat.test.tsx`（宿主译者座位）、`test/client-build.test.ts`（主壳与 chunk 产物形状、加载器替换）、`test/prompt-preview-seam.test.ts`（类型围栏）、`test/workspace-scope.test.ts`（范围推导与降级）、`test/agent-control-page.test.tsx`（首帧 cwd 与降级）。
+
 ## WorkspaceListLike
 
 ### 1. 一句话职责
 
-面板读取宿主工作空间列表时认的**结构切片**：只认形状、不认宿主的品牌类型。它回答「列表里有哪些工作区、列表是否就绪」，不回答范围选择怎么定。
+面板从宿主 `useWorkspaces` 选择器钩子读取工作空间列表快照时认的**结构切片**：只认形状、不认宿主的品牌类型。它回答「列表里有哪些工作区、列表是否就绪」，不回答范围选择怎么定。
 
 ### 2. 定义 / 入口
 
-定义在 `src/client/ui-core/workspace-scope.ts`，经 `src/client/index.ts` 公共入口导出。浏览器侧的 slot 契约（`src/dsh/client/slot-contracts.ts`）把它定为宿主工作空间选择器钩子交付给面板的快照类型。
+定义在 `src/client/ui-core/workspace-scope.ts`，经 `src/client/index.ts` 公共入口导出。浏览器侧的 slot 契约（`src/dsh/client/slot-contracts.ts`）把它定为宿主工作空间选择器钩子交付给面板的快照类型；`AgentControlPage` 经 `PropsRuntime<'main'>` 的 `useWorkspaces` 选择器读到它并用于首帧 `bootstrapScopeChoice({ workspaces, sessions, storage })`，`AgentsWorkspace` 经 props 收到同一选择函数读取列表状态。
 
 ### 3. 行为契约
 
 - `items` 是工作区行：每行带工作区 id、宿主目录路径、标题、所属会话 id 列表、创建与最近修改时间。
 - `state` 与 `phase` 可选；`phase` 为 pending 表示列表还没就绪，此时 `items` 可能只是空占位。
 - 字段缺失或形状不对时由读取方按「列表不可用」处理，类型本身不做校验。
+- 列表状态由 `listStatusOf` 折算：快照缺席 → `unavailable`；`phase === 'pending'` → `pending`；其余 → `ready`。`bootstrapScopeChoice` 以 `listsReady = listStatusOf(list) === 'ready'` 判定记忆是否失效，未就绪时不算失效。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -1062,7 +1055,7 @@
 
 ### 5. 错误与失败语义
 
-类型不抛错。读取失败（服务缺席、快照抛错）由范围读取退化成「没有列表」，面板仍可用。
+类型不抛错。hook 快照缺席或形状不对由范围推导退化成「没有列表」（落用户全局并提示列表不可用），面板仍可用。
 
 ### 6. 扩展点
 
@@ -1070,8 +1063,8 @@
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/client/ui-core/workspace-scope.ts` 的推导函数与范围读取。
-- 测试：`test/workspace-scope.test.ts`（推导与降级）、`test/slot-contracts.test.ts`（钩子快照类型的编译期断言）。
+- 调用方：`src/client/ui-core/workspace-scope.ts` 的推导函数、`src/client/ui-core/scope-bootstrap.ts`、`src/client/features/agent-control-page.tsx`、`src/client/features/page.tsx`。
+- 测试：`test/workspace-scope.test.ts`（推导与降级）、`test/agent-control-page.test.tsx`（首帧 cwd / 降级）、`test/slot-contracts.test.ts`（钩子快照类型的编译期断言）。
 
 ### 8. 相关链接
 
@@ -1083,16 +1076,17 @@
 
 ### 1. 一句话职责
 
-面板读取宿主会话列表时认的**结构切片**：只取范围推导要用的会话字段，不认宿主的品牌类型。它回答「哪个会话是当前正在看的、各会话最近何时更新」，不维护任何会话状态。
+面板从宿主 `useSessions` 选择器钩子读取会话列表快照时认的**结构切片**：只取范围推导要用的会话字段，不认宿主的品牌类型。它回答「哪个会话是当前正在看的、各会话最近何时更新」，不维护任何会话状态。
 
 ### 2. 定义 / 入口
 
-定义在 `src/client/ui-core/workspace-scope.ts`，经 `src/client/index.ts` 公共入口导出。浏览器侧的 slot 契约（`src/dsh/client/slot-contracts.ts`）把它定为宿主会话选择器钩子交付给面板的快照类型。
+定义在 `src/client/ui-core/workspace-scope.ts`，经 `src/client/index.ts` 公共入口导出。浏览器侧的 slot 契约（`src/dsh/client/slot-contracts.ts`）把它定为宿主会话选择器钩子交付给面板的快照类型；`AgentControlPage` 经 `PropsRuntime<'main'>` 的 `useSessions` 选择器读到它，用于首帧 `bootstrapScopeChoice({ workspaces, sessions, storage })`（当前会话 cwd 与最近活跃工作区）。
 
 ### 3. 行为契约
 
 - `byId` 以会话 id 为键。每行只读三个可选字段：工作目录、最近更新时间，以及各视图的保留计数。
 - 「当前会话」的判法：主视图保留计数大于零的那一行；多行同时命中时取最近更新时间最大者，保证确定性。
+- `currentSessionCwd` / `recentWorkspaceId` 从行里读 cwd / updatedAt / retainedBy；快照或 `byId` 缺席时按没有会话处理。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -1101,7 +1095,7 @@
 
 ### 5. 错误与失败语义
 
-类型不抛错。行上字段缺失时推导按「没有这项信息」跳过该行，不影响其余行。
+类型不抛错。行上字段缺失时推导按「没有这项信息」跳过该行；快照或 `byId` 缺席当作没有会话，不影响其余行。
 
 ### 6. 扩展点
 
@@ -1109,8 +1103,8 @@
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/client/ui-core/workspace-scope.ts` 的当前会话与最近工作区推导。
-- 测试：`test/workspace-scope.test.ts`、`test/slot-contracts.test.ts`。
+- 调用方：`src/client/ui-core/workspace-scope.ts` 的当前会话与最近工作区推导、`src/client/ui-core/scope-bootstrap.ts`。
+- 测试：`test/workspace-scope.test.ts`、`test/agent-control-page.test.tsx`、`test/slot-contracts.test.ts`。
 
 ### 8. 相关链接
 

@@ -98,6 +98,7 @@ interface RegisteredOptions {
   readonly id?: string
   readonly order?: number
   readonly key?: string
+  readonly inject?: unknown
 }
 
 interface Registered {
@@ -144,7 +145,6 @@ function createContext(locale: AtelierLocaleFace, slots: ClientContext['slots'])
       const dispose = register()
       if (typeof dispose === 'function') disposers.push(dispose)
     },
-    get: () => undefined,
     dispose: () => { for (const dispose of disposers.splice(0)) dispose() },
   }
 }
@@ -175,6 +175,14 @@ describe('注册面', () => {
     expect(typeof registered[0]?.options.label).toBe('function')
     expect(registered[1]?.options.locale).toBeUndefined()
     expect(registered[1]?.options.key).toBe('agent-atelier')
+  })
+
+  it('main 注册不再经 inject 注入 scope（数据改由宿主标准 hooks 提供）', () => {
+    const slots = createFakeSlots()
+    apply(createContext(createFakeLocale(), slots.slots))
+    const registered = slots.entries()
+    expect(registered[1]?.options.name).toBe('main')
+    expect(registered[1]?.options.inject).toBeUndefined()
   })
 
   it('字典以三参形式分别注册 zh 与 en（两参重载在甲路线下不可用）', () => {

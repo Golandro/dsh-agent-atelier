@@ -41,7 +41,7 @@ export const CLIENT_ENTRIES = [
   'src/control/http-client.ts',
   'src/dsh/client/chunk-contracts.ts',
   'src/dsh/client/chunk-loader.ts',
-  'src/dsh/client/observable.ts',
+  'src/dsh/client/slot-contracts.ts',
 ]
 
 /**

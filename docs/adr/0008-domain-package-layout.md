@@ -15,7 +15,7 @@
 | control | 写作核心：compose / plan / commit / frontmatter 与 registry 编辑 / session / chain 查询 | `src/control/index.ts`；子入口 `src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts` | contract、yaml、catalog、resolve、providers | `docs/control/` |
 | assembly | 装配规划与目录注入渲染 | `src/assembly/index.ts` | contract | `docs/assembly/` |
 | providers | `agentProviders` 注册表 + 文件系统 provider | `src/providers/index.ts`；`src/providers/fs/index.ts` | contract、catalog 的 ports 子入口、`node:*` | `docs/providers/` |
-| client | 浏览器界面翼：ui-core / ui-react / features / chunks | `src/client/index.ts` | contract；control 入口与 `client-errors` / `http-client` / `diagnostic-text` 子入口；dsh/client 的 `chunk-contracts` / `chunk-loader` / `observable` 窄入口 | `docs/client/` |
+| client | 浏览器界面翼：ui-core / ui-react / features / chunks | `src/client/index.ts` | contract；control 入口与 `client-errors` / `http-client` / `diagnostic-text` 子入口；dsh/client 的 `chunk-contracts` / `chunk-loader` / `slot-contracts` 窄入口 | `docs/client/` |
 | dsh | DSH 连接器：宿主插件行、wire、slots、chunk-loader | `src/dsh/host/index.ts`；浏览器侧入口 `src/dsh/client/index.ts` | 宿主翼可读各领域包；浏览器侧只读 contract、control 与 client 公共入口 | `docs/dsh/` |
 
 禁止 `utils/`、`shared/`、`common/` 垃圾抽屉：共享代码必须属于某个领域包（例如原始 YAML 规则归 yaml，文件系统端口归 catalog）；「不知道放哪」意味着包边界还没想清楚，不是新建抽屉的理由。
@@ -32,7 +32,7 @@
 ## 本票已落地（包抽象 2，2026-11-14）
 
 - 泛 UI 按职责归入 `src/client/ui-core/`、`src/client/ui-react/` 与 `src/client/features/`；三个根 chunk 目录收进 `src/client/chunks/`。
-- 新增 `src/client/index.ts` 公共入口；`src/dsh/client/` 只保留 slots、chunk 契约 / 加载、observable 与 scope 宿主读取面，并 re-export 既有页面符号。
+- 新增 `src/client/index.ts` 公共入口；`src/dsh/client/` 只保留 slots、chunk 契约 / 加载、observable 与 scope 宿主读取面，并 re-export 既有页面符号。**修订（#154）**：observable / scope 宿主读取面已随数据链迁移到宿主标准 hooks 删除；`src/dsh/client/` 只剩 slots 注册、slot 契约与 chunk 契约 / 加载。
 - 矩阵新增 client 层与三个 client/chunk 子层，收敛为 `src/` 单扫描根；主壳只 external React 运行时面，chunk 子层各自封口。**修订（票 #110）**：平台 external 面是 `react` 加 automatic JSX 转换合成的 `react/jsx-runtime`（唯一来源 `scripts/jsx-runtime.mjs` 的 `REACT_EXTERNALS`，矩阵直接 import 它），不再是单一个 `react`。构建产物名、`package.json` exports、`cordis.patch.yml` 与包根导出面不变。
 - registry 层轴保留视图常量，以 snapshot 层表同序断言守门，不改变查询求值器签名。
 
@@ -45,7 +45,7 @@
 
 ## client 与 dsh 的耦合线
 
-dsh 不再承载泛客户端 UI。client 翼需要 DSH 结构时，只经 `src/dsh/client/` 暴露的 slots / chunk-loader / 宿主服务读取面接触宿主；宿主翼（`src/dsh/host/`）是唯一可运行期 import `@deepseek-ai/cordis` 的包。两翼之间不共享实现，只共享 contract 的 DTO（wire 是它的投影）。这条线是包抽象 2 的验收口径。**修订（#151，见 [ADR-0012](0012-browser-wing-host-type-access.md)）**：client 翼对宿主包不再一律禁止——type-only import 放开，运行期只对宿主平台模块 `ui-primitives` 开例外；接触面仍收在 `src/dsh/client/`。
+dsh 不再承载泛客户端 UI。client 翼需要 DSH 结构时，只经 `src/dsh/client/` 暴露的 slots / chunk-loader / 宿主服务读取面接触宿主；宿主翼（`src/dsh/host/`）是唯一可运行期 import `@deepseek-ai/cordis` 的包。两翼之间不共享实现，只共享 contract 的 DTO（wire 是它的投影）。这条线是包抽象 2 的验收口径。**修订（#151，见 [ADR-0012](0012-browser-wing-host-type-access.md)）**：client 翼对宿主包不再一律禁止——type-only import 放开，运行期只对宿主平台模块 `ui-primitives` 开例外；接触面仍收在 `src/dsh/client/`。**修订（#154）**：工作空间 / 会话数据链迁到宿主标准 hooks（`useWorkspaces` / `useSessions` 经 `PropsRuntime<'main'>`），`dsh/client` 不再提供 observable / scope 宿主读取面，连接器不注入 scope。
 
 ## Considered Options
 

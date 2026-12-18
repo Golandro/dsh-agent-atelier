@@ -45,25 +45,26 @@ import { AdvisorPanel } from './advisor.tsx'
 import { OperationHistory } from './operation-history.tsx'
 import { PanelHeader } from '../ui-react/panel-header.tsx'
 import { PaneSplitter, PANE_CONTENT_MIN_REM, PANE_LIST_MIN_REM, usePaneLayout } from '../ui-react/pane.tsx'
-import { useWorkspaceList } from '../ui-react/use-workspace-list.ts'
 import { workspaceChoiceLabel } from '../ui-react/workspace-select.tsx'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
 import {
   USER_CHOICE,
   choiceKey,
   cwdOf,
+  listStatusOf,
   scopeNoticeOf,
   workspaceChoiceOf,
   writeRemembered,
 } from '../ui-core/workspace-scope.ts'
 
+import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import type { ControlClient, ComposedAgentDocument, ControlSnapshot, DocumentEdit, RegistryEdit, WritePlan, WriteReport } from '../../control/index.ts'
 import type { AgentListViewProps, PanelFocus, PromptPreviewHandler, RegistryDestination, RegistryWriteOutcome } from '../../dsh/client/chunk-contracts.ts'
 import type { FocusPending } from '../ui-core/panel-focus.ts'
 import type { HistoryEntry } from './operation-history.tsx'
 import type { PanelTab, ReloadState } from '../ui-core/panel-types.ts'
-import type { ScopeNotice, ScopeSource, WorkspaceChoice } from '../ui-core/workspace-scope.ts'
+import type { ScopeNotice, WorkspaceChoice, WorkspaceListLike, WorkspaceRow } from '../ui-core/workspace-scope.ts'
 import type { CSSProperties, ReactNode } from 'react'
 
 export interface AgentsWorkspaceProps {
@@ -75,8 +76,10 @@ export interface AgentsWorkspaceProps {
   readonly initialChoice: WorkspaceChoice
   /** 首帧推导时发现「记住的工作空间已不存在」：头部说明这次是被迫重选。 */
   readonly initialNotice?: ScopeNotice | undefined
-  /** 宿主工作区 / 会话列表的订阅面；缺失即「列表不可用」，面板照常工作。 */
-  readonly scope: ScopeSource
+  /** 宿主工作空间列表的快照选择函数（壳经 `PropsRuntime<'main'>` 的 `useWorkspaces` 下传）；返回缺失即「列表不可用」。 */
+  readonly useWorkspaces: SnapshotSelectorHook<WorkspaceListLike>
+  /** 记住范围选择的存储面（壳从 `sessionStorage` 取得后下传）；缺席时不记住。 */
+  readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | undefined
   /** 首帧页签；缺省智能体（壳不传，测试 / 嵌入方可渲染指定页签）。 */
   readonly initialTab?: PanelTab | undefined
 }
@@ -107,6 +110,11 @@ interface ReloadSnapshotOptions {
 const EMPTY_DRAFTS: Readonly<Record<string, string>> = Object.freeze({})
 const EMPTY_LOCAL_STATE: ScopeLocalState = Object.freeze({ selected: null, drafts: {} })
 
+/** 取整份快照的稳定选择函数（避免每次渲染换选择器引用）。 */
+function selectSnapshot<T>(snapshot: T): T {
+  return snapshot
+}
+
 export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
   const { client } = props
   const { t, T } = useTranslator()
@@ -114,10 +122,16 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
 
   /* ── 范围（票 37）：选择器当前值 + 宿主列表 ── */
   const [choice, setChoice] = useState<WorkspaceChoice>(props.initialChoice)
-  const list = useWorkspaceList(props.scope)
+  // 宿主标准 hooks 的订阅面经 props 传下来（纯 props 组件不直接读宿主）；列表缺席即列表不可用。
+  const workspaces = props.useWorkspaces(selectSnapshot)
+  const rows = useMemo<readonly WorkspaceRow[]>(
+    () => (Array.isArray(workspaces?.items) ? workspaces.items : []),
+    [workspaces],
+  )
+  const listStatus = listStatusOf(workspaces)
   const choices = useMemo<readonly WorkspaceChoice[]>(
-    () => [USER_CHOICE, ...list.rows.map(workspaceChoiceOf)],
-    [list.rows],
+    () => [USER_CHOICE, ...rows.map(workspaceChoiceOf)],
+    [rows],
   )
   const scopeKey = choiceKey(choice)
   const cwd = cwdOf(choice)
@@ -130,7 +144,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
   const [bootNotice, setBootNotice] = useState<ScopeNotice | undefined>(props.initialNotice)
   const scopeNotice = scopeNoticeOf({
     choice,
-    listStatus: list.status,
+    listStatus,
     scope: snapshot.scope,
     scopeSettled: snapshotCwd === cwd,
   }) ?? bootNotice
@@ -476,7 +490,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
     if (choiceKey(next) === scopeKey) return
     const previous = choice
     setChoice(next)
-    writeRemembered(props.scope.storage, next)
+    writeRemembered(props.storage, next)
     setBootNotice(undefined)
     setSave({ status: 'idle' })
     // 旧 cwd 的在途写不再可信：先中止，再让新范围走同一条 reload。
@@ -484,7 +498,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
     // 切换失败就把选择器退回原处：选择器显示的范围必须和屏幕上实际读到的范围一致。
     runReload(cwdOf(next), () => {
       setChoice(previous)
-      writeRemembered(props.scope.storage, previous)
+      writeRemembered(props.storage, previous)
     })
   }
 
@@ -501,7 +515,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
         onTab={handleTab}
         reload={reload}
         onRefresh={handleInvalidate}
-        scope={{ choice, choices, status: list.status, notice: scopeNotice }}
+        scope={{ choice, choices, status: listStatus, notice: scopeNotice }}
         onSelectWorkspace={handleSelectWorkspace}
       />
 

@@ -3,10 +3,8 @@ export { AgentControlPage } from './features/agent-control-page.tsx'
 export type { AgentControlPageProps } from './features/agent-control-page.tsx'
 export { AgentControlIcon } from './ui-react/agent-control-icon.tsx'
 export type {
-  ScopeSource,
   SessionListLike,
   WorkspaceListLike,
-  WriteOnceStorage,
 } from './ui-core/workspace-scope.ts'
 
 /**

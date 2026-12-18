@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
+import { bootstrapScopeChoice } from '../src/client/ui-core/scope-bootstrap.ts'
 import {
   REMEMBERED_USER,
   SCOPE_STORAGE_KEY,
@@ -21,7 +22,7 @@ import {
   writeRemembered,
 } from '../src/client/ui-core/workspace-scope.ts'
 
-import type { SessionListLike, WorkspaceRow, WorkspaceListLike, WriteOnceStorage } from '../src/client/ui-core/workspace-scope.ts'
+import type { SessionListLike, WorkspaceRow, WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
 
 function row(overrides: Partial<WorkspaceRow> & { readonly workspaceId: string }): WorkspaceRow {
   return {
@@ -42,7 +43,7 @@ function sessions(entries: Record<string, { cwd?: string; updatedAt?: number; re
   return { byId: entries }
 }
 
-function storage(initial: Record<string, string> = {}): WriteOnceStorage & { readonly values: Map<string, string> } {
+function storage(initial: Record<string, string> = {}): Pick<Storage, 'getItem' | 'setItem'> & { readonly values: Map<string, string> } {
   const values = new Map(Object.entries(initial))
   return {
     values,
@@ -259,7 +260,7 @@ describe('工作空间范围：记忆读写', () => {
 
   it('存储缺失或抛错都当作没有记住', () => {
     expect(readRemembered(undefined)).toBeUndefined()
-    const broken: WriteOnceStorage = {
+    const broken: Pick<Storage, 'getItem' | 'setItem'> = {
       getItem() {
         throw new Error('denied')
       },
@@ -269,5 +270,68 @@ describe('工作空间范围：记忆读写', () => {
     }
     expect(readRemembered(broken)).toBeUndefined()
     expect(() => writeRemembered(broken, USER_CHOICE)).not.toThrow()
+  })
+})
+
+describe('工作空间范围：首帧推导（宿主 hook 快照）', () => {
+  const activeSession = sessions({ s1: { cwd: '/work/beta', updatedAt: 5, retainedBy: { mainView: 1 } } })
+
+  it('首帧 cwd：当前会话 cwd 命中工作区时，首帧选择带上该工作区路径', () => {
+    const boot = bootstrapScopeChoice({
+      workspaces: LIST,
+      sessions: activeSession,
+      storage: storage(),
+    })
+    expect(boot.reason).toBe('current-session')
+    expect(boot.choice).toMatchObject({ kind: 'workspace', workspaceId: 'beta' })
+    expect(cwdOf(boot.choice)).toBe('/work/beta')
+  })
+
+  it('记忆选择优先：sessionStorage 记住的工作空间胜过当前会话', () => {
+    const store = storage({ [SCOPE_STORAGE_KEY]: 'alpha' })
+    const boot = bootstrapScopeChoice({
+      workspaces: LIST,
+      sessions: activeSession,
+      storage: store,
+    })
+    expect(boot.reason).toBe('remembered')
+    expect(boot.choice).toMatchObject({ kind: 'workspace', workspaceId: 'alpha' })
+    expect(cwdOf(boot.choice)).toBe('/work/alpha')
+    expect(boot.staleRemembered).toBeUndefined()
+    expect(store.values.get(SCOPE_STORAGE_KEY)).toBe('alpha')
+  })
+
+  it('失效退化：记住的工作空间已消失时重新推导、标失效并写回新选择', () => {
+    const store = storage({ [SCOPE_STORAGE_KEY]: 'gone' })
+    const boot = bootstrapScopeChoice({
+      workspaces: LIST,
+      sessions: activeSession,
+      storage: store,
+    })
+    expect(boot.staleRemembered).toBe('gone')
+    expect(boot.choice).toMatchObject({ kind: 'workspace', workspaceId: 'beta' })
+    expect(store.values.get(SCOPE_STORAGE_KEY)).toBe('beta')
+  })
+
+  it('列表不可用或尚未就绪：落到用户全局，不把记忆判成失效、也不写坏记忆', () => {
+    const store = storage({ [SCOPE_STORAGE_KEY]: 'alpha' })
+    const unavailable = bootstrapScopeChoice({ workspaces: undefined, sessions: undefined, storage: store })
+    expect(unavailable).toEqual({ choice: USER_CHOICE, reason: 'fallback' })
+    expect(store.values.get(SCOPE_STORAGE_KEY)).toBe('alpha')
+
+    const pending = bootstrapScopeChoice({
+      workspaces: { items: [], phase: 'pending' },
+      sessions: undefined,
+      storage: storage({ [SCOPE_STORAGE_KEY]: 'alpha' }),
+    })
+    expect(pending).toEqual({ choice: USER_CHOICE, reason: 'fallback' })
+  })
+
+  it('存储读写抛错时首帧推导照常完成，不抛', () => {
+    const broken: Pick<Storage, 'getItem' | 'setItem'> = {
+      getItem() { throw new Error('denied') },
+      setItem() { throw new Error('denied') },
+    }
+    expect(() => bootstrapScopeChoice({ workspaces: undefined, sessions: undefined, storage: broken })).not.toThrow()
   })
 })

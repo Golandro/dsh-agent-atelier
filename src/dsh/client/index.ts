@@ -6,6 +6,10 @@
  * （`main` 取 ui-layout，`sidebar.panellist` 取 ui-sidebar），不再维护本地 slot 形状
  * 结构镜像；`main` 不再声明 `locale:` 座位（不合并 `LocaleNamespaceMap`），主 bundle
  * 组件改由 `apply` 安装的全局译者运行时取文案。
+ *
+ * 票 #154：工作空间 / 会话数据链迁到宿主标准 hooks（`PropsRuntime<'main'>` 的
+ * `useWorkspaces` / `useSessions`）；`main` 注册不再经 `inject` 注入 scope，连接器
+ * 也不再读取宿主客户端服务（`ctx.get` 面随之移除）。
  */
 import {
   AgentControlIcon,
@@ -14,12 +18,12 @@ import {
   installTranslatorRuntime,
   registerAtelierLocales,
 } from '../../client/index.ts'
-import { createAgentControlScope } from './agent-control-scope.ts'
 
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import type {} from './slot-contracts.ts'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type { AtelierLocaleFace, ScopeSource } from '../../client/index.ts'
+import type { AtelierLocaleFace } from '../../client/index.ts'
 
 export { AgentControlIcon, AgentControlPage }
 export type { AgentControlPageProps } from '../../client/index.ts'
@@ -35,8 +39,6 @@ export interface ClientContext {
   readonly locale: AtelierLocaleFace
   /** 注册随上下文销毁的资源（cordis 的 effect）。 */
   effect(register: () => (() => void) | void, label?: string): void
-  /** 读取已挂载的客户端服务（惰性，因为挂载顺序不保证）。 */
-  get(name: string): unknown
 }
 
 /** 本入口等待的 cordis 客户端服务。 */
@@ -54,7 +56,6 @@ export function apply(ctx: ClientContext): void {
     }
   }, 'agent-atelier: locale')
   const t = atelierTranslator(ctx.locale)
-  const scope = createAgentControlScope((name) => ctx.get(name))
   ctx.slots.inject('sidebar.panellist', () =>
     ctx.slots.register(
       {
@@ -73,7 +74,6 @@ export function apply(ctx: ClientContext): void {
       {
         name: 'main',
         key: PANEL_ID,
-        inject: (): { readonly scope: ScopeSource } => ({ scope }),
       },
       AgentControlPage,
     ))

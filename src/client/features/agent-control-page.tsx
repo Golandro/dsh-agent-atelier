@@ -10,29 +10,49 @@ import { useTranslator } from '../ui-react/translator-runtime.tsx'
 import { AgentsWorkspace } from './page.tsx'
 import * as pageStyles from './styles.css'
 
-import type { ScopeSource } from '../ui-core/workspace-scope.ts'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from '../../dsh/client/slot-contracts.ts'
 import type { ReactNode } from 'react'
 
 /** 测试锚点：壳各态共用的 DOM 查询入口。 */
 const PAGE_TEST_ID = 'agent-atelier-page'
+
+/** 取整份快照的稳定选择函数（避免每次渲染换选择器引用）。 */
+function selectSnapshot<T>(snapshot: T): T {
+  return snapshot
+}
+
+/** `sessionStorage`，隐私模式下可能抛错：拿不到就不记住。 */
+function sessionStorageOf(): Pick<Storage, 'getItem' | 'setItem'> | undefined {
+  try {
+    return typeof sessionStorage === 'undefined' ? undefined : sessionStorage
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * 页面壳：唯一 client 实例 + 快照状态机（loading / error / 重试），域规则全在页面组件。
  *
  * 票 #153：文案经连接器安装的全局译者运行时取（`useTranslator`）；不再接收
  * 宿主 locale 座位合成的 `t`，也不向工作区透传 `t`。
+ *
+ * 票 #154：工作空间 / 会话范围改由宿主 `main` 座位的标准 hooks 提供（`PropsRuntime<'main'>`），
+ * 在顶层无条件调用；首帧用 hook 快照 + sessionStorage 同步推导 `initialChoice`，
+ * 首次快照直接带 cwd。不再经连接器 `inject` 的 `scope` 读服务，也不订阅自建链。
  */
-export interface AgentControlPageProps {
-  /** 工作空间范围的宿主读面（票 37）。 */
-  readonly scope: ScopeSource
-}
+export type AgentControlPageProps = Pick<PropsRuntime<'main'>, 'useWorkspaces' | 'useSessions'>
 
-export function AgentControlPage({ scope }: AgentControlPageProps): ReactNode {
+export function AgentControlPage(props: AgentControlPageProps): ReactNode {
   const { t, T } = useTranslator()
-  // useState 惰性初始化：整个面板生命周期共用一个 HTTP 客户端实例。
+  // 宿主全局座位上的两个数据钩子：顶层无条件调用（票 #154）。
+  const workspaces = props.useWorkspaces(selectSnapshot)
+  const sessions = props.useSessions(selectSnapshot)
+  // useState 惰性初始化：整个面板生命周期共用一个存储面与一个 HTTP 客户端实例。
+  const [storage] = useState(sessionStorageOf)
   const [client] = useState(createHttpControlClient)
-  // 首帧就要知道范围：先在壳里推导一次，首次快照直接带 cwd，避免先闪一次用户全局。
-  const [boot] = useState(() => bootstrapScopeChoice(scope))
+  // 首帧就要知道范围：用 hook 快照 + 记忆同步推导一次，首次快照直接带 cwd，避免先闪一次用户全局。
+  const [boot] = useState(() => bootstrapScopeChoice({ workspaces, sessions, storage }))
   const initialChoice = boot.choice
   // 宿主重建 head / 插件重挂载时补一次（CSS 模块导出幂等的 ensure）。
   useEffect(() => { pageStyles.ensure?.() }, [])
@@ -52,7 +72,8 @@ export function AgentControlPage({ scope }: AgentControlPageProps): ReactNode {
           initialSnapshot={page.value}
           initialChoice={initialChoice}
           initialNotice={boot.staleRemembered === undefined ? undefined : STALE_SCOPE_NOTICE}
-          scope={scope}
+          useWorkspaces={props.useWorkspaces}
+          storage={storage}
         />
       </div>
     )

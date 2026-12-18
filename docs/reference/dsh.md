@@ -369,19 +369,19 @@
 
 ### 1. 一句话职责
 
-`ClientContext` 是 `src/dsh/client/index.ts` 的客户端插件入口收到的宿主上下文切片：只列出连接器用到的 `slots` 注册面、`locale` 可观测面、`effect` 与惰性 `get(name)`；它不实现 slot 渲染或 locale 服务，也不复述宿主 slot 形状。
+`ClientContext` 是 `src/dsh/client/index.ts` 的客户端插件入口收到的宿主上下文切片：只列出连接器用到的 `slots` 注册面、`locale` 可观测面与 `effect`；它不实现 slot 渲染或 locale 服务，也不复述宿主 slot 形状。票 #154 删除了 scope 注入与 `get(name)`，连接器不再读取宿主客户端服务。
 
 ### 2. 定义 / 入口
 
 - **定义与出口**：`src/dsh/client/index.ts` 导出 `ClientContext`、`apply`、`inject`，并 re-export 页面实现 `AgentControlIcon` / `AgentControlPage` 与类型 `AgentControlPageProps`。
-- **字段来源**：`slots` 取宿主 `ui-renderer` 的 `SlotRegistry` 的 `inject` / `register` 两面；`locale` 是本仓 `AtelierLocaleFace` 结构镜像；`effect` / `get` 是 cordis 客户端上下文的最小面。
+- **字段来源**：`slots` 取宿主 `ui-renderer` 的 `SlotRegistry` 的 `inject` / `register` 两面；`locale` 是本仓 `AtelierLocaleFace` 结构镜像；`effect` 是 cordis 客户端上下文的最小面。
 - **类型声明来源**：`main` 的 `SlotMap` 条目取 `@deepseek-ai/dsh-client-ui-layout/client`，`sidebar.panellist` 取 `@deepseek-ai/dsh-client-ui-sidebar/client`（全部 type-only）；连接器不再声明 `ClientSlots` / `RegistrationOptions` / `SlotOwnerProps` 镜像。
 
 ### 3. 行为契约
 
 - **`apply(ctx)`**：在 `ctx.effect` 中注册 zh+en 字典（`registerAtelierLocales`）并调用 `installTranslatorRuntime(ctx.locale)` 安装全局译者运行时，卸载时向运行时释放订阅并回收字典 disposer；随后注册两座条目：
   - `sidebar.panellist`：`id: 'agent-atelier'`、`order: 5`、`label: () => t('panel.title')` thunk（宿主解析标签并在语言变化时重读），组件 `AgentControlIcon`，不声明 `locale` 座位；
-  - `main`：`key: 'agent-atelier'`、`inject: () => ({ scope })`，组件 `AgentControlPage`，**不声明 `locale` 座位**、不合并 `LocaleNamespaceMap`；`scope` 来自 `createAgentControlScope((name) => ctx.get(name))`，按需惰性读取宿主服务。
+  - `main`：`key: 'agent-atelier'`，组件 `AgentControlPage`，**不声明 `inject`**（scope 注入已删除）、**不声明 `locale` 座位**、不合并 `LocaleNamespaceMap`；工作空间 / 会话数据由宿主标准 hooks（`useWorkspaces` / `useSessions`，经 `PropsRuntime<'main'>`）交付，`AgentControlPageProps` 取这两个钩子。
 - **注册类型取宿主真实声明**：`slots.register` 直接使用宿主 `SlotRegistry['register']` 的签名与 `SlotMap` 合并后的两个座；组件 owner props 与条目选项由宿主的 `PropsRuntime` / kind 选项推导，不再有本仓第二份形状。
 - **`inject(name, register)`**：向目标 slot 名注入注册函数，返回 disposer；`ctx.slots.register` 与 `inject` 的调度由宿主执行，连接器只消费注册结果。
 
@@ -390,13 +390,13 @@
 - **先装运行时再注册条目**：字典与全局译者运行时在同一 `ctx.effect` 中先于两座注册安装；卸载释放运行时订阅与两份字典，插件重挂载不泄漏。
 - **面板标识稳定**：两个座的 `id` / `key` 同为 `agent-atelier`；侧栏入口的位置（`order: 5`）与标题 thunk 不变。
 - **无第二条翻译通道**：`main` 组件不接收宿主 locale 座位合成的 `t`；主 bundle 文案统一经全局运行时取（详见 [`AtelierLocaleFace`](./client.md#atelierlocaleface) 与 `translator-runtime.tsx`）。
-- **服务等待由 `inject` 常量完成**：入口等待 `slots` 与 `locale`；`ctx.get(name)` 闭包按需调用，不在 `apply` 阶段预取。
+- **服务等待由 `inject` 常量完成**：入口等待 `slots` 与 `locale`；连接器不读取任何宿主客户端服务（无 `ctx.get`），范围数据由宿主全局座位上的标准 hooks 提供。
 
 ### 5. 错误与失败语义
 
 - **编译期**：注册类型由宿主 `SlotRegistry` 校验；`locale: 'agentAtelier'` 因本仓不合并 `LocaleNamespaceMap` 而报错，组件要求 `t` 而未声明座位在注册点报错，`AgentControlPageProps` 不再含由 locale 座位合成的 `t`。
 - **运行时缺失服务**：`slots` 或 `locale` 未就绪由宿主按 `inject` 的依赖等待决定是否调用 `apply`；本接口不返回错误 Union。
-- **`get` 的缺失**：`createAgentControlScope` 以 `ctx.get(name)` 惰性读服务，某个宿主服务暂不存在时由 scope 读面按自身语义处理，不缓存成永久 `undefined`。
+- **宿主数据缺席**：`useWorkspaces` / `useSessions` 的来源由宿主 `ui-workspace` / `ui-session` 提供；本连接器不自建读面。快照缺席或形状不对时由 client 的范围推导落到用户全局并提示列表不可用（不白屏）。
 
 ### 6. 扩展点
 
@@ -407,7 +407,7 @@
 
 ### 7. 示例或测试指针
 
-- 运行时接线：`src/dsh/client/index.ts` 的 `apply` / `inject`、`createAgentControlScope`（`src/dsh/client/agent-control-scope.ts`）；页面实现来自 `src/client/index.ts`。
+- 运行时接线：`src/dsh/client/index.ts` 的 `apply` / `inject`、slot 契约 `src/dsh/client/slot-contracts.ts`（`AtelierViewsOwner`、`ATELIER_VIEW_IDS` 与 `GlobalStandardProps` 的两个数据钩子）；页面实现来自 `src/client/index.ts`，范围数据链见 [slot 契约](client.md#c6-srcdshclientslot-contractstsslot-契约) 与 `test/agent-control-page.test.tsx`、`test/workspace-scope.test.ts`。
 - 测试：`test/dsh-client-apply.test.ts`（假 slots / locale 验证两座注册、三参 zh/en 注册、不声明 locale 座位、运行时随 apply 安装 / 随卸载清理 / 重挂载不泄漏、label thunk 切语言）；`test/i18n-types.test.ts` 的 `seat-ok.ts`、`seat-without-locale.ts`、`seat-component-needs-t.ts`、`seat-wrong-namespace.ts`、`seat-key-domain.ts`、`panel-props-no-t.ts` 验证宿主真实声明的正反向例；`test/translator-runtime.test.tsx` 覆盖运行时按 revision 换引用与卸载。
 
 ### 8. 相关链接

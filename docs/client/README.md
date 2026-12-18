@@ -12,6 +12,8 @@
 
 主 bundle 的文案经连接器安装的全局译者运行时（`useTranslator()` 取当前 `t` / `T`）：运行时订阅可注入 locale face 的 revision，按 revision 换新 `t` 引用并重新封装 `T`，卸载清理订阅；组件不收显式 `t` props。独立 chunk 不能回引主 bundle，仍由挂载器经 `ChunkTranslator` 接收当前 `t`。
 
+工作空间 / 会话范围数据由宿主 `main` 座位的标准 hooks 交付：`AgentControlPage` 经 `PropsRuntime<'main'>` 顶层无条件调用 `useWorkspaces` / `useSessions`，首帧用 hook 快照 + `sessionStorage` 同步调 `bootstrapScopeChoice({ workspaces, sessions, storage })` 得 `initialChoice`（首次快照即带 cwd），再把 `useWorkspaces` 快照选择函数与存储面经 props 下传；`AgentsWorkspace` / `PanelHeader` / `WorkspaceSelect` 保持纯 props。范围推导仍是 `workspace-scope.ts` 的纯函数，输入为 `WorkspaceListLike` / `SessionListLike` 结构切片；不自建 observable / 订阅链，也不 import 真实的 `ui-workspace` / `ui-session` 类型声明（[src/client/AGENTS.md](../../src/client/AGENTS.md)）。
+
 ## 概念地图
 
 - **界面分层**：界面翼（client）——面板壳、页面状态机、泛 UI 与三个发布 chunk 的浏览器侧能力域。
@@ -25,7 +27,7 @@ JSX 口径（票 #110）：全仓统一 **automatic runtime**——`tsconfig.jso
 写法口径：界面翼组件**全部是 TSX**，`h()` / `createElement()` 保留可用但非推荐。转换判据（逐形状对照表、四个会咬人的坑、怎样证明渲染没变）见 [tsx.md](../reference/tsx.md)。**2026-12-01 起 `src/client/` 的 `h()` 调用为 0**：列表与 registry 两个 CJS chunk 现在真的 `require("react/jsx-runtime")` 了，不再靠合成探针钉形状（`test/client-build.test.ts` 的 `expectedExternals` 按源码 JSX 节点数自动判定，这条期望自己翻了面）。
 
 - **视图不重算域规则**：不在视图里重算列表查询、模型链或装配计划；chunk 只收纯数据与回调，不收 client / service 对象。
-- **chunk 各自封口**：三个发布 chunk 互不引用、不能回流主壳，样式只由主 bundle 注入；跨 chunk 与主壳只经 `chunk-contracts` 与宿主服务读取适配交换形状。
+- **chunk 各自封口**：三个发布 chunk 互不引用、不能回流主壳，样式只由主 bundle 注入；跨 chunk 与主壳只经 `chunk-contracts` 与挂载器交换形状（当前 `t` 经 `ChunkTranslator` 传入）。
 - **registry chunk 内两页共享私有件**：模型关联与系统提示词两页共用同一份 chunk 私有件（`prompts.tsx` 复用 `model-detail.tsx` 的写反馈与 `model-links.ts` 的来源词表），页间共享只发生在 chunk 内部，跨 chunk 仍然互不引用。
 - **预览投影发生在宿主侧**：`/prompt-preview` 拿到 `assembly` + 账本后立刻调 `buildPromptSegments`，随回答送出 `segments`。降级档（非完整档）没有装配产物，给的是空骨架（来源组按 `PROMPT_SOURCE_ORDER`、组内无段）；它不表示「装配了但没贡献」，那个区别只由 `degraded` 的在场表达，UI 在降级档不摆来源组。
 - **`plan-failed` 是唯一例外**：它属于 ① 的残缺形态——装配真的跑完了，`assembly` / `ledger` / `segments` 都是真数据，只有本仓规划算不出来（清单第 13 项）。所以 UI 在 `plan-failed` 下照摆来源组、照摆段数徽标（与 ① 档同一判据），只把档位标签换成 warn 色调；它既不是「装配失败」，也不是「装配了但没贡献」。按「降级档一律不摆来源组」写代码会把这一档做错。
@@ -37,6 +39,6 @@ JSX 口径（票 #110）：全仓统一 **automatic runtime**——`tsconfig.jso
 
 ## 公共入口与链接
 
-- `src/client/index.ts`：client 包公共入口，导出 `AgentControlPage`、`AgentControlIcon`、页面 props 与范围类型；DSH slots 适配只消费这一份。
+- `src/client/index.ts`：client 包公共入口，导出 `AgentControlPage`、`AgentControlIcon`、页面 props 与两个快照切片类型（`WorkspaceListLike` / `SessionListLike`；自建范围读面 `ScopeSource` / `WriteOnceStorage` 已删除）；DSH slots 适配只消费这一份。
 - 三个发布入口：`src/client/chunks/editor/index.ts`（`createDocumentEditor`）、`src/client/chunks/list/index.tsx`（`AgentListView`）与 `src/client/chunks/registry/index.tsx`（`ModelRegistryView` / `PromptRegistryView`）；产物名由 `scripts/build-chunks.mjs` 固定为 `client.editor.js` / `client.list.js` / `client.registry.js`。
 - 链接：[client 开发说明](../../src/client/AGENTS.md)、[TSX 写法规范](../reference/tsx.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。

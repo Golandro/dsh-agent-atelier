@@ -28,6 +28,7 @@ import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { AgentsWorkspace } from '../src/client/features/page.tsx'
 import type { ControlClient } from '../src/control/index.ts'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
+import { UNAVAILABLE_WORKSPACES } from './support/scope-hooks.ts'
 
 import type { EditorHooks, HeadMeta } from '../src/client/chunks/editor/chrome.ts'
 import type { AgentDefinition } from '../src/contract/index.ts'
@@ -306,7 +307,7 @@ describe('整页英文：本批文案全部退场（端到端穿透）', () => {
       client: CLIENT,
       initialSnapshot: snapshotWith([AGENT]),
       initialChoice: USER_CHOICE,
-      scope: { readWorkspaces: () => undefined, readSessions: () => undefined },
+      useWorkspaces: UNAVAILABLE_WORKSPACES,
       initialTab: 'agents',
     })))
     // 两个 registry 挂载器的加载态（本批）
@@ -327,7 +328,7 @@ describe('整页英文：本批文案全部退场（端到端穿透）', () => {
       client: CLIENT,
       initialSnapshot: snapshotWith([AGENT]),
       initialChoice: USER_CHOICE,
-      scope: { readWorkspaces: () => undefined, readSessions: () => undefined },
+      useWorkspaces: UNAVAILABLE_WORKSPACES,
       initialTab: 'agents',
     })))
     expect(html).toContain('列表加载中…')

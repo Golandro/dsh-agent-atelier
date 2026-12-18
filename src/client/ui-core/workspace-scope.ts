@@ -1,8 +1,8 @@
 /**
  * 工作空间范围（票 37）：把宿主的「工作区列表 + 会话列表」折算成面板的范围选择。
  *
- * 纯函数 + 结构化读：宿主包不能 import（ADR-0001），所以只认形状，不认品牌类型；
- * 空值、坏值、服务缺失一律退化成「用户全局」，不抛错。
+ * 纯函数 + 结构化读：输入是宿主标准 hooks 交付的快照结构切片（票 #154），不 import
+ * 宿主真实类型声明；空值、坏值、列表缺失一律退化成「用户全局」，不抛错。
  *
  * 推导顺序（grilling Q11 裁决，与 DSH 自己的 `recentWorkspace` 规则同形）：
  * 1. 本会话记住的显式选择（`sessionStorage`）；
@@ -13,7 +13,6 @@
  *
  * 第 2 步命中失败**不**跳到别的工作区：用户正在看的目录没注册，就诚实落到用户全局。
  */
-import type { ObservableSnapshot } from '../../dsh/client/observable.ts'
 import type { DiagnosticParams, ScopeNoticeKey } from '../../contract/index.ts'
 
 /** 面板读取的一条宿主工作区记录（`WorkspaceView` 的结构切片）。 */
@@ -26,39 +25,23 @@ export interface WorkspaceRow {
   readonly updatedAt: string
 }
 
-/** `ctx.workspaces.list.getSnapshot()` 的结构切片。 */
+/** 宿主 `useWorkspaces` 钩子快照的结构切片。 */
 export interface WorkspaceListLike {
   readonly items: readonly WorkspaceRow[]
   readonly state?: 'idle' | 'loading' | 'error' | undefined
   readonly phase?: 'pending' | 'ready' | undefined
 }
 
-/** `ctx.sessions.list.getSnapshot()` 的行切片（只读推导要用的字段）。 */
+/** 宿主 `useSessions` 钩子快照的行切片（只读推导要用的字段）。 */
 export interface SessionRowLike {
   readonly cwd?: string | undefined
   readonly updatedAt?: number | undefined
   readonly retainedBy?: Readonly<Partial<Record<string, number>>> | undefined
 }
 
-/** `ctx.sessions.list.getSnapshot()` 的结构切片。 */
+/** 宿主 `useSessions` 钩子快照的结构切片。 */
 export interface SessionListLike {
   readonly byId: Readonly<Record<string, SessionRowLike>>
-}
-
-/**
- * 面板可用的两个宿主快照；读取是**惰性函数**，因为客户端的服务挂载顺序不保证
- * （本插件可能先于 `ui-workspace` 加载）。缺失即「列表不可用」，面板仍可用。
- */
-export interface ScopeSource {
-  readWorkspaces(): ObservableSnapshot<WorkspaceListLike> | undefined
-  readSessions(): ObservableSnapshot<SessionListLike> | undefined
-  readonly storage?: WriteOnceStorage | undefined
-}
-
-/** 只读写字符串的最小存储面（`sessionStorage` 的结构切片，测试可直接伪造）。 */
-export interface WriteOnceStorage {
-  getItem(key: string): string | null
-  setItem(key: string, value: string): void
 }
 
 /** 用户全局：没有项目层。 */
@@ -130,7 +113,7 @@ export function currentSessionCwd(sessions: SessionListLike | undefined): string
   if (sessions === undefined) return undefined
   let best: string | undefined
   let bestAt = Number.NEGATIVE_INFINITY
-  for (const row of Object.values(sessions.byId)) {
+  for (const row of Object.values(sessionById(sessions))) {
     if ((row.retainedBy?.mainView ?? 0) <= 0) continue
     if (row.cwd === undefined || row.cwd === '') continue
     if (row.updatedAt !== undefined && row.updatedAt > bestAt) {
@@ -156,7 +139,7 @@ export function recentWorkspaceId(
   for (const row of items) {
     let latest = Number.NEGATIVE_INFINITY
     for (const sessionId of row.sessionIds) {
-      const session = sessions?.byId[sessionId]
+      const session = sessionById(sessions)[sessionId]
       const updatedAt = session?.updatedAt
       if (typeof updatedAt === 'number' && Number.isFinite(updatedAt)) latest = Math.max(latest, updatedAt)
     }
@@ -231,7 +214,7 @@ export function deriveChoice(input: {
 }
 
 /** 读回上次显式选择；存储缺失或抛错就是没有记住。 */
-export function readRemembered(storage: WriteOnceStorage | undefined): string | undefined {
+export function readRemembered(storage: Pick<Storage, 'getItem' | 'setItem'> | undefined): string | undefined {
   if (storage === undefined) return undefined
   try {
     const value = storage.getItem(SCOPE_STORAGE_KEY)
@@ -242,7 +225,7 @@ export function readRemembered(storage: WriteOnceStorage | undefined): string | 
 }
 
 /** 记住这次显式选择；写失败不影响本次会话内的选择。 */
-export function writeRemembered(storage: WriteOnceStorage | undefined, choice: WorkspaceChoice): void {
+export function writeRemembered(storage: Pick<Storage, 'getItem' | 'setItem'> | undefined, choice: WorkspaceChoice): void {
   if (storage === undefined) return
   try {
     storage.setItem(SCOPE_STORAGE_KEY, choiceKey(choice))
@@ -257,35 +240,10 @@ export function listStatusOf(list: WorkspaceListLike | undefined): ScopeListStat
   return list.phase === 'pending' ? 'pending' : 'ready'
 }
 
-/** 一次宿主快照的读取结果；服务缺失或抛错都退化成空值。 */
-export interface ScopeSnapshot {
-  readonly items: readonly WorkspaceRow[]
-  readonly list: WorkspaceListLike | undefined
-  readonly sessions: SessionListLike | undefined
-}
-
-/** 读一次宿主快照；任何一层形状不对都当成「没有」，不抛错。 */
-export function snapshotScope(source: ScopeSource | undefined): ScopeSnapshot {
-  const list = safeSnapshot<WorkspaceListLike>(safeRead(() => source?.readWorkspaces()))
-  const sessions = safeSnapshot<SessionListLike>(safeRead(() => source?.readSessions()))
-  return { items: Array.isArray(list?.items) ? list.items : [], list, sessions }
-}
-
-function safeRead<T>(read: () => T): T | undefined {
-  try {
-    return read()
-  } catch {
-    return undefined
-  }
-}
-
-function safeSnapshot<T>(snapshot: { getSnapshot(): T } | undefined): T | undefined {
-  if (snapshot === undefined) return undefined
-  try {
-    return snapshot.getSnapshot()
-  } catch {
-    return undefined
-  }
+/** 会话快照的 byId 切片；快照缺席或形状不对当作没有会话，不抛错。 */
+function sessionById(sessions: SessionListLike | undefined): Readonly<Record<string, SessionRowLike>> {
+  const byId = sessions?.byId
+  return byId !== undefined && byId !== null && typeof byId === 'object' ? byId : {}
 }
 
 /**

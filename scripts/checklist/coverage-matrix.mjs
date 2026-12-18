@@ -39,7 +39,6 @@ export const NARROW_ENTRIES = [
   'src/control/diagnostic-text.ts',
   'src/dsh/client/chunk-contracts.ts',
   'src/dsh/client/chunk-loader.ts',
-  'src/dsh/client/observable.ts',
 ]
 
 const USAGE = [

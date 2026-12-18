@@ -21,10 +21,12 @@ import { AgentsWorkspace, DocStatus, EditorToolbar, PlanPreview } from '../src/c
 import { STALE_SCOPE_NOTICE, bootstrapScopeChoice } from '../src/client/ui-core/scope-bootstrap.ts'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
+import { UNAVAILABLE_WORKSPACES, workspacesHook } from './support/scope-hooks.ts'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
 import type { SaveState } from '../src/client/features/page.tsx'
 import type { ControlClient, ControlSnapshot } from '../src/control/index.ts'
+import type { WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
 
 beforeAll(() => {
   const g = globalThis as unknown as Record<string, unknown>
@@ -85,14 +87,12 @@ const CLIENT: ControlClient = {
   invalidate: async () => {},
 }
 
-const SCOPE = { readWorkspaces: () => undefined, readSessions: () => undefined }
-
 function renderWorkspace(t: typeof testT): string {
   return withTranslator(t, () => renderToStaticMarkup(h(AgentsWorkspace, {
     client: CLIENT,
     initialSnapshot: SNAPSHOT,
     initialChoice: USER_CHOICE,
-    scope: SCOPE,
+    useWorkspaces: UNAVAILABLE_WORKSPACES,
   })))
 }
 
@@ -205,7 +205,7 @@ describe('主壳批次二：整页英文（#102）', () => {
   it('历史视图整块换英文（标题 / 计数 / 空态）', () => {
     const html = withTranslator(testTEn, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT, initialSnapshot: SNAPSHOT, initialChoice: USER_CHOICE,
-      scope: SCOPE, initialTab: 'history',
+      useWorkspaces: UNAVAILABLE_WORKSPACES, initialTab: 'history',
     })))
     const history = sliceBetween(html, 'id="panel-view-history"', '</section>')
     expect(history).toContain('History')
@@ -217,7 +217,7 @@ describe('主壳批次二：整页英文（#102）', () => {
   it('历史视图中文侧逐字不变', () => {
     const html = withTranslator(testT, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT, initialSnapshot: SNAPSHOT, initialChoice: USER_CHOICE,
-      scope: SCOPE, initialTab: 'history',
+      useWorkspaces: UNAVAILABLE_WORKSPACES, initialTab: 'history',
     })))
     expect(html).toContain('操作历史')
     expect(html).toContain('0 笔 · 0 文件')
@@ -344,7 +344,7 @@ describe('端到端：英文座位下整块面板零中文（票 #108）', () =>
       client: CLIENT,
       initialSnapshot: SNAPSHOT,
       initialChoice: USER_CHOICE,
-      scope: SCOPE,
+      useWorkspaces: UNAVAILABLE_WORKSPACES,
       initialTab: tab,
       initialNotice: initialNotice as never,
     })))
@@ -376,35 +376,27 @@ describe('端到端：英文座位下整块面板零中文（票 #108）', () =>
    * 工作区已不存在」时出现；而 `scopeNoticeOf(...) ?? bootNotice` 意味着列表一不可用
    * 它就被盖掉。所以这条要走「列表就绪 + 记住的行已消失」的 scope 才到得了。
    */
-  const STALE_SCOPE = {
-    storage: (() => {
-      const store = new Map<string, string>([['dsh-agent-atelier/workspace-scope/v1', 'ws-deleted']])
-      return {
-        getItem: (key: string) => store.get(key) ?? null,
-        setItem: (key: string, value: string) => { store.set(key, value) },
-      }
-    })(),
-    readWorkspaces: () => ({
-      getSnapshot: () => ({
-        items: [{
-          workspaceId: 'ws-alive',
-          title: 'Alive',
-          path: '/work/alive',
-          sessionIds: [],
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-01T00:00:00Z',
-        }],
-        phase: 'ready' as const,
-      }),
-      subscribe: () => () => {},
-    }),
-    readSessions: () => undefined,
+  const STALE_STORE = new Map<string, string>([['dsh-agent-atelier/workspace-scope/v1', 'ws-deleted']])
+  const STALE_STORAGE = {
+    getItem: (key: string) => STALE_STORE.get(key) ?? null,
+    setItem: (key: string, value: string) => { STALE_STORE.set(key, value) },
+  }
+  const STALE_WORKSPACES: WorkspaceListLike = {
+    items: [{
+      workspaceId: 'ws-alive',
+      title: 'Alive',
+      path: '/work/alive',
+      sessionIds: [],
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    }],
+    phase: 'ready',
   }
 
   it('记住的工作区已消失：首帧推导出的提示也走座位（英文座位读到英文）', () => {
     // AgentsWorkspace 只吃 initialNotice，不自己重推：这里直接喂 bootstrap 的结果，
     // 与 agent-control-page 的真实接线一致（它在壳里推导一次再传下来）。
-    const boot = bootstrapScopeChoice(STALE_SCOPE)
+    const boot = bootstrapScopeChoice({ workspaces: STALE_WORKSPACES, sessions: undefined, storage: STALE_STORAGE })
     expect(boot.staleRemembered).toBe('ws-deleted')
     expect(boot.choice.kind).toBe('workspace')
 
@@ -416,7 +408,8 @@ describe('端到端：英文座位下整块面板零中文（票 #108）', () =>
       initialSnapshot: settled,
       initialChoice: boot.choice,
       initialNotice: STALE_SCOPE_NOTICE,
-      scope: STALE_SCOPE,
+      useWorkspaces: workspacesHook(STALE_WORKSPACES),
+      storage: STALE_STORAGE,
     })))
 
     const en = renderWith(testTEn)

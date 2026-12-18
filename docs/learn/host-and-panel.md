@@ -20,17 +20,17 @@
 
 ### slots 注册
 
-DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），两座注册的类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；连接器安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。注册上下文与运行时的落点见 [`ClientContext`](../reference/dsh.md#clientcontext) 与 [`AtelierLocaleFace`](../reference/client.md#atelierlocaleface)。
+DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），两座注册的类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；连接器安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。面板的工作空间 / 会话范围由宿主 `main` 座位的标准 hooks（`useWorkspaces` / `useSessions`）经 `PropsRuntime<'main'>` 交付，连接器不再向 `main` 注册注入 scope。注册上下文与运行时的落点见 [`ClientContext`](../reference/dsh.md#clientcontext) 与 [`AtelierLocaleFace`](../reference/client.md#atelierlocaleface)。
 
 ## 浏览器侧
 
 ### 界面翼
 
-浏览器侧泛 UI 能力域：面板壳、页面状态机、泛 UI 组件与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*` 或宿主包。面板中文标签与四个页签（智能体 / 模型关联 / 系统提示词 / 操作历史）都在这一侧（[client README](../client/README.md)）。
+浏览器侧泛 UI 能力域：面板壳、页面状态机、泛 UI 组件与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`。工作空间 / 会话范围经宿主标准 hooks 交付，纯推导留在 ui-core。面板中文标签与四个页签（智能体 / 模型关联 / 系统提示词 / 操作历史）都在这一侧（[client README](../client/README.md)）。
 
 ### 面板 chunk
 
-editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与宿主服务读取适配交换形状，样式由主 bundle 注入。
+editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与挂载器交换形状，样式由主 bundle 注入。
 
 ### 草稿写管线
 

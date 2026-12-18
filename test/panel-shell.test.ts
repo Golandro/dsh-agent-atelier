@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { AgentsWorkspace } from '../src/client/features/page.tsx'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { testT, withTranslator } from './support/i18n.ts'
+import { UNAVAILABLE_WORKSPACES } from './support/scope-hooks.ts'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlClient, ControlSnapshot } from '../src/control/index.ts'
@@ -79,14 +80,12 @@ const CLIENT: ControlClient = {
   invalidate: async () => {},
 }
 
-const SCOPE = { readWorkspaces: () => undefined, readSessions: () => undefined }
-
 function renderPage(initialTab: PanelTab): string {
   return withTranslator(testT, () => renderToStaticMarkup(h(AgentsWorkspace, {
     client: CLIENT,
     initialSnapshot: SNAPSHOT,
     initialChoice: USER_CHOICE,
-    scope: SCOPE,
+    useWorkspaces: UNAVAILABLE_WORKSPACES,
     initialTab,
   })))
 }

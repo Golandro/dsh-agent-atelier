@@ -103,8 +103,9 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 - 浏览器侧 `ctx.workspaces`（`@deepseek-ai/dsh-api-workspace-controller/client`，Service key `workspaces`）：`list.getSnapshot()` → `{ items, archivedSessionIds, pinnedSessionIds, state, phase, error }`，行 = `{ workspaceId, path, title, sessionIds, createdAt, updatedAt }`；`create` / `initializeDefault` / `rename` / `delete` / `insertBefore` 与归档、pin 会话同在这一个服务面。
 - 会话侧 `ctx.sessions.list.getSnapshot()` → `{ ids, byId, phase, projectionsBySession }`；`byId[id]` 行有 `cwd?`、`updatedAt`、`retainedBy`（`mainView` 等来源计数；来源标签由各 client 包 declaration merge 注册）。
-- 「最近活跃工作空间」原生规则：workspace 内 session 最新 `updatedAt`（无 session 用 `createdAt`）最大者（`client/ui-workspace/src/client/navigation.ts` 的 `recentWorkspace`）；「当前会话」判法 = `retainedBy.mainView > 0`（ui-session / ui-workspace 同款）。两者都可结构化照抄；客户端包不能 import（ADR-0001）。
-- 宿主侧另有 `ctx.workspaceRegistry`（`@deepseek-ai/dsh-workspace`，`list(): Workspace[]`）与 `ctx.workspaceController`（Remote owner）；面板走浏览器侧服务，不碰宿主侧。
+- 「最近活跃工作空间」原生规则：workspace 内 session 最新 `updatedAt`（无 session 用 `createdAt`）最大者（`client/ui-workspace/src/client/navigation.ts` 的 `recentWorkspace`）；「当前会话」判法 = `retainedBy.mainView > 0`（ui-session / ui-workspace 同款）。两者都可结构化照抄；本仓不 import 真实的 `ui-workspace` / `ui-session` 类型声明（TS2717，见 ADR-0012）。
+- 宿主侧另有 `ctx.workspaceRegistry`（`@deepseek-ai/dsh-workspace`，`list(): Workspace[]`）与 `ctx.workspaceController`（Remote owner）；面板走浏览器侧数据，不碰宿主侧。
+- **标准 hooks（#151 / #154，0.3.0-rc.2 核对）**：面板不再经 `ctx.get('workspaces' / 'sessions')` 自建订阅链；宿主把 `useWorkspaces` / `useSessions` 作为 `GlobalStandardProps` 选择器钩子交付给 slot 组件（`main` 座位经 `PropsRuntime<'main'>` 拿到），快照仍是上面的 `WorkspaceSnapshot` / `SessionListState`。`ui-layout` 发布 d.ts 只合并 `usePanelInfo`，与本仓 `slot-contracts.ts` 的结构化钩子声明无冲突；真实的 `ui-workspace/client` / `ui-session/client` 声明一旦进入同一编译单元仍会触发 TS2717。
 
 ## 实施期约定（本仓特化）
 
