@@ -15,7 +15,7 @@ import { PanelHeader } from '../src/client/ui-react/panel-header.tsx'
 import { panelTabKey, panelViewId } from '../src/client/ui-core/panel-types.ts'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { WORKSPACE_LIST_ID, WorkspaceListbox, workspaceChoiceLabel, workspaceOptionId, workspaceSelectKey } from '../src/client/ui-react/workspace-select.tsx'
-import { testT, testTEn } from './support/i18n.ts'
+import { testT, testTEn, withTranslator } from './support/i18n.ts'
 
 import type { WritePlan } from '../src/control/index.ts'
 import type { HistoryEntry } from '../src/client/features/operation-history.tsx'
@@ -32,15 +32,14 @@ function defaultScope(overrides: Partial<PanelHeaderScope> = {}): PanelHeaderSco
 }
 
 function renderHeader(tab: PanelTab, scope: PanelHeaderScope = defaultScope(), t: typeof testT = testT): string {
-  return renderToStaticMarkup(h(PanelHeader, {
+  return withTranslator(t, () => renderToStaticMarkup(h(PanelHeader, {
     tab,
     onTab: noop,
     reload: { status: 'idle' },
     onRefresh: noop,
     scope,
     onSelectWorkspace: noop,
-    t,
-  }))
+  })))
 }
 
 describe('插件面板头部', () => {
@@ -133,16 +132,14 @@ describe('页签键盘契约', () => {
 
 describe('工作空间选择器选项', () => {
   it('选项列表带 role=option、勾选态与路径副行', () => {
-    const html = renderToStaticMarkup(h(WorkspaceListbox, {
-      // 票 #101：弹层收译者座位（`workspaceChoiceLabel` 是守卫盲区助手，手工键化）。
-      t: testT,
+    const html = withTranslator(testT, () => renderToStaticMarkup(h(WorkspaceListbox, {
       choices: [USER_CHOICE, ALPHA],
       selectedKey: ALPHA.workspaceId,
       activeIndex: 1,
       listId: WORKSPACE_LIST_ID,
       onSelect: noop,
       onHover: noop,
-    }))
+    })))
     expect(html).toContain('role="listbox"')
     expect(html).toContain(`id="${WORKSPACE_LIST_ID}"`)
     expect(html).toContain(`id="${workspaceOptionId(0)}"`)
@@ -192,14 +189,14 @@ describe('工作空间选择器选项', () => {
 
 describe('操作历史视图', () => {
   it('空状态说明还没有操作', () => {
-    const html = renderToStaticMarkup(h(OperationHistory, { t: testT, plan: null, reports: [] }))
+    const html = withTranslator(testT, () => renderToStaticMarkup(h(OperationHistory, { plan: null, reports: [] })))
     expect(html).toContain('操作历史')
     expect(html).toContain('（尚无操作）')
   })
 
   it('逐条呈现真实 commit 报告与产生它的工作空间', () => {
     const reports: HistoryEntry[] = [{ report: { results: [{ ok: true, file: '/tmp/default.agent.md' }] }, workspace: 'Alpha 工作区' }]
-    const html = renderToStaticMarkup(h(OperationHistory, { t: testT, plan: null, reports }))
+    const html = withTranslator(testT, () => renderToStaticMarkup(h(OperationHistory, { plan: null, reports })))
     expect(html).toContain('已写入')
     expect(html).toContain('/tmp/default.agent.md')
     expect(html).toContain('Alpha 工作区')
@@ -210,7 +207,7 @@ describe('操作历史视图', () => {
       entries: [{ file: '/tmp/default.agent.md', content: 'x', blockIds: ['prose'], baseText: 'x' }],
       rejections: [],
     }
-    const html = renderToStaticMarkup(h(OperationHistory, { t: testT, plan, reports: [] }))
+    const html = withTranslator(testT, () => renderToStaticMarkup(h(OperationHistory, { plan, reports: [] })))
     expect(html).toContain('待写入预览')
     expect(html).toContain('/tmp/default.agent.md')
   })

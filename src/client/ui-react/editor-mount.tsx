@@ -13,19 +13,16 @@
  */
 import { useEffect, useRef } from 'react'
 import { useAbortableLoad } from './abortable-load.ts'
-import { createTransText } from './trans-text.tsx'
+import { useTranslator } from './translator-runtime.tsx'
 import { loadEditorChunk } from '../../dsh/client/chunk-loader.ts'
 
-import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import type { DocumentEditorHandle, DocumentEditorOptions, EditorBlock, EditorFraming } from '../../dsh/client/chunk-contracts.ts'
 import type { ReactNode } from 'react'
 
+/** 主 bundle 挂载器当前使用的译者座位（全局运行时提供）。 */
+type EditorTranslator = ReturnType<typeof useTranslator>['t']
+
 export interface EditorMountProps {
-  /**
-   * 译者座位（票 #101）：本挂载器的加载态与编辑器 chunk 的块头文案都从这里取。
-   * chunk 拿不到 `ctx.locale`，座位只能经 props 线程下去。
-   */
-  readonly t: AtelierT<AtelierKey, AtelierDict>
   readonly agentName: string
   readonly framing: EditorFraming
   readonly blocks: readonly EditorBlock[]
@@ -43,7 +40,7 @@ export interface EditorMountProps {
 export function EditorMount(props: EditorMountProps): ReactNode {
   // chunk 懒加载与失败重试走共享状态机（票 26 / 簇 G）。
   const chunk = useAbortableLoad(loadEditorChunk)
-  const T = createTransText(props.t)
+  const { t, T } = useTranslator()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const handleRef = useRef<DocumentEditorHandle | null>(null)
   // latest-props：挂载 / sync 时取当下回调，避免把陈旧闭包传进命令式句柄。
@@ -54,7 +51,7 @@ export function EditorMount(props: EditorMountProps): ReactNode {
   const lastSignatureRef = useRef('')
   // 上次 create/sync 时的译者座位（票 #101）：座位换引用 = 语言换了，chunk 靠
   // sync 整体重建视图，所以对账判据必须把它算进去（它进不了 JSON 签名）。
-  const lastSeatRef = useRef<EditorMountProps['t'] | null>(null)
+  const lastSeatRef = useRef<EditorTranslator | null>(null)
 
   // 每次渲染先刷新 latest-props，再执行下面的挂载 / sync 效应（声明序保证先后）。
   useEffect(() => {
@@ -67,11 +64,11 @@ export function EditorMount(props: EditorMountProps): ReactNode {
     const container = containerRef.current
     if (container === null) return
     const current = propsRef.current
-    const handle = chunk.value.createDocumentEditor(container, buildOptions(current, appliedDraftsRef))
+    const handle = chunk.value.createDocumentEditor(container, buildOptions(current, t, appliedDraftsRef))
     handleRef.current = handle
     appliedDraftsRef.current = { ...current.drafts }
     lastSignatureRef.current = externalSignature(current)
-    lastSeatRef.current = current.t
+    lastSeatRef.current = t
     return () => {
       handle.destroy()
       handleRef.current = null
@@ -84,12 +81,12 @@ export function EditorMount(props: EditorMountProps): ReactNode {
     if (handle === null) return
     const current = propsRef.current
     const signature = externalSignature(current)
-    const sameSeat = current.t === lastSeatRef.current
+    const sameSeat = t === lastSeatRef.current
     if (sameSeat && signature === lastSignatureRef.current && shallowEqualDrafts(current.drafts, appliedDraftsRef.current)) return
-    handle.sync(buildOptions(current, appliedDraftsRef))
+    handle.sync(buildOptions(current, t, appliedDraftsRef))
     appliedDraftsRef.current = { ...current.drafts }
     lastSignatureRef.current = signature
-    lastSeatRef.current = current.t
+    lastSeatRef.current = t
   })
 
   if (chunk.status === 'loading') {
@@ -99,7 +96,7 @@ export function EditorMount(props: EditorMountProps): ReactNode {
     return (
       <div className="doc-editor-status doc-editor-status-error" role="alert">
         <T k="editor.mount.failed" as="p" params={{ message: chunk.error }} />
-        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{props.t('shell.retry')}</button>
+        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{t('shell.retry')}</button>
       </div>
     )
   }
@@ -110,12 +107,13 @@ export function EditorMount(props: EditorMountProps): ReactNode {
 /** 组装 create/sync 共用的选项；回调一律走 latest-props。appliedDrafts 由调用方传 ref 进来记账。 */
 function buildOptions(
   p: EditorMountProps,
+  t: EditorTranslator,
   appliedDrafts: { current: Readonly<Record<string, string>> },
 ): DocumentEditorOptions {
   return {
     agentName: p.agentName,
     // 座位随选项下传到 chunk（票 #101）：块头文案与文档 aria 名都从它取。
-    t: p.t,
+    t,
     framing: p.framing,
     blocks: p.blocks,
     drafts: p.drafts,

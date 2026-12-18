@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentsWorkspace } from '../src/client/features/page.tsx'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
-import { testT } from './support/i18n.ts'
+import { testT, withTranslator } from './support/i18n.ts'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlClient, ControlSnapshot } from '../src/control/index.ts'
@@ -82,14 +82,13 @@ const CLIENT: ControlClient = {
 const SCOPE = { readWorkspaces: () => undefined, readSessions: () => undefined }
 
 function renderPage(initialTab: PanelTab): string {
-  return renderToStaticMarkup(h(AgentsWorkspace, {
+  return withTranslator(testT, () => renderToStaticMarkup(h(AgentsWorkspace, {
     client: CLIENT,
     initialSnapshot: SNAPSHOT,
     initialChoice: USER_CHOICE,
     scope: SCOPE,
     initialTab,
-    t: testT,
-  }))
+  })))
 }
 
 /** 取出一个 tabpanel 的开标签（用于判断 hidden / aria 关系）。 */

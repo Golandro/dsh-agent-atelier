@@ -16,6 +16,7 @@
 
 - `src/client/ui-core/`：纯逻辑、类型与写管线，包括首帧范围推导、页签 / 聚焦模型、registry 写通道与命名空间类。
 - `src/client/ui-react/`：React 绑定与可复用组件，包括侧栏图标、abortable-load、chunk 挂载器、页头、工作区选择与拖拽分栏。
+- `src/client/ui-react/translator-runtime.tsx`：全局译者运行时（票 #153）。`installTranslatorRuntime(locale)` 由连接器在 `apply` 安装，订阅 locale face 的 `getSnapshot()` / `subscribe()`，按 revision 产生新的 `t` 引用并重新封装 `T`（`createTransText(t)`）；主 bundle 组件经 `useTranslator()` 取 `t` / `T`，不保留显式 `t` props 通道。`installTranslatorRuntime` 经 `src/client/index.ts` 供连接器消费；`trans-text.tsx` 的 `TransText` / `createTransText` 保持平台无关。
 - `src/client/features/`：面板壳、工作区页面、顾问与操作历史，以及页面样式。
 - `src/client/chunks/`：editor / list / registry 三份发布 chunk 源码；registry chunk 内两个页（`model-links*` 模型关联、`prompts.tsx` + `prompt-model.ts` 系统提示词）共用同一份 chunk 私有件——`prompts.tsx` 复用 `model-detail.tsx` 的写反馈与 `model-links.ts` 的来源词表，页间共享只发生在 chunk 内部，跨 chunk 仍然互不引用。
 - 宿主原语复用（#156）：list / registry chunk 的按钮、标签、筛选胶囊、分段切换、输入、复选框、可用性开关、路径与字符图标换成 `@deepseek-ai/dsh-client-ui-primitives/client` 的 `Button` / `Tag` / `Pill` / `SegmentedControl` / `Input` / `Checkbox` / `Switch` / `PathLabel` 与宿主 icon，经宿主加载器解析；editor chunk 保持 react-free 自绘块头 DOM，`✓` / `↩` 仍由 `dataset.icon` 喂 CSS 伪元素（保留例外）。
@@ -26,6 +27,8 @@
 
 client 层只准跨包读取 contract、control 公共入口及 `client-errors` / `http-client` / `diagnostic-text` 子入口，加上 dsh/client 的 `chunk-contracts` / `chunk-loader` / `observable` 三个窄入口。node 与 cordis 均为空；第三方库只进入浏览器产物。`@deepseek-ai/*` 的 type-only import 放开（编译期取宿主真实声明）；运行期只许宿主平台模块 `@deepseek-ai/dsh-client-ui-primitives`（bare 与 `/client`），editor chunk 除外——它是 react-free 的 IIFE 产物。平台 external 清单（React 运行时面加 `ui-primitives`）的唯一来源是 `scripts/platform-runtime.mjs`，import 矩阵、chunk 构建与构建测试读同一份。裁决见 [ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)。
 
+译者边界：全局运行时只在主 bundle 生效，依赖可注入的 `AtelierLocaleFace`（`getSnapshot` / `subscribe` / `bind` / `register` 的结构镜像），不运行期依赖宿主；三个独立发布 chunk 不能回引主 bundle，仍由挂载器（`EditorMount` / `RegistryMount` / `LazyAgentListView`）经 `ChunkTranslator` 接收当前 `t`。
+
 dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走 client 深路径。矩阵扫描根已收敛为 `src/`，三个 chunk 作为 client 子层各自封口：只读 control 与 `chunk-contracts`，不能回流主壳或互相引用；构建测试再从产物侧钉住互不依赖。
 
 预览视图类型能到 chunk 手里，靠的是「形状放 contract」而不是放宽围栏：chunk 读不到 `src/assembly/`，`chunk-contracts` 也读不到，所以 DTO 定义在 `src/contract/prompt-preview.ts`，由 `chunk-contracts` 做 type-only re-export。投影函数仍在 assembly，运行期代码不过界（`test/prompt-preview-seam.test.ts` 守着）。
@@ -35,6 +38,8 @@ dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走
 | 落点 | 关键符号 / 事实 |
 | --- | --- |
 | `src/client/features/agent-control-page.tsx` | `AgentControlPage`。页面单 client 实例；壳只跑 loading / error / retry；首帧范围由 ui-core 推导。 |
+| `src/client/ui-react/translator-runtime.tsx` | 全局译者运行时：`installTranslatorRuntime` 安装 / 清理订阅（重挂载不泄漏），`useTranslator()` 返回当前 revision 的 `t` 与封装的 `T`；同一 revision 引用稳定，revision 变化换新 `t` / `T`。 |
+| `src/client/ui-react/trans-text.tsx` | `TransText` / `createTransText(t)`：平台无关的译文字段实现（参数、语义元素、未注册键诊断），按 `t` 引用缓存绑定组件；全局 `T` 由运行时封装。 |
 | `src/client/ui-react/agent-control-icon.tsx`、`src/client/ui-core/scope-bootstrap.ts` | 纯侧栏图标，以及首帧范围推导 / 失效记忆提示；均不读取宿主实现。 |
 | `src/dsh/client/agent-control-scope.ts` | `createAgentControlScope`：惰性读取 workspaces / sessions，存储不可用就不记住范围。 |
 | `src/client/features/page.tsx` | `AgentsWorkspace`。四个视图保持挂载；drafts 按「工作空间 + agent」分桶；保存统一走 plan 预览再 commit。 |
@@ -63,6 +68,7 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 - 不 import `node:*`、不执行磁盘 I/O、不读环境变量。
 - 不运行期 import `ui-primitives` 以外的 `@deepseek-ai/*`（type-only import 可以），不从 `src/dsh/host/` 取实现。
 - 不 import 宿主 `ui-workspace` / `ui-session` 的真实类型声明：它们与 slot 契约（`src/dsh/client/slot-contracts.ts`）的钩子声明在同一编译单元里互斥。
+- 主 bundle 组件不收显式 `t` props（全局运行时之外的显式座位只存在于 chunk 接口 `ChunkTranslator`）；测试 / 嵌入通过可注入 locale face 安装同一运行时。
 - 不在视图里重算列表查询、模型链或装配计划。
 - chunk 不 import 主 bundle 或另一个发布 chunk；插件样式只由主 bundle 注入（宿主原语自身样式由宿主提供）。
 - 不做 UI 状态持久化（除工作空间选择的 sessionStorage 记忆）。

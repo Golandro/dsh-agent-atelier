@@ -3,9 +3,9 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 64,
-    "urls": 1705,
+    "urls": 1715,
     "redirects": 2,
-    "aliases": 1
+    "aliases": 2
   },
   "urls": [
     ".agents/skills/atelier-docs-guides/SKILL.md",
@@ -624,6 +624,7 @@
     "docs/reference/client.md#1-一句话职责-2",
     "docs/reference/client.md#1-一句话职责-20",
     "docs/reference/client.md#1-一句话职责-21",
+    "docs/reference/client.md#1-一句话职责-22",
     "docs/reference/client.md#1-一句话职责-3",
     "docs/reference/client.md#1-一句话职责-4",
     "docs/reference/client.md#1-一句话职责-5",
@@ -646,6 +647,7 @@
     "docs/reference/client.md#2-定义-入口-2",
     "docs/reference/client.md#2-定义-入口-20",
     "docs/reference/client.md#2-定义-入口-21",
+    "docs/reference/client.md#2-定义-入口-22",
     "docs/reference/client.md#2-定义-入口-3",
     "docs/reference/client.md#2-定义-入口-4",
     "docs/reference/client.md#2-定义-入口-5",
@@ -668,6 +670,7 @@
     "docs/reference/client.md#3-行为契约-2",
     "docs/reference/client.md#3-行为契约-20",
     "docs/reference/client.md#3-行为契约-21",
+    "docs/reference/client.md#3-行为契约-22",
     "docs/reference/client.md#3-行为契约-3",
     "docs/reference/client.md#3-行为契约-4",
     "docs/reference/client.md#3-行为契约-5",
@@ -690,6 +693,7 @@
     "docs/reference/client.md#4-不变量与状态-生命周期-2",
     "docs/reference/client.md#4-不变量与状态-生命周期-20",
     "docs/reference/client.md#4-不变量与状态-生命周期-21",
+    "docs/reference/client.md#4-不变量与状态-生命周期-22",
     "docs/reference/client.md#4-不变量与状态-生命周期-3",
     "docs/reference/client.md#4-不变量与状态-生命周期-4",
     "docs/reference/client.md#4-不变量与状态-生命周期-5",
@@ -712,6 +716,7 @@
     "docs/reference/client.md#5-错误与失败语义-2",
     "docs/reference/client.md#5-错误与失败语义-20",
     "docs/reference/client.md#5-错误与失败语义-21",
+    "docs/reference/client.md#5-错误与失败语义-22",
     "docs/reference/client.md#5-错误与失败语义-3",
     "docs/reference/client.md#5-错误与失败语义-4",
     "docs/reference/client.md#5-错误与失败语义-5",
@@ -734,6 +739,7 @@
     "docs/reference/client.md#6-扩展点-2",
     "docs/reference/client.md#6-扩展点-20",
     "docs/reference/client.md#6-扩展点-21",
+    "docs/reference/client.md#6-扩展点-22",
     "docs/reference/client.md#6-扩展点-3",
     "docs/reference/client.md#6-扩展点-4",
     "docs/reference/client.md#6-扩展点-5",
@@ -756,6 +762,7 @@
     "docs/reference/client.md#7-示例或测试指针-2",
     "docs/reference/client.md#7-示例或测试指针-20",
     "docs/reference/client.md#7-示例或测试指针-21",
+    "docs/reference/client.md#7-示例或测试指针-22",
     "docs/reference/client.md#7-示例或测试指针-3",
     "docs/reference/client.md#7-示例或测试指针-4",
     "docs/reference/client.md#7-示例或测试指针-5",
@@ -778,6 +785,7 @@
     "docs/reference/client.md#8-相关链接-2",
     "docs/reference/client.md#8-相关链接-20",
     "docs/reference/client.md#8-相关链接-21",
+    "docs/reference/client.md#8-相关链接-22",
     "docs/reference/client.md#8-相关链接-3",
     "docs/reference/client.md#8-相关链接-4",
     "docs/reference/client.md#8-相关链接-5",
@@ -787,6 +795,7 @@
     "docs/reference/client.md#8-相关链接-9",
     "docs/reference/client.md#atelierdict",
     "docs/reference/client.md#atelierkey",
+    "docs/reference/client.md#atelierlocaleface",
     "docs/reference/client.md#buildregistryrows",
     "docs/reference/client.md#c1-srcdshclientindextsslots-注册面",
     "docs/reference/client.md#c2-srcdshclientagent-control-scopets宿主范围适配",
@@ -794,6 +803,7 @@
     "docs/reference/client.md#c4-srcdshclientchunk-loaderts懒加载接缝",
     "docs/reference/client.md#c5-srcdshclientobservablets可订阅快照形状读取",
     "docs/reference/client.md#c6-srcdshclientslot-contractstsslot-契约",
+    "docs/reference/client.md#c7-srcclientui-reacttranslator-runtimetsx全局译者运行时",
     "docs/reference/client.md#client-核心接口参考",
     "docs/reference/client.md#createtranstext",
     "docs/reference/client.md#en",
@@ -1455,7 +1465,7 @@
     "docs/reference/dsh.md#agentsummonhealthservice",
     "docs/reference/dsh.md#applysummon",
     "docs/reference/dsh.md#chunktranslator",
-    "docs/reference/dsh.md#clientslots",
+    "docs/reference/dsh.md#clientcontext",
     "docs/reference/dsh.md#controlroutepaths",
     "docs/reference/dsh.md#dispatchcontrolrequest",
     "docs/reference/dsh.md#dsh-核心接口参考",
@@ -1719,6 +1729,7 @@
     "docs/reference/core-design.md": "docs/archive/core-design.md"
   },
   "aliases": {
-    "docs/reference/agent-assembly.md#9-预览读面": "docs/archive/agent-assembly.md"
+    "docs/reference/agent-assembly.md#9-预览读面": "docs/archive/agent-assembly.md",
+    "docs/reference/dsh.md#clientslots": "docs/reference/dsh.md#clientcontext"
   }
 }

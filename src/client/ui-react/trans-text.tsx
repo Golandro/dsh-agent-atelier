@@ -6,10 +6,11 @@
  * - **只管「键 → 文本 + 一个语义元素」**：`k` 决定文本，`as` 决定元素；
  *   不接收 `children`，避免退化成任意 HTML 包装器。`as` 的取值集见
  *   {@link TransTextTag}——按实测调用点开，不按「以后可能要用」开。
- * - **`t` 仍是显式座位**：`createTransText(t)` 只是把 `t` 预置进组件闭包，
- *   不引入 context / 订阅。绑定按 `t` 引用缓存：同一引用返回同一组件类型，
- *   普通重渲染不会换型；语言切换产生新 `t`，绑定组件整体换型一次（叶子文本，
- *   无状态，代价可忽略）。
+ * - **平台无关实现**：`TransText(t, props)` 是给定译者 `t` 的渲染实现；`T`
+ *   （`createTransText(t)` 的绑定组件，全局运行时按 revision 重新封装）包在它外面。
+ *   不引入 context / 订阅，也不提供显式 `t` props 组件通道。绑定按 `t` 引用缓存：
+ *   同一引用返回同一组件类型，普通重渲染不会换型；语言切换产生新 `t`，绑定组件
+ *   整体换型一次（叶子文本，无状态，代价可忽略）。
  * - **只开放展示属性**：`className` / `id` / `role` / `title` / `dir` /
  *   `aria-hidden`。事件、布局、业务态和响应式变体不进来；它们属于调用点或
  *   更高层的 `Label` 组件。
@@ -92,14 +93,6 @@ export interface TransTextOptions {
   readonly strict?: boolean
 }
 
-/** 显式传译者的形态；无法预绑定 `t` 时使用。 */
-export type TransTextProps<K extends string> = TransTextDisplayProps & TransTextOptions & {
-  /** 宿主注入的译者座位。 */
-  readonly t: Translator
-} & (K extends AtelierKey
-  ? { readonly k: K } & TransTextParams<K>
-  : { readonly k: AtelierKeyUnion })
-
 /** `createTransText(t)` 返回的预绑定形态：调用点不再重复传 `t`。 */
 export type BoundTransTextProps<K extends string> = TransTextDisplayProps & (
   K extends AtelierKey
@@ -152,13 +145,17 @@ function renderTranslated(t: Translator, props: RuntimeProps, strict: boolean): 
   }
 }
 
-export function TransText<K extends string>(props: TransTextProps<K>): ReactNode
-export function TransText(props: TransTextDisplayProps & TransTextOptions & {
-  readonly t: Translator
-  readonly k: string
-  readonly params?: Record<string, string>
-}): ReactNode {
-  const { t, strict, ...rest } = props
+/**
+ * 平台无关实现：给定译者 `t` 与展示属性渲染一个语义元素。
+ *
+ * 主 bundle 不暴露显式 `t` props 组件通道；组件统一经全局运行时的 `T`
+ * （`createTransText(t)` 封装）使用本实现。
+ */
+export function TransText(
+  t: Translator,
+  props: TransTextDisplayProps & TransTextOptions & RuntimeProps,
+): ReactNode {
+  const { strict, ...rest } = props
   return renderTranslated(t, rest, strict === true)
 }
 
@@ -186,7 +183,7 @@ export function createTransText(t: Translator, options: TransTextOptions = {}): 
   const cached = strict ? variants.strict : variants.loose
   if (cached !== undefined) return cached
   const Bound: BoundTransText = <K extends string,>(props: BoundTransTextProps<K>): ReactNode =>
-    renderTranslated(t, props, strict)
+    TransText(t, { ...props, strict } as TransTextDisplayProps & TransTextOptions & RuntimeProps)
   if (strict) variants.strict = Bound
   else variants.loose = Bound
   return Bound

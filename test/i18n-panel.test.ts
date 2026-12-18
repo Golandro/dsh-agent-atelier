@@ -20,13 +20,11 @@ import { PanelHeader } from '../src/client/ui-react/panel-header.tsx'
 import { AgentsWorkspace, DocStatus, EditorToolbar, PlanPreview } from '../src/client/features/page.tsx'
 import { STALE_SCOPE_NOTICE, bootstrapScopeChoice } from '../src/client/ui-core/scope-bootstrap.ts'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
-import { testT, testTEn } from './support/i18n.ts'
+import { testT, testTEn, withTranslator } from './support/i18n.ts'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
 import type { SaveState } from '../src/client/features/page.tsx'
 import type { ControlClient, ControlSnapshot } from '../src/control/index.ts'
-import type { AtelierT } from '../src/contract/index.ts'
-import type { AtelierDict, AtelierKey } from '../src/client/locales/zh.ts'
 
 beforeAll(() => {
   const g = globalThis as unknown as Record<string, unknown>
@@ -89,14 +87,13 @@ const CLIENT: ControlClient = {
 
 const SCOPE = { readWorkspaces: () => undefined, readSessions: () => undefined }
 
-function renderWorkspace(t: AtelierT<AtelierKey, AtelierDict>): string {
-  return renderToStaticMarkup(h(AgentsWorkspace, {
+function renderWorkspace(t: typeof testT): string {
+  return withTranslator(t, () => renderToStaticMarkup(h(AgentsWorkspace, {
     client: CLIENT,
     initialSnapshot: SNAPSHOT,
     initialChoice: USER_CHOICE,
     scope: SCOPE,
-    t,
-  }))
+  })))
 }
 
 /** 有没有中日韩文字（守卫判据的「有词」那一半）。 */
@@ -113,16 +110,15 @@ function sliceBetween(text: string, from: string, to: string): string {
   return text.slice(start, end)
 }
 
-function renderHeader(t: AtelierT<AtelierKey, AtelierDict>): string {
-  return renderToStaticMarkup(h(PanelHeader, {
+function renderHeader(t: typeof testT): string {
+  return withTranslator(t, () => renderToStaticMarkup(h(PanelHeader, {
     tab: 'agents',
     onTab: () => {},
     reload: { status: 'idle' },
     onRefresh: () => {},
     scope: { choice: USER_CHOICE, choices: [USER_CHOICE], status: 'ready' },
     onSelectWorkspace: () => {},
-    t,
-  }))
+  })))
 }
 
 describe('面板标题与侧栏标签随座位换语言', () => {
@@ -175,15 +171,14 @@ describe('面板标题与侧栏标签随座位换语言', () => {
   })
 
   it('失败态把 message 作为参数透传，模板来自字典', () => {
-    const html = renderToStaticMarkup(h(PanelHeader, {
+    const html = withTranslator(testTEn, () => renderToStaticMarkup(h(PanelHeader, {
       tab: 'agents',
       onTab: () => {},
       reload: { status: 'failed', message: 'boom' },
       onRefresh: () => {},
       scope: { choice: USER_CHOICE, choices: [USER_CHOICE], status: 'ready' },
       onSelectWorkspace: () => {},
-      t: testTEn,
-    }))
+    })))
     expect(html).toContain('Refresh failed: boom')
   })
 
@@ -208,10 +203,10 @@ describe('主壳批次二：整页英文（#102）', () => {
   const BATCH_TWO_SLICE_IDS = ['panel-view-agents', 'panel-view-history']
 
   it('历史视图整块换英文（标题 / 计数 / 空态）', () => {
-    const html = renderToStaticMarkup(h(AgentsWorkspace, {
+    const html = withTranslator(testTEn, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT, initialSnapshot: SNAPSHOT, initialChoice: USER_CHOICE,
-      scope: SCOPE, initialTab: 'history', t: testTEn,
-    }))
+      scope: SCOPE, initialTab: 'history',
+    })))
     const history = sliceBetween(html, 'id="panel-view-history"', '</section>')
     expect(history).toContain('History')
     expect(history).toContain('0 written · 0 files')
@@ -220,10 +215,10 @@ describe('主壳批次二：整页英文（#102）', () => {
   })
 
   it('历史视图中文侧逐字不变', () => {
-    const html = renderToStaticMarkup(h(AgentsWorkspace, {
+    const html = withTranslator(testT, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT, initialSnapshot: SNAPSHOT, initialChoice: USER_CHOICE,
-      scope: SCOPE, initialTab: 'history', t: testT,
-    }))
+      scope: SCOPE, initialTab: 'history',
+    })))
     expect(html).toContain('操作历史')
     expect(html).toContain('0 笔 · 0 文件')
     expect(html).toContain('（尚无操作）')
@@ -259,7 +254,7 @@ describe('编辑器外壳三块接缝（#102）', () => {
   const noop = (): void => {}
 
   function toolbar(save: SaveState, dirtyCount: number, t: typeof testT): string {
-    return renderToStaticMarkup(h(EditorToolbar, { t, dirtyCount, save, busy: false, onRevertAll: noop, onSaveAll: noop }))
+    return withTranslator(t, () => renderToStaticMarkup(h(EditorToolbar, { dirtyCount, save, busy: false, onRevertAll: noop, onSaveAll: noop })))
   }
 
   it('工具条：脏计数 / 状态词 / 两个动作都随座位换语言', () => {
@@ -290,14 +285,14 @@ describe('编辑器外壳三块接缝（#102）', () => {
   it('计划预览：待写入与拒绝两档都走字典', () => {
     const entries = [{ file: '/tmp/a.agent.md', content: 'x', blockIds: ['prose' as const], baseText: 'x' }]
     const planned = { status: 'planned' as const, plan: { entries, rejections: [] }, edits: [] }
-    expect(renderToStaticMarkup(h(PlanPreview, { t: testT, save: planned, onCancel: noop, onConfirm: noop })))
+    expect(withTranslator(testT, () => renderToStaticMarkup(h(PlanPreview, { save: planned, onCancel: noop, onConfirm: noop }))))
       .toContain('确认写入（1 文件）')
-    const en = renderToStaticMarkup(h(PlanPreview, { t: testTEn, save: planned, onCancel: noop, onConfirm: noop }))
+    const en = withTranslator(testTEn, () => renderToStaticMarkup(h(PlanPreview, { save: planned, onCancel: noop, onConfirm: noop })))
     expect(en).toContain('Confirm write (1 files)')
     expect(en).toContain('Cancel')
 
     const empty = { status: 'planned' as const, plan: { entries: [], rejections: [] }, edits: [] }
-    expect(renderToStaticMarkup(h(PlanPreview, { t: testTEn, save: empty, onCancel: noop, onConfirm: noop })))
+    expect(withTranslator(testTEn, () => renderToStaticMarkup(h(PlanPreview, { save: empty, onCancel: noop, onConfirm: noop }))))
       .toContain('(nothing to write)')
 
     const rejected = {
@@ -305,23 +300,23 @@ describe('编辑器外壳三块接缝（#102）', () => {
       plan: { entries: [], rejections: [{ code: 'STALE_BASE' as const, editIndex: 2, message: 'disk moved' }] },
       edits: [],
     } as unknown as SaveState
-    const zh = renderToStaticMarkup(h(PlanPreview, { t: testT, save: rejected, onCancel: noop, onConfirm: noop }))
+    const zh = withTranslator(testT, () => renderToStaticMarkup(h(PlanPreview, { save: rejected, onCancel: noop, onConfirm: noop })))
     expect(zh).toContain('计划拒绝了以下编辑，未写入：')
     expect(zh).toContain('编辑 #2')
-    const rejectedEn = renderToStaticMarkup(h(PlanPreview, { t: testTEn, save: rejected, onCancel: noop, onConfirm: noop }))
+    const rejectedEn = withTranslator(testTEn, () => renderToStaticMarkup(h(PlanPreview, { save: rejected, onCancel: noop, onConfirm: noop })))
     expect(rejectedEn).toContain('The plan rejected these edits; nothing was written:')
     expect(rejectedEn).toContain('Edit #2')
   })
 
   it('文档状态区：加载中 / 失败带 message / 就绪不渲染', () => {
-    expect(renderToStaticMarkup(h(DocStatus, { t: testT, state: 'loading', error: '', onRetry: noop })))
+    expect(withTranslator(testT, () => renderToStaticMarkup(h(DocStatus, { state: 'loading', error: '', onRetry: noop }))))
       .toContain('正在加载文档…')
-    expect(renderToStaticMarkup(h(DocStatus, { t: testTEn, state: 'loading', error: '', onRetry: noop })))
+    expect(withTranslator(testTEn, () => renderToStaticMarkup(h(DocStatus, { state: 'loading', error: '', onRetry: noop }))))
       .toContain('Loading the document…')
-    const failed = renderToStaticMarkup(h(DocStatus, { t: testTEn, state: 'error', error: 'ENOENT', onRetry: noop }))
+    const failed = withTranslator(testTEn, () => renderToStaticMarkup(h(DocStatus, { state: 'error', error: 'ENOENT', onRetry: noop })))
     expect(failed).toContain('Document failed to load: ENOENT')
     expect(failed).toContain('Retry')
-    expect(renderToStaticMarkup(h(DocStatus, { t: testT, state: 'ready', error: '', onRetry: noop }))).toBe('')
+    expect(withTranslator(testT, () => renderToStaticMarkup(h(DocStatus, { state: 'ready', error: '', onRetry: noop })))).toBe('')
   })
 })
 
@@ -344,16 +339,15 @@ describe('端到端：英文座位下整块面板零中文（票 #108）', () =>
 
   const TABS = ['agents', 'models', 'prompts', 'history'] as const
 
-  function renderTab(tab: typeof TABS[number], t: AtelierT<AtelierKey, AtelierDict>, initialNotice?: unknown): string {
-    return renderToStaticMarkup(h(AgentsWorkspace, {
+  function renderTab(tab: typeof TABS[number], t: typeof testT, initialNotice?: unknown): string {
+    return withTranslator(t, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT,
       initialSnapshot: SNAPSHOT,
       initialChoice: USER_CHOICE,
       scope: SCOPE,
       initialTab: tab,
       initialNotice: initialNotice as never,
-      t,
-    }))
+    })))
   }
 
   it('四个页签、两种提示下都零中文（空快照 + 列表不可用 + 记住的工作区失效）', () => {
@@ -417,14 +411,13 @@ describe('端到端：英文座位下整块面板零中文（票 #108）', () =>
     // 快照必须**属于所选范围**，否则 `scopeNoticeOf` 会先给出「已回退」把 bootNotice
     // 盖掉（那是真实行为，不是测试瑕疵）。所以这里让快照的 projectRoot 与选择一致。
     const settled = { ...SNAPSHOT, scope: { cwd: '/work/alive', projectRoot: '/work/alive' } }
-    const renderWith = (t: AtelierT<AtelierKey, AtelierDict>): string => renderToStaticMarkup(h(AgentsWorkspace, {
+    const renderWith = (t: typeof testT): string => withTranslator(t, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT,
       initialSnapshot: settled,
       initialChoice: boot.choice,
       initialNotice: STALE_SCOPE_NOTICE,
       scope: STALE_SCOPE,
-      t,
-    }))
+    })))
 
     const en = renderWith(testTEn)
     expect(en).toContain('The remembered workspace no longer exists')

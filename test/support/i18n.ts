@@ -9,9 +9,11 @@
  */
 import { en } from '../../src/client/locales/en.ts'
 import { zh } from '../../src/client/locales/zh.ts'
+import { installTranslatorRuntime } from '../../src/client/ui-react/translator-runtime.tsx'
 
 import type { AtelierT } from '../../src/contract/index.ts'
 import type { AtelierDict, AtelierKey } from '../../src/client/locales/zh.ts'
+import type { AtelierLocaleFace } from '../../src/client/locales/index.ts'
 
 /**
  * Build a translator over one complete dictionary.
@@ -35,3 +37,28 @@ export const testT: AtelierT<AtelierKey, AtelierDict> = translatorFor(zh)
 
 /** 英文字典的译者座位：断言「切到 English 后同一组件渲染英文」。 */
 export const testTEn = translatorFor(en)
+
+/**
+ * 以一份固定译者安装全局运行时，执行同步渲染后再卸下（票 #153）。
+ *
+ * 主 bundle 组件不再收 `t` props，测试与嵌入统一走可注入 locale face 安装的同一
+ * 运行时；这个助手只包一层「一份测试译者对应一个 face」。
+ *
+ * @param t - 该次渲染使用的译者座位（通常为 {@link testT} / {@link testTEn}）。
+ * @param fn - 在运行时生效期间执行的回调。
+ * @returns 回调的返回值。
+ */
+export function withTranslator<T>(t: AtelierT<AtelierKey, AtelierDict>, fn: () => T): T {
+  const face: AtelierLocaleFace = {
+    register: () => () => {},
+    bind: () => t,
+    getSnapshot: () => ({ revision: 1 }),
+    subscribe: () => () => {},
+  }
+  const dispose = installTranslatorRuntime(face)
+  try {
+    return fn()
+  } finally {
+    dispose()
+  }
+}

@@ -1,9 +1,9 @@
 /**
- * 编译探针：locale 写成未注册的命名空间。
- * 期望：TS2322。
+ * 编译探针：本仓不再合并 LocaleNamespaceMap，声明 agentAtelier locale 座位必须报错。
+ * 期望：locale 不是宿主 LocaleNamespaceMap 的键。
  */
-import type { ClientSlots } from '../../../src/dsh/client/index.ts'
+import type { ClientContext } from '../../../src/dsh/client/index.ts'
 
-declare const slots: ClientSlots
+declare const slots: ClientContext['slots']
 
-export const dispose = slots.register({ name: 'main', key: 'agent-atelier', locale: 'agentAtelierX' }, () => null)
+export const dispose = slots.register({ name: 'main', key: 'agent-atelier', locale: 'agentAtelier' }, () => null)

@@ -12,12 +12,13 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { USER_CHOICE, choiceKey } from '../ui-core/workspace-scope.ts'
+import { useTranslator } from './translator-runtime.tsx'
 
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import type { ScopeListStatus, WorkspaceChoice } from '../ui-core/workspace-scope.ts'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 
-/** 本组件的译者座位（票 #101）。 */
+/** 纯助手 `workspaceChoiceLabel` 收的译者座位类型。 */
 type WorkspaceT = AtelierT<AtelierKey, AtelierDict>
 
 /** 弹层 id（同一面板里只有一个选择器）。 */
@@ -51,8 +52,6 @@ function baseName(path: string): string {
 }
 
 export interface WorkspaceListboxProps {
-  /** 译者座位（票 #101）。 */
-  readonly t: WorkspaceT
   readonly choices: readonly WorkspaceChoice[]
   readonly selectedKey: string
   readonly activeIndex: number
@@ -63,12 +62,13 @@ export interface WorkspaceListboxProps {
 
 /** 弹层本体：独立成组件，静态渲染测试可以直接断言选项与 ARIA 关系。 */
 export function WorkspaceListbox(props: WorkspaceListboxProps): ReactNode {
+  const { t } = useTranslator()
   return (
     <div
       className="panel-workspace-menu"
       role="listbox"
       id={props.listId}
-      aria-label={props.t('workspace.list.label')}
+      aria-label={t('workspace.list.label')}
     >
       {props.choices.map((choice, index) => {
         const key = choiceKey(choice)
@@ -85,13 +85,13 @@ export function WorkspaceListbox(props: WorkspaceListboxProps): ReactNode {
             onClick={() => props.onSelect(choice)}
           >
             <span className="panel-workspace-option-main">
-              <span className="panel-workspace-option-title">{workspaceChoiceLabel(props.t, choice)}</span>
+              <span className="panel-workspace-option-title">{workspaceChoiceLabel(t, choice)}</span>
               {key === props.selectedKey
                 ? <span className="panel-workspace-option-check" aria-hidden>✓</span>
                 : null}
             </span>
             <span className="panel-workspace-option-path">
-              {choice.kind === 'workspace' ? choice.path : props.t('workspace.scope.userOnly')}
+              {choice.kind === 'workspace' ? choice.path : t('workspace.scope.userOnly')}
             </span>
           </div>
         )
@@ -101,8 +101,6 @@ export function WorkspaceListbox(props: WorkspaceListboxProps): ReactNode {
 }
 
 export interface WorkspaceSelectProps {
-  /** 译者座位（票 #101）。 */
-  readonly t: WorkspaceT
   readonly choice: WorkspaceChoice
   readonly choices: readonly WorkspaceChoice[]
   readonly status: ScopeListStatus
@@ -189,6 +187,7 @@ export function workspaceSelectKey(
 
 /** 触发件 + 弹层：受控展开，选择后关闭并把焦点还回触发件。 */
 export function WorkspaceSelect(props: WorkspaceSelectProps): ReactNode {
+  const { t } = useTranslator()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const rootRef = useRef<HTMLSpanElement | null>(null)
@@ -247,7 +246,7 @@ export function WorkspaceSelect(props: WorkspaceSelectProps): ReactNode {
     }
   }
 
-  const label = workspaceChoiceLabel(props.t, props.choice)
+  const label = workspaceChoiceLabel(t, props.choice)
   // 弹层只在展开时挂载；闭合态给出 id 就是悬空引用（指向不存在的元素）。
   return (
     <span className="panel-workspace-anchor" ref={rootRef}>
@@ -260,10 +259,10 @@ export function WorkspaceSelect(props: WorkspaceSelectProps): ReactNode {
         aria-expanded={open}
         aria-controls={open ? WORKSPACE_LIST_ID : undefined}
         aria-activedescendant={open ? workspaceOptionId(active) : undefined}
-        aria-label={props.t('workspace.trigger.label', { label })}
+        aria-label={t('workspace.trigger.label', { label })}
         title={props.choice.kind === 'workspace'
-          ? props.t('workspace.trigger.title', { path: props.choice.path })
-          : props.t('workspace.scope.userOnly')}
+          ? t('workspace.trigger.title', { path: props.choice.path })
+          : t('workspace.scope.userOnly')}
         onClick={() => {
           if (open) closeMenu(false)
           else openMenu(selectedIndex)
@@ -275,7 +274,6 @@ export function WorkspaceSelect(props: WorkspaceSelectProps): ReactNode {
       </button>
       {open && (
         <WorkspaceListbox
-          t={props.t}
           choices={choices}
           selectedKey={selectedKey}
           activeIndex={active}

@@ -10,10 +10,13 @@
 
 - 界面翼只消费 control 的线形契约与纯数据；不实现 compose / resolve / 查询求值，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`（[ADR-0012](../adr/0012-browser-wing-host-type-access.md)）。chunk 是自包含浏览器产物，列表与 registry 的平台 external 是 `scripts/platform-runtime.mjs` 的平台清单（React 运行时面 `react` 与 automatic JSX 转换合成的 `react/jsx-runtime`，加宿主平台模块 `ui-primitives`），编辑器 chunk 不依赖 React，也不取宿主原语。列表与 registry chunk 的控件已换成宿主 `Button` / `Tag` / `Pill` / `SegmentedControl` / `Input` / `Checkbox` / `Switch` / `PathLabel` 与宿主 icon；编辑器 chunk 的块头 chrome 仍是自绘 DOM（`✓` / `↩` 由 `dataset.icon` 喂 CSS 伪元素，保留为例外）。
 
+主 bundle 的文案经连接器安装的全局译者运行时（`useTranslator()` 取当前 `t` / `T`）：运行时订阅可注入 locale face 的 revision，按 revision 换新 `t` 引用并重新封装 `T`，卸载清理订阅；组件不收显式 `t` props。独立 chunk 不能回引主 bundle，仍由挂载器经 `ChunkTranslator` 接收当前 `t`。
+
 ## 概念地图
 
 - **界面分层**：界面翼（client）——面板壳、页面状态机、泛 UI 与三个发布 chunk 的浏览器侧能力域。
 - **懒加载与写回**：面板 chunk（client chunk）、草稿写管线（panel write pipeline）——三个各自封口的懒加载发布产物，与统一 `/plan` → `/commit` 的草稿写路径。
+- **译者运行时**：全局译者运行时（global translator runtime）——连接器在 `apply` 安装、按 locale revision 生成新 `t` 引用并封装 `T` 的主 bundle 翻译运行时；独立 chunk 仍经 `ChunkTranslator` 收当前 `t`。
 
 ## 心智模型与不变量
 

@@ -27,15 +27,18 @@ JSX 编译口径（automatic runtime）见 `docs/client/README.md`；本文件�
 
 ### `<T k="…" />`：键 → 文本 + 一个语义元素
 
-```tsx
-import { createTransText } from '../../src/client/ui-react/trans-text.tsx'
-import type { ChunkTranslator } from '../../src/dsh/client/chunk-contracts.ts'
+主 bundle 组件从连接器安装的全局译者运行时取 `t` 与 `T`（不接收显式 `t` props）：
 
-export function bindTranslator(t: ChunkTranslator) {
-  const T = createTransText(t)
-  return T
+```tsx
+import { useTranslator } from '../../src/client/ui-react/translator-runtime.tsx'
+
+export function Label() {
+  const { t, T } = useTranslator()
+  return <span title={t('panel.title')}><T k="panel.editor.noDirty" /></span>
 }
 ```
+
+平台无关的实现入口仍是 `createTransText(t)`（`src/client/ui-react/trans-text.tsx`）；宿主渲染器 locale 座位契约测试与运行时封装都走它：
 
 ```tsx
 import { createElement as h } from 'react'
@@ -52,6 +55,8 @@ export function renderNoDirty(t: ChunkTranslator) {
   ]
 }
 ```
+
+独立 chunk 仍从 props 收当前 `t`（`ChunkTranslator`），由挂载器从 `useTranslator()` 取当前座位后传入。
 
 `as` 决定元素，默认 `span`；允许的标签集见 `TransTextTag`（span / p / div / b /
 th / h4 / h5 / summary——按实测调用点开，不按「以后可能要用」开）。

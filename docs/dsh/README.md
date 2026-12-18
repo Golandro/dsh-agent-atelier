@@ -11,11 +11,12 @@
 ## 概念地图
 
 - **宿主接线**：宿主插件行（plugin row）、控制路由（wire）——`cordis.patch.yml` 的插件行与 `/agent-atelier/*` 固定 HTTP 路由集合及其信封校验。
-- **浏览器接线**：slots 注册（slots registration）——把面板注册进 `ctx.slots` 两个座并懒加载本包 chunk。
+- **浏览器接线**：slots 注册（slots registration）——把面板注册进 `ctx.slots` 两个座，并安装主 bundle 的全局译者运行时；懒加载本包 chunk。
 
 ## 心智模型与不变量
 
 - **唯一接触面，两翼不共享实现**：宿主翼与浏览器翼只共享 contract 的 DTO；浏览器翼不能读 host、不能用 node，dsh/client 只剩 slots / chunk-loader / 宿主服务读取，泛 UI 归 client 包。
+- **两个座取宿主真实声明**：`sidebar.panellist` 取 `ui-sidebar`、`main` 取 `ui-layout`、`slots` 服务面取 `ui-renderer` 的 `SlotRegistry`（全部 type-only），连接器不复述 slot / owner 形状；`main` 不声明 locale 座位，文案由 `apply` 安装的全局译者运行时提供。
 - **结构化镜像，不 vendor 宿主**：宿主服务与事件形状在 `src/dsh/host/` 里用本地结构化镜像读取，不 vendor / 不运行期 import 宿主包；`@deepseek-ai/cordis` 目前只 type-only（运行期 Service 基类归 ADR-0004 的 P2）。浏览器翼相反的一半：type-only import 宿主包取真实声明，运行期只对宿主平台模块 `ui-primitives` 开例外（[ADR-0012](../adr/0012-browser-wing-host-type-access.md)）。
 - **wire 只校验信封**：只校验信封、调 control 公共面并序列化结果，不实现域规则；mutation 要 JSON content-type + `x-dsh-agent-atelier: 1`；cwd 缺失 / 坏值退用户全局，非字符串才是 400。
 - **插件行是安装面**：省略 config（或给 `{}`）依序挂 core / assembly / summon / providers 是包根 `main` 的兼容承诺；`role: 'ui-host'` 只挂控制路由；`./assembly` 子路径与 `apply` 同义。

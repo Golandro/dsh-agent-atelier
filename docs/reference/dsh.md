@@ -14,29 +14,29 @@
 
 - **类型定义**：`src/dsh/client/chunk-contracts.ts` 中的 `RegistryTranslator`，是指向 `ChunkTranslator` 的类型别名；后者又等价于 `AtelierT<AtelierKey, AtelierDict>`。键 union 与词典形状由 `src/client/locales/zh.ts`（`AtelierKey` 来自 `keyof typeof zh`、`AtelierDict` 来自 `zh`）和 `src/client/locales/en.ts`（以 `satisfies Record<AtelierKey, string>` 保持键平衡）提供；通用座位形状在 `src/contract/locale.ts`，经 `src/contract/index.ts` 与 `src/client/index.ts` 转出。
 - **导出位置**：只从窄子入口 `src/dsh/client/chunk-contracts.ts` 导出，不在 `src/dsh/client/index.ts` 或 bundle 兼容入口 `src/index.ts` 导出。它是纯类型导出，没有运行期工厂或值；它是 `RegistryViewProps.t` 的必填类型，也用作 registry 展示词助手的首参类型。
-- **运行时来源**：`src/dsh/client/index.ts` 的 `apply` 用 `registerAtelierLocales(ctx.locale)` 以三参形式把 `zh` 与 `en` 注册到命名空间 `agentAtelier`；宿主按 locale revision 铸出新的 `t`，由 `src/client/features/page.tsx` 经 `src/client/ui-react/registry-mount.tsx` 传入懒加载视图。相关机制见 [src/client/locales/index.ts](../../src/client/locales/index.ts) 与 [src/dsh/client/chunk-loader.ts](../../src/dsh/client/chunk-loader.ts)。
+- **运行时来源**：`src/dsh/client/index.ts` 的 `apply` 用 `registerAtelierLocales(ctx.locale)` 以三参形式把 `zh` 与 `en` 注册到命名空间 `agentAtelier`，并安装全局译者运行时（按 locale revision 产生新 `t` 引用）；主 bundle 组件经 `useTranslator()` 取当前 `t`，`RegistryMount` 再把当前 `t` 经 `RegistryViewProps.t` 传给懒加载视图。相关机制见 [src/client/locales/index.ts](../../src/client/locales/index.ts)、[src/client/ui-react/translator-runtime.tsx](../../src/client/ui-react/translator-runtime.tsx) 与 [src/dsh/client/chunk-loader.ts](../../src/dsh/client/chunk-loader.ts)。
 
 ### 3. 行为契约
 
 - **唯一的键域**：键集合来自中文字典 `zh`，英文 `en` 只用编译期 `satisfies` 对齐同一键集合；没有生成文件或第二份键清单。新增显示词只改这两份字典。
 - **两种调用能力**：无占位符的键只传键；带占位符的键必须同时传参数对象，且该键模板里的每个占位符都要给出字符串值。参数是否齐全、键是否存在都在编译期检查；参数按“键”而不是按“全键并集”约束，避免拿另一个键的参数顶替。
 - **按调用时语言解析**：座位绑定到宿主 locale 服务，`t(key, …)` 在调用时读当前活动语言；这个类型本身不保存语言状态。
-- **座位在 props 上传递**：registry chunk 的工厂只拿得到 `require`，拿不到 `ctx.locale`，因此不读取宿主服务、也不订阅 revision；`t` 只能经 `RegistryViewProps` 等 props 从壳层传到视图。语言 revision 变化时，宿主铸造新的座位引用，已挂载的 React 视图随 props 重渲染。
+- **主 bundle 走全局运行时，chunk 仍走 props**：主 bundle 组件经连接器安装的 `useTranslator()` 取当前 `t` / `T`，不再逐层补 `t` props；registry / list / editor 三个独立 chunk 的工厂只拿得到 `require`，拿不到 `ctx.locale`，`t` 仍由挂载器经 `RegistryViewProps` 等契约 props 传入。语言 revision 变化时运行时换新 `t` 引用，挂载器重渲染并传下新座位。
 - **展示词助手的首参约定**：registry chunk 的展示词助手把 `t` 作为第一个参数并直接返回译文，例如 `registryLayerLabel`、`layerRelationLabel`、`healthLabel`（`src/client/chunks/registry/registry-model.ts`）以及 `src/client/chunks/registry/model-detail.ts`、`src/client/chunks/registry/prompt-model.ts` 中的同类助手。调用方不得写成 `t(helper(x))`：助手返回动态键会让键提取器读不到字面量键。
-- **三处座位同源**：侧栏 label thunk 用 `atelierTranslator(ctx.locale)` 的自绑定座位；`main` 面板通过在注册选项声明 `locale` 从宿主拿到合成的 `t`；懒加载 registry chunk 则由 `RegistryViewProps.t` 再接收同命名空间的译者座位。三者共享同一个 `agentAtelier` 命名空间与同一份 `AtelierKey` / `AtelierDict`，不是三套翻译器。
+- **三处同源**：侧栏 label thunk 用 `atelierTranslator(ctx.locale)` 的自绑定座位；主 bundle（含 `main` 面板）由连接器安装的全局运行时按 revision 取 `t` / `T`；懒加载 registry chunk 则由 `RegistryViewProps.t` 接收当前座位。三者共享同一个 `agentAtelier` 命名空间与同一份 `AtelierKey` / `AtelierDict`，不是三套翻译器。
 - **命名空间固定**：本仓只注册 `ATELIER_NS = 'agentAtelier'` 一个命名空间；zh 与 en 以宿主的三参注册形式挂到同一命名空间下，注册 disposer 由 `apply` 的 effect 统一回收。
 
 ### 4. 不变量与状态 / 生命周期
 
 - **座位身份就是语言代际**：同一引用代表同一语言座位；宿主在每次 locale revision 换新引用。registry chunk 不订阅 revision，所以“座位引用变了”是它判断语言变化的唯一依据。列表等直接按 props 渲染的 chunk 在 React 重渲染时直接读新座位；命令式编辑器则把座位加入视图身份，引用一变就重建视图（见 `ChunkTranslator`）。
 - **键真相只有一份**：`zh` 是键 union 的源头，`en` 必须同键；改词不产生新键，增删键同时改两份字典。所有 chunk 只引用同一套 `AtelierKey` / `AtelierDict`，不复制键域。
-- **注册先于首帧**：`apply` 把所有字典注册放进 `ctx.effect`，在注册 slots 条目之前完成；effect 回收时卸载两份词典。首帧渲染时声明了 `locale` 座位的面板已经能拿到 `t`。
+- **注册先于首帧**：`apply` 把字典注册与全局运行时安装放进 `ctx.effect`，在注册 slots 条目之前完成；effect 回收时卸载两份词典并清理运行时订阅。首帧渲染时主 bundle 已经能取到当前 `t`；`main` 不再声明 locale 座位。
 - **无 chunk 侧缓存**：座位本身只做翻译调用，不在 chunk 内缓存字典或语言；旧座位在视图被替换或卸载后自然失效。
 
 ### 5. 错误与失败语义
 
 - **编译期拒绝**：键不在 `AtelierKey`、占位符参数缺失或类型不对，均为 TypeScript 错误；该类型没有运行时错误 Union，也不以异常表达“字未找到”。
-- **缺座位是注册面错误**：组件声明需要 `t` 却没有在注册选项里声明 `locale`，会在注册点被 `ClientSlots` 的座位推导拒绝（详见 `ClientSlots`）。chunk 侧把 `t` 设为必填，不在视图内部伪造默认译者。
+- **缺座位是契约错误**：主 bundle 组件不接收显式 `t` props，缺运行时安装会在渲染时显式报错；chunk 侧把 `t` 设为必填，不在视图内部伪造默认译者。`main` 不声明 `locale` 座位、不合并 `LocaleNamespaceMap`。
 - **动态键不是可接受的回退**：把键藏在助手返回值再把 `t(helper(x))` 当动态键调用，键提取器无法静态读取，属于契约禁止的写法；正确做法是让助手接收 `t` 并返回最终译文。
 - **缺词 / 缺语言的返回值**：本类型只约束调用形状；实际查找失败时宿主 locale 返回什么由宿主实现决定，本页不把它定义成新的错误码。
 
@@ -44,12 +44,12 @@
 
 - 新增显示词：先在中文字典 `src/client/locales/zh.ts` 落字面量键，再在 `src/client/locales/en.ts` 补同键英文；不为 chunk 另建键表。
 - 新增展示词助手：助手放在 registry chunk 内，把 `RegistryTranslator` 放在第一参数，内部只用字面量键调用 `t`，返回值是最终字符串。
-- 新增命名空间：需要同时扩展 `src/dsh/client/index.ts` 的 `LocaleNamespace` 推导、注册该命名空间的字典，并让声明了该 `locale` 的注册条目获得对应座位；当前仅有 `agentAtelier`。
-- 新 chunk 需要翻译时：沿用 props 座位线程（壳 → 挂载器 → chunk），不通过 `ctx.locale`、全局变量或宿主 import 旁路取译者。
+- 新增命名空间：由宿主 `LocaleNamespaceMap` 或全局运行时的 `ATELIER_NS` 决定；本仓当前只用 `agentAtelier`，不合并宿主命名空间表。
+- 新 chunk 需要翻译时：沿用 props 座位线程（挂载器 → chunk），不通过 `ctx.locale`、全局变量或宿主 import 旁路取译者。
 
 ### 7. 示例或测试指针
 
-- 运行时注册示例：`src/dsh/client/index.ts` 的 `apply` 与 `src/client/locales/index.ts` 的 `registerAtelierLocales`；消费示例：`src/client/ui-react/registry-mount.tsx`、`src/client/chunks/registry/model-links.tsx`、`src/client/chunks/registry/model-detail.ts`。
+- 运行时注册示例：`src/dsh/client/index.ts` 的 `apply`、`src/client/locales/index.ts` 的 `registerAtelierLocales` 与 `src/client/ui-react/translator-runtime.tsx`；消费示例：`src/client/ui-react/registry-mount.tsx`、`src/client/chunks/registry/model-links.tsx`、`src/client/chunks/registry/model-detail.ts`。
 - 测试：`test/dsh-client-apply.test.ts`（三参 zh/en 注册与侧栏 label thunk）；`test/registry-chunk.test.ts`（两个 registry 视图换座位即换语言）；`test/chunk-i18n.test.ts`；`test/registry-i18n-batch3.test.ts`；`test/registry-i18n-batch4.test.ts`；渲染测试用 `test/support/i18n.ts` 的 `testT` / `testTEn`。
 - 键域与参数类型守卫：`test/i18n-types.test.ts` 与 `test/fixtures/i18n/seat-ok.ts` 等类型夹具。
 
@@ -365,61 +365,56 @@
 - [dsh README](../dsh/README.md)、[control README](../control/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
 - [Control 核心接口参考](./control.md)、[Prompt Preview 核心接口参考](./prompt-preview.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 
-## ClientSlots
+## ClientContext
 
 ### 1. 一句话职责
 
-`ClientSlots` 是 dsh 浏览器翼看到的宿主 slots 注册面：它定义可注册的两个 slot、条目选项、owner props 与译者座位的合成 props；它不实现 slot 渲染，也不把 `src/client/` 的页面组件逻辑放进 dsh 包。
+`ClientContext` 是 `src/dsh/client/index.ts` 的客户端插件入口收到的宿主上下文切片：只列出连接器用到的 `slots` 注册面、`locale` 可观测面、`effect` 与惰性 `get(name)`；它不实现 slot 渲染或 locale 服务，也不复述宿主 slot 形状。
 
 ### 2. 定义 / 入口
 
-- **类型与入口**：`src/dsh/client/index.ts` 导出 `ClientSlots`、`ClientContext`、`SlotName`、`RegistrationOptions`、`ComposedRegistrationProps`、`LocaleNamespace`，并实现插件入口 `apply` 与 `inject`；同文件 re-export 页面实现 `AgentControlIcon` 与 `AgentControlPage`。
-- **slot 集合**：`sidebar.panellist`（owner props 为 `{ size, active }`；选项要求 `id`，可选 `order` 与 `label`，`label` 可为字符串或返回字符串的 thunk）与 `main`（owner props 为空；选项要求 `key`）。
-- **注册选项**：两种 slot 都可选 `locale`（`LocaleNamespace`，当前唯一值为 `agentAtelier`）与 `inject?: () => I`（把业务面合入组件 props）；组件的最终 props 由 owner props、`inject` 业务面与（声明了 `locale` 时）该命名空间的 `t` 座位合成。
-- **运行时安装**：`apply` 的 `ClientContext` 提供 `slots`、`locale`、`effect` 与惰性 `get(name)`；`inject` 常量声明本行等待 `slots` 与 `locale` 两个 host 服务。
+- **定义与出口**：`src/dsh/client/index.ts` 导出 `ClientContext`、`apply`、`inject`，并 re-export 页面实现 `AgentControlIcon` / `AgentControlPage` 与类型 `AgentControlPageProps`。
+- **字段来源**：`slots` 取宿主 `ui-renderer` 的 `SlotRegistry` 的 `inject` / `register` 两面；`locale` 是本仓 `AtelierLocaleFace` 结构镜像；`effect` / `get` 是 cordis 客户端上下文的最小面。
+- **类型声明来源**：`main` 的 `SlotMap` 条目取 `@deepseek-ai/dsh-client-ui-layout/client`，`sidebar.panellist` 取 `@deepseek-ai/dsh-client-ui-sidebar/client`（全部 type-only）；连接器不再声明 `ClientSlots` / `RegistrationOptions` / `SlotOwnerProps` 镜像。
 
 ### 3. 行为契约
 
-- **`inject(name, register)`**：向指定 slot 名注入一个注册函数，返回 `void`；宿主何时调用该注册函数由宿主决定，注册函数的返回值是一个 disposer。
-- **`register(options, component)`**：返回 disposer；`options.name` 决定目标 slot 与所需分支字段；返回的组件收到合成 props。`locale` 以可选命名空间参与推导：声明后组件收到该命名空间的 `t`，未声明时合成 props 中没有 `t`。
-- **两处类型细节**：`register` 必须以函数类型属性声明（让参数位置逆变），组件参数包 `NoInfer`；两者缺少任一处，组件要求 `t` 而注册未声明 `locale` 就可能从组件 props 反推成功，绕过注册点的编译期守卫。类型测试因此在注册面自己的 `ComposedRegistrationProps` 上断言。
-- **`apply` 注册内容**：先在 `ctx.effect` 中调用 `registerAtelierLocales(ctx.locale)` 注册 `zh` / `en` 并返回卸载函数；再注册 `sidebar.panellist` 条目（`id: 'agent-atelier'`、`order: 5`、`label: () => t('panel.title')`，不声明 `locale`，组件 `AgentControlIcon`）；最后注册 `main` 条目（`key: 'agent-atelier'`、`locale: 'agentAtelier'`、`inject: () => ({ scope })`，组件 `AgentControlPage`）。
-- **侧栏标签不走座位**：侧栏的 `label` 是 thunk，由宿主在语言变化时重新读取；因此该条目不声明 `locale`，避免合成无人使用的 `t`。`main` 需要组件内翻译，所以声明 `ATELIER_NS` 获得 `t`。
-- **scope 是惰性读取**：`createAgentControlScope((name) => ctx.get(name))` 只在需要时读取宿主服务，不假设插件行与宿主服务的挂载顺序。
-- **注册面镜像**：`SlotOwnerProps` 只镜像本仓用到的 owner 份额；不复制宿主 `ComposedProps` 全量类型，也不 import 宿主包。
+- **`apply(ctx)`**：在 `ctx.effect` 中注册 zh+en 字典（`registerAtelierLocales`）并调用 `installTranslatorRuntime(ctx.locale)` 安装全局译者运行时，卸载时向运行时释放订阅并回收字典 disposer；随后注册两座条目：
+  - `sidebar.panellist`：`id: 'agent-atelier'`、`order: 5`、`label: () => t('panel.title')` thunk（宿主解析标签并在语言变化时重读），组件 `AgentControlIcon`，不声明 `locale` 座位；
+  - `main`：`key: 'agent-atelier'`、`inject: () => ({ scope })`，组件 `AgentControlPage`，**不声明 `locale` 座位**、不合并 `LocaleNamespaceMap`；`scope` 来自 `createAgentControlScope((name) => ctx.get(name))`，按需惰性读取宿主服务。
+- **注册类型取宿主真实声明**：`slots.register` 直接使用宿主 `SlotRegistry['register']` 的签名与 `SlotMap` 合并后的两个座；组件 owner props 与条目选项由宿主的 `PropsRuntime` / kind 选项推导，不再有本仓第二份形状。
+- **`inject(name, register)`**：向目标 slot 名注入注册函数，返回 disposer；`ctx.slots.register` 与 `inject` 的调度由宿主执行，连接器只消费注册结果。
 
 ### 4. 不变量与状态 / 生命周期
 
-- **字典先于条目首帧**：`registerAtelierLocales` 的 effect 包裹在 `apply` 内并在注册两个 slot 条目之前执行；卸载时用收集的 disposer 逐个注销。
-- **条目随行卸载**：`register` 返回 disposer，宿主据此撤销条目；`ClientSlots` 自身不缓存已注册条目，也不在重载时自动保留状态。
-- **服务等待由 `inject` 完成**：`inject` 声明等待 `slots` 与 `locale`，宿主服务到达顺序不决定注册时机；传给 `createAgentControlScope` 的 `ctx.get(name)` 闭包按需惰性调用，不在 `apply` 阶段预取。
-- **座位只来自注册选项**：即使组件的 props 类型写了 `t`，没有 `locale` 选项也不会被推断成合成 props；这是注册面维持“声明即得到、未声明即没有”的不变量。
-- **面板标识稳定**：`sidebar.panellist` 的 `id` 与 `main` 的 `key` 同为 `agent-atelier`，同一字符串绑定两个 slot；改变它需要同步宿主 slot key 与测试。
+- **先装运行时再注册条目**：字典与全局译者运行时在同一 `ctx.effect` 中先于两座注册安装；卸载释放运行时订阅与两份字典，插件重挂载不泄漏。
+- **面板标识稳定**：两个座的 `id` / `key` 同为 `agent-atelier`；侧栏入口的位置（`order: 5`）与标题 thunk 不变。
+- **无第二条翻译通道**：`main` 组件不接收宿主 locale 座位合成的 `t`；主 bundle 文案统一经全局运行时取（详见 [`AtelierLocaleFace`](./client.md#atelierlocaleface) 与 `translator-runtime.tsx`）。
+- **服务等待由 `inject` 常量完成**：入口等待 `slots` 与 `locale`；`ctx.get(name)` 闭包按需调用，不在 `apply` 阶段预取。
 
 ### 5. 错误与失败语义
 
-- **编译期守卫**：未声明 `locale` 却组件要求 `t`、声明了 `locale` 但命名空间写错、键域不在字典内，都会在注册点或类型测试中出现 TypeScript 错误；注册面不提供运行时错误码。
-- **运行时缺失服务**：`slots` 或 `locale` 未就绪时由宿主按 `inject` 的依赖等待决定是否调用 `apply`；`ClientContext` 的 `effect` 与 `slots.register` 的具体调度由宿主执行，本接口不返回错误 Union。
-- **无隐式回退**：本模块不构造假的 `ctx.slots` 或假的 locale，不在没有命名空间时偷偷注入另一套字典；缺失与失败通过注册点类型与宿主服务解析暴露。
-- **`get` 的缺失**：`createAgentControlScope` 以 `ctx.get(name)` 惰性读服务，某个宿主服务暂时不存在时由 scope 读面按自身语义处理；`ClientSlots` 不把该值缓存成永久的 `undefined`。
+- **编译期**：注册类型由宿主 `SlotRegistry` 校验；`locale: 'agentAtelier'` 因本仓不合并 `LocaleNamespaceMap` 而报错，组件要求 `t` 而未声明座位在注册点报错，`AgentControlPageProps` 不再含由 locale 座位合成的 `t`。
+- **运行时缺失服务**：`slots` 或 `locale` 未就绪由宿主按 `inject` 的依赖等待决定是否调用 `apply`；本接口不返回错误 Union。
+- **`get` 的缺失**：`createAgentControlScope` 以 `ctx.get(name)` 惰性读服务，某个宿主服务暂不存在时由 scope 读面按自身语义处理，不缓存成永久 `undefined`。
 
 ### 6. 扩展点
 
-- 新增 slot：同时扩展 `SlotOwnerProps`、`SlotName` 与 `RegistrationOptions` 的按 slot 分支，并更新 `ComposedRegistrationProps` 的类型推导；不在外部复制平行类型。
-- 新增 locale 命名空间：扩展 `AtelierLocaleNamespaces` / `LocaleNamespace` 与注册面选项推导，并让 `registerAtelierLocales` 之外的相应字典按同一命名空间注册；当前唯一命名空间是 `agentAtelier`。
-- 新增面板条目：通过 `ctx.slots.inject(slotName, () => ctx.slots.register(...))` 注册，并返回 disposer；资源随 `ctx.effect` 回收。
-- 不改的边界：dsh/client 不承载通用 UI 组件实现，页面实现来自 `src/client/` 的公共入口；新增功能继续在 `src/client/` 实现，仅在此镜像 slots 契约。
+- 新增宿主 slot：优先在宿主包（`ui-layout` / `ui-sidebar` 等）合并 `SlotMap` 后以 type-only import 引入；不在本仓复述 slot / owner 形状，不新增结构镜像。
+- 新增面板条目：经 `ctx.slots.inject(slotName, () => ctx.slots.register(...))` 注册并返回 disposer，资源随 `ctx.effect` 回收。
+- 新增语言能力：扩展 `AtelierLocaleFace` 镜像与全局运行时，不改 `main` 的 locale 座位；chunk 能力仍走 `ChunkTranslator`。
+- 不改的边界：dsh/client 不承载通用 UI 组件实现，页面实现来自 `src/client/` 公共入口。
 
 ### 7. 示例或测试指针
 
-- 运行时接线：`src/dsh/client/index.ts` 的 `apply`、`inject`、`createAgentControlScope`（`src/dsh/client/agent-control-scope.ts`）；页面实现 `AgentControlIcon` / `AgentControlPage` 来自 client 域公共入口。
-- 测试：`test/dsh-client-apply.test.ts`（假 slots / locale 验证 `inject` 列表、两条条目、三参 zh/en 注册、label thunk 切语言、main 的 locale 座位）；`test/i18n-types.test.ts` 与 `test/fixtures/i18n/seat-ok.ts`、`seat-without-locale.ts`、`seat-component-needs-t.ts`、`seat-wrong-namespace.ts`、`seat-key-domain.ts` 验证座位推导的正反向例。
+- 运行时接线：`src/dsh/client/index.ts` 的 `apply` / `inject`、`createAgentControlScope`（`src/dsh/client/agent-control-scope.ts`）；页面实现来自 `src/client/index.ts`。
+- 测试：`test/dsh-client-apply.test.ts`（假 slots / locale 验证两座注册、三参 zh/en 注册、不声明 locale 座位、运行时随 apply 安装 / 随卸载清理 / 重挂载不泄漏、label thunk 切语言）；`test/i18n-types.test.ts` 的 `seat-ok.ts`、`seat-without-locale.ts`、`seat-component-needs-t.ts`、`seat-wrong-namespace.ts`、`seat-key-domain.ts`、`panel-props-no-t.ts` 验证宿主真实声明的正反向例；`test/translator-runtime.test.tsx` 覆盖运行时按 revision 换引用与卸载。
 
 ### 8. 相关链接
 
 - 概念：[宿主接线与面板 · slots-注册](../learn/host-and-panel.md#slots-注册)
 - [dsh README](../dsh/README.md)、[client README](../client/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
-- [i18n 核心接口参考](./i18n.md)、[GLOSSARY](../../GLOSSARY.md)
+- [i18n 核心接口参考](./i18n.md)、[AtelierLocaleFace](./client.md#atelierlocaleface)、[GLOSSARY](../../GLOSSARY.md)
 
 ## ChunkTranslator
 
@@ -431,12 +426,12 @@
 
 - **类型定义**：`src/dsh/client/chunk-contracts.ts` 的 `ChunkTranslator`，等价于 `AtelierT<AtelierKey, AtelierDict>`；键域与字典来自 `src/client/locales/zh.ts` 与 `src/client/locales/en.ts`，通用形状来自 `src/contract/locale.ts`。
 - **窄子入口**：只经 `src/dsh/client/chunk-contracts.ts` 导出；`RegistryTranslator` 是它的别名。`DocumentEditorOptions.t`、`AgentListViewProps.t`、`RegistryViewProps.t` 都以此类型为必填字段。
-- **线程**：壳（`src/client/features/page.tsx`、`src/client/ui-react/panel-header.tsx`）拿到宿主按 revision 铸的 `t`；挂载器（`src/client/ui-react/registry-mount.tsx` 等）把它传给 chunk；chunk（`src/client/chunks/`）只认 `ChunkTranslator` 契约。chunk 的加载由 `src/dsh/client/chunk-loader.ts` 负责。
+- **线程**：主 bundle 组件经全局运行时的 `useTranslator()` 取当前 `t`（不再逐层透传）；挂载器（`src/client/ui-react/registry-mount.tsx`、`editor-mount.tsx`、`page.tsx` 的列表挂载）把它传给 chunk；chunk（`src/client/chunks/`）只认 `ChunkTranslator` 契约。chunk 的加载由 `src/dsh/client/chunk-loader.ts` 负责。
 
 ### 3. 行为契约
 
 - **同一份键与参数约束**：与 `RegistryTranslator` 相同的 `AtelierT` 形状——无占位符键可单参调用，带占位符键必须给齐全部字符串参数；键与参数在编译期检查，不在 chunk 内再定义一份键 union。
-- **按调用时解析**：座位是宿主 locale 服务的绑定视图，调用时读取当前活动语言；它不保存当前语言，也不在 chunk 内缓存语言状态。
+- **按调用时解析**：座位绑定到宿主 locale 命名空间，调用时读取当前活动语言；主 bundle 的全局运行时按 revision 产生新 `t` 引用，chunk 只通过传入的座位读取当前语言，不保存语言状态。
 - **引用改变代表语言变化**：chunk 没有 revision 订阅；宿主在语言 revision 时铸造新的座位引用。React 渲染的列表 / registry 视图在 props 更新后自然读到新座位；命令式编辑器把 `t` 放进视图身份（`src/client/chunks/editor/layout.ts` 的 `sameViewIdentity` 比较 `readonly`、`agentName`、`t`），座位引用一变就重建视图，避免 DOM 里的块头文案停留旧语言。
 - **编辑器 `sync` 语义**：`DocumentEditorOptions.t` 在每次 `sync` 时重新读取；座位相同的同步走对账，不同则按身份变化重建。`DocumentEditorOptions` 还要求 `framing`、`blocks`、`drafts`、回调等数据，本页只列与译者座位相关的契约。
 - **chunk 无宿主依赖**：chunk 不 import `@deepseek-ai/*`，不读取 `ctx.locale`，不订阅 locale 服务；它只通过 `ChunkTranslator` 类型与其 props 使用译者能力。
@@ -444,14 +439,14 @@
 ### 4. 不变量与状态 / 生命周期
 
 - **座位不可变、按代际替换**：同一个座位引用在其生命周期内只代表一个语言 revision；不修改座位内部，而是由宿主替换整个引用。
-- **三段线程不逆流**：座位只从壳 → 挂载器 → chunk 传递，chunk 不能向上读取主壳或宿主服务；加载器也不把 locale 服务塞进 chunk factory。
+- **座位只顺流**：主 bundle 从全局运行时取座位，挂载器再向 chunk 传递；chunk 不能向上读取主壳或宿主服务；加载器也不把 locale 服务塞进 chunk factory。
 - **语言切换与视图身份**：`sameViewIdentity` 必须把 `t` 与 `readonly`、`agentName` 一并比较；只要少比一项，命令式编辑器就会在对应变化时保留旧 DOM。React chunk 依赖 props 重渲染而非订阅 revision，因此不需要额外 effect 订阅。
 - **键表单一真相**：所有 chunk 与 registry 视图共用 `AtelierKey` / `AtelierDict`；新增键先改中文词表的字面量键，再补英文同键。
 
 ### 5. 错误与失败语义
 
 - **类型错误前置**：未知键、缺少必需占位符、占位符类型不对都在编译期报错；`ChunkTranslator` 不定义运行时错误 Union。
-- **缺少座位**：选项 / props 把 `t` 设为必填；视图不会在内部创建替代译者。注册面未声明 `locale` 导致主壳无法获得 `t` 的问题会在 `ClientSlots` 的注册类型检查阶段被拒绝。
+- **缺少座位**：选项 / props 把 `t` 设为必填；视图不会在内部创建替代译者。主 bundle 缺运行时安装会在渲染时显式报错；chunk 缺 `t` 在类型层报错。
 - **动态键不合法**：展示词助手应把 `t` 作为首参直接返回译文，不能返回键让调用方做 `t(helper(x))`，因为静态键提取器读不到动态表达式。
 - **运行时缺词**：本层不保证回退文案；返回值由宿主 locale 绑定决定，不把缺词伪装成译文缺失错误。
 - **chunk 未构建**：`src/dsh/client/chunk-loader.ts` 的源码体在未构建时抛出；这是加载器契约，不属于翻译失败。

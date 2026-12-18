@@ -17,11 +17,17 @@ import type { AtelierDict, AtelierKey } from './zh.ts'
 export { en } from './en.ts'
 export { zh } from './zh.ts'
 export type { AtelierDict, AtelierKey } from './zh.ts'
-export type { AtelierT, NoParamKeys, Placeholders, PropsLocale, WithParamKeys } from '../../contract/index.ts'
+export type { AtelierT, NoParamKeys, Placeholders, WithParamKeys } from '../../contract/index.ts'
 
 
 /** The single namespace every atelier dictionary registers under (#87). */
 export const ATELIER_NS = 'agentAtelier'
+
+/** Locale snapshot slice the translator runtime reads (host carries active / locales too). */
+export interface AtelierLocaleSnapshot {
+  /** Monotonic change counter bumped on every active-locale or dictionary change. */
+  readonly revision: number
+}
 
 /**
  * The slice of the host `ctx.locale` service this bundle uses, structurally
@@ -36,6 +42,10 @@ export interface AtelierLocaleFace {
   register(namespace: string, locale: string, dict: Readonly<Record<string, string>>): () => void
   /** Bind a namespace to a translate seat that reads the active locale at call time. */
   bind(namespace: string): AtelierT<AtelierKey, AtelierDict>
+  /** Read the current immutable locale snapshot (stable reference between changes). */
+  getSnapshot(): AtelierLocaleSnapshot
+  /** Subscribe to locale snapshot changes; returns the unsubscribe function. */
+  subscribe(listener: () => void): () => void
 }
 
 /**

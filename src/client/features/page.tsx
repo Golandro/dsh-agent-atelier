@@ -47,7 +47,7 @@ import { PanelHeader } from '../ui-react/panel-header.tsx'
 import { PaneSplitter, PANE_CONTENT_MIN_REM, PANE_LIST_MIN_REM, usePaneLayout } from '../ui-react/pane.tsx'
 import { useWorkspaceList } from '../ui-react/use-workspace-list.ts'
 import { workspaceChoiceLabel } from '../ui-react/workspace-select.tsx'
-import { createTransText } from '../ui-react/trans-text.tsx'
+import { useTranslator } from '../ui-react/translator-runtime.tsx'
 import {
   USER_CHOICE,
   choiceKey,
@@ -79,11 +79,6 @@ export interface AgentsWorkspaceProps {
   readonly scope: ScopeSource
   /** 首帧页签；缺省智能体（壳不传，测试 / 嵌入方可渲染指定页签）。 */
   readonly initialTab?: PanelTab | undefined
-  /**
-   * 译者座位（票 #95）：头部标题 / 页签名与占位块文案都从这里取。壳由
-   * `locale:` 座位从宿主渲染器拿到它，测试注入 `testT`。
-   */
-  readonly t: AtelierT<AtelierKey, AtelierDict>
 }
 
 type DocState = 'idle' | 'loading' | 'ready' | 'error'
@@ -113,7 +108,8 @@ const EMPTY_DRAFTS: Readonly<Record<string, string>> = Object.freeze({})
 const EMPTY_LOCAL_STATE: ScopeLocalState = Object.freeze({ selected: null, drafts: {} })
 
 export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
-  const { client, t } = props
+  const { client } = props
+  const { t, T } = useTranslator()
   const containerRef = useRef<HTMLDivElement | null>(null)
 
   /* ── 范围（票 37）：选择器当前值 + 宿主列表 ── */
@@ -372,7 +368,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
   }
 
   const recordReport = (report: WriteReport): void => {
-    setReports((prev) => [{ report, workspace: workspaceChoiceLabel(props.t, choice) }, ...prev])
+    setReports((prev) => [{ report, workspace: workspaceChoiceLabel(t, choice) }, ...prev])
   }
 
   const clearCommittedDrafts = (edits: readonly DocumentEdit[]): void => {
@@ -498,8 +494,6 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
   const pageClass = `${nsClass('agents-page')}${selected !== null ? '' : ' editor-closed'}`
   const workspaceTitle = workspaceChoiceLabel(t, choice)
 
-  const T = createTransText(t)
-
   return (
     <>
       <PanelHeader
@@ -509,7 +503,6 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
         onRefresh={handleInvalidate}
         scope={{ choice, choices, status: list.status, notice: scopeNotice }}
         onSelectWorkspace={handleSelectWorkspace}
-        t={t}
       />
 
       {/* 测量锚点放在始终可见的 wrapper：切到其它页签时 .agents-page 虽然 hidden，
@@ -524,8 +517,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
           style={{ '--list-width': `${Math.round(pane.listWidth)}px` } as CSSProperties}
         >
           <div className={nsClass('agent-list')}>
-            {/* 列表 chunk 的译者座位也经 props 线程（票 #101）；加载态文案属批次二。 */}
-            <LazyAgentListView t={t} snapshot={snapshot} selected={selected} onSelect={handleSelect} />
+            <LazyAgentListView snapshot={snapshot} selected={selected} onSelect={handleSelect} />
           </div>
 
           {selected !== null && (
@@ -581,7 +573,6 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
                 </div>
 
                 <EditorToolbar
-                  t={t}
                   dirtyCount={dirtyCount}
                   save={save}
                   busy={saveBusy}
@@ -590,19 +581,17 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
                 />
               </div>
 
-              <PlanPreview t={t} save={save} onCancel={handleCancelPlan} onConfirm={confirmCommit} />
+              <PlanPreview save={save} onCancel={handleCancelPlan} onConfirm={confirmCommit} />
 
               <div className="editor-body">
                 <DocStatus
-                  t={t}
                   state={docState}
                   error={docError}
                   onRetry={() => setComposeAttempt((a) => a + 1)}
                 />
-                {/* 译者座位随挂载器下传到编辑器 chunk（票 #101）。 */}
+                {/* 挂载器从全局运行时取当前座位并下传到编辑器 chunk（票 #101 / #153）。 */}
                 {docState === 'ready' && doc !== null && (
                   <EditorMount
-                    t={t}
                     agentName={doc.agentName}
                     framing={doc.framing}
                     blocks={doc.blocks}
@@ -617,7 +606,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
 
               {advisorOpen && (
                 <div className={nsClass('advisor-panel')}>
-                  <AdvisorPanel t={t} snapshot={snapshot} selectedAgent={selected} workspaceTitle={workspaceTitle} onSelectAgent={handleSelect} />
+                  <AdvisorPanel snapshot={snapshot} selectedAgent={selected} workspaceTitle={workspaceTitle} onSelectAgent={handleSelect} />
                 </div>
               )}
             </section>
@@ -637,7 +626,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
               </button>
               {advisorOpen && (
                 <div className={nsClass('advisor-panel')}>
-                  <AdvisorPanel t={t} snapshot={snapshot} selectedAgent={selected} workspaceTitle={workspaceTitle} onSelectAgent={handleSelect} />
+                  <AdvisorPanel snapshot={snapshot} selectedAgent={selected} workspaceTitle={workspaceTitle} onSelectAgent={handleSelect} />
                 </div>
               )}
             </div>
@@ -651,10 +640,9 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
           aria-labelledby="panel-tab-models"
           hidden={tab !== 'models'}
         >
-          {/* 译者座位下传到 registry chunk（票 #100）。 */}
+          {/* 挂载器从全局运行时取当前座位并下传到 registry chunk（票 #100 / #153）。 */}
           <RegistryMount
             view="models"
-            t={props.t}
             snapshot={snapshot}
             focus={pendingFocus?.destination === 'models' ? pendingFocus.focus : null}
             onFocusConsumed={handleFocusConsumed}
@@ -674,7 +662,6 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
         >
           <RegistryMount
             view="prompts"
-            t={props.t}
             snapshot={snapshot}
             focus={pendingFocus?.destination === 'prompts' ? pendingFocus.focus : null}
             onFocusConsumed={handleFocusConsumed}
@@ -687,7 +674,6 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
         </section>
 
         <OperationHistory
-          t={t}
           plan={save.status === 'planned' || save.status === 'committing' ? save.plan : null}
           reports={reports}
           hidden={tab !== 'history'}
@@ -707,7 +693,6 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
 
 /** 编辑器工具条：脏计数 / 保存状态 + 回退与保存两个动作。 */
 export interface EditorToolbarProps {
-  readonly t: AtelierT<AtelierKey, AtelierDict>
   readonly dirtyCount: number
   readonly save: SaveState
   readonly busy: boolean
@@ -716,8 +701,8 @@ export interface EditorToolbarProps {
 }
 
 export function EditorToolbar(props: EditorToolbarProps): ReactNode {
-  const { t, save, dirtyCount } = props
-  const T = createTransText(t)
+  const { save, dirtyCount } = props
+  const { T } = useTranslator()
   return (
     <div className="editor-toolbar">
       <span className="editor-status">
@@ -759,15 +744,14 @@ export function EditorToolbar(props: EditorToolbarProps): ReactNode {
 
 /** 计划预览：拒绝清单（逐条 code + 序号）或待写入确认。 */
 export interface PlanPreviewProps {
-  readonly t: AtelierT<AtelierKey, AtelierDict>
   readonly save: SaveState
   onCancel(): void
   onConfirm(): void
 }
 
 export function PlanPreview(props: PlanPreviewProps): ReactNode {
-  const { t, save } = props
-  const T = createTransText(t)
+  const { save } = props
+  const { t, T } = useTranslator()
   if (save.status !== 'planned') return null
   if (save.plan.rejections.length > 0) {
     return (
@@ -819,14 +803,13 @@ export function PlanPreview(props: PlanPreviewProps): ReactNode {
 
 /** 文档状态区：加载中 / 失败（带 message 与重试）/ 就绪（交给挂载器）。 */
 export interface DocStatusProps {
-  readonly t: AtelierT<AtelierKey, AtelierDict>
   readonly state: DocState
   readonly error: string
   onRetry(): void
 }
 
 export function DocStatus(props: DocStatusProps): ReactNode {
-  const T = createTransText(props.t)
+  const { t, T } = useTranslator()
   if (props.state === 'loading') {
     return <T k="panel.editor.docLoading" as="div" className="doc-editor-status" />
   }
@@ -834,7 +817,7 @@ export function DocStatus(props: DocStatusProps): ReactNode {
     return (
       <div className="doc-editor-status doc-editor-status-error" role="alert">
         <T k="panel.editor.docFailed" as="p" params={{ message: props.error }} />
-        <button type="button" className="btn btn-sm" onClick={props.onRetry}>{props.t('shell.retry')}</button>
+        <button type="button" className="btn btn-sm" onClick={props.onRetry}>{t('shell.retry')}</button>
       </div>
     )
   }
@@ -843,10 +826,10 @@ export function DocStatus(props: DocStatusProps): ReactNode {
 
 /* ── 懒加载列表（与编辑器同样的 loading / 失败 / 重试处理） ───────────── */
 
-function LazyAgentListView(props: AgentListViewProps): ReactNode {
+function LazyAgentListView(props: Omit<AgentListViewProps, 't'>): ReactNode {
   // chunk 加载与失败重试走共享状态机（票 26 / 簇 G）；重试重跑同一个 loader。
   const chunk = useAbortableLoad(() => loadListChunk())
-  const T = createTransText(props.t)
+  const { t, T } = useTranslator()
 
   if (chunk.status === 'loading') {
     return <T k="list.mount.loading" as="div" className="list-chunk-status" />
@@ -855,12 +838,12 @@ function LazyAgentListView(props: AgentListViewProps): ReactNode {
     return (
       <div className="list-chunk-status list-chunk-status-error" role="alert">
         <T k="list.mount.failed" as="p" params={{ message: chunk.error }} />
-        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{props.t('shell.retry')}</button>
+        <button type="button" className="btn btn-sm" onClick={chunk.retry}>{t('shell.retry')}</button>
       </div>
     )
   }
   const ListView = chunk.value.AgentListView as (p: AgentListViewProps) => ReactNode
-  return <ListView {...props} />
+  return <ListView {...props} t={t} />
 }
 
 /* ── 小工具 ─────────────────────────────────────────────────────────── */
