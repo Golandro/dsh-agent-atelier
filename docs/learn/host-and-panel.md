@@ -20,15 +20,15 @@
 
 ### slots 注册
 
-DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），两座注册的类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；连接器安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。面板的工作空间 / 会话范围由宿主 `main` 座位的标准 hooks（`useWorkspaces` / `useSessions`）经 `PropsRuntime<'main'>` 交付，连接器不再向 `main` 注册注入 scope。
+DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），两座注册的类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；连接器安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。面板的工作空间 / 会话范围由宿主 `main` 座位的标准 hooks（`useWorkspaces` / `useSessions`）经 `PropsRuntime<'main'>` 交付；连接器只做注册面注入（`useViews`）与生命周期管理，不交付范围数据。
 
-面板内部只有一条子槽 `agentAtelier.views`（list / root，owner 只给 `{ activeViewId }`）：`main` 注册时声明它，连接器启动时同步注册四个内置视图条目（`agents` / `models` / `prompts` / `history`，带 order 与 label thunk），组件入口见 [`ATELIER_VIEW_COMPONENTS`](../reference/client.md#atelierviewcomponents)。第三方插件按同一 owner / hidden 契约注册条目，页签自动出现在面板里。页签来源（条目枚举 + 标签解析 + slots / locale 订阅）汇成一个快照源，经注册面注入的 [`AtelierMainInjected`](../reference/client.md#ateliermaininjected)（`useViews`）交给壳；全部条目常驻、只切 `hidden`，不卸载编辑器与草稿。注册上下文与运行时的落点见 [`ClientContext`](../reference/dsh.md#clientcontext) 与 [`AtelierLocaleFace`](../reference/client.md#atelierlocaleface)。
+面板内部只有一条子槽 `agentAtelier.views`（list / root，所有者属性只给 `{ activeViewId }`）：`main` 注册时声明它，连接器启动时同步注册四个内置视图条目（`agents` / `models` / `prompts` / `history`，order 10 / 20 / 30 / 40，带 label thunk），组件入口见 [`ATELIER_VIEW_COMPONENTS`](../reference/client.md#atelierviewcomponents)。第三方插件按同一所有者属性 / hidden 契约注册视图条目，页签自动出现在面板里（运行时契约见 [dsh README](../dsh/README.md#agentatelierviews-运行时契约)）。页签来源（条目枚举 + 标签解析 + slots / locale 订阅）汇成一个快照源，经注册面注入的 [`AtelierMainInjected`](../reference/client.md#ateliermaininjected)（`useViews`）交给壳；全部条目常驻、只切 `hidden`，不卸载编辑器与草稿。注册上下文与运行时的落点见 [`ClientContext`](../reference/dsh.md#clientcontext) 与 [`AtelierLocaleFace`](../reference/client.md#atelierlocaleface)。
 
 ## 浏览器侧
 
 ### 界面翼
 
-浏览器侧泛 UI 能力域：面板壳、页面状态机、泛 UI 组件与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`。工作空间 / 会话范围经宿主标准 hooks 交付，纯推导留在 ui-core。主页面（`AgentsWorkspace`）持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，通过 React 上下文把纯 props 切片供给四个条目薄适配层；业务视图只收纯 props，页签条用宿主 `SegmentedTabs`（←/→/Home/End 自动激活 + 焦点跟随），页签文案与视图文案随全局译者运行时换语言。主 bundle 的页头刷新、编辑器 chrome / 工具条、计划预览、顾问、操作历史与失败重试同样复用宿主 `Button` / `Tag` / `PathLabel` 与宿主 icon（路径标签取代 `.editor-path` 与 RTL 技巧；`WorkspaceSelect` 保留自定义 combobox 只换图标）；样式收口在 `.agent-atelier-page` 下、每个视图根保留显式 `[hidden]` 规则（[client README](../client/README.md)）。
+浏览器侧泛 UI 能力域：面板壳、页面状态机、泛 UI 组件与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import，运行期只取宿主平台模块 `ui-primitives`（editor chunk 除外）。工作空间 / 会话范围经宿主标准 hooks 交付，纯推导留在 ui-core。主页面（`AgentsWorkspace`）持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，通过 React 上下文把纯 props 切片供给四个条目薄适配层；业务视图只收纯 props，页签条用宿主 `SegmentedTabs`（←/→/Home/End 自动激活 + 焦点跟随），页签文案与视图文案随全局译者运行时（`t` / `TransText` / `T` 三层）换语言。主 bundle 的页头刷新、编辑器 chrome / 工具条、计划预览、顾问、操作历史与失败重试同样复用宿主 `Button` / `Tag` / `PathLabel` / `SegmentedTabs` 与宿主 icon（路径标签自带目录 / 文件名拆分与左侧渐隐；`WorkspaceSelect` 保留自定义 combobox 只换图标）；样式收口在 `.agent-atelier-page` 下、每个视图根保留显式 `[hidden]` 规则（[client README](../client/README.md)）。
 
 ### 面板 chunk
 
@@ -47,7 +47,7 @@ editor / list / registry 三个懒加载的独立浏览器发布产物；各自�
 <details>
 <summary>为什么宿主服务走结构化镜像</summary>
 
-bundle 不在运行期 import 宿主包，而是在 `src/dsh/host/` 里用本地结构化镜像读取宿主服务与事件形状；缺少服务时给出警告并不挂对应能力，不伪造规划。围栏服务在但不可调用时拒绝请求，而不是退成「没有围栏」（[ADR-0001](../adr/0001-structural-copy-not-skills-delegation.md)）。
+宿主翼不在运行期 import 宿主包，而是在 `src/dsh/host/` 里用本地结构化镜像读取宿主服务与事件形状；缺少服务时给出警告并不挂对应能力，不伪造规划。围栏服务在但不可调用时拒绝请求，而不是退成「没有围栏」（[ADR-0001](../adr/0001-structural-copy-not-skills-delegation.md)）。浏览器翼的宿主类型接入与 `ui-primitives` 运行期例外按 [ADR-0012](../adr/0012-browser-wing-host-type-access.md) 的层界执行。
 
 </details>
 

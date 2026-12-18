@@ -632,7 +632,7 @@
 - 命名空间类只负责 DevTools 可读性与插件归属，不参与 CSS 选择器；样式作用域锚点是 `PAGE_ROOT_CLASS`（`.agent-atelier-page`），主样式表 `src/client/features/styles.css` 以其为根。
 - `PAGE_ROOT_CLASS` 也是分栏拖拽态的挂载锚点：`pane.tsx` 用 `closest` 找页面根。
 - 命名空间字符串必须来自 `PLUGIN_NS_CLASS` 变量，不在 JSX 中硬编码；chunk 内部只使用各自的局部类名（如 `cm-fm-head`、`registry-*`），保持主样式注入。
-- 主 bundle 控件自票 #157 起使用宿主 `ui-primitives`（`Button` / `Tag` / `PathLabel` / 宿主 icon；页头刷新、编辑器 chrome / 工具条、计划预览、顾问、操作历史、空态与失败重试均为普通组件组合，不设 header / editor 扩展点）；旧自绘控件样式（`.tag*` / `.btn-primary` / `.btn-icon` / `.panel-tab` / `.panel-refresh` / `.editor-path` 含 RTL 技巧等）已从 `styles.css` 删除；`.btn` / `.btn-sm` 只为 editor chunk 块头按钮保留，`.input` / `.select` 为 chunk textarea 与原生 `<select>` 保留。
+- 主 bundle 控件自票 #157 起使用宿主 `ui-primitives`（`Button` / `Tag` / `PathLabel` / 宿主 icon；页头刷新、编辑器 chrome / 工具条、计划预览、顾问、操作历史、空态与失败重试均为普通组件组合，不设 header / editor 扩展点）；主 bundle 不维护自绘控件样式，现存 `.btn` / `.btn-sm` 只为 editor chunk 块头按钮保留，`.input` / `.select` 为 chunk textarea 与原生 `<select>` 保留。
 - CSS 仍全部挂在 `.agent-atelier-page` 下，注入机制仍是 `CSS_STYLE_MARKER`（`dsh-agent-atelier#page`）+ 幂等 `ensure()`；每个视图根（`.agents-page` / `.registry-view` / `.history-view`）显式声明 `[hidden] { display: none }`；接受宿主 renderer 在 slot 位置生成的 `[data-slot]` / `[data-slot-item]` 包装（`display: contents`），不写跨 outlet 的直接子选择器。
 
 ### 4. 不变量与状态 / 生命周期
@@ -806,7 +806,7 @@
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/client/ui-core/panel-types.ts`；同文件导出 `panelViewId`、`ReloadState`。票 #155 删除了 `panelTabKey` 与 `PanelTabKeyMove`（页签键盘契约交给宿主 `SegmentedTabs`）。
+- **定义**：`src/client/ui-core/panel-types.ts`；同文件导出 `panelViewId`、`ReloadState`。页签键盘契约（←/→/Home/End 自动激活与焦点跟随）由宿主 `SegmentedTabs` 实现。
 - **消费方**：`src/client/ui-core/panel-focus.ts`（路由返回内置 `PanelTab`）；`src/client/features/page.tsx` 的当前视图状态使用字符串 id（容纳第三方条目）；`src/client/ui-core/panel-types.ts` 的 `panelViewId` 由页头与视图根节点共用。
 - **出口边界**：ui-core 内部件，不在 client 公共入口。
 
@@ -821,7 +821,7 @@
 ### 4. 不变量与状态 / 生命周期
 
 - `PanelTab` 只覆盖内置视图 id 与聚焦目的地；页签列表/顺序由 `agentAtelier.views` 条目账本决定，增删条目不需要改 `PanelTab`。
-- 视图保持挂载是面板不丢草稿与编辑器状态的前提；切页签只改 owner `activeViewId` 与各条目根的 `hidden`，不改视图内部状态、不卸载组件。
+- 视图保持挂载是面板不丢草稿与编辑器状态的前提；切页签只改所有者属性 `activeViewId` 与各条目根的 `hidden`，不改视图内部状态、不卸载组件。
 - `panelViewId` 是 aria 关联的唯一来源，不另拼 id。
 
 ### 5. 错误与失败语义
@@ -831,7 +831,7 @@
 
 ### 6. 扩展点
 
-- 新增第三方视图：按 `agentAtelier.views` 的 owner / hidden 契约注册一个 list 条目（`id`、`order`、`label` thunk 与渲染 `role=tabpanel` 根的组件），页签自动出现；不改 `PanelTab`、页面或页头。
+- 新增第三方视图：按 `agentAtelier.views` 的所有者属性 / hidden 契约注册一个 list 条目（`id`、`order`、`label` thunk 与渲染 `role=tabpanel` 根的组件），页签自动出现；不改 `PanelTab`、页面或页头。
 - 新增内置视图：先加进 `ATELIER_VIEW_IDS` 与连接器的内置条目注册（含顺序与 `panel.tab.*` 键），再补对应视图组件与字典；只有需要作为跨页聚焦目的地时才扩展 `PanelTab` 与 `panel-focus.ts`。
 - 预览不新增第五个页签：它挂在 `prompts` 页顶部；若确实要加页签，按内置条目清单一次改齐。
 
@@ -1000,11 +1000,11 @@
 
 ### 3. 行为契约
 
-- 键集合固定为 `ATELIER_VIEW_IDS` 的四个 id：`agents` / `models` / `prompts` / `history`；每个值是一个 React 函数组件，只接收 owner `{ activeViewId: string }`。
+- 键集合固定为 `ATELIER_VIEW_IDS` 的四个 id：`agents` / `models` / `prompts` / `history`；每个值是一个 React 函数组件，只接收所有者属性 `{ activeViewId: string }`。
 - 条目组件从主页面提供的 React 上下文读取共享状态，再以纯 props 交给业务视图（`AgentsView` / `ModelsView` / `PromptsView` / `HistoryView`）；业务视图渲染各自的 `role=tabpanel` 根：`id=panel-view-<id>`、`aria-labelledby=panel-tab-<id>`、`hidden=activeViewId !== id`。
 - 视图根由主样式表的显式 `[hidden] { display: none }` 规则隐藏（`agents-page` / `registry-view` / `history-view`），不依赖跨 outlet 的直接子选择器；业务视图内的控件（编辑器 chrome / 工具条 / 计划预览 / 文档状态 / 空态 / 重试）自票 #157 起复用宿主 `Button` / `Tag` / `PathLabel` 与宿主 icon。
 - 视图保持常驻；切换 `activeViewId` 只改 `hidden`、不卸载组件。条目组件本身不懒加载 chunk——list / registry / editor chunk 仍由业务视图内既有挂载器按需加载。
-- 第三方视图不通过本表扩展；它们按 `agentAtelier.views` 同一 owner / hidden 契约自行注册，内置与第三方在页签来源与渲染上无特权差异。
+- 第三方视图不通过本表扩展；它们按 `agentAtelier.views` 同一所有者属性 / hidden 契约自行注册，内置与第三方在页签来源与渲染上无特权差异。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -1020,7 +1020,7 @@
 ### 6. 扩展点
 
 - 新增内置视图：同步 `ATELIER_VIEW_IDS`、本表、`src/client/features/views.tsx` 的纯视图与连接器的条目注册（顺序与 `panel.tab.*` 键），再补字典；只有需要跨页聚焦目的地时才扩展 `PanelTab`。
-- 第三方视图：不要改本表；按 `agentAtelier.views` 的 owner / hidden 契约注册自己的条目组件。
+- 第三方视图：不要改本表；按 `agentAtelier.views` 的所有者属性 / hidden 契约注册自己的条目组件。
 - 不把 chunk 内容或完整业务页注册成条目，也不在条目里读宿主服务。
 
 ### 7. 示例或测试指针
@@ -1048,7 +1048,7 @@
 ### 3. 行为契约
 
 - 唯一成员 `useViews` 是选择器钩子：接收 `(snapshot: AtelierViewsSnapshot) => T`，返回当前投影；`AtelierViewsSnapshot.views` 是 `readonly AtelierView[]`（`{ id, label }`），按 `entriesOfSlot('agentAtelier.views')` 的 priority / order 顺序排列。
-- 快照源汇入三项输入：`entriesOfSlot('agentAtelier.views')`、条目标签解析（label thunk 或字符串，缺省回退条目 id；等价于宿主 `resolveSlotLabel`，但本层运行期不 import 宿主包）与 `ctx.slots.subscribe('agentAtelier.views', ...)` / `ctx.locale.subscribe(...)` 的失效通知。
+- 快照源汇入三项输入：`entriesOfSlot('agentAtelier.views')`（视图条目枚举）、标签解析（label thunk 或字符串，缺省回退条目 id；按宿主 `resolveSlotLabel` 等价语义由本层本地解析，不运行期 import 宿主包）与 `ctx.slots.subscribe('agentAtelier.views', ...)` / `ctx.locale.subscribe(...)` 的失效通知。
 - 条目增删、排序变化或 locale 切换都会使缓存失效并通知订阅者；无变化时 `getSnapshot()` 返回稳定引用。locale 变化后页签标签按新语言重读（thunk 在读取时求值）。
 - 该面不会从注册选项反推：`main` 的 `SlotMap` 条目由 `ui-layout` 声明，本仓不能再合并一次（重复声明即 TS2717），也没有给 `main` 追加 slot 级 `inject.hooks` 的合法位置；因此组件 props 必须显式写出 `AtelierMainInjected`。
 
@@ -1060,12 +1060,12 @@
 
 ### 5. 错误与失败语义
 
-- 条目缺 id 时被投影跳过；缺 label 时回退 id；label thunk 抛出的异常按宿主 `resolveSlotLabel` 同样语义向外冒泡。
+- 视图条目缺 id 时被投影跳过；缺 label 时回退 id；label thunk 抛出的异常按宿主 `resolveSlotLabel` 同样语义向外冒泡。
 - 未安装快照源 / 上下文不会发生（由连接器 `apply` 创建）；源只提供快照读取与订阅，不返回错误 Union。
 
 ### 6. 扩展点
 
-- 视图元数据扩展要同步 `AtelierView` / `AtelierViewsSnapshot`、`views-source.ts` 的投影与消费方选择器；不要把新数据塞进 scope 注入或 slot 级 `inject.hooks`。
+- 视图元数据扩展要同步 `AtelierView` / `AtelierViewsSnapshot`、`views-source.ts` 的投影与消费方选择器；不要把新数据塞进范围数据注入或 slot 级 `inject.hooks`。
 - 新增内置条目时连接器在 `agentAtelier.views` 的 `inject` 回调里同步注册（带 id / order / label thunk）；第三方条目由各自插件按同一契约注册。
 - 如果未来宿主让 `main` 拥有可合并的 slot 级 `inject.hooks`，应另立 ADR 评估，不在本票放宽坐标。
 
@@ -1095,7 +1095,7 @@
 
 - 必填成员：宿主标准 hooks `useWorkspaces` / `useSessions`、注入面 `useViews`（选择器钩子）与子槽渲染面 `renderSlot`；可选 phantom `__renders` 只参与「声明了 children 就必须消费 renderSlot」的静态校验（`RendersCheck`）。
 - `AgentControlPage` 在顶层无条件调用 `useWorkspaces` / `useSessions` / `useViews`：前两者分别用于首帧 `bootstrapScopeChoice` 与下传 `AgentsWorkspace` 的列表读取，`useViews` 取页签元数据；就绪后把 `views` 与绑定 `renderSlot('agentAtelier.views', owner)` 的 `renderViews` 回调下传给页面。
-- 子槽渲染调用不传 `only`，一次渲染 `agentAtelier.views` 的全部条目；owner 只含 `{ activeViewId }`。
+- 子槽渲染调用不传 `only`，一次渲染 `agentAtelier.views` 的全部条目；所有者属性只含 `{ activeViewId }`。
 - 类型不包含由 locale 座位合成的 `t`：主 bundle 文案走全局译者运行时，`main` 注册不声明 locale 座位、不合并 `LocaleNamespaceMap`。
 
 ### 4. 不变量与状态 / 生命周期
@@ -1112,7 +1112,7 @@
 ### 6. 扩展点
 
 - 新增 `main` 需要的宿主标准面：先在宿主 / 本仓 `slot-contracts.ts` 的声明合并落类型，再把成员显式加进本类型与组件顶层调用。
-- 新增 `main` 注册面注入数据：扩展 `AtelierMainInjected` 与连接器 `inject` 返回面，并同步本类型；不要给 `main` 另造 slot 级 `inject.hooks` 或重建 scope 注入。
+- 新增 `main` 注册面注入数据：扩展 `AtelierMainInjected` 与连接器 `inject` 返回面，并同步本类型；不要给 `main` 另造 slot 级 `inject.hooks` 或重建范围数据注入。
 - 子槽渲染能力仍只经 `PropsRenderSlots<'agentAtelier.views'>`；不要把宿主 `renderSlot` 细节传进业务视图组件。
 
 ### 7. 示例或测试指针
@@ -1132,9 +1132,9 @@
 ### C1 `src/dsh/client/index.ts`：slots 注册面
 
 - **导出**：`apply`、`inject`（等待 `slots` 与 `locale`）、`ClientContext`；为保持既有入口面 re-export `AgentControlPage`、`AgentControlIcon` 与类型 `AgentControlPageProps` / `AtelierMainInjected`。`ClientSlots` / `RegistrationOptions` / `SlotOwnerProps` 等宿主 slot 形状结构镜像已删除。
-- **注册**：`apply` 在 `ctx.effect` 中注册 zh+en 字典（`registerAtelierLocales`）并调用 `installTranslatorRuntime(ctx.locale)` 安装全局译者运行时，卸载时一并向运行时释放订阅与字典 disposer；同一 effect 里安装 `agentAtelier.views` 页签来源快照源（`views-source.ts`：`entriesOfSlot` + 本地 label 解析 + `slots.subscribe` / `locale.subscribe`），并经 `main` 注册面 `inject` 以 `AtelierMainInjected`（`useViews`）交给 `AgentControlPage`。`inject('sidebar.panellist', ...)` 注册侧栏行（`id = 'agent-atelier'`、`order: 5`），`label` 是 `() => t('panel.title')` thunk（宿主解析标签并在语言变化时重读，不声明 `locale` 座位）；同一 id 通过 `inject('main', ...)` 注册中央面板（`key: 'agent-atelier'`），声明 `children: { 'agentAtelier.views': { kind: 'list', scope: 'root' } }` 与 `inject: () => ({ useViews })`（不是 scope 注入），**不声明 `locale` 座位、不合并 `LocaleNamespaceMap`**；再经 `inject('agentAtelier.views', ...)` 在子槽声明时同步注册四个内置条目（`agents` / `models` / `prompts` / `history`，带 order 与 `panel.tab.*` label thunk）。`ClientContext` 只保留 `slots` / `locale` / `effect`，不再有 `get`；连接器不读取宿主客户端服务，范围数据经宿主标准 hooks（`PropsRuntime<'main'>`）由 `AgentControlPage` 消费。
+- **注册**：`apply` 在 `ctx.effect` 中注册 zh+en 字典（`registerAtelierLocales`）并调用 `installTranslatorRuntime(ctx.locale)` 安装全局译者运行时，卸载时一并向运行时释放订阅与字典 disposer；并在 `apply` 中创建 `agentAtelier.views` 页签来源快照源（`views-source.ts`：`entriesOfSlot` + 本地 label 解析 + `slots.subscribe` / `locale.subscribe`）、以另一 `ctx.effect` 登记卸载清理；快照源经 `main` 注册面 `inject` 以 `AtelierMainInjected`（`useViews`）交给 `AgentControlPage`。`inject('sidebar.panellist', ...)` 注册侧栏行（`id = 'agent-atelier'`、`order: 5`），`label` 是 `() => t('panel.title')` thunk（宿主解析标签并在语言变化时重读，不声明 `locale` 座位）；同一 id 通过 `inject('main', ...)` 注册中央面板（`key: 'agent-atelier'`），声明 `children: { 'agentAtelier.views': { kind: 'list', scope: 'root' } }` 与 `inject: () => ({ useViews })`（不是范围数据注入），**不声明 `locale` 座位、不合并 `LocaleNamespaceMap`**；再经 `inject('agentAtelier.views', ...)` 在子槽声明时同步注册四个内置视图条目（`agents` / `models` / `prompts` / `history`，order 10 / 20 / 30 / 40，带 `panel.tab.*` label thunk）。`ClientContext` 只保留 `slots` / `locale` / `effect`，不再有 `get`；连接器不读取宿主客户端服务，范围数据经宿主标准 hooks（`PropsRuntime<'main'>`）由 `AgentControlPage` 消费。
 - **类型来源**：`ClientContext.slots` 取宿主 `ui-renderer` 的 `SlotRegistry` 的 `inject` / `register` / `entriesOfSlot` / `subscribe` 四面；`main` 的 `SlotMap` 条目取 `ui-layout`、`sidebar.panellist` 取 `ui-sidebar`（均 type-only import 宿主发布声明）；`ClientContext.locale` 仍用 `AtelierLocaleFace` 结构镜像。类型测试在 `test/i18n-types.test.ts` 用宿主真实注册面断言「不合并 `agentAtelier` locale」「未声明座位时 props 无 `t`」「`AgentControlPageProps` 无 `t`」；行为测试 `test/dsh-client-apply.test.ts`。
-- **边界**：本模块只把宿主上下文接到 `src/client/index.ts` 公共入口；不承载泛 UI，不运行期 import 宿主包（含 `ui-slots` 的 `resolveSlotLabel` 与 `dsh-client-store`）；不自建 scope / observable 读面；`agentAtelier.views` 标签按等价语义本地解析（thunk 或字符串，缺省回退条目 id）。
+- **边界**：本模块只把宿主上下文接到 `src/client/index.ts` 公共入口；不承载泛 UI，不运行期 import 宿主包（含 `ui-slots` 的 `resolveSlotLabel` 与 `dsh-client-store`）；连接器只做注册与快照投影，不读取宿主客户端服务；`agentAtelier.views` 标签按宿主 `resolveSlotLabel` 等价语义本地解析（thunk 或字符串，缺省回退条目 id）。
 
 ### C3 `src/dsh/client/chunk-contracts.ts`：跨 bundle 形状
 
@@ -1150,8 +1150,8 @@
 
 ### C6 `src/dsh/client/slot-contracts.ts`：slot 契约
 
-- 本插件的唯一类型声明落点：以宿主 `ui-slots` 的 slot 表与全局钩子座位为唯一真相，本仓只做声明合并——合并出面板内部的条目槽 `agentAtelier.views`（list、root 作用域，owner 只给当前视图 id），并把宿主的工作空间 / 会话选择器钩子合并到全局座位上，快照类型就是 `WorkspaceListLike` / `SessionListLike` 两个结构切片。
-- 导出条目槽的 owner 类型 `AtelierViewsOwner`、四个内置条目 id 常量 `ATELIER_VIEW_IDS`（顺序即页签顺序）、`AtelierViewId`，以及页签来源契约 `AtelierView` / `AtelierViewsSnapshot` / `AtelierMainInjected`（见 [AtelierMainInjected](#ateliermaininjected)）。契约只供本包内部使用，不进 `package.json` 的 `exports`；client 层把它列为窄入口只做 type-only import。
+- 本插件的唯一类型声明落点：以宿主 `ui-slots` 的 slot 表与全局钩子座位为唯一真相，本仓只做声明合并——合并出面板内部的视图条目槽 `agentAtelier.views`（list、root 作用域，所有者属性只给当前视图 id），并把宿主的工作空间 / 会话选择器钩子合并到全局座位上，快照类型就是 `WorkspaceListLike` / `SessionListLike` 两个结构切片。
+- 导出视图条目槽的所有者属性类型 `AtelierViewsOwner`、四个内置视图条目 id 常量 `ATELIER_VIEW_IDS`（顺序即页签顺序）、`AtelierViewId`，以及页签来源契约 `AtelierView` / `AtelierViewsSnapshot` / `AtelierMainInjected`（见 [AtelierMainInjected](#ateliermaininjected)）。契约只供本包内部使用，不进 `package.json` 的 `exports`；client 层把它列为窄入口只做 type-only import。
 - 消费方式（票 #155）：`AgentControlPageProps = Pick<PropsRuntime<'main'>, 'useWorkspaces' | 'useSessions'> & PropsRenderSlots<'agentAtelier.views'> & AtelierMainInjected`；`AgentControlPage` 顶层无条件调用两个数据钩子与 `useViews`，把 `views`（视图元数据）与 `renderViews`（绑定 `renderSlot('agentAtelier.views', owner)` 的回调）经 props 传给 `AgentsWorkspace`；`useSessions` 只用于首帧 `bootstrapScopeChoice`。页签来源快照源在同层 `views-source.ts`，由 `apply` 创建与卸载清理。
 - 边界：钩子的快照类型是结构化声明，不是宿主真实声明的转述——真实的 `ui-workspace` / `ui-session` 类型与本模块进入同一个编译单元会冲突，浏览器翼不得 import 它们。类型契约由 `test/slot-contracts.test.ts` 在编译期断言，连接器注册类型由 `test/dsh-client-apply.test.ts` 与 `tsc --noEmit` 校验。
 
@@ -1163,10 +1163,10 @@
 
 ### C8 工作空间范围数据链：宿主标准 hooks 与首帧推导
 
-- **读取面**：`AgentControlPage` 经 `main` 座位的 `PropsRuntime<'main'>` 拿 `useWorkspaces` / `useSessions`（声明合并见 `src/dsh/client/slot-contracts.ts`），在顶层无条件调用；`main` 的注册面 `inject` 只提供 `useViews`（票 #155，不再注入 scope），`ClientContext` 不再有 `get`，也不再经 `ctx.get` 读取宿主客户端服务。两个快照切片是 `WorkspaceListLike` / `SessionListLike`。
+- **读取面**：`AgentControlPage` 经 `main` 座位的 `PropsRuntime<'main'>` 拿 `useWorkspaces` / `useSessions`（声明合并见 `src/dsh/client/slot-contracts.ts`），在顶层无条件调用；`main` 的注册面 `inject` 只提供 `useViews`（票 #155），`ClientContext` 不再有 `get`，也不读取宿主客户端服务。两个快照切片是 `WorkspaceListLike` / `SessionListLike`。
 - **首帧**：`bootstrapScopeChoice({ workspaces, sessions, storage })` 在壳的 `useState` 惰性初始化里同步执行；`workspaces` 缺席或形状不对按「列表不可用」处理，`storage` 是 `getItem` / `setItem` 的最小切片（`sessionStorage` 在隐私模式下拿不到时缺席，面板仍可用只是不记住）。`initialChoice` 的 `cwdOf` 直接进首次快照请求。
 - **推导规则**（`deriveChoice` / `scopeNoticeOf`，纯函数）：记住的显式选择（`REMEMBERED_USER = 'user'` 或 workspaceId）→ 当前会话 cwd（`retainedBy.mainView > 0`，多行命中取 `updatedAt` 最大；cwd 没匹配到已注册工作区时诚实落 `USER_CHOICE`，不跳去别的工作区）→ 最近活跃工作区（工作区内会话最新 `updatedAt`，无会话用 `createdAt`，同分取先出现）→ `USER_CHOICE`。`listStatusOf`：`undefined` → `unavailable`、`phase === 'pending'` → `pending`、其余 → `ready`。记住的 workspace 已不在列表且 `listsReady !== false` 且列表非空时带 `staleRemembered` 并写回新选择（`SCOPE_STORAGE_KEY = 'dsh-agent-atelier/workspace-scope/v1'`）；列表未就绪不算失效。提示形状与 `DiagnosticWire` 同构（`severity` / 兜底 `text` / `textKey` / `params`）：列表不可用、服务端回退、项目根不同三种提示；`scopeSettled: false` 时跳过与旧快照相关的判断。
-- **下传与纯 props**：`AgentsWorkspace` 经 props 收 `useWorkspaces` 快照选择函数、`storage`、`initialChoice`、`views`（页签元数据）与 `renderViews` 回调；它持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，把四个视图的纯 props 切片放进 React 上下文（`src/client/features/view-runtime.tsx`）供条目薄适配层读取，并用 `ViewRuntimeProvider` 包住页头与子槽出口。`PanelHeader` / `WorkspaceSelect` 仍纯 props；四个业务视图（`src/client/features/views.tsx`）与 `ATELIER_VIEW_COMPONENTS` 薄入口都不接触宿主 renderer。`useWorkspaceList` 的订阅状态、`ScopeSource`、`WriteOnceStorage`、`observableOf` 已删除；`workspace-scope.ts` 保留纯推导，`scope-bootstrap.ts` 做首帧推导与失效写回。
+- **下传与纯 props**：`AgentsWorkspace` 经 props 收 `useWorkspaces` 快照选择函数、`storage`、`initialChoice`、`views`（页签元数据）与 `renderViews` 回调；它持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，把四个视图的纯 props 切片放进 React 上下文（`src/client/features/view-runtime.tsx`）供条目薄适配层读取，并用 `ViewRuntimeProvider` 包住页头与子槽出口。`PanelHeader` / `WorkspaceSelect` 仍纯 props；四个业务视图（`src/client/features/views.tsx`）与 `ATELIER_VIEW_COMPONENTS` 薄入口都不接触宿主 renderer。范围推导只保留 `workspace-scope.ts` 的纯函数与 `scope-bootstrap.ts` 的首帧推导 / 失效写回，数据全部来自宿主标准 hooks 与 `sessionStorage`。
 - **错误语义**：hook 快照缺席 / 形状不对落到用户全局（列表不可用提示）；存储读写抛错吞掉；`deriveChoice` 不抛错。
 - **测试**：`test/workspace-scope.test.ts`、`test/agent-control-page.test.tsx`、`test/panel-shell.test.ts`、`test/i18n-panel.test.ts`、`test/chunk-i18n.test.ts`、`test/dsh-client-apply.test.ts`、`test/host-client-views.test.tsx`。
 

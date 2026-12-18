@@ -3,7 +3,7 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 64,
-    "urls": 1741,
+    "urls": 1742,
     "redirects": 2,
     "aliases": 14
   },
@@ -282,6 +282,7 @@
     "docs/control/README.md#概念地图",
     "docs/control/README.md#职责",
     "docs/dsh/README.md",
+    "docs/dsh/README.md#agentatelierviews-运行时契约",
     "docs/dsh/README.md#dsh-连接器域",
     "docs/dsh/README.md#何时用-何时不用",
     "docs/dsh/README.md#公共入口与链接",

@@ -45,7 +45,7 @@
 
 ## client 与 dsh 的耦合线
 
-dsh 不再承载泛客户端 UI。client 翼需要 DSH 结构时，只经 `src/dsh/client/` 暴露的 slots / chunk-loader / 宿主服务读取面接触宿主；宿主翼（`src/dsh/host/`）是唯一可运行期 import `@deepseek-ai/cordis` 的包。两翼之间不共享实现，只共享 contract 的 DTO（wire 是它的投影）。这条线是包抽象 2 的验收口径。**修订（#151，见 [ADR-0012](0012-browser-wing-host-type-access.md)）**：client 翼对宿主包不再一律禁止——type-only import 放开，运行期只对宿主平台模块 `ui-primitives` 开例外；接触面仍收在 `src/dsh/client/`。**修订（#154）**：工作空间 / 会话数据链迁到宿主标准 hooks（`useWorkspaces` / `useSessions` 经 `PropsRuntime<'main'>`），`dsh/client` 不再提供 observable / scope 宿主读取面，连接器不注入 scope。
+dsh 不再承载泛客户端 UI。client 翼需要 DSH 结构时，只经 `src/dsh/client/` 暴露的 slots / chunk-loader / 宿主服务读取面接触宿主；宿主翼（`src/dsh/host/`）是唯一可运行期 import `@deepseek-ai/cordis` 的包。两翼之间不共享实现，只共享 contract 的 DTO（wire 是它的投影）。这条线是包抽象 2 的验收口径。**修订（#151，见 [ADR-0012](0012-browser-wing-host-type-access.md)）**：client 翼对宿主包不再一律禁止——type-only import 放开（编译期取宿主真实声明）；运行期只对宿主平台模块 `ui-primitives` 开例外，且仅限 `src/client/` 主 bundle 源与 list / registry chunk（editor chunk 与 `src/dsh/client/` 只准 type-only）；宿主槽契约仍收在 `src/dsh/client/`（`slot-contracts.ts`）。**修订（#154）**：工作空间 / 会话数据链迁到宿主标准 hooks（`useWorkspaces` / `useSessions` 经 `PropsRuntime<'main'>`），`dsh/client` 不再提供宿主数据读取面，连接器只做注册与快照投影。
 
 ## Considered Options
 

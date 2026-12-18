@@ -59,18 +59,18 @@
         "s": 2
       },
       "client": {
-        "c": 4,
+        "c": 5,
         "k": 3,
         "largestCluster": 2,
-        "h": 0.5,
-        "s": 8
+        "h": 0.4,
+        "s": 12.5
       },
       "dsh": {
-        "c": 3,
+        "c": 7,
         "k": 2,
-        "largestCluster": 2,
-        "h": 0.6667,
-        "s": 4.5
+        "largestCluster": 5,
+        "h": 0.7143,
+        "s": 9.8
       }
     }
   }

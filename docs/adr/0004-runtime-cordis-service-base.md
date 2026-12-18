@@ -2,7 +2,7 @@
 
 Q5=B（2026-10-18）：允许运行期 `import '@deepseek-ai/cordis'`——**仅此一个宿主包**，以 `peerDependencies` ＋ `devDependencies` 声明，禁止进 `dependencies`。用途限于 `dsh/host` 的服务定义：`extends Service`、`static Config`（需要时）、服务目录可见性；`core` / `providers` / `contract` / `ui-*` 仍不得 import 任何 `@deepseek-ai/*`，core 只返回纯行为对象，由 `dsh/host` 包装成 Service。理由：Q1/Q2 要求跨 bundle 能力服务化；plain object 虽可被 `ctx.provide` / `inject` 消费，但不进 `Service.listService`，也没有 Config schema 与属性注入的声明式契约。ADR-0001 的边界由此收窄为「**除 `@deepseek-ai/cordis` 外的宿主包仍不可运行期 import**」；agent 发现仍结构照抄，不 import `@deepseek-ai/dsh-skill*`。
 
-**修订（#151，见 [ADR-0012](0012-browser-wing-host-type-access.md)）**：上文「仅 cordis」的边界只继续约束宿主翼与各领域包。浏览器翼（`src/client/`、`src/dsh/client/` 与三个 chunk 子层）放开 type-only 的宿主包 import，并对宿主平台模块 `ui-primitives` 开运行期例外。
+**修订（#151，见 [ADR-0012](0012-browser-wing-host-type-access.md)）**：上文「仅 cordis」的边界只继续约束宿主翼与各领域包。浏览器翼（`src/client/`、`src/dsh/client/` 与三个 chunk 子层）放开 type-only 的宿主包 import；运行期只对宿主平台模块 `ui-primitives` 开例外，且仅限主 bundle 源与 list / registry chunk（editor chunk 与 `dsh/client` 层只准 type-only）。
 
 ## 风险与门
 

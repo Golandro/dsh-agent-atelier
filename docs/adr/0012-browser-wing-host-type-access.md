@@ -1,6 +1,6 @@
 # 0012 — 浏览器翼的宿主类型接入与 `ui-primitives` 运行期例外
 
-状态：**2026-12-18 落定**（来源：规格 [#151](https://github.com/Golandro/dsh-agent-atelier/issues/151)、决策集 [#150](https://github.com/Golandro/dsh-agent-atelier/issues/150)；实施票 #152 落守卫、测试宿主桩、依赖与 slot 契约类型，控件替换等行为迁移由 #153–#158 分票落地）。本文修订 [ADR-0004](0004-runtime-cordis-service-base.md) 的「仅 cordis 可运行期 import」边界与 [ADR-0008](0008-domain-package-layout.md) 的「client 翼只经 `src/dsh/client/` 的面接触宿主」一条；只记决策摘要与指针，符号真相在 `src/`，现行文档入口见 [docs/README.md](../README.md)。
+状态：**2026-12-18 落定**（来源：规格 [#151](https://github.com/Golandro/dsh-agent-atelier/issues/151)、决策集 [#150](https://github.com/Golandro/dsh-agent-atelier/issues/150)；实施票 #152 落守卫、测试宿主桩、依赖与 slot 契约类型，行为迁移与样式收口由 #153–#157 分票落地，术语表、概念地图与运行时契约的文档收口由 #158 完成）。本文修订 [ADR-0004](0004-runtime-cordis-service-base.md) 的「仅 cordis 可运行期 import」边界与 [ADR-0008](0008-domain-package-layout.md) 的「client 翼只经 `src/dsh/client/` 的面接触宿主」一条；只记决策摘要与指针，符号真相在 `src/`，现行文档入口见 [docs/README.md](../README.md)。
 
 ## 背景
 
@@ -60,4 +60,4 @@
 - 测试宿主桩按宿主的「模块 id 加包内 chunk 文件名」登记 factory，宿主原语在 jsdom 下真实物化，后续把控件换成宿主原语的用例可以直接渲染。
 - 浏览器翼禁止 import 宿主 `ui-workspace` 与 `ui-session` 的真实类型，这是一条长期约束：违反时编译期报错，不会被矩阵单独拦截。
 - 依赖仍钉同一个精确版本；同大版本内保持非破坏兼容，小版本漂移用适配层或结构化声明处理（沿用规格 #151 的版本策略）。
-- 术语表、概念地图与运行时契约的文档收口由后续文档票完成。
+- 术语表、概念地图与运行时契约的文档收口由 #158 完成，现行入口见 [GLOSSARY](../../GLOSSARY.md)、[client README](../client/README.md) 与 [dsh README](../dsh/README.md)。

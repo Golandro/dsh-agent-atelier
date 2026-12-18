@@ -267,16 +267,26 @@ _Avoid_: 子节（会与宿主 section 混淆）
 ### 界面与宿主
 
 **界面翼（client）**:
-浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import 取真实声明，运行期只经宿主平台模块 `ui-primitives` 访问宿主（ADR-0012）；工作空间 / 会话范围经宿主标准 hooks（`useWorkspaces` / `useSessions`）读取，纯推导留在 ui-core，不自建订阅链。四个内置视图是 `agentAtelier.views` 子槽的条目（薄适配层只拿 owner，业务视图收纯 props），页签条由宿主 `SegmentedTabs` 渲染，页签来源取条目元数据与 locale 订阅。主 bundle 与 list / registry chunk 的控件复用宿主 `ui-primitives`（`Button` / `Tag` / `PathLabel` / icon 等），样式收口在 `.agent-atelier-page` 下并由主 bundle 幂等注入；editor chunk 的块头自绘 DOM 与 `dataset.icon` 的 `✓` / `↩` 是保留例外。
+浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import 取真实声明，运行期只经宿主平台模块 `ui-primitives` 访问宿主（仅主 bundle 与 list / registry chunk；editor chunk 与连接器只 type-only，见 ADR-0012）。工作空间 / 会话范围经宿主标准 hooks（`useWorkspaces` / `useSessions`）读取，纯推导留在 ui-core；主 bundle 文案经全局译者运行时取当前 `t` / `T`。四个内置视图是 `agentAtelier.views` 子槽的视图条目（薄适配层只拿所有者属性，业务视图收纯 props），页签条由宿主 `SegmentedTabs` 渲染、来源取视图条目元数据与 locale 订阅。主 bundle 与 list / registry chunk 的控件复用宿主 `ui-primitives`（`Button` / `Tag` / `PathLabel` / icon 等），样式收口在 `.agent-atelier-page` 下并由主 bundle 幂等注入；editor chunk 的块头自绘 DOM 与 `dataset.icon` 的 `✓` / `↩` 是保留例外。
 _Owner_: client
 
 **面板 chunk（client chunk）**:
-editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与宿主服务读取适配交换形状，样式由主 bundle 注入，当前文案由挂载器经 `ChunkTranslator` 传入当前 `t`。list / registry 的控件经宿主 `ui-primitives`；editor chunk 保持 react-free 自绘块头（`✓` / `↩` 例外）。
+editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与挂载器交换形状，样式由主 bundle 注入，当前文案由挂载器经 `ChunkTranslator` 传入当前 `t`。list / registry chunk 的控件复用宿主 `ui-primitives`；editor chunk 保持 react-free 自绘块头（`✓` / `↩` 由 `dataset.icon` 喂 CSS 伪元素，是保留例外），不依赖 React、不取宿主原语。
 _Owner_: client
 
 **草稿写管线（panel write pipeline）**:
 面板草稿按「工作空间 + agent」或「范围 + 模型名」分桶，统一走 `/plan` 预览再 `/commit` 落盘的客户端写路径；写失败保留草稿并折叠 wire 报告，成功批次后回读一次。
 _Owner_: client
+
+**视图条目（view entry）**:
+注册进 `agentAtelier.views` 子槽的一条视图记录：由 id、order、label（thunk 或字符串，缺省回退 id）与组件组成；内置四条为 `agents` / `models` / `prompts` / `history`（order 10 / 20 / 30 / 40），第三方按同一契约注册。视图条目是页签 id、顺序与标签的唯一元数据来源；条目组件按所有者属性 `{ activeViewId }` 设置 `hidden` 常驻显示，不自行卸载。它不是页签本身，也不是业务视图组件。
+_Owner_: dsh
+_Avoid_: 页签（页签是视图条目经宿主 `SegmentedTabs` 投影的 UI）、模型条目（另有所指）、section（旧自绘视图段）
+
+**页签来源（views source）**:
+由 `agentAtelier.views` 的视图条目账本（`entriesOfSlot`）、标签解析（宿主 `resolveSlotLabel` 等价语义；本仓本地解析，不运行期 import 宿主包）与 `slots.subscribe` / `locale.subscribe` 失效通知汇成的快照源，经 `main` 注册面 `inject` 的 `useViews` 选择钩子交给面板壳；驱动页签的 id、顺序与标签，条目增删、排序变化或 locale 切换时重读，无变化时快照引用稳定。它不承担工作空间 / 会话范围数据。
+_Owner_: dsh
+_Avoid_: 页签清单（页签由视图条目生成，不硬编码）、范围快照
 
 **宿主插件行（plugin row）**:
 `cordis.patch.yml` 中按子路径挂载的插件条目：`./core`、`./assembly`、`./summon`、`./providers/fs` 与裸包名行分别调用对应 `apply*`；裸包名 `role: 'ui-host'` 只挂控制路由。
@@ -287,13 +297,28 @@ _Owner_: dsh
 _Owner_: dsh
 
 **slots 注册（slots registration）**:
-DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），注册类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；`main` 声明唯一 child slot `agentAtelier.views` 并经注册面 `inject` 提供 `useViews`（页签来源快照：条目账本 + label thunk + slots / locale 订阅），四个内置视图在 `apply` 时同步注册为轻量条目（带 order 与 label thunk），第三方按同一 owner / hidden 契约注册。连接器在 `apply` 安装全局译者运行时并懒加载本包 chunk，泛 UI 组件由 client 公共入口注入。
+DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist` 行与同 id 的 `main` 面板），注册类型取宿主 `ui-layout` / `ui-sidebar` 的真实声明；`main` 在 `children` 声明唯一内部子槽 `agentAtelier.views`（list / root），并经注册面 `inject` 提供 `useViews`（页签来源）；四个内置视图在 `apply` 时同步注册为轻量视图条目（带 order 与 `panel.tab.*` label thunk），第三方按同一所有者属性 / hidden 契约注册。连接器在 `apply` 安装全局译者运行时并管理其订阅生命周期，泛 UI 组件由 client 公共入口注入；`main` 不声明 locale 座位、不合并 `LocaleNamespaceMap`，范围数据经宿主标准 hooks（`PropsRuntime<'main'>`）交付。
 _Owner_: dsh
 
+**子槽（child slot）**:
+宿主 slots 机制中由某个注册条目在 `children` 里声明的嵌套槽；本仓只声明 `agentAtelier.views` 一个内部子槽（kind list、scope root），由 `main` 面板声明，连接器与第三方经同一槽注册视图条目，页签与视图都从它投影。它不是新的宿主扩展点。
+_Owner_: dsh
+_Avoid_: 扩展点（本仓不新增宿主扩展点）、section（旧自绘分段）
+
+**所有者属性（owner props）**:
+子槽视图条目组件由槽所有者经宿主渲染器传入的 props；`agentAtelier.views` 的所有者属性只有 `{ activeViewId: string }`，面板壳每次渲染都传，条目据此设置 `hidden` 并常驻，不自行卸载。它不是注册面 `inject` 的 `AtelierMainInjected`（页签来源 `useViews`），也不是 locale 座位。
+_Owner_: dsh
+_Avoid_: 注入面（inject 面与所有者属性不是同一层）、scope（范围数据经宿主标准 hooks 交付）
+
 **全局译者运行时（global translator runtime）**:
-由连接器在 `apply` 安装、订阅可注入 locale face 的运行时：按 locale revision 生成新的 `t` 引用并重新封装 `T`（平台无关的 `TransText` 实现），主 bundle 组件经 `useTranslator()` 取当前译文，卸载清理订阅；独立 chunk 不经它，仍由挂载器经 `ChunkTranslator` 接收当前 `t`。
+由连接器在 `apply` 安装、订阅可注入 locale face（`AtelierLocaleFace`）的运行时：按 locale revision 生成新的 `t` 引用并重新封装 `T`（`createTransText(t)` 封装平台无关的 `TransText` 实现），主 bundle 组件经 `useTranslator()` 取当前 `t` / `T`，卸载清理订阅；独立 chunk 不经它，仍由挂载器经 `ChunkTranslator` 接收当前 `t`。全局只有一个由连接器管理的运行时，重挂载不泄漏。
 _Owner_: client
-_Avoid_: 全局 `t`（泛指键服务）、locale 座位（本仓 `main` 不再声明的宿主注册选项）
+_Avoid_: 全局 `t`（泛指键服务）、t 座位透传（主 bundle 不接收显式 `t` props）
+
+**译者三层（`t` / `TransText` / `T`）**:
+主 bundle 译文字段的三层分发：`t` 是当前 locale revision 的翻译函数（绑定 `agentAtelier` 命名空间，按调用时语言取译文；同一 revision 内引用稳定，切语言换新引用）；`TransText` 是平台无关实现，按 `t` 把键与参数渲染成带展示属性的语义元素；`T` 是全局运行时以 `createTransText(t)` 封装出的绑定组件，按 `t` 引用缓存，随 revision 换型触发重渲染。主 bundle 组件经 `useTranslator()` 取当前 `t` / `T`，不接收显式 `t` props；独立 chunk 仍经 `ChunkTranslator` 收当前 `t`。
+_Owner_: client
+_Avoid_: t 座位透传（主 bundle 已无显式 `t` props 通道）、`T` 的接口签名（签名真相在 `src/client/ui-react/trans-text.tsx`）
 
 ### 文档守卫与基线
 
