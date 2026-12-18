@@ -8,7 +8,9 @@
  * `disabled` 演示扩展没有 schema 对应字段（Q1 裁决：v1 不做启停），不移植。
  */
 import type { KeyboardEvent, ReactNode } from 'react'
+import { PathLabel, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { displayName, layerLabel, layerTag, layerTagLabel } from './rows.ts'
+import { toneOf } from './tag-tone.ts'
 import type { AgentDefinition } from './rows.ts'
 import type { ChunkTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
@@ -70,16 +72,18 @@ export function AgentRow(props: AgentRowProps): ReactNode {
       }}
     >
       <div className="agent-row-primary">
-        <span className={`agent-source-tag ${tag}`} title={layerLabel(t, agent.source)}>{layerTagLabel(t, agent.source)}</span>
+        <span title={layerLabel(t, agent.source)}>
+          <Tag tone={toneOf(tag)}>{layerTagLabel(t, agent.source)}</Tag>
+        </span>
         <span className="agent-row-name" title={`${displayName(agent)} · ${agent.agentName}`}>{displayName(agent)}</span>
         <span className="agent-row-flex" />
-        <span className="agent-row-path" title={agent.path}>{agent.path}</span>
+        <PathLabel path={agent.path} className="agent-row-path" />
         <span className="agent-row-status" title={statusTitle}>
           {hasIssues
             ? (
-              <span className={`agent-badge ${props.errors > 0 ? 'err' : 'warn'}`}>
+              <Tag tone={toneOf(props.errors > 0 ? 'err' : 'warn')}>
                 {`${props.errors > 0 ? `${props.errors}E` : ''}${props.hints > 0 ? `${props.hints}H` : ''}`}
-              </span>
+              </Tag>
             )
             : <span className="agent-status-dot ok" aria-label={t('list.row.noDiagnostics')} />}
         </span>

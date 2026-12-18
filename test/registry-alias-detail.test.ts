@@ -1,8 +1,9 @@
+// @vitest-environment jsdom
 /**
  * 票 64 别名详情与影响预览的行为锚点：池顺序与分色、解析链诊断（按需读面）、
  * 使用者 / fan-in、重映射影响预览与复制/跳转入口。
  *
- * 本仓没有 DOM 环境：组件测试只断言 react-dom/server 的可见输出；事件入口
+ * jsdom 只用于宿主原语经模块加载器真实物化；组件测试只断言 react-dom/server 的可见输出；事件入口
  * 以 aria-label / data-jump 结构锚定，链与影响面走纯函数。
  */
 import { createElement as h } from 'react'
@@ -418,13 +419,13 @@ describe('别名详情静态输出', () => {
 
     const fast = poolRowOf(detail, 'fast')
     expect(fast).toContain('降级')
-    expect(fast).toContain('tag-warn')
+    expect(fast).toContain('data-tone="warning"')
     const slow = poolRowOf(detail, 'slow')
     expect(slow).toContain('未判定')
-    expect(slow).toContain('tag-dim')
+    expect(slow).toContain('data-tone="quiet"')
     const idle = poolRowOf(detail, 'idle')
     expect(idle).toContain('已停用')
-    expect(idle).toContain('tag-err')
+    expect(idle).toContain('data-tone="danger"')
     expect(poolRowOf(detail, 'ghost')).toContain('未判定')
 
     expect(detail).toContain('新目标 slow')

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * 批次三（票 #103）的双语渲染锚点：registry 大件（模型详情 / 模型关联）。
  *
@@ -301,7 +302,7 @@ describe('批次三：中文逐字不变', () => {
     expect(add).toContain('aria-label="模型条目名"')
     expect(add).toContain('sysPrompt（可空）')
     expect(add).toContain('available（默认启用）')
-    expect(add).toContain('aria-label="新条目 available"')
+    expect(add).toContain('type="checkbox"')
     expect(add).toContain('project · .dsh已有同名模型条目「fast」。')
     expect(add).toContain('>写入 project · .dsh</button>')
 

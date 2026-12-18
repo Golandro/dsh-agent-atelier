@@ -5,6 +5,7 @@
  * 诊断不在这里重跑引擎。类名与左侧列表同口径，样式仍由主 bundle 注入。
  */
 import type { ChangeEvent, ReactNode } from 'react'
+import { Button, PathLabel, Pill, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PanelFocus, RegistryDestination } from '../../../dsh/client/chunk-contracts.ts'
 import type { ControlSnapshot } from '../../../control/index.ts'
 import type { AliasRow, RegistrySpace } from './registry-model.ts'
@@ -28,6 +29,7 @@ import {
 } from './alias-detail.ts'
 
 import type { AliasChainCandidate, AliasChainState } from './alias-detail.ts'
+import { toneOf } from './tag-tone.ts'
 import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
 export interface AliasDetailProps {
@@ -70,7 +72,7 @@ export function AliasDetailBody(props: AliasDetailProps): ReactNode {
           {spaceLabel(props.t, props.space) + ' · ' + registryLayerLabel(props.t, row.source)}
         </Fact>
         <Fact label={props.t('registry.fact.file')}>
-          <code>{row.path ?? props.t('registry.row.path.builtIn')}</code>
+          <PathLabel path={row.path ?? props.t('registry.row.path.builtIn')} />
         </Fact>
         <Fact label={props.t('registry.fact.target')}>
           <AliasTargetFact t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
@@ -108,15 +110,16 @@ function AliasTargetFact(props: AliasTargetFactProps): ReactNode {
     <>
       <code>{target.name}</code>
       <span className="dim">{' · ' + (target.route ?? props.t('registry.alias.routeUnknown'))}</span>
-      <button
-        type="button"
-        className="btn btn-sm alias-jump"
+      <Button
+        size="sm"
+        variant="outline"
+        className="alias-jump"
         data-jump="model"
         aria-label={props.t('registry.alias.locateModelAria', { name: target.name })}
         onClick={() => props.onRequestFocus?.({ kind: 'model', name: target.name }, 'models')}
       >
         {props.t('registry.alias.openModel')}
-      </button>
+      </Button>
     </>
   )
 }
@@ -142,9 +145,9 @@ function AliasPoolSection(props: AliasPoolSectionProps): ReactNode {
             >
               <span className="alias-pool-index" aria-hidden>{String(entry.index + 1)}</span>
               <code className="alias-pool-name">{entry.name}</code>
-              <span className={'tag ' + poolStateTagClass(entry.state)}>{poolStateLabel(props.t, entry.state)}</span>
-              <span className={'tag ' + healthTagClass(health)} title={props.t('registry.alias.healthTitle')}>
-                {healthLabel(props.t, health)}
+              <Tag tone={toneOf(poolStateTagClass(entry.state))}>{poolStateLabel(props.t, entry.state)}</Tag>
+              <span title={props.t('registry.alias.healthTitle')}>
+                <Tag tone={toneOf(healthTagClass(health))}>{healthLabel(props.t, health)}</Tag>
               </span>
               <span className="alias-pool-reason">{poolReasonLabel(props.t, entry)}</span>
               {entry.route === undefined ? null : <code className="alias-pool-route">{entry.route}</code>}
@@ -190,7 +193,7 @@ function chainBody(props: ChainSectionProps): ReactNode {
         <p>{props.t('registry.alias.chain.failed', { message: chain.message })}</p>
         {props.onRetryChain === undefined
           ? null
-          : <button type="button" className="btn btn-sm" onClick={props.onRetryChain}>{props.t('shell.retry')}</button>}
+          : <Button size="sm" variant="outline" onClick={props.onRetryChain}>{props.t('shell.retry')}</Button>}
       </div>
     )
   }
@@ -198,10 +201,10 @@ function chainBody(props: ChainSectionProps): ReactNode {
   return (
     <details className="alias-chain-diag">
       <summary>{props.t('registry.alias.chain.titleWithAgent', { agent: chain.agent })}</summary>
-      <div className="alias-chain-body">
-        <div className="alias-chain-verdict">
-          <span className={'tag tag-' + verdict.tone}>{verdict.text}</span>
-        </div>
+    <div className="alias-chain-body">
+      <div className="alias-chain-verdict">
+        <Tag tone={toneOf(verdict.tone)}>{verdict.text}</Tag>
+      </div>
         {chain.exhausted
           ? <p className="alias-chain-warn" role="alert">{props.t('registry.alias.chain.exhaustedWarn')}</p>
           : null}
@@ -234,7 +237,7 @@ function AliasCandidateRow(props: AliasCandidateRowProps): ReactNode {
   return (
     <li className="alias-chain-candidate">
       <code>{candidateRouteLabel(props.t, candidate)}</code>
-      <span className={'tag ' + healthTagClass(candidate.health)}>{healthLabel(props.t, candidate.health)}</span>
+      <Tag tone={toneOf(healthTagClass(candidate.health))}>{healthLabel(props.t, candidate.health)}</Tag>
       <span className="alias-chain-skip">{candidateSkipText(props.t, candidate)}</span>
       {candidate.modelName === undefined
         ? null
@@ -258,16 +261,14 @@ function UsersSection(props: JumpSectionProps): ReactNode {
         : (
           <div className="alias-chips">
             {props.row.users.map((name) => (
-              <button
+              <Pill
                 key={name}
-                type="button"
-                className="btn btn-sm alias-chip"
                 data-jump="agent"
                 aria-label={props.t('registry.model.locateAgentAria', { name })}
                 onClick={() => props.onRequestFocus?.({ kind: 'agent', name })}
               >
                 {name}
-              </button>
+              </Pill>
             ))}
           </div>
         )}
@@ -284,16 +285,14 @@ function FanInSection(props: JumpSectionProps): ReactNode {
         : (
           <div className="alias-chips">
             {props.row.fanIn.map((alias) => (
-              <button
+              <Pill
                 key={alias.alias}
-                type="button"
-                className="btn btn-sm alias-chip"
                 data-jump="alias"
                 aria-label={props.t('registry.model.locateAliasAria', { name: alias.alias })}
                 onClick={() => props.onRequestFocus?.({ kind: 'alias', name: alias.alias }, 'models')}
               >
                 {alias.alias}
-              </button>
+              </Pill>
             ))}
           </div>
         )}
@@ -356,16 +355,14 @@ function RemapSection(props: RemapSectionProps): ReactNode {
               : (
                 <div className="alias-chips">
                   {preview.affected.map((name) => (
-                    <button
+                    <Pill
                       key={name}
-                      type="button"
-                      className="btn btn-sm alias-chip"
                       data-jump="agent"
                       aria-label={props.t('registry.model.locateAgentAria', { name })}
                       onClick={() => props.onRequestFocus?.({ kind: 'agent', name })}
                     >
                       {name}
-                    </button>
+                    </Pill>
                   ))}
                 </div>
               )}

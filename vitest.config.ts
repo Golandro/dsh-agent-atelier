@@ -68,8 +68,25 @@ function hostSourcePlane(): Plugin {
   }
 }
 
+/**
+ * Route both host module specifiers to the real host bundle loaded by the fixed
+ * test host stub. Without this, Vite's host source plane resolves the package
+ * to TSX source whose devDependencies (clsx, workspace-path) are not installed.
+ */
+function hostPrimitivesShim(): Plugin {
+  const id = join(ROOT, 'test/support/ui-primitives-host.ts')
+  return {
+    name: 'atelier-host-primitives-shim',
+    enforce: 'pre',
+    resolveId(source) {
+      if (source === '@deepseek-ai/dsh-client-ui-primitives' || source === '@deepseek-ai/dsh-client-ui-primitives/client') return id
+      return undefined
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [hostSourcePlane()],
+  plugins: [hostPrimitivesShim(), hostSourcePlane()],
   test: {
     // `.vendor/` holds a vendored DSH monorepo checkout; `.agents/`, `.codebuddy/`,
     // `.dsh/`, `.trae/` and `.qoder/` may hold git worktrees of this repo. None of their test

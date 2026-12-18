@@ -19,6 +19,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
+import { Button, PathLabel, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PromptPreviewView, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
 import type { RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
 import { errorMessage, isAbortError } from '../../../control/index.ts'
@@ -27,6 +28,7 @@ import { ListPane } from './list-pane.tsx'
 import { WriteFeedback } from './model-detail.tsx'
 import { registryLayerLabel } from './registry-model.ts'
 import { sourceTagClass } from './model-links.ts'
+import { toneOf } from './tag-tone.ts'
 import {
   INITIAL_PREVIEW_PANEL_STATE,
   previewAgentNames,
@@ -199,11 +201,11 @@ function PromptCardView(props: PromptCardViewProps): ReactNode {
     >
       <div className="prompt-card-head">
         <span className="prompt-card-name" title={card.name}>{card.name}</span>
-        <span className={'tag ' + sourceTagClass(card.source)}>{registryLayerLabel(props.t, card.source)}</span>
-        {card.available ? null : <span className="tag tag-warn">{props.t('registry.prompts.card.disabled')}</span>}
-        {card.readOnly ? <span className="tag tag-bundled">{props.t('registry.group.readOnly')}</span> : null}
+        <Tag tone={toneOf(sourceTagClass(card.source))}>{registryLayerLabel(props.t, card.source)}</Tag>
+        {card.available ? null : <Tag tone={toneOf('tag-warn')}>{props.t('registry.prompts.card.disabled')}</Tag>}
+        {card.readOnly ? <Tag tone={toneOf('tag-bundled')}>{props.t('registry.group.readOnly')}</Tag> : null}
         <span className="prompt-card-fill" />
-        {props.dirty ? <span className="tag tag-warn">{props.t('registry.prompts.card.dirty')}</span> : null}
+        {props.dirty ? <Tag tone={toneOf('tag-warn')}>{props.t('registry.prompts.card.dirty')}</Tag> : null}
       </div>
       <div className="prompt-card-route"><code>{card.route}</code></div>
       {/* 只读条目用 readOnly 而不是 disabled：disabled 的 textarea 不能选中文本，
@@ -220,31 +222,31 @@ function PromptCardView(props: PromptCardViewProps): ReactNode {
       />
       <div className="prompt-card-foot">
         <span className="prompt-card-meta">
-          <span className="dim prompt-card-path" title={promptPathLabel(props.t, card)}>{promptPathLabel(props.t, card)}</span>
+          <PathLabel path={promptPathLabel(props.t, card)} className="prompt-card-path" />
           <span className="dim">{card.aliases.length === 0
             ? props.t('registry.prompts.card.noAliases')
             : props.t('registry.prompts.card.aliasCount', { count: String(card.aliases.length) })}</span>
         </span>
-        <button
-          type="button"
-          className="btn btn-sm"
+        <Button
+          size="sm"
+          variant="outline"
           data-prompt-revert={card.name}
           aria-label={promptActionLabel(props.t, 'revert', card.name)}
           disabled={!props.dirty || props.onRevert === undefined}
           onClick={() => props.onRevert?.(card)}
         >
           {props.t('registry.prompts.revert')}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
+        </Button>
+        <Button
+          size="sm"
+          variant="primary"
           data-prompt-save={card.name}
           aria-label={promptActionLabel(props.t, 'save', card.name)}
           disabled={!canSave}
           onClick={() => props.onSave?.(card)}
         >
           {props.t('registry.prompts.save')}
-        </button>
+        </Button>
       </div>
       {editable ? null : <p className="dim prompt-card-note">{props.t('registry.prompts.readOnlyNote')}</p>}
       {props.onSave === undefined

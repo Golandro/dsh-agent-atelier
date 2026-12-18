@@ -472,7 +472,6 @@ export const en = {
   'registry.add.field.nameAria': 'Model entry name',
   'registry.add.field.sysPrompt': 'sysPrompt (optional)',
   'registry.add.field.available': 'available (enabled by default)',
-  'registry.add.aria.available': 'available for the new entry',
   'registry.add.submitDisabled': 'Writing unavailable',
   'registry.add.problem.noProjectRootMerged': 'Adding from the merged view writes to the workspace layer; there is no project root right now (user-global), so no model entry can be added.',
   'registry.add.problem.noProjectRoot': 'There is no project root, so the workspace layer is not writable.',

@@ -7,7 +7,8 @@
  * 状态容器（manualSorting / manualFiltering，行模型管线直通），不做第二次
  * 过滤排序——同一份查询口径只有一个解释者。chunk 自包含，平台注入的外部依赖
  * 只有 React 运行时面（`react`；源码若用 JSX，automatic 转换还会合成
- * `react/jsx-runtime`，同一份平台面）；样式由主 bundle 注入，这里只挂 CSS 类名。
+ * `react/jsx-runtime`，同一份平台面）与宿主平台模块 `ui-primitives`（控件经宿主
+ * 加载器解析）；样式由主 bundle 与本包 chunk 共享的宿主原语样式注入，这里只挂布局类名。
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
@@ -19,6 +20,14 @@ import {
   useTable,
 } from '@tanstack/react-table'
 import type { ColumnDef, ColumnFiltersState, SortingState } from '@tanstack/react-table'
+import {
+  Button,
+  IconChevronDownOutlineRegular,
+  IconChevronUpOutlineRegular,
+  Input,
+  SegmentedControl,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { SegmentedControlOption } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { evaluateAgentQuery } from '../../../control/index.ts'
 import type { AgentListQuery, AgentRow } from '../../../control/index.ts'
 import type { AgentListViewProps, ChunkTranslator } from '../../../dsh/client/chunk-contracts.ts'
@@ -165,6 +174,10 @@ export function AgentListView(props: AgentListViewProps): unknown {
 
   /** 「筛选无命中」空态的清空按钮：只清筛选，保留排序方向。 */
   const clearFilters = () => setUi((q) => ({ ...q, text: '', layer: 'all', onlyIssues: false }))
+  const viewOptions: readonly SegmentedControlOption<ViewMode>[] = [
+    { value: 'content', label: t('list.view.content') },
+    { value: 'compact', label: t('list.view.compact') },
+  ]
 
   return (
     <ListPane
@@ -173,29 +186,19 @@ export function AgentListView(props: AgentListViewProps): unknown {
       title={t('list.title')}
       count={`${tableRows.length}/${snapshot.agents.length}`}
       headAction={(
-        <div className="agent-view-toggle" role="group" aria-label={t('list.view.group')}>
-          <button
-            type="button"
-            className={mode === 'content' ? 'active' : ''}
-            aria-pressed={mode === 'content'}
-            onClick={() => setMode('content')}
-          >
-            {t('list.view.content')}
-          </button>
-          <button
-            type="button"
-            className={mode === 'compact' ? 'active' : ''}
-            aria-pressed={mode === 'compact'}
-            onClick={() => setMode('compact')}
-          >
-            {t('list.view.compact')}
-          </button>
-        </div>
+        <SegmentedControl
+          id="agent-list-view"
+          className="seg-control"
+          label={t('list.view.group')}
+          value={mode}
+          options={viewOptions}
+          onChange={setMode}
+        />
       )}
       tools={(
         <>
-          <input
-            className="input list-search"
+          <Input
+            className="list-search"
             type="search"
             value={ui.text}
             // 冻结求值器的 haystack 只覆盖 agentName / 显示名 / 描述，占位文案据此收敛。
@@ -233,23 +236,25 @@ export function AgentListView(props: AgentListViewProps): unknown {
                 <option key={key} value={key}>{t('list.sort.option', { field: sortFieldLabel(t, key) })}</option>
               ))}
             </select>
-            <button
-              type="button"
-              className="btn-icon list-sort-dir"
+            <Button
+              size="sm"
+              variant="outline"
+              className="list-sort-dir"
               title={ui.direction === 'asc' ? t('list.sort.ascHint') : t('list.sort.descHint')}
               aria-label={ui.direction === 'asc' ? t('list.sort.asc') : t('list.sort.desc')}
+              icon={ui.direction === 'asc'
+                ? <IconChevronUpOutlineRegular />
+                : <IconChevronDownOutlineRegular />}
               onClick={() => table.setSorting([{ id: ui.sort, desc: ui.direction === 'asc' }])}
-            >
-              {ui.direction === 'asc' ? '↑' : '↓'}
-            </button>
-            <button
-              type="button"
-              className={ui.onlyIssues ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+            />
+            <Button
+              size="sm"
+              variant={ui.onlyIssues ? 'primary' : 'outline'}
               aria-pressed={ui.onlyIssues}
               onClick={() => table.getColumn('issues')?.setFilterValue(ui.onlyIssues ? undefined : 0)}
             >
               {t('list.filter.issues.only')}
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -262,7 +267,7 @@ export function AgentListView(props: AgentListViewProps): unknown {
               ? (
                 <div className="list-empty dim">
                   {t('list.empty.noMatches')}
-                  <button type="button" className="btn btn-sm" onClick={clearFilters}>{t('list.empty.clear')}</button>
+                  <Button size="sm" variant="outline" className="list-empty-action" onClick={clearFilters}>{t('list.empty.clear')}</Button>
                 </div>
               )
               : null}

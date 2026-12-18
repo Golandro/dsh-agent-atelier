@@ -18,6 +18,7 @@
 - `src/client/ui-react/`：React 绑定与可复用组件，包括侧栏图标、abortable-load、chunk 挂载器、页头、工作区选择与拖拽分栏。
 - `src/client/features/`：面板壳、工作区页面、顾问与操作历史，以及页面样式。
 - `src/client/chunks/`：editor / list / registry 三份发布 chunk 源码；registry chunk 内两个页（`model-links*` 模型关联、`prompts.tsx` + `prompt-model.ts` 系统提示词）共用同一份 chunk 私有件——`prompts.tsx` 复用 `model-detail.tsx` 的写反馈与 `model-links.ts` 的来源词表，页间共享只发生在 chunk 内部，跨 chunk 仍然互不引用。
+- 宿主原语复用（#156）：list / registry chunk 的按钮、标签、筛选胶囊、分段切换、输入、复选框、可用性开关、路径与字符图标换成 `@deepseek-ai/dsh-client-ui-primitives/client` 的 `Button` / `Tag` / `Pill` / `SegmentedControl` / `Input` / `Checkbox` / `Switch` / `PathLabel` 与宿主 icon，经宿主加载器解析；editor chunk 保持 react-free 自绘块头 DOM，`✓` / `↩` 仍由 `dataset.icon` 喂 CSS 伪元素（保留例外）。
 - `src/client/index.ts`：client 包公共入口，导出 `AgentControlPage`、`AgentControlIcon`、页面 props 与范围类型；DSH slots 适配只消费这一份。
 - 三个发布入口：`src/client/chunks/editor/index.ts`（`createDocumentEditor`）、`src/client/chunks/list/index.tsx`（`AgentListView`）与 `src/client/chunks/registry/index.tsx`（`ModelRegistryView` / `PromptRegistryView`）；产物名由 `scripts/build-chunks.mjs` 固定为 `client.editor.js` / `client.list.js` / `client.registry.js`。
 
@@ -51,6 +52,7 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 ## 测试 seam
 
 - `test/client-build.test.ts`：主 bundle 轻壳与三个 chunk 的产物形状、外部依赖和自包含边界。
+- `test/chunk-primitives.test.tsx`：jsdom 下经修好的宿主桩真实加载 `ui-primitives`（不靠 stub），断言 list / registry chunk 的宿主原语 DOM 契约；`test/chunk-i18n.test.ts` 的密封舱断言同钉宿主运行期依赖只限 `ui-primitives`（editor chunk 为零）。
 - `test/panel-focus.test.ts`、`test/panel-header.test.ts`、`test/panel-shell.test.ts`：页签、页头、聚焦与壳行为。
 - `test/advisor-panel.test.ts`、`test/registry-chunk.test.ts`、`test/abortable-load.test.ts`：顾问、chunk 挂载与共享状态机。
 - `test/registry-prompts-page.test.ts`：系统提示词页的生效声明卡片、草稿分桶与脏标记、`setSysPrompt`、回读失败保留草稿、写反馈只出现一次，以及高亮的 effect 结构（TS AST 断言，含 CSS 断点与常量同源断言）。
@@ -62,7 +64,7 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 - 不运行期 import `ui-primitives` 以外的 `@deepseek-ai/*`（type-only import 可以），不从 `src/dsh/host/` 取实现。
 - 不 import 宿主 `ui-workspace` / `ui-session` 的真实类型声明：它们与 slot 契约（`src/dsh/client/slot-contracts.ts`）的钩子声明在同一编译单元里互斥。
 - 不在视图里重算列表查询、模型链或装配计划。
-- chunk 不 import 主 bundle 或另一个发布 chunk；样式只由主 bundle 注入。
+- chunk 不 import 主 bundle 或另一个发布 chunk；插件样式只由主 bundle 注入（宿主原语自身样式由宿主提供）。
 - 不做 UI 状态持久化（除工作空间选择的 sessionStorage 记忆）。
 
 ## 收口边界

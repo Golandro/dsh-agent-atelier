@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * 批次一（票 #101）的译者座位穿透测试：**三个发布 chunk 拿不到 ctx**，
  * `t` 只能经 props 线程进来；同一份组件代码换个座位就换语言。
@@ -5,17 +6,17 @@
  * 覆盖：
  *   - 列表 chunk：列表标题 / 视图切换 / 搜索 / 筛选 / 排序 / 空态 / 行组件（含
  *     `layerLabel` 这类「纯助手返回文案」的盲区助手，票 #107 之前守卫看不见它们）；
- *   - 编辑器 chunk：块头 chrome（命令式 DOM，用最小 document 桩驱动）与
+ *   - 编辑器 chunk：块头 chrome（命令式 DOM，在 jsdom 里驱动）与
  *     「座位换了必须重建视图」的判据；
  *   - 编辑器挂载器 / registry 挂载器的加载态；
  *   - 工作空间选择器与 `workspaceChoiceLabel`（captain 点名的盲区助手）。
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { AgentListView } from '../src/client/chunks/list/index.tsx'
 import { fillChrome } from '../src/client/chunks/editor/chrome.ts'
@@ -34,13 +35,6 @@ import type { AgentDefinition } from '../src/contract/index.ts'
 import type { ControlSnapshot } from '../src/control/index.ts'
 import type { AgentListViewProps } from '../src/dsh/client/chunk-contracts.ts'
 import type { ReactElement } from 'react'
-
-beforeAll(() => {
-  const g = globalThis as unknown as Record<string, unknown>
-  g.window = { innerWidth: 1280, addEventListener: () => {}, removeEventListener: () => {} }
-  g.document = { documentElement: {} }
-  g.getComputedStyle = () => ({ fontSize: '16px' })
-})
 
 const AGENT: AgentDefinition = {
   agentName: 'fast-agent',
@@ -157,43 +151,15 @@ describe('编辑器 chunk 的块头 chrome 走座位', () => {
 
   function renderChrome(t: typeof testT, meta: HeadMeta = META): string[] {
     const nodes: string[] = []
-    const documentStub = {
-      createElement: (tagName: string) => {
-        const element = {
-          tagName,
-          className: '',
-          textContent: '',
-          title: '',
-          type: '',
-          contentEditable: '',
-          dataset: {} as Record<string, string>,
-          attributes: {} as Record<string, string>,
-          children: [] as unknown[],
-          classList: { add: (name: string) => { element.className = element.className === '' ? name : element.className + ' ' + name } },
-          append: (...child: unknown[]) => { element.children.push(...child) },
-          setAttribute: (name: string, value: string) => { element.attributes[name] = value },
-          addEventListener: () => {},
-        }
-        return element
-      },
-    }
-    const g = globalThis as unknown as Record<string, unknown>
-    g.document = documentStub
     const hooks: EditorHooks = { t, onDraftText: noop, onSaveBlock: noop, onRevertBlock: noop }
-    const container = documentStub.createElement('div') as unknown as {
-      children: { textContent: string, title: string, attributes: Record<string, string>, dataset: Record<string, string> }[]
-    }
-    fillChrome(container as unknown as HTMLElement, meta, hooks, true)
-    for (const child of container.children) {
-      nodes.push(child.textContent, child.title, child.attributes['aria-label'] ?? '', child.dataset.icon ?? '')
+    const container = document.createElement('div')
+    fillChrome(container, meta, hooks, true)
+    for (const child of Array.from(container.children)) {
+      const element = child as HTMLElement
+      nodes.push(element.textContent ?? '', element.title, element.getAttribute('aria-label') ?? '', element.dataset.icon ?? '')
     }
     return nodes.filter((value) => value !== '')
   }
-
-  afterEach(() => {
-    const g = globalThis as unknown as Record<string, unknown>
-    g.document = { documentElement: {} }
-  })
 
   it('中文座位：块头文案与按钮逐字不变', () => {
     const texts = renderChrome(testT)
@@ -339,21 +305,31 @@ describe('整页英文：本批文案全部退场（端到端穿透）', () => {
 })
 
 describe('三个 chunk 的密封舱：座位只能走 props', () => {
-  const CHUNKS = [
+  const EDITOR_CHUNKS = [
     'src/client/chunks/editor/chrome.ts',
     'src/client/chunks/editor/index.ts',
     'src/client/chunks/editor/layout.ts',
-    'src/client/chunks/list/index.tsx',
-    'src/client/chunks/list/row-view.tsx',
-    'src/client/chunks/list/rows.ts',
-    'src/client/chunks/list/list-pane.tsx',
-    'src/client/chunks/registry/model-rows.tsx',
   ]
+  const ASSEMBLED_CHUNK_DIRS = ['src/client/chunks/list', 'src/client/chunks/registry']
+  const filesIn = (dir: string): string[] => readdirSync(join(import.meta.dirname, '..', dir))
+    .filter((name) => /\.tsx?$/.test(name) && !name.endsWith('.d.ts'))
+    .map((name) => `${dir}/${name}`)
 
-  it('chunk 不 import 任何宿主包（矩阵 thirdParty 规则的直接断言）', () => {
-    for (const file of CHUNKS) {
+  it('宿主运行期依赖只限 ui-primitives（editor chunk 为零，矩阵 thirdParty 规则的直接断言）', () => {
+    for (const file of EDITOR_CHUNKS) {
       const source = readFileSync(join(import.meta.dirname, '..', file), 'utf8')
       expect(source, file).not.toContain('@deepseek-ai/')
+    }
+    for (const dir of ASSEMBLED_CHUNK_DIRS) {
+      let sawPrimitives = false
+      for (const file of filesIn(dir)) {
+        const source = readFileSync(join(import.meta.dirname, '..', file), 'utf8')
+        for (const match of source.matchAll(/['"](@deepseek-ai\/[^'"]+)['"]/g)) {
+          expect(match[1], file).toBe('@deepseek-ai/dsh-client-ui-primitives/client')
+          sawPrimitives = true
+        }
+      }
+      expect(sawPrimitives, dir).toBe(true)
     }
   })
 

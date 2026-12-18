@@ -1,10 +1,12 @@
+// @vitest-environment jsdom
 /**
  * 预览面板的可见行为锚点（票 85）：只断言 react-dom/server 的静态输出。
  *
- * 本仓没有 DOM 环境，静态渲染不跑 effect、不发请求，所以这里断言的是**首帧态**
+ * 静态渲染不跑 effect、不发请求（jsdom 只用于宿主原语经模块加载器真实物化），所以这里断言的是**首帧态**
  * 与「按给定状态渲染出来的东西」；状态转移本身在 preview-model.test.ts 里按纯函数测。
  */
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -425,16 +427,16 @@ describe('挂在系统提示词页（不新增页签）', () => {
   })
 
   it('页签仍是 4 值封闭联合（预览不新增第五个页签）', () => {
-    const types = readFileSync(new URL('../../src/client/ui-core/panel-types.ts', import.meta.url), 'utf8')
+    const types = readFileSync(join(import.meta.dirname, '../../src/client/ui-core/panel-types.ts'), 'utf8')
     expect(types).toContain("export type PanelTab = 'agents' | 'models' | 'prompts' | 'history'")
-    const header = readFileSync(new URL('../../src/client/ui-react/panel-header.tsx', import.meta.url), 'utf8')
+    const header = readFileSync(join(import.meta.dirname, '../../src/client/ui-react/panel-header.tsx'), 'utf8')
     // 头部仍只有四个页签项（硬编码 4 项）。
     expect((header.match(/id: '(agents|models|prompts|history)'/g) ?? []).length).toBe(4)
   })
 })
 
 describe('样式体系复用（不新建平行框架）', () => {
-  const css = readFileSync(new URL('../../src/client/features/styles.css', import.meta.url), 'utf8')
+  const css = readFileSync(join(import.meta.dirname, '../../src/client/features/styles.css'), 'utf8')
   const PREVIEW_MARKER = '/* ── 系统提示词预览（票 85）'
   /** 预览样式块：从自己的小节标题到下一节标题（不含后续小节）。 */
   const previewCss = (() => {
@@ -503,17 +505,17 @@ describe('样式体系复用（不新建平行框架）', () => {
   })
 
   it('复用既有 chunk 挂载方式：prompts 页由 RegistryMount 挂载，预览不是新 chunk', () => {
-    const mount = readFileSync(new URL('../../src/client/ui-react/registry-mount.tsx', import.meta.url), 'utf8')
+    const mount = readFileSync(join(import.meta.dirname, '../../src/client/ui-react/registry-mount.tsx'), 'utf8')
     // 源码形状断言：挂载器写成 h() 对象字面量或 TSX 属性都算「原样透传」。
     expect(mount).toMatch(/onPreviewRequest[:=]\s*\{?\s*props\.onPreviewRequest/)
-    const chunkIndex = readFileSync(new URL('../../src/client/chunks/registry/index.tsx', import.meta.url), 'utf8')
+    const chunkIndex = readFileSync(join(import.meta.dirname, '../../src/client/chunks/registry/index.tsx'), 'utf8')
     // chunk 入口仍只有两个视图导出（预览不是第三个发布视图）。
     expect((chunkIndex.match(/^export \{/gm) ?? []).length).toBe(2)
   })
 
   it('chunk 不 import 装配层（import 矩阵围栏）：预览数据只经 chunk-contracts', () => {
     for (const file of ['prompt-preview.tsx', 'prompt-preview-model.ts', 'prompts.tsx']) {
-      const source = readFileSync(new URL('../../src/client/chunks/registry/' + file, import.meta.url), 'utf8')
+      const source = readFileSync(join(import.meta.dirname, '../../src/client/chunks/registry', file), 'utf8')
       // 只看 import / export-from 语句：注释里提到 src/assembly/ 是解释，不是依赖。
       const specifiers = [...source.matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)].map((m) => m[1] ?? '')
       for (const specifier of specifiers) {

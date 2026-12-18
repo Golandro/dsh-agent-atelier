@@ -21,6 +21,12 @@
  */
 import type { ReactNode } from 'react'
 import {
+  Button,
+  IconChevronDownOutlineRegular,
+  IconChevronRightOutlineRegular,
+  Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
   buildPreviewSourceRows,
   buildUnattributedRows,
   isPreviewCollapsed,
@@ -49,6 +55,7 @@ import type {
   RegistryTranslator,
 } from '../../../dsh/client/chunk-contracts.ts'
 import type { PromptPreviewPanelState, PreviewSourceRow, PreviewTag } from './prompt-preview-model.ts'
+import { toneOf } from './tag-tone.ts'
 
 /* ── 受控视图 ─────────────────────────────────────────────────────── */
 
@@ -98,11 +105,13 @@ function previewHead(props: PromptPreviewPanelProps): ReactNode {
         ? null
         : previewTierOf(view.degraded) === 'full' || previewTierOf(view.degraded) === 'plan-failed'
           ? (
-              <span className="tag tag-dim" data-preview-count="1">
-                {props.t('registry.preview.count', { segments: String(previewSegmentCount(view.segments)) })}
+              <span data-preview-count="1">
+                <Tag tone={toneOf('tag-dim')}>
+                  {props.t('registry.preview.count', { segments: String(previewSegmentCount(view.segments)) })}
+                </Tag>
               </span>
             )
-          : <span className="tag tag-dim" data-preview-unassembled="1">{props.t('registry.preview.unassembled')}</span>}
+          : <span data-preview-unassembled="1"><Tag tone={toneOf('tag-dim')}>{props.t('registry.preview.unassembled')}</Tag></span>}
       <span className="dim preview-note">{props.t('registry.preview.note')}</span>
       {/* 段内块标注位在本版永不亮（没有数据源）；说清楚，别让人读成「没有子块」。 */}
       <span className="dim preview-note" data-preview-parts-note="1">{previewPartsUnavailable(props.t)}</span>
@@ -120,9 +129,9 @@ function previewHead(props: PromptPreviewPanelProps): ReactNode {
               {props.agents.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
           )}
-      <button
-        type="button"
-        className="btn btn-sm btn-primary"
+      <Button
+        size="sm"
+        variant="primary"
         data-preview-request="1"
         disabled={!props.wired || busy || agent === null}
         onClick={() => props.onRequest?.()}
@@ -130,7 +139,7 @@ function previewHead(props: PromptPreviewPanelProps): ReactNode {
         {busy
           ? props.t('registry.preview.reading')
           : view === undefined ? props.t('registry.preview.read') : props.t('registry.preview.reread')}
-      </button>
+      </Button>
     </div>
   )
 }
@@ -207,7 +216,7 @@ function previewBody(props: PromptPreviewPanelProps, view: PromptPreviewView | u
     return (
       <div className="preview-error" role="alert">
         <p>{props.t('registry.preview.failed', { message: request.message })}</p>
-        <button type="button" className="btn btn-sm" onClick={() => props.onRequest?.()}>{props.t('shell.retry')}</button>
+        <Button size="sm" variant="outline" onClick={() => props.onRequest?.()}>{props.t('shell.retry')}</Button>
       </div>
     )
   }
@@ -233,7 +242,7 @@ function tierBanner(t: RegistryTranslator, tier: ReturnType<typeof previewTierOf
   const tone = tier === 'full' ? 'tag-ok' : tier === 'static' || tier === 'plan-failed' ? 'tag-warn' : 'tag-err'
   return (
     <div className="preview-tier" data-preview-tier={tier}>
-      <span className={'tag ' + tone}>{previewTierLabel(t, tier)}</span>
+      <Tag tone={toneOf(tone)}>{previewTierLabel(t, tier)}</Tag>
       <span className="preview-tier-text">{previewTierBanner(t, tier)}</span>
       {view.degraded === undefined
         ? null
@@ -244,7 +253,7 @@ function tierBanner(t: RegistryTranslator, tier: ReturnType<typeof previewTierOf
               })}
             </span>
           )}
-      {tier === 'static' ? <span className="tag tag-warn">{previewStaticNotice(t)}</span> : null}
+      {tier === 'static' ? <Tag tone={toneOf('tag-warn')}>{previewStaticNotice(t)}</Tag> : null}
       {missingBlock(t, view)}
       {chainBlock(t, view)}
       {/* ③ 档的两块证据：本仓规划 + 生效 config。①②④ 档 plan 也可能在（②③ 有），
@@ -341,18 +350,21 @@ function groupBlock(row: PreviewSourceRow, props: PromptPreviewPanelProps): Reac
       data-preview-source={row.source}
       data-preview-collapsed={collapsed ? '1' : '0'}
     >
-      <button
-        type="button"
+      <Button
+        size="sm"
+        variant="ghost"
         className="preview-group-head"
         aria-expanded={!collapsed}
         data-preview-toggle={row.source}
         onClick={() => props.onToggleGroup?.(row.source)}
       >
-        <span className="preview-group-caret">{collapsed ? '▸' : '▾'}</span>
+        <span className="preview-group-caret" aria-hidden="true">
+          {collapsed ? <IconChevronRightOutlineRegular size={12} /> : <IconChevronDownOutlineRegular size={12} />}
+        </span>
         <span className="preview-group-heading">{row.heading}</span>
-        <span className="tag tag-dim">{props.t('registry.preview.segmentCount', { count: String(row.segments.length) })}</span>
+        <Tag tone={toneOf('tag-dim')}>{props.t('registry.preview.segmentCount', { count: String(row.segments.length) })}</Tag>
         <span className="dim preview-group-registrant">{row.registrant}</span>
-      </button>
+      </Button>
       {collapsed
         ? null
         : row.empty
@@ -371,7 +383,7 @@ function segmentBlock(
       <div className="preview-segment-head">
         <code className="preview-segment-name">{segment.name}</code>
         {segment.tags.map((tag: PreviewTag, index: number) => (
-          <span key={index} className={'tag tag-' + tag.tone}>{tag.text}</span>
+          <Tag key={index} tone={toneOf('tag-' + tag.tone)}>{tag.text}</Tag>
         ))}
       </div>
       {segment.parts.expandable
@@ -400,7 +412,7 @@ function unattributedBlock(t: RegistryTranslator, view: PromptPreviewView): Reac
     <section className="preview-group preview-unattributed" data-preview-source="unattributed">
       <div className="preview-group-head">
         <span className="preview-group-heading">{t('registry.preview.unattributedTitle')}</span>
-        <span className="tag tag-warn">{t('registry.preview.segmentCount', { count: String(rows.length) })}</span>
+        <Tag tone={toneOf('tag-warn')}>{t('registry.preview.segmentCount', { count: String(rows.length) })}</Tag>
         <span className="dim preview-group-registrant">{t('registry.preview.unattributedNote')}</span>
       </div>
       <div className="preview-group-body">{rows.map((segment) => segmentBlock(t, segment))}</div>

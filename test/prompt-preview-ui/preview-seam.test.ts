@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * 预览接缝的守卫（票 85）：数据怎么从宿主读面到 chunk。
  *
@@ -7,6 +8,7 @@
  * 3. 回调由主壳注入（chunk 拿不到 http-client），没有读面时如实返回 undefined。
  */
 import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
@@ -22,7 +24,7 @@ import { testT } from '../support/i18n.ts'
 import type { PromptPreviewView } from '../../src/dsh/client/chunk-contracts.ts'
 
 function sourceOf(relative: string): string {
-  return readFileSync(new URL('../../' + relative, import.meta.url), 'utf8')
+  return readFileSync(join(import.meta.dirname, '../..', relative), 'utf8')
 }
 
 /** 只取 import / export-from 的模块说明符（注释不算依赖）。 */
@@ -204,9 +206,9 @@ describe('PromptPreviewView 的交接点（集成方要接的那一处）', () =
     ])
 
     const exported = new Set<string>()
-    for (const file of readdirSync(new URL('../../src/contract/', import.meta.url))) {
+    for (const file of readdirSync(join(import.meta.dirname, '../../src/contract'))) {
       if (!file.endsWith('.ts')) continue
-      const source = readFileSync(new URL('../../src/contract/' + file, import.meta.url), 'utf8')
+      const source = readFileSync(join(import.meta.dirname, '../../src/contract', file), 'utf8')
       for (const match of source.matchAll(/export (?:interface|type|const) (\w+)/g)) exported.add(match[1] ?? '')
     }
     const primitives = new Set(['string', 'number', 'boolean', 'null', 'undefined', 'readonly', 'void'])
