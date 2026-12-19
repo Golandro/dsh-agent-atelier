@@ -16,7 +16,7 @@
     // module), and no file-level `@jsxRuntime` pragma is needed to opt in.
     "jsx": "react-jsx",
     "declaration": true,
-    "sourceMap": false,
+    "sourceMap": true,
     "declarationMap": false,
     "skipLibCheck": true,
     "esModuleInterop": true,

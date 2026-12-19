@@ -1,12 +1,13 @@
 /**
  * The host side of ticket 12: one plugin row owns the exact routes on
- * `ctx.webServer`, applies the host connection's origin/host fence, bounds and
- * parses the request body, and hands the rest to the pure wire dispatcher.
+ * `ctx.webServer`, declares their host admission policy, bounds and parses
+ * the request body, and hands the rest to the pure wire dispatcher.
  *
- * `ctx.webServer` deliberately has no authentication, body limit or abort
- * signal of its own (`packages/host/webserver/README.md`), so this module adds
- * the fences the write path needs: `connection.admit()` when the host exposes
- * it, a request-size cap, and response-close → AbortController.
+ * Route admission belongs to the host WebServer: this row declares `required`
+ * when a `connection` service is mounted and `anonymous` when none is, and
+ * receives the admitted Peer as the handler's trailing argument. The remaining
+ * transport fences are the request-size cap and response-close →
+ * AbortController.
  */
 import { Buffer } from 'node:buffer'
 
@@ -20,45 +21,30 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ControlCore } from '../../control/index.ts'
 import type { PromptPreview } from './prompt-preview.ts'
 
+/** The host route-admission policies this row declares. */
+type HostAuthPolicy = 'anonymous' | 'required'
+
+/**
+ * The host's admitted Peer, passed through to the handler unchanged. Nothing
+ * reads it yet; #161 adds the owner check on its `principal`.
+ */
+type HostPeer = unknown
+
 /** The structural slice of `ctx.webServer` this row registers on. */
 interface HostWebRoute {
   readonly kind: 'exact'
   readonly path: string
-  readonly handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+  readonly auth: HostAuthPolicy
+  readonly handler: (req: IncomingMessage, res: ServerResponse, peer?: HostPeer) => void | Promise<void>
 }
 
 interface HostWebServer {
   register(route: HostWebRoute): () => void
 }
 
-/**
- * The outcome of admitting one request: the Peer it speaks for, or the status
- * refusing it. 0.3.0 replaced `requestRejection()` (which returned
- * `401 | 403 | undefined`) with this union, adding `503` for "verification
- * failed without success".
- */
-type PeerAdmission =
-  | { readonly peer: unknown }
-  | { readonly rejection: 401 | 403 | 503 }
-
-/** The structural slice of `ctx.connection` used for the origin/host fence. */
-interface HostConnection {
-  /**
-   * Apply the carrier source policy and accept the first successful credential
-   * verifier. `403` = untrusted Host/Origin, `401` = no credential, `503` =
-   * verification failed without success (the deployment is misconfigured).
-   */
-  admit(request: {
-    readonly headers: IncomingMessage['headers']
-    readonly method?: string | undefined
-    readonly url?: string | undefined
-  }): PeerAdmission
-}
-
 /** Everything one request handler needs; built once per mounted row. */
 interface RouteDependencies {
   readonly control: ControlCore
-  readonly connection: HostConnection | undefined
   readonly nextScanId: () => number
   /** Ticket 83's read face; built here because it needs this row's context. */
   readonly preview: PromptPreview
@@ -77,11 +63,10 @@ export function applyUiHost(ctx: Context): void {
     ctx.logger.warn(`agent-atelier ui-host: ${missing} is not available; control routes are not mounted`)
     return
   }
-  const connection = optionalConnection(ctx)
+  const auth: HostAuthPolicy = ctx.get('connection') === undefined ? 'anonymous' : 'required'
   let scanId = 0
   const dependencies: RouteDependencies = {
     control,
-    connection,
     nextScanId: () => {
       scanId += 1
       return scanId
@@ -93,50 +78,20 @@ export function applyUiHost(ctx: Context): void {
       webServer.register({
         kind: 'exact',
         path,
-        handler: (req, res) => handleControlRequest(req, res, dependencies),
+        auth,
+        handler: (req, res, peer) => handleControlRequest(req, res, dependencies, peer),
       }),
     )
   }
 }
 
-/** Transport adapter: fences → bounded body → dispatcher → JSON response. */
+/** Transport adapter: bounded body → dispatcher → JSON response; admission is the host's. */
 export async function handleControlRequest(
   req: IncomingMessage,
   res: ServerResponse,
   dependencies: RouteDependencies,
+  _peer?: HostPeer,
 ): Promise<void> {
-  // The fence is only as good as this branch. `admit()` answers with a union,
-  // so a truthiness test (`if (admission) refuse`) would refuse every request
-  // while ignoring it would admit every request. The rule is FAIL-CLOSED: a
-  // mounted connection service must return a Peer, and any other shape — a
-  // rejection, or something malformed — refuses. Only the total absence of the
-  // service leaves the route unfenced, because then there is nothing to ask.
-  // A mounted service whose `admit` is missing never reaches this branch as
-  // "absent": `optionalConnection` hands back a fence that refuses everything
-  // (#132 §3.2 item 3), so the unfenced path stays reserved for "no service".
-  if (dependencies.connection !== undefined) {
-    let admission: PeerAdmission
-    try {
-      admission = dependencies.connection.admit({
-        headers: req.headers,
-        ...req.method === undefined ? {} : { method: req.method },
-        ...req.url === undefined ? {} : { url: req.url },
-      })
-    } catch {
-      // A fence that cannot answer — a renamed `admit` (`TypeError`), or any
-      // other throw inside the deployment's access control — must not fall
-      // through to the dispatcher. Refusing is the only fail-closed reading of
-      // "the fence is broken" (#132 §3.2 item 3).
-      sendJson(res, 403, { error: rejectionBody(403) })
-      return
-    }
-    if (!('peer' in admission)) {
-      const status = 'rejection' in admission ? admission.rejection : 403
-      sendJson(res, status, { error: rejectionBody(status) })
-      return
-    }
-  }
-
   const controller = new AbortController()
   const abort = (): void => {
     if (!res.writableEnded) controller.abort()
@@ -219,48 +174,6 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.setHeader('content-type', 'application/json; charset=utf-8')
   res.setHeader('cache-control', 'no-store')
   res.end(JSON.stringify(body))
-}
-
-/**
- * The host connection fence, or `undefined` when this deployment has none.
- *
- * Two absences are NOT the same thing (#132 §3.2 item 3):
- *
- * - **No `connection` service at all** → `undefined`: the route stays unfenced,
- *   because there is nothing to ask. This is the documented "no access control
- *   in front of the panel" deployment, unchanged.
- * - **A mounted service without a callable `admit`** → a fence that refuses
- *   every request with 403. A rename (0.3.0 replaced `requestRejection()` with
- *   `admit()`) leaves exactly this shape behind, and reading it as "no fence"
- *   would open every control route — including the write routes — with no
- *   diagnostic. Mounting is NOT failed on purpose: the panel is the operator's
- *   only recovery entry point, and taking it away on a shape drift would leave
- *   no way back. The breakage is instead made loud on every single request.
- */
-function optionalConnection(ctx: Context): HostConnection | undefined {
-  const candidate: unknown = ctx.get('connection')
-  if (typeof candidate !== 'object' || candidate === null) return undefined
-  const connection = candidate as Partial<HostConnection>
-  if (typeof connection.admit === 'function') return connection as HostConnection
-  ctx.logger.warn(
-    'agent-atelier ui-host: the connection service is mounted without a callable admit(); '
-    + 'every control route now refuses with 403 until the host shape is fixed',
-  )
-  return { admit: () => ({ rejection: 403 }) }
-}
-
-/**
- * Wire body for one refusal status.
- *
- * `503` means credential verification failed without success — a deployment
- * misconfiguration, not a caller error. It keeps the generic `forbidden` body
- * on purpose: the caller is still not admitted, and the response must not
- * describe the deployment's internal state.
- */
-function rejectionBody(status: 401 | 403 | 503): { readonly code: string; readonly message: string } {
-  return status === 401
-    ? { code: 'unauthorized', message: 'request is not authenticated' }
-    : { code: 'forbidden', message: 'request origin is not trusted' }
 }
 
 /** Exposed for the host-row test; the loader only needs {@link applyUiHost}. */

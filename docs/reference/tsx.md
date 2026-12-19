@@ -3,7 +3,7 @@
 状态：**现行专题**（2026-12-01 落定，2026-12-17 存量整理）。界面翼（`src/client/`）的一等元素写法是 **TSX**；
 `h()` / `createElement()` **保留可用但非推荐**（票 #111 的裁决）。本文件是转换
 判据的唯一来源：换写法时照这张表做，不逐处重新决定。ui-copy 计数与字典键数以
-`scripts/checklist/i18n-baseline.json`、`node scripts/check.mjs --keys` 与 `pnpm run check` 的输出为准。
+`scripts/checklist/i18n-baseline.json`、`node scripts/check.mjs --keys` 与 `node scripts/check.mjs` 的输出为准（`pnpm run check` 只输出摘要）。
 
 JSX 编译口径（automatic runtime）见 `docs/client/README.md`；本文件只管**怎么把
 一处 `h()` 写成等价的 TSX**。
@@ -20,8 +20,8 @@ JSX 编译口径（automatic runtime）见 `docs/client/README.md`；本文件�
 3. **不趁机改文案、不趁机改类名、不趁机抽组件**。要改另开票。
 4. **`t()` 的实参保持字面量**。不许出现 `t(variable)`——那是动态键，守卫直接红。
 5. 转完跑 `pnpm run check`（守卫 + tsc + vitest），必须全绿。守卫的 ui-copy
-   计数必须与转换前一致（以 `scripts/checklist/i18n-baseline.json` 与 `pnpm run check`
-   输出为准）：转换不改变输出位文案的数量，只改变写法。
+   计数必须与转换前一致（以 `scripts/checklist/i18n-baseline.json` 与 `node scripts/check.mjs`
+   输出为准；`pnpm run check` 只输出摘要）：转换不改变输出位文案的数量，只改变写法。
 
 ## 原语
 

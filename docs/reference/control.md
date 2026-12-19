@@ -44,7 +44,7 @@
 - **内存适配器**：`cwd` 取「调用参数 → 构造选项 → `null`（user-global）」的第一个已定义值；调用前检查 `signal`，已取消则抛 `AbortError`。
 - **HTTP 适配器**：`snapshot()` 发 `GET state`；仅当调用参数或构造选项给出了 `cwd` 才附加 `?cwd=` 查询参数。响应必须是 JSON 对象且带 `snapshot` 字段，返回该字段（`cwd` 回显与 `scanId` 不进入领域类型）。
 - **wire 路由**：`GET /agent-atelier/state` 是只读路由，**不要求** mutation marker 头与 `content-type`；成功返回 `{ cwd, scanId, snapshot }`，其中回显的 `cwd` 是软回退归一化后的请求值，`scanId` 是该宿主行挂载后的单调扫描序号。查询参数 `cwd` 重复出现为协议错误（400）；空串、超过上限长度、含 NUL、非绝对路径按 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 降级为 `null`（user-global），不让请求失败（`POST` 路由里非字符串 `cwd` 才按协议错误 400 处理）。
-- **宿主挂载**：`src/dsh/host/ui-host.ts` 注册精确路由并应用宿主连接的 origin/host fence；`webServer` 或 `agentControl` 服务缺席时只记一条 warn，不挂路由、不使插件激活失败。
+- **宿主挂载**：`src/dsh/host/ui-host.ts` 注册精确路由并声明宿主 WebServer `auth` 准入（有 `connection` 服务时 `required`、完全缺席时 `anonymous`；handler 接收宿主传入的 Peer）；`webServer` 或 `agentControl` 服务缺席时只记一条 warn，不挂路由、不使插件激活失败。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -64,7 +64,7 @@
   - 内存适配器在调用前 `throwIfAborted`；HTTP 适配器在请求前、`fetch` 结束后、读取响应体后都检查 `signal`，已取消统一抛 `name === 'AbortError'` 的错误（`abortError()`）。
   - HTTP 非 2xx：抛 `ControlClientError`，带 `status`、`code`、`message`，可选 `rejections` / `report`；`code` 优先取响应体 `error.code`，缺失时按状态码默认（400 `invalid-request`、401 `unauthorized`、403 `forbidden`、404 `not-found`、409 `conflict`、413 `payload-too-large`、415 `unsupported-media-type`、499 `aborted`，其余 `internal`）。
   - HTTP 2xx 但响应体不是合法 JSON 或不是对象：抛 `ControlClientError`（`code: 'internal'`，状态取响应状态）；JSON 对象缺少 `snapshot` 字段：抛 `ControlClientError`（`500`，`code: 'internal'`）。
-- **wire 失败**：未知路径 404 `not-found`、方法不符 405 `method-not-allowed`、`cwd` 参数重复 400 `invalid-request`；abort 为 499 `aborted`；其它抛出为 500 `internal`。请求被宿主 connection fence 拒绝时由宿主层在进 dispatcher 之前返回对应 401/403/503，不进入本快照语义。
+- **wire 失败**：未知路径 404 `not-found`、方法不符 405 `method-not-allowed`、`cwd` 参数重复 400 `invalid-request`；abort 为 499 `aborted`；其它抛出为 500 `internal`。请求被宿主 WebServer 路由准入拒绝时由宿主层在进 dispatcher 之前返回对应 401/403/503，不进入本快照语义。
 
 ### 6. 扩展点
 
@@ -751,14 +751,14 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/client-errors.ts`（browser-safe 窄子入口）；经 `src/control/index.ts` 与 `src/dsh/host/index.ts` 导出；wire 文件也再导出同一常量。
-- **使用方**：`src/control/http-client.ts`（POST 请求设置该头）、`src/dsh/host/wire.ts`（非只读路由检查该头）；宿主连接 fence 在其之前由 `src/dsh/host/ui-host.ts` 处理。
+- **使用方**：`src/control/http-client.ts`（POST 请求设置该头）、`src/dsh/host/wire.ts`（非只读路由检查该头）；宿主 WebServer 路由准入在其之前生效（路由由 `src/dsh/host/ui-host.ts` 注册时声明 `auth`）。
 
 ### 3. 行为契约
 
 - 常量值为 `x-dsh-agent-atelier`；HTTP 适配器在每个 POST 请求设置 `[CLIENT_MARKER_HEADER]: CLIENT_MARKER_VALUE`，GET `state` 不携带该头。
 - wire 对所有非只读路由（七条 POST，含 `prompt-preview`）要求该头存在且值严格等于 `CLIENT_MARKER_VALUE`；缺失或不符返回 403 `forbidden`，message 为 `mutation requests must carry x-dsh-agent-atelier: 1`。
 - wire 的 header 读取大小写不敏感（比较小写键名），数组取第一个值。
-- 该头不是身份鉴权，只是与宿主 connection origin / host fence 叠加的 CSRF 防线。
+- 该头不是身份鉴权，只是与宿主 WebServer 路由准入（`connection` 的来源与凭据校验）叠加的 CSRF 防线。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -1014,7 +1014,7 @@ mutation 标记头的唯一可接受值（`1`），与 `CLIENT_MARKER_HEADER` �
 
 - 字面量 `1`（字符串）；HTTP 适配器在每个 POST 设置 marker 头为该值；wire 仅接受精确相等的值，缺失、空串或不匹配返回 403 `forbidden`。
 - 七条 POST 路由（`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview`）都必须携带；`GET state` 豁免。
-- 不是认证凭据，只作 CSRF 纵深防御；宿主连接的 origin / host fence 仍先在 `ui-host` 层生效。
+- 不是认证凭据，只作 CSRF 纵深防御；宿主 WebServer 的路由准入仍先按 `ui-host` 注册的 `auth` 策略生效。
 
 ### 4. 不变量与状态 / 生命周期
 

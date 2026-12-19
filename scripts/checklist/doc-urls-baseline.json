@@ -3,9 +3,9 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 64,
-    "urls": 1770,
-    "redirects": 2,
-    "aliases": 14
+    "urls": 1771,
+    "redirects": 0,
+    "aliases": 0
   },
   "urls": [
     ".agents/skills/atelier-docs-guides/SKILL.md",
@@ -73,6 +73,7 @@
     "README.md#commands",
     "README.md#four-tiers-cheapest-first",
     "README.md#installing-into-the-profile",
+    "README.md#pnpm-store-in-linked-worktrees",
     "README.md#reading-the-dsh-source-vendor-checkout",
     "README.md#row-config-compatibility",
     "README.md#start-here",
@@ -1779,24 +1780,6 @@
     "src/dsh/AGENTS.md#本模块定位",
     "src/dsh/AGENTS.md#测试-seam"
   ],
-  "redirects": {
-    "docs/reference/agent-assembly.md": "docs/archive/agent-assembly.md",
-    "docs/reference/core-design.md": "docs/archive/core-design.md"
-  },
-  "aliases": {
-    "docs/reference/agent-assembly.md#9-预览读面": "docs/archive/agent-assembly.md",
-    "docs/reference/client.md#1-一句话职责-22": "docs/reference/client.md",
-    "docs/reference/client.md#2-定义-入口-22": "docs/reference/client.md",
-    "docs/reference/client.md#3-行为契约-22": "docs/reference/client.md",
-    "docs/reference/client.md#4-不变量与状态-生命周期-22": "docs/reference/client.md",
-    "docs/reference/client.md#5-错误与失败语义-22": "docs/reference/client.md",
-    "docs/reference/client.md#6-扩展点-22": "docs/reference/client.md",
-    "docs/reference/client.md#7-示例或测试指针-22": "docs/reference/client.md",
-    "docs/reference/client.md#8-相关链接-22": "docs/reference/client.md",
-    "docs/reference/client.md#c2-srcdshclientagent-control-scopets宿主范围适配": "docs/reference/client.md#c8-工作空间范围数据链宿主标准-hooks-与首帧推导",
-    "docs/reference/client.md#c5-srcdshclientobservablets可订阅快照形状读取": "docs/reference/client.md#c8-工作空间范围数据链宿主标准-hooks-与首帧推导",
-    "docs/reference/client.md#scopesource": "docs/reference/client.md#c8-工作空间范围数据链宿主标准-hooks-与首帧推导",
-    "docs/reference/client.md#补充dshclient-浏览器接线c1c5-恢复": "docs/reference/client.md#补充dshclient-浏览器接线c1c8",
-    "docs/reference/dsh.md#clientslots": "docs/reference/dsh.md#clientcontext"
-  }
+  "redirects": {},
+  "aliases": {}
 }

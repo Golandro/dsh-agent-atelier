@@ -78,6 +78,17 @@
             "request": "attach",
             "name": "Node：附加到 9230",
             "port": 9230,
+            "sourceMaps": true,
+            "sourceMapRenames": true,
+            "skipFiles": ["<node_internals>/**", "**/@deepseek-ai/cordis/lib/index.js"]
+        },
+        {
+            "type": "node",
+            "request": "attach",
+            "name": "Node：附加到 9230（不忽略Cordis）",
+            "port": 9230,
+            "sourceMaps": true,
+            "sourceMapRenames": true,
             "skipFiles": ["<node_internals>/**"]
         }
     ],

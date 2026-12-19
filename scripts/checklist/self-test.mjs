@@ -7,13 +7,14 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { analyzeBarePaths, parseAnchors, parseBarePaths, resolveAnchor } from './anchors.mjs'
+import { analyzeBarePaths, parseAnchors, parseBarePaths, resolveAnchor, runAnchors } from './anchors.mjs'
 import { hostRuntimeDeps } from './bundle.mjs'
 import { buildBaseline as buildConceptMetricsBaseline, DOMAINS as CONCEPT_DOMAINS, judgeConceptMetrics, parseConceptMap, parseGlossary } from './concept-metrics.mjs'
 import { collectCoverageMatrix, renderCoverageMatrix, runCoverageMatrix, tierForRank } from './coverage-matrix.mjs'
 import { analyzeDocCoverage, docCoverageGuard, ENTRY_ALLOWLIST } from './doc-coverage.mjs'
 import { analyzeDocCrosslinks, collectLearnGuideDocs, docCrosslinksGuard } from './doc-crosslinks.mjs'
 import { analyzeDocExamples, docExamplesGuard, extractFencedCodeBlocks } from './doc-examples.mjs'
+import { judgePnpmStoreState } from './pnpm-store.mjs'
 import { analyzeDocUrls, checkManifestEntry, collectPublishedUrls, docUrlsGuard, DOC_URLS_BASELINE_PATH, resolveRedirectChain, resolveUrlChain, writeDocUrlsBaseline } from './doc-urls.mjs'
 import { bindReferenceEntries, parseReferenceEntries } from './reference-entries.mjs'
 import { analyzeDocDomains, docDomainsGuard } from './doc-domains.mjs'
@@ -184,6 +185,28 @@ function selfTest() {
     writeFileSync(join(tmp, 'packages', 'a', 'x.ts'), '\n\n')
     writeFileSync(join(tmp, 'packages', 'b', 'x.ts'), '\n\n')
     check('resolveAnchor 对同名多命中报 ambiguous', resolveAnchor({ path: 'x.ts', line: 1 }, { root: tmp, dshSource: tmp }).status === 'ambiguous')
+
+    // 冻结快照（docs/research、docs/archive）不随代码更新，不参与锚点与裸路径扫描；
+    // 现行文档里的越界锚点仍必须报错。
+    const atmp = mkdtempSync(join(tmpdir(), 'check-anchors-'))
+    try {
+      mkdirSync(join(atmp, 'src'), { recursive: true })
+      writeFileSync(join(atmp, 'src', 'index.ts'), 'export const a = 1\n')
+      mkdirSync(join(atmp, 'docs', 'research'), { recursive: true })
+      writeFileSync(join(atmp, 'docs', 'research', 'frozen.md'), '见 `src/index.ts:999` 与 `src/gone.ts`\n')
+      const researchOnly = runAnchors({ root: atmp, dshSource: atmp })
+      check('anchors：冻结快照 docs/research 不参与锚点与裸路径扫描', researchOnly.status === 'ok')
+      check('anchors：冻结快照不计入扫描文件数', researchOnly.detail.includes('扫描 0 个 markdown 文件') && analyzeBarePaths(atmp).files === 0)
+      mkdirSync(join(atmp, 'docs', 'archive'), { recursive: true })
+      writeFileSync(join(atmp, 'docs', 'archive', 'frozen.md'), '见 `src/index.ts:999` 与 `src/gone.ts`\n')
+      check('anchors：冻结快照 docs/archive 不参与锚点与裸路径扫描', runAnchors({ root: atmp, dshSource: atmp }).status === 'ok')
+      writeFileSync(join(atmp, 'docs', 'current.md'), '见 `src/index.ts:999`\n')
+      const withCurrent = runAnchors({ root: atmp, dshSource: atmp })
+      check('anchors：现行文档越界锚点仍报失败', withCurrent.status === 'fail')
+      check('anchors：扫描文件数只统计现行文档', withCurrent.detail.includes('扫描 1 个 markdown 文件') && analyzeBarePaths(atmp).files === 1)
+    } finally {
+      rmSync(atmp, { recursive: true, force: true })
+    }
 
     // 裸路径守卫（ticket 17）：存在的放行、缺失的报错，围栏与带行号写法不误报。
     const btmp = mkdtempSync(join(tmpdir(), 'check-bare-'))
@@ -1494,6 +1517,26 @@ function selfTest() {
   } finally {
     rmSync(uTree.dir, { recursive: true, force: true })
   }
+
+  // pnpm store 守卫：store 归属、软链、跨 worktree 引用与降级判定都要有牙。
+  const pnpmBase = (overrides = {}) => ({
+    currentRoot: overrides.currentRoot ?? '/repo/.agents/worktrees/a',
+    canonical: { root: '/repo/.pnpm/store', resolved: '/repo/.pnpm/store/v11', exists: true, probe: { ok: overrides.mainWritable ?? true } },
+    worktrees: [
+      { path: '/repo', isMain: true, local: { root: '/repo/.pnpm/store', resolved: '/repo/.pnpm/store/v11' }, localStoreExists: false, legacyStoreExists: false, nodeModules: overrides.mainNm ?? { kind: 'managed', storeDir: '/repo/.pnpm/store/v11' } },
+      { path: '/repo/.agents/worktrees/a', isMain: false, local: { root: '/repo/.agents/worktrees/a/.pnpm/store', resolved: '/repo/.agents/worktrees/a/.pnpm/store/v11' }, localStoreExists: false, legacyStoreExists: false, nodeModules: overrides.childNm ?? { kind: 'managed', storeDir: '/repo/.pnpm/store/v11' } },
+      { path: '/repo/.agents/worktrees/b', isMain: false, local: { root: '/repo/.agents/worktrees/b/.pnpm/store', resolved: '/repo/.agents/worktrees/b/.pnpm/store/v11' }, localStoreExists: false, legacyStoreExists: false, nodeModules: overrides.otherNm ?? { kind: 'missing' } },
+    ],
+  })
+  const pnpmCodes = (state) => judgePnpmStoreState(state).violations.map((violation) => violation.code)
+  check('pnpm store：规范的 canonical store 合法', pnpmCodes(pnpmBase()).length === 0)
+  check('pnpm store：node_modules 软链必须报', pnpmCodes(pnpmBase({ mainNm: { kind: 'symlink', target: '../x' } })).includes('linked-node-modules'))
+  check('pnpm store：全局 store 必须报', pnpmCodes(pnpmBase({ mainNm: { kind: 'managed', storeDir: '/home/u/.local/share/pnpm/store/v11' } })).includes('foreign-store'))
+  check('pnpm store：主工作区指向子 worktree store 必须报', pnpmCodes(pnpmBase({ mainNm: { kind: 'managed', storeDir: '/repo/.agents/worktrees/a/.pnpm/store/v11' } })).includes('cross-worktree-store'))
+  check('pnpm store：子 worktree 指向另一个子 worktree store 必须报', pnpmCodes(pnpmBase({ childNm: { kind: 'managed', storeDir: '/repo/.agents/worktrees/b/.pnpm/store/v11' } })).includes('cross-worktree-store'))
+  check('pnpm store：主 store 可写却用本地降级必须报', pnpmCodes(pnpmBase({ childNm: { kind: 'managed', storeDir: '/repo/.agents/worktrees/a/.pnpm/store/v11' } })).includes('fallback-despite-main-store'))
+  check('pnpm store：主 store 不可写时本地降级合法', pnpmCodes(pnpmBase({ mainWritable: false, childNm: { kind: 'managed', storeDir: '/repo/.agents/worktrees/a/.pnpm/store/v11' } })).length === 0)
+  check('pnpm store：用 canonical store 且主 store 不可写仍合法', pnpmCodes(pnpmBase({ mainWritable: false })).length === 0)
 
   return { failures, total }
 }

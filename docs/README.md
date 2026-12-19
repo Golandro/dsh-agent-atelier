@@ -183,19 +183,19 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - **C** = 本域概念数；**K** = 簇数；**H** = 最大簇概念数 / C；**S** = C / H（C=0 时 H=S=0）。
 - **触发拆模块评审**：K ≥ `minClusters` 且至少 `minLargeClusters` 簇各含 ≥ `largeClusterSize` 个概念，且 S > `maxS`；只触发评审，不自动拆模块，簇划分随文档同提交评审确认。
 - **阈值**：以基线 `scripts/checklist/concept-metrics-baseline.json` 的 `values.thresholds` 为准（九域实测校准：K ≥ 2、两簇各 ≥ 3 概念、S > 12；高于未触发域最大值 8、低于触发域最小值 20.57）。
-- **只报表不阻断**：`pnpm run check` 的「概念指标」步骤输出九域 C/K/H/S 报表与触发提示；词条缺失、owner 不一致、概念重复 / 缺失与基线漂移都只提示，不进入退出码。
+- **只报表不阻断**：`node scripts/check.mjs` 的「概念指标」步骤输出九域 C/K/H/S 报表与触发提示（`pnpm run check` 的摘要模式只计 `警告`）；词条缺失、owner 不一致、概念重复 / 缺失与基线漂移都只提示，不进入退出码。
 - **基线维护**：一份守卫一份入库只读 JSON（最小字段 `version` / `command` / `values`），不手改，只由 `node scripts/check.mjs --write-concept-metrics-baseline` 生成，并与触发改动的文档同提交；重写时沿用既有阈值。
 
 ## 守卫与基线更新 SOP
 
-`pnpm run check` 的静态守卫由 `scripts/check.mjs` 编排：`self-test` 固定首位，其余步骤表、可选开关（`--scratch`）与执行顺序以 `scripts/checklist/steps.mjs` 为准；失败提示与 `--write-*` 命令以 `scripts/check.mjs` 头部与 `scripts/checklist/report.mjs` 为准；不新增 CI。
+`pnpm run check` 的静态守卫由 `scripts/check.mjs` 编排（`--summary` 只打印一行计数；完整逐项用 `node scripts/check.mjs`）：`self-test` 固定首位，其余步骤表、可选开关（`--scratch`）与执行顺序以 `scripts/checklist/steps.mjs` 为准；失败提示与 `--write-*` 命令以 `scripts/check.mjs` 头部与 `scripts/checklist/report.mjs` 为准；不新增 CI。
 
 九项文档守卫（doc-coverage / doc-examples / doc-crosslinks / doc-links / doc-urls / doc-domains / doc-index / doc-sections / doc-skills）共享 `scripts/checklist/doc-guard.mjs` 的基线协议：守卫只提供扫描（`analyze`）与计数 / 文案，基线载入、构建、漂移判定、结果形状与 `--write-*` 写回由该模块统一实现；基线仍是一份守卫一份只读 JSON，不合并。文档覆盖守卫按 Tier A/B 公共导出与 `docs/reference/` 条目双向核对：公共导出必须有唯一条目，条目必须绑定公共导出或列入显式白名单，同名符号按所属域 / 导出页消歧义；`scripts/checklist/coverage-matrix.mjs` 保留为独立只读报表 CLI。文档示例守卫要求每个 fenced code block 显式分类：`ts` / `tsx` / `js` 块由 TypeScript 按当前源码检查（不得标 `not-code`），其余语言块必须带 `not-code`。文档交叉链接守卫要求 `docs/learn/` 与 `docs/guides/` 围栏外的每个公共导出 inline-code 提及都链接到其绑定条目，且每个 Reference 条目至少链接一个真实存在的 Learn heading 锚点。文档 URL 守卫维护现行文档的已发布 URL 清单（每页与每个 heading anchor，均写仓库相对路径、不写 base URI）：页面离开清单必须在基线 `redirects` 声明新页面，锚点离开清单必须在 `aliases` 声明新锚点或父页（永久保留，目标须存在、可链式解析且不得成环）；同时禁止文档与清单出现 base URI、带 scheme 的 URI、机器绝对路径或允许根之外的路径根，允许的根只有开发根、DSH 参考根（默认 `.vendor/deepseek-harness`）与运行时 `$DSH_HOME` 根。项目 Skills 守卫（doc-skills）只核对 `.agents/skills/<name>/SKILL.md` 的目录形状与 YAML frontmatter（`name` 与目录名一致且为 kebab-case ≤64 字符、`description` 必填且 ≤1024 字符），不评价知识内容；项目 Skills 的 `SKILL.md` 视为现行文档，同样参与文档示例、文档链接、文档 URL 与 anchors 扫描，并在本页「项目 Skills」表登记。基线管理遵循 [ADR-0011](adr/0011-document-organization-and-reader-split.md)。日常做法：
 
 1. 改动文档、增删能力域、增删链接、登记新文档或增删项目 Skills 后，按守卫失败提示运行对应的 `node scripts/check.mjs --write-<guard>-baseline`；一次只重写一份，不手改 JSON。
 2. 审阅基线 diff：`values` 只应反映本次改动带来的计数变化；出现意外变化先查漏登记或断链。
 3. 基线 JSON 与触发改动的文档 / 代码同提交，commit 说明写清为什么变化；不为让守卫变绿而放宽扫描或删除守卫。
-4. 带日期的 `docs/research/` 与 `docs/archive/` 是冻结快照，不参与链接扫描与基线。
+4. 带日期的 `docs/research/` 与 `docs/archive/` 是冻结快照，不参与链接 / 锚点扫描与基线。
 5. 文档 URL 基线：`--write-doc-urls-baseline` 只重写 `urls` / `values`，保留既有 `redirects` / `aliases`；离开清单的页面 / 锚点缺声明或目标漂移时拒绝写回，先补声明再重写。
 
 ## 维护约定

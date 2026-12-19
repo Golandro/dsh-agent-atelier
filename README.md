@@ -57,16 +57,23 @@ ever passed and which behaved exactly like omitting the field.)
 
 ```bash not-code
 pnpm run build      # tsc + client bundles -> lib/ (must exist before install)
-pnpm test           # vitest run
+pnpm test           # vitest run (minimal reporter)
 pnpm run test:hook  # vitest run --reporter=minimal (what the pre-commit hook runs)
+pnpm run test:summary # vitest run with a one-line success summary (what pnpm run check runs)
 pnpm run check      # static guardrail + typecheck + tests (also the pre-commit hook)
 node scripts/check.mjs --scratch             # also look for leftover probe dirs (.probe/)
 node scripts/vendor-worktree.mjs --dry-run   # show what the DSH source checkout would do
+node scripts/pnpm-worktree.mjs status        # inspect pnpm store ownership across worktrees
+node scripts/pnpm-worktree.mjs sync          # ensure node_modules uses the allowed store (A or local fallback)
+node scripts/backup-workspace.mjs --dry-run  # recursive backup plan; excludes node_modules, pnpm stores, temp dirs, .vendor
 ```
 
 `pnpm run check` is the whole verification: it runs the static guard, `tsc --noEmit`,
-and vitest in one pass. The pre-commit hook runs the same three, so a green
-`check` needs no hand re-run and no extra pass before committing.
+and vitest in one pass. The static guard prints one counts line (`node scripts/check.mjs`
+shows per-step detail), and passing tests collapse to one `vitest: Test Files ... · Tests ...`
+summary line; failures print the full captured log. The pre-commit hook runs the
+same three, so a green `check` needs no hand re-run and no extra pass before
+committing.
 
 The static guard runs `self-test` plus the steps defined in
 `scripts/checklist/steps.mjs` (including the doc guards and anchors).
@@ -207,6 +214,40 @@ Step 2 detects that the existing tree (or the farm source it would copy) is not 
 the pin and falls back to a shared clone. Every other worktree refreshes itself
 the same way on its next `node scripts/vendor-worktree.mjs`; until it does, its
 `.vendor` keeps the commit it was built from, which the marker makes explicit.
+
+## pnpm store in linked worktrees
+
+`pnpm-workspace.yaml` sets `storeDir: ${DSH_PNPM_STORE_DIR:-.pnpm/store}`. The canonical store is
+`<main>/.pnpm/store` (pnpm resolves it to `.../v11`); when the main store is not writable from the
+current session, `scripts/pnpm-worktree.mjs` falls back to `<worktree>/.pnpm/store` inside that
+worktree's workspace and never to the global `~` store. `.pnpm/README.md` is tracked so the `.pnpm`
+directory exists in every checkout; its other contents are ignored. Do not use the retired
+`--store-dir "$PWD/.pnpm-store"` workaround.
+
+```bash not-code
+node scripts/pnpm-worktree.mjs status [--all] [--json]
+node scripts/pnpm-worktree.mjs sync [--root <worktree>] [--relink] [--require-main-store]
+node scripts/pnpm-worktree.mjs migrate --dry-run
+node scripts/pnpm-worktree.mjs migrate --apply [--adopt-store <legacy-store-root>] [--prune-legacy]
+node scripts/pnpm-worktree.mjs run -- install --no-frozen-lockfile
+```
+
+- `sync` probes a real write + hardlink from the target worktree, chooses the main store when
+  that probe passes and the local fallback otherwise, backs up `node_modules` (or unlinks a
+  `node_modules` symlink only), runs `pnpm install --frozen-lockfile`, verifies the recorded
+  `storeDir`, and rolls back on failure. A valid state is left untouched; `--relink` forces a
+  rebuild with the chosen store, and `--require-main-store` refuses fallback.
+- `migrate` defaults to a dry run. `--apply` repairs the current mess: store ownership and
+  cross-worktree references, `node_modules` symlinks, and legacy `.pnpm-store` directories.
+  `--adopt-store <legacy-store-root>` moves an existing populated store into `<main>/.pnpm/store`
+  (refuses a non-empty canonical store); `--prune-legacy` deletes only confirmed unreferenced
+  legacy/local store directories after every worktree passes. `--install-missing` also installs
+  worktrees with no `node_modules`.
+- Host extension point: to make the main store writable in linked-worktree sessions, grant
+  `<main>/.pnpm` as an extra writable root in DSH (`additionalWritableRoots` or a Host plugin
+  calling `ctx.sandboxPolicy.registerWritableRoot`). The script only probes and falls back; it
+  never grants itself permission. Windows process confinement ignores extra roots, so local
+  fallback applies there.
 
 ## Installing into the profile
 

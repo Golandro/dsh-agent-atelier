@@ -293,7 +293,7 @@ _Avoid_: 页签清单（页签由视图条目生成，不硬编码）、范围�
 _Owner_: dsh
 
 **控制路由（wire）**:
-`/agent-atelier/*` 固定 HTTP 路由集合（`CONTROL_ROUTE_PATHS`）及其信封校验、mutation 标记头、origin / host 围栏与请求大小上限；只校验信封并调用 control 公共面，不实现域规则。
+`/agent-atelier/*` 固定 HTTP 路由集合（`CONTROL_ROUTE_PATHS`）及其信封校验、mutation 标记头、宿主 WebServer 路由准入与请求大小上限；只校验信封并调用 control 公共面，不实现域规则。
 _Owner_: dsh
 
 **slots 注册（slots registration）**:

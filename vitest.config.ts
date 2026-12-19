@@ -88,11 +88,34 @@ function hostPrimitivesShim(): Plugin {
 export default defineConfig({
   plugins: [hostPrimitivesShim(), hostSourcePlane()],
   test: {
+    // Keep test runs compact for agent contexts: no per-file success rows and no
+    // optimization diagnostics; failures still print in full.
+    reporters: ['minimal'],
+    experimental: { diagnostics: false },
     // `.vendor/` holds a vendored DSH monorepo checkout; `.agents/`, `.codebuddy/`,
     // `.dsh/`, `.trae/` and `.qoder/` may hold git worktrees of this repo. None of their test
     // suites belongs to this package's `vitest run`. `.codebuddy` is a symlink to
     // `.agents`, so both spellings must be excluded.
-    exclude: [...configDefaults.exclude, '.vendor/**', '.agents/**', '.codebuddy/**', '.dsh/**', '.trae/**', '.qoder/**'],
+    // `.pnpm/` holds the pnpm store; on pnpm 11 its `store/v11/projects/*` entries are
+    // symlinks back to each worktree root, so globbing through them would rediscover
+    // `.vendor/` DSH test suites and run them as part of this package's tests.
+    exclude: [
+      ...configDefaults.exclude,
+      '.pnpm/**',
+      '**/.pnpm/**',
+      '.vendor/**',
+      '**/.vendor/**',
+      '.agents/**',
+      '**/.agents/**',
+      '.codebuddy/**',
+      '**/.codebuddy/**',
+      '.dsh/**',
+      '**/.dsh/**',
+      '.trae/**',
+      '**/.trae/**',
+      '.qoder/**',
+      '**/.qoder/**',
+    ],
     // The source-plane resolver above returns `.ts`/`.tsx` files under
     // `node_modules`, which Vite only transforms when the owning package is
     // inlined. This is scoped to the jsdom slot-bench suite: inlining host

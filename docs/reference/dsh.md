@@ -2,7 +2,7 @@
 
 状态：**现行专题（2026-12-17）**。本页覆盖清单中 dsh 域的 Tier A 与 Tier B 全部 11 个导出符号，按 Tier A → Tier B 顺序排列；dsh 域没有导出 class，因此没有 class 条目。每个符号沿用 [Control 核心接口参考](./control.md) 的固定八项模板。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line`；反引号里的源码路径与 Markdown 相对链接都指向仓库中真实存在的文件。Tier C 导出不在本页单列，只通过条目内引用和域 README 指路。
 
-> 权威顺序：浏览器侧窄子入口与类型以 [src/dsh/client/chunk-contracts.ts](../../src/dsh/client/chunk-contracts.ts)、[src/dsh/client/index.ts](../../src/dsh/client/index.ts) 为准；宿主 wire、路由与传输围栏以 [src/dsh/host/wire.ts](../../src/dsh/host/wire.ts) 与 [src/dsh/host/ui-host.ts](../../src/dsh/host/ui-host.ts) 为准；summon 与两张宿主交换表以 [src/dsh/host/summon.ts](../../src/dsh/host/summon.ts)、[src/dsh/host/live-agents.ts](../../src/dsh/host/live-agents.ts)、[src/dsh/host/summon-health.ts](../../src/dsh/host/summon-health.ts) 为准；范围语义见 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md)，结构化镜像与不 import 宿主包见 [ADR-0001](../adr/0001-structural-copy-not-skills-delegation.md)，诊断键跨 wire 约定见 [ADR-0010](../adr/0010-diagnostic-wire-keys.md)；域边界与文档约定见 [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[ADR-0008](../adr/0008-domain-package-layout.md) 与 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
+> 权威顺序：浏览器侧窄子入口与类型以 [src/dsh/client/chunk-contracts.ts](../../src/dsh/client/chunk-contracts.ts)、[src/dsh/client/index.ts](../../src/dsh/client/index.ts) 为准；宿主 wire、路由与宿主准入以 [src/dsh/host/wire.ts](../../src/dsh/host/wire.ts) 与 [src/dsh/host/ui-host.ts](../../src/dsh/host/ui-host.ts) 为准；summon 与两张宿主交换表以 [src/dsh/host/summon.ts](../../src/dsh/host/summon.ts)、[src/dsh/host/live-agents.ts](../../src/dsh/host/live-agents.ts)、[src/dsh/host/summon-health.ts](../../src/dsh/host/summon-health.ts) 为准；范围语义见 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md)，结构化镜像与不 import 宿主包见 [ADR-0001](../adr/0001-structural-copy-not-skills-delegation.md)，诊断键跨 wire 约定见 [ADR-0010](../adr/0010-diagnostic-wire-keys.md)；域边界与文档约定见 [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[ADR-0008](../adr/0008-domain-package-layout.md) 与 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
 
 ## RegistryTranslator
 
@@ -248,7 +248,7 @@
 ### 2. 定义 / 入口
 
 - **函数、类型与出口**：`src/dsh/host/wire.ts` 的 `dispatchControlRequest`、`ControlDispatchInput`、`ControlDispatchResult`；同文件持有 `CONTROL_BASE_PATH`（`/agent-atelier`）、`CONTROL_ROUTE_PATHS`、各校验上限常量，以及 `CLIENT_MARKER_HEADER` / `CLIENT_MARKER_VALUE` 的宿主侧转出（唯一定义在 `src/control/client-errors.ts`）。本函数与类型仅经 `src/dsh/host/index.ts`（域公共入口）导出，不在 bundle 兼容入口 `src/index.ts` 导出。
-- **传输适配器**：`src/dsh/host/ui-host.ts` 的 `applyUiHost` 把每条 exact 路由注册到 `ctx.webServer`；`handleControlRequest` 完成 connection fence、读取有上限的 UTF-8 请求体、创建 response-close 的 `AbortController`，然后调用本分发器。`applyUiHost` 需要的 `agentControl` / `webServer` 缺席时只 warn、不挂路由、不使插件激活失败；`connection` 服务在场但 `admit` 不可调用或抛错时一律 403。
+- **传输适配器**：`src/dsh/host/ui-host.ts` 的 `applyUiHost` 把每条 exact 路由注册到 `ctx.webServer` 并声明宿主 `auth` 准入：有 `connection` 服务时 `required`、完全缺席时 `anonymous`；handler 接收宿主传入的 Peer 参数。`handleControlRequest` 读取有上限的 UTF-8 请求体、创建 response-close 的 `AbortController`，然后调用本分发器；准入由宿主 WebServer 在进入 handler 前完成。`applyUiHost` 需要的 `agentControl` / `webServer` 缺席时只 warn、不挂路由、不使插件激活失败；挂载了旧形状 `connection` 而无人响应 `webserver/authorize` 时，路由仍声明 `required`，由宿主返回 503。
 
 ### 3. 行为契约
 
@@ -294,7 +294,7 @@
 
 - **请求错误不 throw**：格式、路由、围栏、限制与未知 agent 等请求类问题都转成 `ControlDispatchResult` 状态；业务调用抛出的非 abort 异常在 catch 中变成 500 `internal`（消息经 `errorMessage` 规整），abort 变 499 `aborted`。状态集合为 404 `not-found`、405 `method-not-allowed`、403 `forbidden`、415 `unsupported-media-type`、400 `invalid-request`（含 commit 编辑被拒）、413 `payload-too-large`、503 `unavailable`、499 `aborted`、500 `internal`。
 - **写报告与预览降级不是异常**：commit / registry 的宿主失败以 report 结果返回，按 404 / 409 / 500 映射并携带 `report`；预览读面的缺服务、缺会话、缺模型选择、装配失败等降级档由 `preview.preview` 自答为 200 响应中的 `degraded` 数据，分发器只额外把未知 agent 映射为 404、读面未挂载映射为 503。
-- **传输围栏**：`connection` 服务存在时 `admit()` 返回非 `peer` 形状、返回拒绝或抛错，均由 `ui-host` 在进入本分发器前转为 401/403/503（503 也使用 `forbidden` 错误体）；完全没有 `connection` 服务时才保持无围栏。请求体在传输层先做有界读取，超限和 abort 也可在进分发器前返回 413 / 499。
+- **路由准入**：控制路由在注册时声明宿主 WebServer 的 `auth` 策略——有 `connection` 服务时 `required`、完全缺席时 `anonymous`。准入集中在宿主 WebServer 的 `webserver/authorize`：拒绝时返回 401/403/503 且在进入本分发器前结束，只有获准的请求（连同选定的 Peer）到达 handler；旧形状 `connection` 没有授权决策时按 `required` 返回 503。请求体在传输层先做有界读取，超限和 abort 也可在进分发器前返回 413 / 499。
 
 ### 6. 扩展点
 
@@ -305,7 +305,7 @@
 
 ### 7. 示例或测试指针
 
-- **传输与测试**：传输与挂载见 `src/dsh/host/ui-host.ts` 的 `applyUiHost` / `handleControlRequest` 与 `src/dsh/host/plugin.ts`。测试：`test/host-wiring.test.ts`（路由集合、方法、围栏、字段校验、状态映射、`cwd` 回退、路由注册与卸载）；`test/prompt-preview-route/wire.test.ts`（预览路由与活表接线）；`test/prompt-preview-port.test.ts`（读面端口）；`test/i18n-diagnostic-emit.test.ts`（tier A 诊断消息键经 wire 透传）；`test/control-client.test.ts`（HTTP 适配器与服务端契约一致）。
+- **传输与测试**：传输与挂载见 `src/dsh/host/ui-host.ts` 的 `applyUiHost` / `handleControlRequest` 与 `src/dsh/host/plugin.ts`。测试：`test/host-wiring.test.ts`（路由集合、宿主 `auth` 声明、字段校验、状态映射、`cwd` 回退、路由注册与卸载）；`test/prompt-preview-route/wire.test.ts`（预览路由与活表接线）；`test/prompt-preview-port.test.ts`（读面端口）；`test/i18n-diagnostic-emit.test.ts`（tier A 诊断消息键经 wire 透传）；`test/control-client.test.ts`（HTTP 适配器与服务端契约一致）。
 
 ### 8. 相关链接
 
@@ -330,7 +330,7 @@
 - 清单顺序固定为 `state → compose → chain → plan → commit → registry → invalidate → prompt-preview`；每个元素是完整的绝对 pathname（包含 `/agent-atelier` 前缀），不是相对段。
 - 清单只表示“已挂路由”，不包含方法：只有 `/state` 是 GET，其余七条是 POST；mutation 围栏、JSON `content-type`、请求体大小限制由 `dispatchControlRequest` 按方法应用，而不是由路径清单本身携带。
 - `applyUiHost` 对每条路径都注册 `kind: 'exact'`，不会匹配子路径或前缀通配；注册 disposer 挂在本行的 `ctx.effect` 上，随行卸载撤销。
-- 宿主缺少 `agentControl` 或 `webServer` 时 `applyUiHost` warn 并直接返回，因此清单中的路由一条都不注册；`connection` 服务存在但形状不对时路由仍注册，但请求由围栏一律拒绝 403。
+- 宿主缺少 `agentControl` 或 `webServer` 时 `applyUiHost` warn 并直接返回，因此清单中的路由一条都不注册；`connection` 服务存在但形状不对时路由仍注册并声明 `required`，没有 `webserver/authorize` 决策时由宿主返回 503。
 - 分发器遇到清单内但不属于 `ROUTES` 的路径仍会 404；遇到方法不符返回 405 `method-not-allowed`。
 
 ### 4. 不变量与状态 / 生命周期
@@ -345,7 +345,7 @@
 - 常量求值不抛错；没有错误 Union。
 - 清单不自带校验：路径拼写错误不会在常量处报错，而会在注册后表现为分发器 404，或由路由集合测试失败暴露。
 - 路由注册失败由宿主 `webServer.register` 的异常沿 `applyUiHost` 传播；没有“跳过一条继续挂其余路由”的静默容错（挂载期即暴露）。
-- `CONTROL_ROUTE_PATHS` 不负责决定是否返回 401/403/404/405；这些由 connection fence 与分发器按请求决定。
+- `CONTROL_ROUTE_PATHS` 不负责决定是否返回 401/403/404/405；这些由宿主 WebServer 路由准入与分发器按请求决定。
 
 ### 6. 扩展点
 

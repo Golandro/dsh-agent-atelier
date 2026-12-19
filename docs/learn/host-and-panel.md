@@ -16,7 +16,7 @@
 
 ### 控制路由
 
-`/agent-atelier/*` 固定 HTTP 路由集合及其信封校验、mutation 标记头、origin / host 围栏与请求大小上限（[`CONTROL_ROUTE_PATHS`](../reference/dsh.md#controlroutepaths)、[`dispatchControlRequest`](../reference/dsh.md#dispatchcontrolrequest)）。它只校验信封并调用 control 公共面，不实现域规则；cwd 缺失或坏值退到用户全局，非字符串才是 400。
+`/agent-atelier/*` 固定 HTTP 路由集合及其信封校验、mutation 标记头、宿主 WebServer 路由准入（`auth`）与请求大小上限（[`CONTROL_ROUTE_PATHS`](../reference/dsh.md#controlroutepaths)、[`dispatchControlRequest`](../reference/dsh.md#dispatchcontrolrequest)）。它只校验信封并调用 control 公共面，不实现域规则；cwd 缺失或坏值退到用户全局，非字符串才是 400。
 
 ### slots 注册
 
@@ -47,7 +47,7 @@ editor / list / registry 三个懒加载的独立浏览器发布产物；各自�
 <details>
 <summary>为什么宿主服务走结构化镜像</summary>
 
-宿主翼不在运行期 import 宿主包，而是在 `src/dsh/host/` 里用本地结构化镜像读取宿主服务与事件形状；缺少服务时给出警告并不挂对应能力，不伪造规划。围栏服务在但不可调用时拒绝请求，而不是退成「没有围栏」（[ADR-0001](../adr/0001-structural-copy-not-skills-delegation.md)）。浏览器翼的宿主类型接入与 `ui-primitives` 运行期例外按 [ADR-0012](../adr/0012-browser-wing-host-type-access.md) 的层界执行。
+bundle 不在运行期 import 宿主包，而是在 `src/dsh/host/` 里用本地结构化镜像读取宿主服务与事件形状；缺少服务时给出警告并不挂对应能力，不伪造规划。控制路由按宿主 WebServer 的 `auth` 声明准入：有 `connection` 服务时 `required`、完全缺席时 `anonymous`，准入由宿主按 `webserver/authorize` 决策并返回对应拒绝状态；旧形状 `connection` 没有授权决策时宿主按 `required` 返回 503，仍保持 fail-closed; 浏览器翼的宿主类型接入与 `ui-primitives` 运行期例外按 [ADR-0012](../adr/0012-browser-wing-host-type-access.md) 的层界执行。
 
 </details>
 

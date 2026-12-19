@@ -5,7 +5,7 @@
  * 为什么需要它：本仓的宿主镜像只做**结构探测**（ADR-0001，不 import 宿主包），所以宿主
  * 改名/删方法时镜像不会编译失败，只会静默退化成 `undefined`。第 7 项 pin 守卫的 (d) 面查
  * 的是「探测到的 (服务键, 方法名) 对在 pin 的 catalog 里还在不在」，只覆盖 13 个探测点里的
- * 4 个（其余探测点归属不到服务键）。本条守的是另一半、也是更根本的一半：**代码有没有承认
+ * 3 个（其余探测点归属不到服务键）。本条守的是另一半、也是更根本的一半：**代码有没有承认
  * 自己在降级**——探测失败时是抛错（fail-closed），还是悄悄返回 `undefined` / `false`。
  *
  * 判据是**纯语法形状**，不碰宿主 API、不读 `.vendor`：
@@ -33,7 +33,8 @@
  * 四处刻意的取舍：
  *   1. **只认 `if` / 三元**，不认 `assert()` 之类的自定义闸门：本仓没有这种写法，先不猜。
  *   2. **棘轮只许降**（`ALLOWLIST_CEILING`，与 `ui-copy` 的基线同法）：名单每一条都是守卫
- *      看不见的地方。#132 §5 裁决首次定 12，批一（M4）修完第 1、4 项后已收紧到 10。
+ *      看不见的地方。#132 §5 裁决首次定 12，批一（M4）修完第 1、4 项后已收紧到 10，
+ *      #159 移除 `ui-host.ts` 的 `optionalConnection` 探测后收紧到 9。
  *      注意这与 `pin-guard.mjs` 的 `ALLOWLIST_CEILING = 1` **是两条不同的扫描**，不要混用。
  *   3. **名单条目必须能对上真实探测点**（键与成员都要对得上）：对不上说明探测点被删/改名
  *      了，名单成了注释——报错逼人收紧，否则棘轮会在「删了代码但名单没减」时失效。
@@ -59,9 +60,11 @@ export const HOST_DIR = 'src/dsh/host'
  * 点归属的服务键（归属不到时 `null`）——本条的判定不看它，但修 15 项时要拿它和 pin 守卫
  * (d) 面的 catalog 对账，写下来比事后重推便宜。
  *
- * 10 条对应 #132 §5 的实测底账：13 个探测点里严格口径通过 1 个（`summon.ts` 的
- * `resolveParentCwd.ensure`，见模块头的「已知漏报」），其余 12 个逐条列出。批一（M4）修完
- * 第 1、4 项后那两条探测点改成抛错、从名单删掉，`ALLOWLIST_CEILING` 收紧到 10。
+ * 9 条对应当前源码实测：12 行 / 13 处探测里严格口径通过 3 个（`core.ts` 的
+ * `optionalSelectionPolicy.allowedRoutes`、`summon.ts` 的 `installRestrictions.restrict`
+ * 与 `resolveParentCwd.ensure`，最后一个见模块头的「已知漏报」），其余 10 处逐条列出。
+ * 批一（M4）修完第 1、4 项后那两条改成抛错、从名单删掉；#159 控制路由改用宿主 WebServer
+ * 路由准入后删掉 `ui-host.ts#optionalConnection`，`ALLOWLIST_CEILING` 随之从 10 收紧到 9。
  */
 export const SHAPE_ALLOWLIST = new Map([
   ['src/dsh/host/catalog.ts#callableService', {
@@ -109,21 +112,16 @@ export const SHAPE_ALLOWLIST = new Map([
     service: null,
     reason: '类型谓词（`value is AgentProviders`）：形状不对返回 false 后回落到 `ctx.get`，是有意的双通道交接（宿主 loader 的 `apply(ctx, config)` 第二参可能是行配置），不是降级',
   }],
-  ['src/dsh/host/ui-host.ts#optionalConnection', {
-    members: ['admit'],
-    service: 'connection',
-    reason: '清单第 3 项：裁决选「恒拒 403」而不是挂载时抛错——面板是用户唯一的自救入口，挂载抛错等于把它一起拿掉；围栏坏了显式打在每一个请求上（#132 §3.2 第 3 项）',
-  }],
 ])
 
 /**
  * 棘轮：允许名单只许减不许增。
  *
- * 10 是 #132 §5 对**本仓当前源码**实测出来的真实缺口（13 个探测点、严格口径 1 个通过、
- * 其余 12 个进名单）。批一（M4）修完第 1、4 项后那两处改成抛错、条目删掉，棘轮随之从
- * 12 收紧到 10——**下一次改动只能再降**。
+ * 9 是当前源码实测出来的真实缺口（12 行 / 13 处探测、严格口径 3 个通过、其余 10 处由
+ * 9 条名单覆盖）。批一（M4）修完第 1、4 项后从 12 收紧到 10；#159 把控制路由准入交给
+ * 宿主 WebServer、删掉 `optionalConnection` 后收紧到 9——**下一次改动只能再降**。
  */
-export const ALLOWLIST_CEILING = 10
+export const ALLOWLIST_CEILING = 9
 
 /** 去掉括号 / 断言 / 非空断言，拿到真正的操作数。 */
 function unwrap(node) {

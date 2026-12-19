@@ -24,8 +24,8 @@
  * workspace on the caller's behalf.
  *
  * Every mutation requires `content-type: application/json` and the
- * `x-dsh-agent-atelier: 1` marker header; the transport also applies the
- * host connection's origin/host fence before dispatch.
+ * `x-dsh-agent-atelier: 1` marker header; the host WebServer applies route
+ * admission (`auth`) before dispatch.
  *
  * `/prompt-preview` (ticket 83) is the one route that is read-only in the
  * narrow sense — it changes no document, no registry entry and no session — but

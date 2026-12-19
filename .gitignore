@@ -2,6 +2,10 @@ node_modules/
 lib/
 .npm-cache/
 .pnpm-store/
+# pnpm store/控制目录：内容全部忽略；.pnpm/README.md 被跟踪，保证目录本身就是
+# （可作为 DSH additionalWritableRoots 的稳定物理根，且不被 git clean 删掉）。
+.pnpm/*
+!.pnpm/README.md
 .probe/
 # `.vendor/` holds the external DSH checkout. Everything there stays out of the
 # tree EXCEPT the submodule gitlink below, which is tracked so a fresh clone

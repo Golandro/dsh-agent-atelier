@@ -1,10 +1,13 @@
 /**
- * anchors 检查：`.scratch` / `docs` 里每一处 `path:line` 断言都必须能解析且
- * 行号在范围内；另含裸 `src/...` 路径令牌存在性（ticket 17）。
+ * anchors 检查：`.scratch` / `docs` 的现行文档里每一处 `path:line` 断言都必须能
+ * 解析且行号在范围内；另含裸 `src/...` 路径令牌存在性（ticket 17）。
+ * `docs/research/` 与 `docs/archive/` 是冻结快照，正文不随代码漂移更新，不参与
+ * 锚点与裸路径扫描（docs/README.md「守卫与基线更新 SOP」）。
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { isFrozenSnapshotDoc } from './doc-utils.mjs'
 import { listFiles } from './files.mjs'
 import { DSH_SOURCE, ROOT } from './paths.mjs'
 import { red, yellow } from './ui.mjs'
@@ -84,22 +87,30 @@ export function parseBarePaths(text, source = '') {
   return out
 }
 
+/** `.scratch` 与 `docs` 下参与扫描的现行 markdown（跳过冻结快照）。 */
+function collectScannedMarkdown(root) {
+  const files = []
+  for (const base of [join(root, '.scratch'), join(root, 'docs')]) {
+    for (const f of listFiles(base, base)) if (f.endsWith('.md')) files.push(join(base, f))
+  }
+  return files.filter((file) => !isFrozenSnapshotDoc(relative(root, file)))
+}
+
 /**
- * 裸路径存在性判定（ticket 17）：`.scratch`/`docs`/`.agents/skills` 的 markdown 与 `README.md` 里
+ * 裸路径存在性判定（ticket 17）：`.scratch`/`docs` 的 markdown 与 `README.md` 里
  * 每一处反引号包裹的 `src/...` 都必须真实存在。只认 workspace 相对路径——
  * 裸令牌是「本仓地址」陈述，不套锚点的 DSH 源码树回退。
+ * 返回的 `files` 只统计实际扫描的现行 markdown，不含被跳过的冻结快照。
  * @returns {{problems: string[], tokens: number, files: number}}
  */
 export function analyzeBarePaths(root = ROOT) {
-  const files = []
-  for (const base of [join(root, '.scratch'), join(root, 'docs'), join(root, '.agents', 'skills')]) {
-    for (const f of listFiles(base, base)) if (f.endsWith('.md')) files.push(join(base, f))
-  }
+  const files = collectScannedMarkdown(root)
   if (existsSync(join(root, 'README.md'))) files.push(join(root, 'README.md'))
   const problems = []
   let tokens = 0
   for (const file of files) {
-    for (const bare of parseBarePaths(readFileSync(file, 'utf8'), relative(root, file))) {
+    const source = relative(root, file)
+    for (const bare of parseBarePaths(readFileSync(file, 'utf8'), source)) {
       tokens += 1
       if (existsSync(join(root, bare.path))) continue
       problems.push(`裸路径：${bare.source} ${bare.token} → 仓库内不存在该路径`)
@@ -109,13 +120,13 @@ export function analyzeBarePaths(root = ROOT) {
 }
 
 function collectAnchors(root = ROOT) {
-  const files = []
-  for (const base of [join(root, '.scratch'), join(root, 'docs'), join(root, '.agents', 'skills')]) {
-    for (const f of listFiles(base, base)) if (f.endsWith('.md')) files.push(join(base, f))
-  }
+  const files = collectScannedMarkdown(root)
   for (const f of ['AGENTS.md', 'README.md']) if (existsSync(join(root, f))) files.push(join(root, f))
   const anchors = []
-  for (const file of files) anchors.push(...parseAnchors(readFileSync(file, 'utf8'), relative(root, file)))
+  for (const file of files) {
+    const source = relative(root, file)
+    anchors.push(...parseAnchors(readFileSync(file, 'utf8'), source))
+  }
   return { anchors, files: files.length }
 }
 
