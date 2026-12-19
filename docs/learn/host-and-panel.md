@@ -32,7 +32,7 @@ DSH 浏览器翼把面板注册进 `ctx.slots` 的两个座（`sidebar.panellist
 
 ### 面板 chunk
 
-editor / list / registry 三个懒加载的独立浏览器发布产物；各自封口、不互相引用，只经 `chunk-contracts` 与挂载器交换形状，样式由主 bundle 注入。list / registry chunk 的控件复用宿主 `ui-primitives`；editor chunk 保持 react-free 自绘块头（`✓` / `↩` 由 `dataset.icon` 喂 CSS 伪元素，保留为例外）。
+editor / list / registry 三个懒加载的浏览器发布产物：源码层三个 chunk 各自封口、互不 import，只经 `chunk-contracts` 与挂载器交换形状；产物层 Vite 可拆出共享 `client.<name>.js` 共享 chunk，主入口 / 懒加载 chunk 的注册头带同步 `deps`（构建链与产物规则见 [client README](../client/README.md#构建链与产物)）。样式由主 bundle 注入；list / registry chunk 的控件复用宿主 `ui-primitives`，editor chunk 保持 react-free 自绘块头（`✓` / `↩` 由 `dataset.icon` 喂 CSS 伪元素，保留为例外）。
 
 ### 草稿写管线
 

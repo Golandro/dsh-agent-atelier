@@ -15,7 +15,7 @@
 
 1. **两个正交的轴**：`code` 是机器分支（闭集联合类型，UI 用它做徽标与分支），`messageKey` 是文案键。不合并、不互相推导。
 2. **`message` 永久保留**：日志面、测试面继续读它；它同时是**键缺失时的兜底**——永不把键名上屏。
-3. **翻译发生在 UI 渲染点**：不在进入 store 前（那里拿不到 `ctx`，且切换语言不会重取快照），不在 `client-errors.ts` 统一翻译（那里被 import 矩阵挡住，chunk 只准引 control 公共入口）。
+3. **翻译发生在 UI 渲染点**：不在进入 store 前（那里拿不到 `ctx`，且切换语言不会重取快照），不在 `client-errors.ts` 统一翻译（那里被 import 矩阵挡住，chunk 只准引 control 公共入口）。**修订（#173，2026-12-20）**：chunk 运行期现可引 control 的浏览器安全窄子入口（含 `diagnostic-text.ts`），但翻译仍只在渲染点发生，结论不变。
 4. **参数原样透传**：模型名、路径、文件名、行号、上限数字直接进 `params`。枚举词（`ChainSkipReason` / `RouteHealth` / 层名）不进 wire 参数，继续由 UI 侧的 `healthLabel` / `registryLayerLabel` 翻。
 5. **服务端做到 tier A**：用户可达的 100 条（删 `promptShadowLabel` 后 98）。协议面 42 条（`wire.ts` 37 + `ui-host.ts` 5）是首方客户端构造不出来的请求，按**函数形状**豁免（`fail()` 第 3 参），不按文件路径放行。
 
@@ -32,5 +32,5 @@
 - **替换 `message` 为 `{key, params}`**：撞 ADR-0006「只增不改」，且同批断 19 处测试断言。拒绝。
 - **用 `code` 直接当文案键**：被 1:N 证伪——`invalid-registry` 一码 20 条文案、`io-error` 是任意 OS 串。拒绝。
 - **`LocalizedText` 式映射**：要求服务端持有字典，而宿主 Node 半边没有 `ctx.locale`。拒绝。
-- **在 `client-errors.ts` 统一翻译**：被 import 矩阵挡住（chunk 只准引 `control/index.ts` 与 `chunk-contracts.ts`）。拒绝。
+- **在 `client-errors.ts` 统一翻译**：被 import 矩阵挡住（chunk 只准引 `control/index.ts` 与 `chunk-contracts.ts`）。**修订（#173，2026-12-20）**：矩阵现放行 control 浏览器安全窄子入口，但统一翻译仍违反「渲染点才能读当前 locale」的边界。拒绝。
 - **只做 23 条中文**：与「输出位、中英文一视同仁」的判据自相矛盾。拒绝。

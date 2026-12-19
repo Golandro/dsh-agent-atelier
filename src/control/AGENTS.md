@@ -10,7 +10,7 @@
 
 依赖方向：矩阵（`scripts/checklist/matrix.mjs`）给 control 的 entries：`src/contract/index.ts`、`src/yaml/index.ts`、`src/catalog/index.ts`、`src/catalog/ports.ts`、`src/resolve/index.ts`、`src/providers/index.ts`、`src/providers/fs/index.ts`；node 只准 `node:path`，不许 `node:fs`，不许 Cordis。I/O 一律经 `ControlFileSystem` 端口注入。
 
-消费者方向：dsh/host 的 wire 与 ui-host 只读 `src/control/index.ts` 的公共面；dsh/client 与客户端主壳/发布 chunk 只经 `src/control/index.ts` 的公共面与 `src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts` 三个浏览器子入口；`src/index.ts` 兼容入口从 control 入口取既有导出名。control 反向不 import dsh、host 包或 UI。
+消费者方向：dsh/host 的 wire 与 ui-host 只读 `src/control/index.ts` 的公共面；dsh/client 与客户端主壳/发布 chunk 的运行期值只经浏览器安全窄子入口 `src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts`、`src/control/query.ts`、`src/control/model-entry.ts`（类型可继续经 `src/control/index.ts`），避免构建图经 barrel 拉起服务端模块；`src/index.ts` 兼容入口从 control 入口取既有导出名。control 反向不 import dsh、host 包或 UI。
 
 内部 seam 不扩大公共面：`test/support/memory.ts` 的 `createInMemoryControlCore`（簇 N 迁出生产 bundle）、`src/control/writes.ts` 的纯计划函数、`src/control/compose.ts` 的块切分仍由 core 组装，测试直接 import 模块。
 
@@ -31,7 +31,8 @@
 | `src/control/registry-edit.ts` | `applyRegistryEdit` 先经 alias registry 解析生效模型定义再选层；built-in / synthesized 条目只读；写前用 `readRegistryLayer` 校验，坏层整体拒绝。 |
 | `src/control/session.ts`、`src/control/session-agent.ts` | 会话启动形状（`SessionStartParameters`、`ComposedAgentSession`、`AgentChainReport`）与 `ChainExhaustedError`、`chainInputOf`、`composeSessionOf`。chain 跑空是硬错误，message / report 原样透传。 |
 | `src/control/summon.ts` | `planSummonStart`、`readSummonArguments`、`summonRestriction`、`isDefaultBridge`、`missingRequiredTools`。纯决策，不碰宿主；默认桥不加 persona、不覆盖父路由（D4）。缺 `agentOptions` 是降级（子 Agent 仍按父路由跑，附一条警告）；缺 `depthLimit` 而配了上限是**拒绝**——`planSummonStart` 抛错，不返回丢掉上限的计划（清单第 7 项）。 |
-| `src/control/query.ts` | `evaluateAgentQuery`：列表筛选与排序的唯一解释者；层轴 `layerRankOf` 读 contract 的 `AGENT_SOURCE_RANK`（唯一 rank 表，本地不再维护），问题权重与稳定并列由它决定，视图与测试不得各写一份。 |
+| `src/control/query.ts` | `evaluateAgentQuery`：列表筛选与排序的唯一解释者；层轴 `layerRankOf` 读 contract 的 `AGENT_SOURCE_RANK`（唯一 rank 表，本地不再维护），问题权重与稳定并列由它决定，视图与测试不得各写一份；浏览器安全窄子入口。 |
+| `src/control/model-entry.ts` | `isReadOnlyModelEntry`：模型条目只读谓词；写面与视图共用，浏览器安全窄子入口。 |
 | `src/control/failures.ts` | `classify`、`createFailureRecorder`。请求终态失败记 `failures`，attempt 级只更新展示字段；rate-limit 按 `(session, turn, step)` 去重；不读时钟，`observations(now)` 用注入时刻。 |
 | `src/control/resolve.ts` | `sessionChainContext`、`projectItemEffort`、`routeNotAllowed`。把文档与已读快照投影进纯链引擎，本身不重排、不改写失败。 |
 | `src/control/client.ts` | `ControlClient` / `createMemoryControlClient` 是两个适配器的共同端口。内存适配器本身是测试装配，簇 N 起在 `test/support/memory.ts`（见「测试 seam」）。 |

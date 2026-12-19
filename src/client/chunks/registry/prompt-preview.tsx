@@ -46,7 +46,7 @@ import {
   previewTierOf,
 } from './prompt-preview-model.ts'
 
-import { diagnosticText } from '../../../control/index.ts'
+import { diagnosticText } from '../../../control/diagnostic-text.ts'
 
 import type {
   PromptPreviewView,

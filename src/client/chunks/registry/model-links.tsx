@@ -25,7 +25,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SegmentedControlOption } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PanelFocus, RegistryDestination, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
-import { errorMessage, isAbortError } from '../../../control/index.ts'
+import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
 import type { ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
 import { AliasDetailBody } from './alias-detail.tsx'
 import { ListPane } from './list-pane.tsx'

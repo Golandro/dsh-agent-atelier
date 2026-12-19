@@ -651,7 +651,7 @@
 
 ### 7. 示例或测试指针
 
-- 测试：`test/pane-layout-css.test.ts`（样式作用域与布局类）、`test/panel-shell.test.ts`、`test/client-build.test.ts`（主壳/ chunk 构建边界）。
+- 测试：`test/pane-layout-css.test.ts`（样式作用域与布局类）、`test/panel-shell.test.ts`。
 - 调用方：`src/client/features/page.tsx`、`src/client/ui-react/panel-header.tsx`、`src/client/ui-react/pane.tsx`、`src/client/features/operation-history.tsx`、`src/client/ui-react/registry-mount.tsx`。
 
 ### 8. 相关链接
@@ -885,7 +885,7 @@
 
 ### 7. 示例或测试指针
 
-- 测试：`test/chunk-i18n.test.ts`（块头 chrome 的座位文案与 `fillChrome` 最小 document 桩）、`test/client-build.test.ts`（editor chunk 产物与 react-free 边界）。
+- 测试：`test/chunk-i18n.test.ts`（块头 chrome 的座位文案与 `fillChrome` 最小 document 桩）。
 - 调用方：`src/client/chunks/editor/index.ts`。
 
 ### 8. 相关链接
@@ -930,7 +930,7 @@
 
 ### 7. 示例或测试指针
 
-- 测试：`test/chunk-i18n.test.ts`（editor chunk 边界相关）、`test/client-build.test.ts`（editor chunk 产物形状）；本地样式规则由 `test/pane-layout-css.test.ts` 一类 CSS 守卫共同约束。
+- 测试：`test/chunk-i18n.test.ts`（editor chunk 边界相关）；本地样式规则由 `test/pane-layout-css.test.ts` 一类 CSS 守卫共同约束。
 - 调用方：`src/client/chunks/editor/chrome.ts` 内部 `createRegionGutter`、`src/client/chunks/editor/index.ts`。
 
 ### 8. 相关链接
@@ -1290,8 +1290,8 @@ function MyViewEntry({ activeViewId }) {
 ### C4 `src/dsh/client/chunk-loader.ts`：懒加载接缝
 
 - 导出 `loadEditorChunk`、`loadListChunk`、`loadRegistryChunk` 三个函数，分别对应 `lib/client.editor.js`、`lib/client.list.js`、`lib/client.registry.js`。
-- 构建时由 `scripts/build-client.mjs` 把本模块实现替换为 `require.async('./client.<name>.js')` 转发（模块加载器按需加载包内资源并解析为 chunk 导出）；源码体只给类型检查与构建形状，未构建运行时调用会抛错 `chunk loading is only available inside the built client bundle`。
-- 主 bundle 保持轻壳；chunk 各自封口，互不引用也不回流主壳。
+- 构建时由 `scripts/client-build/plugins.ts` 的 chunk-loader 插件（由 `scripts/vite-client.config.ts` 组装）按 `scripts/client-build/chunks.ts` 的 `CLIENT_CHUNKS` 元数据把本模块替换为对三个 chunk 源入口的动态 `import()`，Vite 据此自然拆出 `lib/client.*.js` 与共享 chunk；CJS 产物里的动态 chunk require 再由异步改写插件改写成宿主 `require.async('./client.<name>.js')` 转发（模块加载器按需加载包内资源，并把同步共享 chunk 记入 `deps` 先注册，再解析为 chunk 导出）。源码体只给类型检查用，未构建运行时调用会抛错 `chunk loading is only available inside the built client bundle`。
+- 主 bundle 保持轻壳；**源码层**三个 chunk 各自封口、互不 import 也不回流主壳，运行期值只走 control 的浏览器安全窄子入口；**产物层** Vite 可拆出共享 chunk，主入口 / 懒加载 chunk 的注册头带同步 `deps`（构建机制权威说明见 [client README](../client/README.md#构建链与产物)）。
 
 ### C6 `src/dsh/client/slot-contracts.ts`：slot 契约
 
@@ -1317,7 +1317,8 @@ function MyViewEntry({ activeViewId }) {
 
 ### 相关测试
 
-- `test/dsh-client-apply.test.ts`（slots 注册、`main` 子槽声明 / `useViews` 注入面、四个内置条目与页签来源快照、无 locale 座位与字典 / 运行时生命周期）、`test/i18n-types.test.ts`（座位推导类型断言）、`test/host-client-t-seat.test.tsx`（宿主译者座位）、`test/host-client-views.test.tsx`（真实 slot bench：条目常驻、`hidden` 切换、locale 文案更新）、`test/client-build.test.ts`（主壳与 chunk 产物形状、加载器替换、样式 marker 与 external）、`test/main-primitives.test.tsx`（主 bundle 控件 DOM 契约与交互）、`test/pane-layout-css.test.ts`（样式作用域、视图根 `[hidden]` 与旧样式退役）、`test/prompt-preview-seam.test.ts`（类型围栏）、`test/workspace-scope.test.ts`（范围推导与降级）、`test/agent-control-page.test.tsx`（首帧 cwd 与降级）。
+- `test/dsh-client-apply.test.ts`（slots 注册、`main` 子槽声明 / `useViews` 注入面、四个内置条目与页签来源快照、无 locale 座位与字典 / 运行时生命周期）、`test/i18n-types.test.ts`（座位推导类型断言）、`test/host-client-t-seat.test.tsx`（宿主译者座位）、`test/host-client-views.test.tsx`（真实 slot bench：条目常驻、`hidden` 切换、locale 文案更新）、`test/main-primitives.test.tsx`（主 bundle 控件 DOM 契约与交互）、`test/pane-layout-css.test.ts`（样式作用域、视图根 `[hidden]` 与旧样式退役）、`test/prompt-preview-seam.test.ts`（类型围栏）、`test/workspace-scope.test.ts`（范围推导与降级）、`test/agent-control-page.test.tsx`（首帧 cwd 与降级）。
+- 浏览器构建产物当前没有单测：产物形状与源映射验收留待独立编辑器无头单测（#167/#169）。
 
 ## WorkspaceListLike
 

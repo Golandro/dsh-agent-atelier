@@ -16,14 +16,14 @@
 ### 2. 运行期只对宿主平台模块 `ui-primitives` 开例外
 
 - 允许运行期 import 的只有一个包：`@deepseek-ai/dsh-client-ui-primitives`（bare 与 `/client` 子路径两种写法，宿主加载器把它们归一到同一个模块表条目）。
-- 允许出现的层：界面翼主 bundle 源与 list / registry 两个 chunk。editor chunk 是 react-free 的 IIFE 产物，没有 require 通道，不放开；连接器（`src/dsh/client/`）只做注册，同样只准 type-only。
+- 允许出现的层：界面翼主 bundle 源与 list / registry 两个 chunk。editor chunk 是 react-free 的 IIFE 产物，没有 require 通道，不放开；连接器（`src/dsh/client/`）只做注册，同样只准 type-only。**修订（#173，2026-12-20）**：editor chunk 随单入口 Vite 构建改为 CJS 发布 chunk（可由 Vite 拆出共享 chunk），仍保持 react-free 自绘、不引入 React 或宿主原语，运行期例外仍不放开；其余边界不变。
 - 其余 `@deepseek-ai/*` 的运行期 import 在浏览器翼全部层仍然禁止。
 - 依据：宿主把该包列为共享平台模块并以 `immediately` 方式加载，由宿主模块加载器直接解析，本包的运行期解析不经过自己的依赖图，也不依赖 `dsh.client.inject`。
 - 宿主翼（`src/dsh/host/`）与各领域包不变：ADR-0004 的 cordis-only 边界继续约束它们。
 
 ### 3. 平台 external 清单只有一个来源
 
-供 import 矩阵、chunk 构建、构建产物测试三方共用的平台 external 清单是 `scripts/platform-runtime.mjs` 导出的那一份：React 运行时面（`react` 与 automatic JSX 转换合成的 `react/jsx-runtime`）加上述宿主平台模块。任何一方都不抄第二份，否则会出现「守卫说允许、产物却把它内联」或反过来的漂移。构建产物测试的期望集合按源码的实际 import 推导，源码开始运行期 import 宿主原语时，断言自动要求产物把它留成 external require。
+供 import 矩阵、chunk 构建、构建产物测试三方共用的平台 external 清单是 `scripts/platform-runtime.mjs` 导出的那一份：React 运行时面（`react` 与 automatic JSX 转换合成的 `react/jsx-runtime`）加上述宿主平台模块。任何一方都不抄第二份，否则会出现「守卫说允许、产物却把它内联」或反过来的漂移。构建产物测试的期望集合按源码的实际 import 推导，源码开始运行期 import 宿主原语时，断言自动要求产物把它留成 external require。**修订（#173，2026-12-20）**：供 import 矩阵与客户端 Vite 构建共用的平台 external 清单仍是 `scripts/platform-runtime.mjs` 的 `PLATFORM_EXTERNALS`；React 运行时面来自 `scripts/jsx-runtime.ts` 的 `REACT_EXTERNALS`（`react` 与 `react/jsx-runtime`），加上述宿主平台模块 `ui-primitives`。旧手写 chunk 构建与构建产物测试 `test/client-build.test.ts` 已随 #174 删除，当前没有构建单测，产物形状与源映射验收留待独立编辑器无头单测（#167/#169）；不再是三方共用。
 
 ### 4. 守卫先于代码
 
@@ -56,7 +56,7 @@
 
 ## Consequences
 
-- import 矩阵、self-test 与守卫报告同步改写；平台清单三方同源。
+- import 矩阵、self-test 与守卫报告同步改写；平台清单三方同源。**修订（#173，2026-12-20）**：构建产物测试已删除，平台清单现为矩阵与客户端 Vite 构建两方同源（`PLATFORM_EXTERNALS`）。
 - 测试宿主桩按宿主的「模块 id 加包内 chunk 文件名」登记 factory，宿主原语在 jsdom 下真实物化，后续把控件换成宿主原语的用例可以直接渲染。
 - 浏览器翼禁止 import 宿主 `ui-workspace` 与 `ui-session` 的真实类型，这是一条长期约束：违反时编译期报错，不会被矩阵单独拦截。
 - 依赖仍钉同一个精确版本；同大版本内保持非破坏兼容，小版本漂移用适配层或结构化声明处理（沿用规格 #151 的版本策略）。

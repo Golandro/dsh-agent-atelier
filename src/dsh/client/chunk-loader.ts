@@ -1,13 +1,19 @@
 /**
  * Seam to the package-local dynamic chunks (ticket 05).
  *
- * In the built main bundle, `scripts/build-client.mjs` swaps this module's
- * implementation for a forward to the module loader's on-demand chunk channel
- * (`require.async('./client.<name>.js')`), which loads `lib/client.<name>.js`
- * from the package's own resource URL and resolves it to the chunk's exports.
+ * At build time, the chunk-loader plugin (`scripts/client-build/plugins.ts`,
+ * assembled by `scripts/vite-client.config.ts`) reads the `CLIENT_CHUNKS`
+ * metadata in `scripts/client-build/chunks.ts` and replaces this module with
+ * dynamic imports of the three chunk source entries (`src/client/chunks/editor/index.ts`,
+ * `list/index.tsx`, `registry/index.tsx`). Vite emits them as package-local
+ * chunks (and may extract package-local shared chunks) and the async-chunk-require
+ * plugin rewrites the generated CJS dynamic requires to the module loader's
+ * on-demand channel (`require.async('./client.<name>.js')`), which loads
+ * `lib/client.<name>.js` from the package's own resource URL and resolves it to
+ * the chunk's exports; registration headers carry `deps` for synchronous shared
+ * chunks.
  * The source-level bodies below are therefore never executed — they only give
- * the out-of-tree build and `pnpm run typecheck` a concrete shape to check
- * against.
+ * `pnpm run typecheck` a concrete shape to check against.
  */
 import type { EditorChunk, ListChunk, RegistryChunk } from './chunk-contracts.ts'
 

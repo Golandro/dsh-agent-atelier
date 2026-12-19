@@ -109,7 +109,7 @@
 - `yaml` 只读 contract；`catalog` 读 contract 与 yaml，外加 `node:path` / `node:os`；`resolve` 只读 contract。
 - `control` 读 contract、yaml、catalog、resolve、providers；`assembly` 只读 contract。
 - `providers` 读 contract 与 catalog 的 ports 子入口；client 读 contract、control 与 dsh/client 的窄入口；`dsh/host` 读各域公共入口；`dsh/client` 只读 contract、control 与 client 公共入口。
-- 跨域只准落在对方声明的公共入口或显式子入口；层内可以深引用。唯一执行面是 `scripts/checklist/matrix.mjs` 的 AST 矩阵。
+- 跨域只准落在对方声明的公共入口或显式子入口；层内可以深引用。唯一执行面是 `scripts/checklist/matrix.mjs` 的 AST 矩阵。client 主壳与发布 chunk 的运行期值只走 control 的浏览器安全窄子入口（`client-errors` / `http-client` / `diagnostic-text` / `query` / `model-entry`），不经过 `control/index.ts` barrel。
 
 ## 跨域专题（`docs/reference/`）
 
@@ -205,7 +205,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - **文档落点**：学习文档放 `docs/learn/`；任务指南放 `docs/guides/`（按 mode 的快速开始放 `docs/guides/quick-starts/`）；能力域目录只放该域的 README；跨域专题放 `docs/reference/`；协作规则放 `docs/agents/`；开发 agent 指南放 `src/<domain>/AGENTS.md`（按需创建，判据见 `AGENTS.md`）；历史快照放 `docs/archive/`；带日期研究放 `docs/research/`。
 - **项目 Skills**：放 `.agents/skills/<name>/SKILL.md`；目录名 = frontmatter `name`（kebab-case，≤64 字符），`description` 必填且 ≤1024 字符；新增、移动、重命名或删除 skill 同一提交更新本页「项目 Skills」表与相关基线；知识内容不归守卫评审。
 - **新增能力域**：先在 `src/` 下建 `<domain>/index.ts` 公共入口、矩阵层行与 self-test，再在本页加一行、建分页。
-- **子入口**：子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/slot-contracts.ts`。
+- **子入口**：子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/query.ts`、`src/control/model-entry.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/slot-contracts.ts`。
 - **路径与锚点**：文档与项目 Skills 里反引号包裹的 `src/...` 令牌会被 anchors 守卫逐条检查，只写已存在的路径；不写 `path:line` 锚点（行号会漂）；不存在的未来路径不要放进反引号。
 - **移动代码**：同步改入口、矩阵、测试 import 与本页链接，不要靠放宽扫描过关；禁止 `utils/`、`shared/`、`common/` 垃圾抽屉，共享代码必须归某个能力域。
 - **守卫扩展**：新增文档守卫扩展现有 `pnpm run check`；不新增 CI，不引入 CODEOWNERS。
@@ -323,6 +323,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-17：文档 URL 清单与路径根守卫（审计 F7）——新增 `scripts/checklist/doc-urls.mjs` 与基线 `doc-urls-baseline.json`：已发布 URL 清单覆盖现行文档每页与每个 heading anchor（仓库相对路径，不写 base URI），页面 / 锚点离开清单分别以 `redirects` / `aliases` 声明并永久保留（历史 `docs/reference/agent-assembly.md` / `docs/reference/core-design.md` 迁往 `docs/archive/` 与 `#9-预览读面` 锚点登记在内），目标须存在、可链式解析且不得成环；文档与清单禁止 base URI、带 scheme 的 URI、机器绝对路径与不在允许根内的路径根（只允许开发根、DSH 参考根与运行时 `$DSH_HOME` 根）；`paths.mjs` 的 `DSH_SOURCE` 默认值改为开发根 `.vendor/deepseek-harness`，清洗文档里的旧 home 与临时目录路径；静态守卫与说明统一为 17 项（`self-test` + 16 步），文档守卫共八项。
 - 2026-12-18：项目 Skills 纳入文档维护——新增「项目 Skills」索引表（登记 6 个 `.agents/skills/<name>/SKILL.md`）与 `doc-skills` 守卫（只核对目录形状与 YAML frontmatter：`name` 与目录名一致且为 kebab-case ≤64 字符、`description` 必填且 ≤1024 字符，不评价知识内容）；项目 Skills 的 `SKILL.md` 纳入现行文档范围，参与文档示例、文档链接、文档 URL（URL 清单含 skill 页与 heading anchor）与 anchors 扫描；skill 示例中的伪链接收为多反引号行内代码，`file 协议 URI` 文案规避路径根扫描；静态守卫统一为 18 项（`self-test` + 17 步），文档守卫共九项；doc-links / doc-examples / doc-urls / doc-index / doc-skills 基线随文档与 Skills 计数变化重写。
 - 2026-12-18：client UI slot 化文档收口（#158）——重写 GLOSSARY 的界面翼 / 面板 chunk / slots 注册 / 全局译者运行时词条并新增子槽、所有者属性、视图条目、页签来源与译者三层；`docs/dsh/README.md` 写入 `agentAtelier.views` 运行时契约，client / dsh README、模块 AGENTS、Learn、Reference、harness-facts 与 ADR-0004 / 0008 / 0012 的修订指针按最终代码对齐；文档守卫基线随计数变化重写。
+- 2026-12-20：Vite 客户端构建评审收口（#173）——client 主壳与 chunk 运行期值改走 control 浏览器安全窄子入口（`query.ts` / `model-entry.ts` / `client-errors.ts` / `diagnostic-text.ts`）并登记矩阵与子入口清单；构建配置拆入 `scripts/client-build/` 内聚模块，source map 路径策略统一为根相对虚拟路径，chunk 元数据与命名规则单一来源；文档区分源码层封口与产物层共享 chunk，ADR-0008 / 0012 恢复原文并追加 #173 修订。
 
 ## 本页不做的事
 

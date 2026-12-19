@@ -18,8 +18,8 @@
  *
  * 无 React、无 IO、无计时器：视图层只消费这里的行与词表。
  */
-import { diagnosticText } from '../../../control/index.ts'
-import { errorMessage, isAbortError } from '../../../control/index.ts'
+import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
+import { diagnosticText } from '../../../control/diagnostic-text.ts'
 import { chainSkipLabel } from './alias-detail.ts'
 import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 

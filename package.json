@@ -38,7 +38,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node scripts/build-client.mjs && node scripts/build-chunks.mjs",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-client.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:hook": "vitest run --reporter=minimal",

@@ -27,6 +27,8 @@ export const PUBLIC_ENTRIES = [
   'src/assembly/index.ts',
   'src/control/index.ts',
   'src/control/client-errors.ts',
+  'src/control/query.ts',
+  'src/control/model-entry.ts',
   'src/control/diagnostic-text.ts',
   'src/control/http-client.ts',
   'src/dsh/host/index.ts',
@@ -37,6 +39,8 @@ export const CLIENT_ENTRIES = [
   'src/contract/index.ts',
   'src/control/index.ts',
   'src/control/client-errors.ts',
+  'src/control/query.ts',
+  'src/control/model-entry.ts',
   'src/control/diagnostic-text.ts',
   'src/control/http-client.ts',
   'src/dsh/client/chunk-contracts.ts',
@@ -62,9 +66,17 @@ export const PLATFORM_RUNTIME = PLATFORM_EXTERNALS
  */
 export const HOST_RUNTIME = PRIMITIVES_EXTERNALS
 
-/** 三个发布 chunk 仍各自封口：只读 control 公共入口与 chunk-contracts。 */
+/**
+ * 三个发布 chunk 源码层仍各自封口：类型可读 control 公共入口与 chunk-contracts，
+ * 运行期值只走浏览器安全窄子入口（client-errors / diagnostic-text / query / model-entry），
+ * 避免构建图经 control barrel 拉起服务端模块；产物层共享 chunk 由 Vite 自然拆分。
+ */
 export const CHUNK_ENTRIES = [
   'src/control/index.ts',
+  'src/control/query.ts',
+  'src/control/model-entry.ts',
+  'src/control/client-errors.ts',
+  'src/control/diagnostic-text.ts',
   'src/dsh/client/chunk-contracts.ts',
 ]
 
@@ -91,7 +103,8 @@ const IMPORT_MATRIX = [
   { name: 'providers', dir: 'src/providers/', entries: ['src/contract/index.ts', 'src/catalog/ports.ts'], node: true, cordis: false },
   { name: 'assembly', dir: 'src/assembly/', entries: ['src/contract/index.ts'], node: [], cordis: false },
   { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts'], node: ['node:path'], cordis: false },
-  // 发布 chunk 是 client 包的子层而非独立包：保留各自的封口，防止互相或向主壳回流。
+  // 发布 chunk 是 client 包的子层而非独立包：源码层保留各自的封口，防止互相或向主壳回流；
+  // 产物层允许 Vite 拆出共享 chunk。
   { name: 'client/chunk-editor', dir: 'src/client/chunks/editor/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true },
   { name: 'client/chunk-list', dir: 'src/client/chunks/list/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
   { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },

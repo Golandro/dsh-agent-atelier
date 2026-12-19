@@ -9,10 +9,10 @@
  * ## 为什么住在控制层
  *
  * 两个界面翼（`src/client/features/` 主壳与 `src/client/chunks/registry/` 发布
- * chunk）**没有任何别的共同运行期入口**：chunk 只准引 `src/control/index.ts` 与
- * `chunk-contracts.ts`，主壳又引不到 chunk。所以这份纯函数（零 I/O、只依赖
- * contract 的形状）落在控制层，作为一条窄公共子入口被两翼共用——与
- * `client-errors.ts` 已有的做法同构。
+ * chunk）**没有任何别的共同运行期入口**：chunk 源码层只准引 `src/control/index.ts`
+ * 的公共面、`chunk-contracts.ts` 与浏览器安全窄子入口（`diagnostic-text.ts` 等），
+ * 主壳又引不到 chunk。所以这份纯函数（零 I/O、只依赖 contract 的形状）落在控制层，
+ * 作为一条窄公共子入口被两翼共用——与 `client-errors.ts` 已有的做法同构。
  *
  * ## 为什么是 `switch` + 字面量键
  *

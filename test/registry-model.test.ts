@@ -618,11 +618,13 @@ describe('模块边界', () => {
     expect(source).not.toMatch(/from\s+['"]node:/)
     expect(source).not.toMatch(/from\s+['"]@deepseek-ai\//)
     // 跨包只允许 type-only：票 #100 起展示词助手收译者座位，座位类型来自 chunk 契约
-    // （纯类型，运行时擦除）。运行时跨包依赖仍然只有 control 的值入口。
+    // （纯类型，运行时擦除）。运行时跨包依赖只许 control 的浏览器安全窄子入口
+    // （#173 起不再经 control/index.ts barrel 取值）。
     const imports = [...source.matchAll(/import\s+(type\s+)?[^'"]*from\s+['"](\.\.?\/[^'"]+)['"]/g)]
       .flatMap((match) => (match[2] === undefined ? [] : [{ typeOnly: match[1] !== undefined, specifier: match[2] }]))
     const runtime = imports.filter((entry) => !entry.typeOnly)
-    expect(runtime.filter((entry) => !entry.specifier.startsWith('./') && entry.specifier !== '../../../control/index.ts')).toEqual([])
+    expect(runtime.filter((entry) => !entry.specifier.startsWith('./'))
+      .map((entry) => entry.specifier)).toEqual(['../../../control/model-entry.ts'])
     expect(imports.filter((entry) => entry.typeOnly && !entry.specifier.startsWith('./'))
       .map((entry) => entry.specifier)).toEqual(['../../../control/index.ts', '../../../dsh/client/chunk-contracts.ts'])
   })

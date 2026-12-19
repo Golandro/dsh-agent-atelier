@@ -83,8 +83,9 @@ export function ScopeTag(props: { readonly t: RegistryTranslator; readonly row: 
 
 ### `<T>` 只在 `features/` 与 `ui-react/` 可用
 
-三个发布 chunk（`src/client/chunks/{editor,list,registry}/`）在 import 矩阵里**各自封口**，
-只准读 `src/control/index.ts` 与 `src/dsh/client/chunk-contracts.ts`。`trans-text.tsx`
+三个发布 chunk（`src/client/chunks/{editor,list,registry}/`）在 import 矩阵里**源码层各自封口**，
+只准读 `src/control/index.ts`、浏览器安全窄子入口（`src/control/client-errors.ts`、`src/control/diagnostic-text.ts`、`src/control/query.ts`、`src/control/model-entry.ts`）
+与 `src/dsh/client/chunk-contracts.ts`。`trans-text.tsx`
 住在 `ui-react/`，chunk 引用它就是越层——实测过：加一行 import，矩阵立刻报
 「相对引用 \"../../ui-react/trans-text.tsx\" 越层」。
 
@@ -104,8 +105,10 @@ export function SourceTag(props: { readonly t: RegistryTranslator; readonly row:
 }
 ```
 
-这是刻意的边界，不是遗漏：chunk 是自包含浏览器产物，它和主壳只共享 `chunk-contracts`
-那一份类型。要改得先改矩阵，那是另一张票。
+这是刻意的边界，不是遗漏：chunk 源码层各自封口，运行期值只走 control 的浏览器安全窄子入口，
+与主壳只共享 `chunk-contracts` 与 control 窄入口的形状；产物层仍可由 Vite 从公共依赖拆出共享 chunk，
+主入口 / 懒加载 chunk 的注册头带同步 `deps`。要改得先改矩阵，那是另一张票（构建链与产物见
+[client README](../client/README.md#构建链与产物)）。
 
 ### 没有别的原语
 

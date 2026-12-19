@@ -18,21 +18,21 @@
 - `src/client/ui-react/`：React 绑定与可复用组件，包括侧栏图标、abortable-load、chunk 挂载器、页头（视图元数据 → 宿主 `SegmentedTabs`，无本地键盘处理）、工作区选择与拖拽分栏。
 - `src/client/ui-react/translator-runtime.tsx`：全局译者运行时（票 #153）。`installTranslatorRuntime(locale)` 由连接器在 `apply` 安装，订阅 locale face 的 `getSnapshot()` / `subscribe()`，按 revision 产生新的 `t` 引用并重新封装 `T`（`createTransText(t)`）；主 bundle 组件经 `useTranslator()` 取 `t` / `T`，不保留显式 `t` props 通道。`installTranslatorRuntime` 经 `src/client/index.ts` 供连接器消费；`trans-text.tsx` 的 `TransText` / `createTransText` 保持平台无关。
 - `src/client/features/`：面板壳、工作区页面、顾问与操作历史，以及页面样式。票 #155 起拆出 `views.tsx`（四个纯 props 业务视图，各自渲染 `role=tabpanel` 根）、`editor-parts.tsx`（编辑器工具条 / 计划预览 / 文档状态 / 懒加载列表 / 来源层标签）、`view-runtime.tsx`（主页面共享状态的 React 上下文）、`view-entries.tsx`（`ATELIER_VIEW_COMPONENTS` 薄入口表，只收所有者属性 `{ activeViewId }`）；`page.tsx` 的 `AgentsWorkspace` 仍持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，经 `renderViews` 回调渲染 `agentAtelier.views` 子槽。
-- `src/client/chunks/`：editor / list / registry 三份发布 chunk 源码；registry chunk 内两个页（`model-links*` 模型关联、`prompts.tsx` + `prompt-model.ts` 系统提示词）共用同一份 chunk 私有件——`prompts.tsx` 复用 `model-detail.tsx` 的写反馈与 `model-links.ts` 的来源词表，页间共享只发生在 chunk 内部，跨 chunk 仍然互不引用。
+- `src/client/chunks/`：editor / list / registry 三份发布 chunk 源码；registry chunk 内两个页（`model-links*` 模型关联、`prompts.tsx` + `prompt-model.ts` 系统提示词）共用同一份 chunk 私有件——`prompts.tsx` 复用 `model-detail.tsx` 的写反馈与 `model-links.ts` 的来源词表，页间共享只发生在 chunk 内部，跨 chunk 源码仍然互不引用（产物层可共享公共依赖 chunk）。
 - 宿主原语复用（#156 / #157）：list / registry chunk 与主 bundle 的按钮、标签、筛选胶囊、分段切换、输入、复选框、可用性开关、路径与字符图标换成 `@deepseek-ai/dsh-client-ui-primitives/client` 的 `Button` / `Tag` / `Pill` / `SegmentedControl` / `Input` / `Checkbox` / `Switch` / `PathLabel` 与宿主 icon，经宿主加载器解析。主 bundle 的页头刷新、编辑器 chrome（层标签 / 路径 / 关闭）、工具条保存与回退、计划预览、顾问、操作历史与加载失败重试都是同一批原语的普通组件组合（不设 header / editor 扩展点）；`WorkspaceSelect` 保留自定义 combobox 只换 caret / 选中态 icon，原生 `<select>`、`PaneSplitter` 与 CodeMirror 保留。editor chunk 保持 react-free 自绘块头 DOM，`✓` / `↩` 仍由 `dataset.icon` 喂 CSS 伪元素（保留例外）。
 - 样式与 DOM 契约（#157）：`styles.css` 全部规则挂在 `.agent-atelier-page` 下并由主 bundle 以 `CSS_STYLE_MARKER`（`dsh-agent-atelier#page`）+ 幂等 `ensure()` 注入；每个视图根显式声明 `[hidden] { display: none }`；接受宿主 renderer 的 `[data-slot]` / `[data-slot-item]` 包装（`display: contents`），不写跨 outlet 直接子选择器。主 bundle 控件全部使用宿主原语，不维护自绘控件样式；现存样式只保留布局、未替换组件（`WorkspaceSelect` / 原生 select / `PaneSplitter`）、chunk textarea 的 `.input` 与 editor chunk 块头按钮的 `.btn` / `.btn-sm`。
 - `src/client/index.ts`：client 包公共入口，导出 `AgentControlPage`、`AgentControlIcon`、`ATELIER_VIEW_COMPONENTS`、页面 props、`AtelierMainInjected` 与两个快照切片类型（`WorkspaceListLike` / `SessionListLike`）；DSH slots 适配只消费这一份。
-- 三个发布入口：`src/client/chunks/editor/index.ts`（`createDocumentEditor`）、`src/client/chunks/list/index.tsx`（`AgentListView`）与 `src/client/chunks/registry/index.tsx`（`ModelRegistryView` / `PromptRegistryView`）；产物名由 `scripts/build-chunks.mjs` 固定为 `client.editor.js` / `client.list.js` / `client.registry.js`。
+- 三个发布入口：`src/client/chunks/editor/index.ts`（`createDocumentEditor`）、`src/client/chunks/list/index.tsx`（`AgentListView`）与 `src/client/chunks/registry/index.tsx`（`ModelRegistryView` / `PromptRegistryView`）；`scripts/vite-client.config.ts`（由 `scripts/build-client.ts` 调用，元数据 / 插件 / source map 路径策略在 `scripts/client-build/`）从唯一入口 `src/dsh/client/index.ts` 单次构建，经构建期 chunk-loader 替换的动态 `import()` 拆出 `lib/client.editor.js` / `lib/client.list.js` / `lib/client.registry.js` 及可能的共享 chunk（命名规则见 `scripts/client-build/chunks.ts`）；源码层三个 chunk 互相独立，产物层共享 chunk 由主入口 / 懒加载 chunk 注册头 `deps` 先注册（完整构建链与产物规则见 [docs/client/README.md](../../docs/client/README.md#构建链与产物)）。
 
 ## 依赖方向
 
-client 层只准跨包读取 contract、control 公共入口及 `client-errors` / `http-client` / `diagnostic-text` 子入口，加上 dsh/client 的 `chunk-contracts` / `chunk-loader` / `slot-contracts` 三个窄入口（后者只作 type-only 的 slot 契约与宿主 hooks 声明）。node 与 cordis 均为空；第三方库只进入浏览器产物。`@deepseek-ai/*` 的 type-only import 放开（编译期取宿主真实声明）；运行期只许宿主平台模块 `@deepseek-ai/dsh-client-ui-primitives`（bare 与 `/client`），editor chunk 除外——它是 react-free 的 IIFE 产物。平台 external 清单（React 运行时面加 `ui-primitives`）的唯一来源是 `scripts/platform-runtime.mjs`，import 矩阵、chunk 构建与构建测试读同一份。裁决见 [ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)。
+client 层只准跨包读取 contract、control 公共入口及 `client-errors` / `http-client` / `diagnostic-text` / `query` / `model-entry` 子入口，加上 dsh/client 的 `chunk-contracts` / `chunk-loader` / `slot-contracts` 三个窄入口（后者只作 type-only 的 slot 契约与宿主 hooks 声明）；主壳与 chunk 的运行期值只走 control 的浏览器安全窄子入口（避免经 barrel 拉起服务端模块），类型可继续取 `control/index.ts`。node 与 cordis 均为空；第三方库只进入浏览器产物。`@deepseek-ai/*` 的 type-only import 放开（编译期取宿主真实声明）；运行期只许宿主平台模块 `@deepseek-ai/dsh-client-ui-primitives`（bare 与 `/client`），editor chunk 除外——它保持 react-free 自绘。平台 external 清单（React 运行时面加 `ui-primitives`）的唯一来源是 `scripts/platform-runtime.mjs`（React 运行时面来自 `scripts/jsx-runtime.ts` 的 `REACT_EXTERNALS`），import 矩阵与客户端 Vite 构建读同一份。裁决见 [ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)。
 
 译者边界：全局运行时只在主 bundle 生效，依赖可注入的 `AtelierLocaleFace`（`getSnapshot` / `subscribe` / `bind` / `register` 的结构镜像），不运行期依赖宿主；三个独立发布 chunk 不能回引主 bundle，仍由挂载器（`EditorMount` / `RegistryMount` / `LazyAgentListView`）经 `ChunkTranslator` 接收当前 `t`。
 
 范围与视图边界：`AgentControlPage` 从 `PropsRuntime<'main'>` 拿 `useWorkspaces` / `useSessions`、从注册面 `AtelierMainInjected` 拿 `useViews`，顶层无条件调用后把 `useWorkspaces` 快照选择函数、存储面、`views`（视图元数据）与 `renderViews`（绑定 `renderSlot('agentAtelier.views', owner)` 的回调）经 props 下传；`AgentsWorkspace` 仍是纯 props 组件。首帧用 hook 快照 + `sessionStorage` 同步调 `bootstrapScopeChoice({ workspaces, sessions, storage })`；范围推导保留 `workspace-scope.ts` 纯函数，输入为 `WorkspaceListLike` / `SessionListLike` 结构切片。四个条目薄组件从 `view-runtime.tsx` 上下文读共享状态，业务视图（`views.tsx`）只收纯 props；宿主 renderer 细节不进业务组件，测试不经 renderer 也能渲染纯视图。不得 import 真实的 `ui-workspace/client` / `ui-session/client`。
 
-dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走 client 深路径。矩阵扫描根已收敛为 `src/`，三个 chunk 作为 client 子层各自封口：只读 control 与 `chunk-contracts`，不能回流主壳或互相引用；构建测试再从产物侧钉住互不依赖。
+dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走 client 深路径。矩阵扫描根已收敛为 `src/`，三个 chunk 作为 client 子层在源码层各自封口：只读 control（公共入口与浏览器安全窄子入口）与 `chunk-contracts`，不能回流主壳或互相 import；产物层允许 Vite 拆出共享 chunk 并在注册头带 `deps`。当前没有构建单测，产物形状与源映射验收留待独立编辑器无头单测（#167/#169）。
 
 预览视图类型能到 chunk 手里，靠的是「形状放 contract」而不是放宽围栏：chunk 读不到 `src/assembly/`，`chunk-contracts` 也读不到，所以 DTO 定义在 `src/contract/prompt-preview.ts`，由 `chunk-contracts` 做 type-only re-export。投影函数仍在 assembly，运行期代码不过界（`test/prompt-preview-seam.test.ts` 守着）。
 
@@ -59,7 +59,7 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 
 ## 测试 seam
 
-- `test/client-build.test.ts`：主 bundle 轻壳与三个 chunk 的产物形状、外部依赖和自包含边界。
+- 构建产物：当前没有构建单测（原产物形状测试随单入口 Vite 迁移删除，#174）；产物形状与源映射验收留待独立编辑器无头单测（#167/#169）。
 - `test/chunk-primitives.test.tsx`：jsdom 下经修好的宿主桩真实加载 `ui-primitives`（不靠 stub），断言 list / registry chunk 的宿主原语 DOM 契约；`test/chunk-i18n.test.ts` 的密封舱断言同钉宿主运行期依赖只限 `ui-primitives`（editor chunk 为零）。
 - `test/main-primitives.test.tsx`：主 bundle 的控件替换（`PathLabel` / `Tag` / `Button` / 宿主 icon / 错误重试）DOM 契约与交互回调；`test/pane-layout-css.test.ts` 另钉样式全部挂在 `.agent-atelier-page` 下、视图根 `[hidden]` 与旧控件样式退役。
 - `test/panel-focus.test.ts`、`test/panel-header.test.ts`、`test/panel-shell.test.ts`：页签、页头（`SegmentedTabs` 真实 tablist 的 jsdom 键盘切换）、聚焦与壳行为；纯视图元素经 `test/support/views.tsx` 渲染，不经宿主 renderer。
@@ -79,18 +79,18 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 - 不把宿主 renderer / slot 细节写进业务组件；四个视图条目只拿所有者属性 `{ activeViewId }`、共享状态走 React 上下文；不在页头或页面硬编码页签清单；页签键盘由宿主 `SegmentedTabs` 提供，页签标签按宿主 `resolveSlotLabel` 等价语义本地解析，不运行期 import 宿主 `resolveSlotLabel` / `dsh-client-store`。
 - 主 bundle 组件不收显式 `t` props（全局运行时之外的显式座位只存在于 chunk 接口 `ChunkTranslator`）；测试 / 嵌入通过可注入 locale face 安装同一运行时。
 - 不在视图里重算列表查询、模型链或装配计划。
-- chunk 不 import 主 bundle 或另一个发布 chunk；插件样式只由主 bundle 注入（宿主原语自身样式由宿主提供）。主 bundle 控件只用宿主原语，不保留自绘旧控件样式；editor chunk 的 `btn btn-sm` 与 `dataset.icon` 例外保持原实现。
+- chunk 源码层不 import 主 bundle 或另一个发布 chunk（产物层共享 chunk 由 Vite 从公共依赖拆出并登记 `deps`）；插件样式只由主 bundle 注入（宿主原语自身样式由宿主提供）。主 bundle 控件只用宿主原语，不保留自绘旧控件样式；editor chunk 的 `btn btn-sm` 与 `dataset.icon` 例外保持原实现。
 - 不做 UI 状态持久化（除工作空间选择的 sessionStorage 记忆）。
 
 ## 收口边界
 
 - 包抽象 2 已落定：泛 UI 按 ui-core / ui-react / features 分层，三个发布 chunk 的源码归 chunks；DSH 侧只保留 slots 注册、slot 契约与 chunk 契约 / 加载（在 `src/dsh/client/`）。范围链收敛到宿主标准 hooks + ui-core `workspace-scope.ts` 纯推导 + `sessionStorage` 记忆，连接器不自建数据读取面。
 - 预览视图 DTO 的唯一定义在 `src/contract/prompt-preview.ts`，`chunk-contracts` 只做 type-only re-export；不为 chunk 放宽矩阵围栏。
-- 跨 chunk 共享只发生在各自 chunk 内部；新增共享先判断归属（client 公共入口 / contract / chunk 私有件），不新增跨 chunk 直接引用。
+- 源码层跨 chunk 共享只发生在各自 chunk 内部（产物层公共依赖可由 Vite 拆成共享 chunk）；新增源码共享先判断归属（client 公共入口 / contract / chunk 私有件），不新增跨 chunk 直接引用。
 
 ## 改动时同提交更新的文档
 
 - [docs/client/README.md](../../docs/client/README.md)：职责、概念地图、不变量或公共入口变化时同步。
 - [docs/README.md](../../docs/README.md)：能力域表、子入口清单或索引变化时同步。
-- `scripts/platform-runtime.mjs`：平台 external 清单变化时同步矩阵、chunk 构建与 [ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)。
-- 对应 ADR（如 [ADR-0008](../../docs/adr/0008-domain-package-layout.md)）、`scripts/checklist/matrix.mjs` / `scripts/build-chunks.mjs` 与 `test/client-build.test.ts`：入口或产物形状变化时同步。
+- `scripts/platform-runtime.mjs` / `scripts/jsx-runtime.ts`：平台 external 清单（含 React 运行时面）变化时同步矩阵、客户端 Vite 构建（`scripts/vite-client.config.ts`）与 [ADR-0012](../../docs/adr/0012-browser-wing-host-type-access.md)。
+- 对应 ADR（如 [ADR-0008](../../docs/adr/0008-domain-package-layout.md)）、`scripts/checklist/matrix.mjs` / `scripts/checklist/self-test.mjs` 与 `scripts/vite-client.config.ts` / `scripts/build-client.ts` / `scripts/client-build/`：入口、产物形状或构建链变化时同步。

@@ -8,7 +8,7 @@
  * 11 冻结求值器的 AgentRow 只有 errors / hints 两档，原型的 error / hint
  * 语义直接落进去；原型 Finding 的 warning 档在冻结形状里不存在，不臆测。
  */
-import { layerRankOf } from '../../../control/index.ts'
+import { layerRankOf } from '../../../control/query.ts'
 import type { AgentRow, ControlSnapshot } from '../../../control/index.ts'
 import type { ChunkTranslator } from '../../../dsh/client/chunk-contracts.ts'
 

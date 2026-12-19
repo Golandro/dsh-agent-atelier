@@ -13,7 +13,7 @@
  * 无 React、无 IO；视图层只消费这里的行、状态转移与词表。
  */
 import type { PanelFocus, RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
-import { isReadOnlyModelEntry } from '../../../control/index.ts'
+import { isReadOnlyModelEntry } from '../../../control/model-entry.ts'
 import type { ControlScope, ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
 import { routeKey } from './registry-model.ts'
 

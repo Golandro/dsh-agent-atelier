@@ -3,7 +3,8 @@
  *
  * Agent 列表与后续列表类页面共用同一套骨架：粘性头部（标题 + 计数 +
  * 头部动作）、工具区、行区域。外壳不感知业务，页面差异全部由插槽注入；
- * chunk 自包含，不引用主 bundle（样式由主 bundle 注入，这里只挂类名）。
+ * chunk 源码层自包含，不引用主 bundle 或其他 chunk（产物层可共享 Vite 拆出的共享
+ * chunk；样式由主 bundle 注入，这里只挂类名）。
  */
 import type { KeyboardEventHandler, ReactNode, RefObject } from 'react'
 

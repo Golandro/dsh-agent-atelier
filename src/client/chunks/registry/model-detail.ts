@@ -7,8 +7,8 @@
  * （#35），本模块不再判一遍可用性。删除 / 新增只产出 RegistryEdit，真正落盘
  * 仍走页面的单一写通道（票 62）。
  */
-import { diagnosticText } from '../../../control/index.ts'
-import { isReadOnlyModelEntry } from '../../../control/index.ts'
+import { diagnosticText } from '../../../control/diagnostic-text.ts'
+import { isReadOnlyModelEntry } from '../../../control/model-entry.ts'
 import type { ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
 import type { RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
 import { declaredAvailableOf, layerSourceOf, registryLayerLabel, routeKey } from './registry-model.ts'

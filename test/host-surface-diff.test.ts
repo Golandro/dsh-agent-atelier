@@ -8,8 +8,9 @@
  * answer at all (exit 2, never a silent 0).
  *
  * The `host-*.test.ts` name keeps this out of `tsconfig.json`: the module under
- * test is plain `.mjs` with no type declarations, exactly like
- * `test/client-build.test.ts` importing `scripts/jsx-runtime.mjs`.
+ * test is plain `.mjs` with no type declarations, so `tsc --noEmit` would
+ * reject the import. Keep this suite in the vitest-only island, like the other
+ * host-* tests.
  */
 import { describe, expect, it } from 'vitest'
 

@@ -13,7 +13,7 @@
  * 类型，而不 import src/contract 的深路径。健康字段是契约 RouteHealth 的结构
  * 镜像：当前 /state wire 不携带健康，缺省读作「未判定」，厚度留给 #66。
  */
-import { isReadOnlyModelEntry } from '../../../control/index.ts'
+import { isReadOnlyModelEntry } from '../../../control/model-entry.ts'
 import type { ControlSnapshot } from '../../../control/index.ts'
 import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 

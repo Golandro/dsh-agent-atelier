@@ -29,8 +29,10 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 
 ## 公共入口与链接
 
-- `src/control/index.ts`：唯一跨包公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、两种 client 适配器、query 求值器与全部域类型。跨包读取只准落在这里。
+- `src/control/index.ts`：公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、两种 client 适配器、query 求值器与全部域类型。跨包读取可经此入口；浏览器主壳与发布 chunk 的运行期值只走下列浏览器安全窄子入口，避免构建图经 barrel 拉起服务端模块。
 - `src/control/client-errors.ts`：窄子入口。wire 形状的错误类、写入报告到 HTTP 状态的映射、abort 判据与 mutation 标记头；浏览器安全。
+- `src/control/query.ts`：窄子入口。列表查询求值器 `evaluateAgentQuery` 与层序读取 `layerRankOf`；只依赖 contract，浏览器安全。
+- `src/control/model-entry.ts`：窄子入口。模型条目只读谓词 `isReadOnlyModelEntry`；只依赖 contract 类型，浏览器安全。
 - `src/control/http-client.ts`：窄子入口。`ControlClient` 的 HTTP 适配器，面向 `src/dsh/host/wire.ts` 的 `CONTROL_ROUTE_PATHS` 固定路由，把非 2xx body 映射成同一个 `ControlClientError`。
 - `src/control/diagnostic-text.ts`：窄子入口。渲染侧诊断文案翻译（`diagnosticText` / `scopeNoticeText`），两翼共用；只依赖 contract 形状。
 - 链接：[control 开发说明](../../src/control/AGENTS.md)、[ADR-0005 文本手术](../adr/0005-text-surgery-serialization.md)、[ADR-0007 工作空间软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0010 诊断 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。

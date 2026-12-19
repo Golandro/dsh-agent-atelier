@@ -1,24 +1,33 @@
 /**
  * Package-local dynamic chunk contracts (ticket 05).
  *
- * The main client bundle stays a light shell: the CodeMirror editor surface and
- * the TanStack list view ship as package-local chunks — `lib/client.editor.js`
- * and `lib/client.list.js` — that the module loader loads on demand through
- * `require.async('./client.<name>.js')` (DSH `client/modules` `client/system.ts`:
- * `CLIENT_CHUNK` name rule + `importChunk` script-tag channel; the chunk file
- * registers itself via `window.__ModuleLoader__.load({ id, chunk, factory })`).
+ * The main client bundle stays a light shell: the editor, list and registry
+ * surfaces ship as package-local chunks — `lib/client.editor.js`,
+ * `lib/client.list.js` and `lib/client.registry.js` — that the module loader
+ * loads on demand through `require.async('./client.<name>.js')` (DSH
+ * `client/modules` `client/system.ts`: `CLIENT_CHUNK` name rule + `importChunk`
+ * script-tag channel; the chunk file registers itself via
+ * `window.__ModuleLoader__.load({ id, chunk, deps, factory })`).
  *
- * Both artifacts are self-contained browser builds produced by
- * `scripts/build-chunks.mjs` (Q4 ruling 2026-10-19: browser release artifact,
- * local, no CDN, fully lazy). The editor chunk is react-free; the list chunk's
- * only external is the platform-provided `react`. Every static relative
- * dependency lives inside its owning chunk — chunks never reach back into the
- * main bundle, so the types below are the whole shared surface.
+ * All chunk artifacts are browser release builds produced by the single-entry
+ * Vite lib CJS configuration (`scripts/vite-client.config.ts` assembled from
+ * `scripts/client-build/`, run by `scripts/build-client.ts`; Q4 ruling
+ * 2026-10-19: browser release artifact,
+ * local, no CDN, fully lazy). Platform externals come from
+ * `scripts/platform-runtime.mjs`: the editor chunk is react-free and imports no
+ * host runtime module; the list and registry chunks' only externals are the
+ * platform-provided React runtime (`react` / `react/jsx-runtime`) and host
+ * `ui-primitives`. Chunk source entries never import the main bundle or each
+ * other; Vite may extract package-local shared chunks, which the loader
+ * registers through `deps` before running the chunk factory, so the types below
+ * are the whole cross-chunk shared surface.
  *
  * These files are the coordination seam: the main bundle consumes the chunks
  * only through these shapes, and the chunk sources under
- * `src/client/chunks/` implement exactly these exports. The main bundle still
- * excludes that directory so its shell stays free of chunk-only dependencies.
+ * `src/client/chunks/` implement exactly these exports. The main bundle source
+ * still excludes that directory; the build's chunk-loader replacement turns
+ * the loads into dynamic imports so the shell stays free of chunk-only
+ * dependencies.
  */
 
 import type { AliasRegistrySource, PromptPreviewHandler } from '../../contract/index.ts'

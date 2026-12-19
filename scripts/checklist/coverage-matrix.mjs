@@ -35,6 +35,8 @@ export const NARROW_ENTRIES = [
   'src/catalog/ports.ts',
   'src/providers/fs/index.ts',
   'src/control/client-errors.ts',
+  'src/control/query.ts',
+  'src/control/model-entry.ts',
   'src/control/http-client.ts',
   'src/control/diagnostic-text.ts',
   'src/dsh/client/chunk-contracts.ts',

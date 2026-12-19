@@ -18,6 +18,8 @@
 | client | 浏览器界面翼：ui-core / ui-react / features / chunks | `src/client/index.ts` | contract；control 入口与 `client-errors` / `http-client` / `diagnostic-text` 子入口；dsh/client 的 `chunk-contracts` / `chunk-loader` / `slot-contracts` 窄入口 | `docs/client/` |
 | dsh | DSH 连接器：宿主插件行、wire、slots、chunk-loader | `src/dsh/host/index.ts`；浏览器侧入口 `src/dsh/client/index.ts` | 宿主翼可读各领域包；浏览器侧只读 contract、control 与 client 公共入口 | `docs/dsh/` |
 
+**修订（#173，2026-12-20）**：control 新增浏览器安全窄子入口 `src/control/query.ts`、`src/control/model-entry.ts`；client 主壳与三个发布 chunk 的运行期值只走 `client-errors.ts` / `diagnostic-text.ts` / `query.ts` / `model-entry.ts`（类型可继续经 `src/control/index.ts`），避免构建图经 barrel 拉起服务端模块。
+
 禁止 `utils/`、`shared/`、`common/` 垃圾抽屉：共享代码必须属于某个领域包（例如原始 YAML 规则归 yaml，文件系统端口归 catalog）；「不知道放哪」意味着包边界还没想清楚，不是新建抽屉的理由。
 
 ## 本票已落地（包抽象 1）
@@ -33,7 +35,7 @@
 
 - 泛 UI 按职责归入 `src/client/ui-core/`、`src/client/ui-react/` 与 `src/client/features/`；三个根 chunk 目录收进 `src/client/chunks/`。
 - 新增 `src/client/index.ts` 公共入口；`src/dsh/client/` 只保留 slots、chunk 契约 / 加载、observable 与 scope 宿主读取面，并 re-export 既有页面符号。**修订（#154）**：observable / scope 宿主读取面已随数据链迁移到宿主标准 hooks 删除；`src/dsh/client/` 只剩 slots 注册、slot 契约与 chunk 契约 / 加载。
-- 矩阵新增 client 层与三个 client/chunk 子层，收敛为 `src/` 单扫描根；主壳只 external React 运行时面，chunk 子层各自封口。**修订（票 #110）**：平台 external 面是 `react` 加 automatic JSX 转换合成的 `react/jsx-runtime`（唯一来源 `scripts/jsx-runtime.mjs` 的 `REACT_EXTERNALS`，矩阵直接 import 它），不再是单一个 `react`。构建产物名、`package.json` exports、`cordis.patch.yml` 与包根导出面不变。
+- 矩阵新增 client 层与三个 client/chunk 子层，收敛为 `src/` 单扫描根；主壳只 external React 运行时面，chunk 子层各自封口。**修订（票 #110）**：平台 external 面是 `react` 加 automatic JSX 转换合成的 `react/jsx-runtime`（唯一来源 `scripts/jsx-runtime.mjs` 的 `REACT_EXTERNALS`，矩阵直接 import 它），不再是单一个 `react`。构建产物名、`package.json` exports、`cordis.patch.yml` 与包根导出面不变。**修订（#173，2026-12-20）**：客户端构建改为 `scripts/vite-client.config.ts` 组装的单入口 Vite lib CJS 构建（`scripts/build-client.ts` 调用；旧手写 `scripts/build-client.mjs` / `scripts/build-chunks.mjs` 等与 JSX 探针、`test/client-build.test.ts` 已删除），平台 external 的唯一来源仍为 `scripts/platform-runtime.mjs` 的 `PLATFORM_EXTERNALS`（React 运行时面来自 `scripts/jsx-runtime.ts` 的 `REACT_EXTERNALS`，由矩阵与 Vite 构建共用）；当前没有构建单测，产物形状与源映射验收留待独立编辑器无头单测（#167/#169）。chunk 源码层仍各自封口，产物层允许 Vite 拆出共享 `client.<name>.js` chunk 并在注册头带同步 `deps`；client 主壳与发布 chunk 的运行期值改走 control 浏览器安全窄子入口（`query.ts` / `model-entry.ts` / `client-errors.ts` / `diagnostic-text.ts`），矩阵同步放行 `src/control/query.ts` 与 `src/control/model-entry.ts`。
 - registry 层轴保留视图常量，以 snapshot 层表同序断言守门，不改变查询求值器签名。
 
 ## 本票已落地（包抽象 3，2026-11-15）

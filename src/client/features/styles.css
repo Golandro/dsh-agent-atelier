@@ -2,7 +2,7 @@
  *
  * 作用域：全部规则挂在 .agent-atelier-page 下，类名不进入宿主壳。
  * 配色：直接消费宿主主题 token，不写死颜色，换肤自动跟随。
- * 由 scripts/build-client.mjs 作为静态资源内联进 client.js 并注入 <style>。
+ * 由 scripts/vite-client.config.ts 的 CSS 内联插件作为静态资源内联进主 bundle 并注入 <style>。
  *
  * 作用域规则：
  * - 每条规则都以 `.agent-atelier-page ` 前缀（选择器列表逐个前缀），不污染宿主壳；
