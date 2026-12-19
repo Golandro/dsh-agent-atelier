@@ -17,6 +17,6 @@ export function runDeps({ root = ROOT } = {}) {
     kind: 'deps',
     status: ok ? 'ok' : 'fail',
     detail: ok ? `devDependency 全部已安装（${devDeps.length}/${devDeps.length}）` : `未安装：${missingDeps.join(', ')}`,
-    problems: ok ? [] : [{ kind: 'deps', text: `devDependency 未安装：${missingDeps.join(', ')} → 跑 \`pnpm install\`（沙箱内注意 store 陷阱，见 docs/agents/harness-facts.md）` }],
+    problems: ok ? [] : [{ kind: 'deps', text: `devDependency 未安装：${missingDeps.join(', ')} → 跑 \`node scripts/pnpm-worktree.mjs sync\`（主 store 不可写时自动降级到本 worktree 的 .pnpm/store，见 docs/agents/harness-facts.md）` }],
   }
 }

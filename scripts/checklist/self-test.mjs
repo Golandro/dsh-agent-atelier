@@ -14,6 +14,7 @@ import { collectCoverageMatrix, renderCoverageMatrix, runCoverageMatrix, tierFor
 import { analyzeDocCoverage, docCoverageGuard, ENTRY_ALLOWLIST } from './doc-coverage.mjs'
 import { analyzeDocCrosslinks, collectLearnGuideDocs, docCrosslinksGuard } from './doc-crosslinks.mjs'
 import { analyzeDocExamples, docExamplesGuard, extractFencedCodeBlocks } from './doc-examples.mjs'
+import { judgePnpmStoreState } from './pnpm-store.mjs'
 import { analyzeDocUrls, checkManifestEntry, collectPublishedUrls, docUrlsGuard, DOC_URLS_BASELINE_PATH, resolveRedirectChain, resolveUrlChain, writeDocUrlsBaseline } from './doc-urls.mjs'
 import { bindReferenceEntries, parseReferenceEntries } from './reference-entries.mjs'
 import { analyzeDocDomains, docDomainsGuard } from './doc-domains.mjs'
@@ -1444,6 +1445,26 @@ function selfTest() {
   } finally {
     rmSync(uTree.dir, { recursive: true, force: true })
   }
+
+  // pnpm store 守卫：store 归属、软链、跨 worktree 引用与降级判定都要有牙。
+  const pnpmBase = (overrides = {}) => ({
+    currentRoot: overrides.currentRoot ?? '/repo/.agents/worktrees/a',
+    canonical: { root: '/repo/.pnpm/store', resolved: '/repo/.pnpm/store/v11', exists: true, probe: { ok: overrides.mainWritable ?? true } },
+    worktrees: [
+      { path: '/repo', isMain: true, local: { root: '/repo/.pnpm/store', resolved: '/repo/.pnpm/store/v11' }, localStoreExists: false, legacyStoreExists: false, nodeModules: overrides.mainNm ?? { kind: 'managed', storeDir: '/repo/.pnpm/store/v11' } },
+      { path: '/repo/.agents/worktrees/a', isMain: false, local: { root: '/repo/.agents/worktrees/a/.pnpm/store', resolved: '/repo/.agents/worktrees/a/.pnpm/store/v11' }, localStoreExists: false, legacyStoreExists: false, nodeModules: overrides.childNm ?? { kind: 'managed', storeDir: '/repo/.pnpm/store/v11' } },
+      { path: '/repo/.agents/worktrees/b', isMain: false, local: { root: '/repo/.agents/worktrees/b/.pnpm/store', resolved: '/repo/.agents/worktrees/b/.pnpm/store/v11' }, localStoreExists: false, legacyStoreExists: false, nodeModules: overrides.otherNm ?? { kind: 'missing' } },
+    ],
+  })
+  const pnpmCodes = (state) => judgePnpmStoreState(state).violations.map((violation) => violation.code)
+  check('pnpm store：规范的 canonical store 合法', pnpmCodes(pnpmBase()).length === 0)
+  check('pnpm store：node_modules 软链必须报', pnpmCodes(pnpmBase({ mainNm: { kind: 'symlink', target: '../x' } })).includes('linked-node-modules'))
+  check('pnpm store：全局 store 必须报', pnpmCodes(pnpmBase({ mainNm: { kind: 'managed', storeDir: '/home/u/.local/share/pnpm/store/v11' } })).includes('foreign-store'))
+  check('pnpm store：主工作区指向子 worktree store 必须报', pnpmCodes(pnpmBase({ mainNm: { kind: 'managed', storeDir: '/repo/.agents/worktrees/a/.pnpm/store/v11' } })).includes('cross-worktree-store'))
+  check('pnpm store：子 worktree 指向另一个子 worktree store 必须报', pnpmCodes(pnpmBase({ childNm: { kind: 'managed', storeDir: '/repo/.agents/worktrees/b/.pnpm/store/v11' } })).includes('cross-worktree-store'))
+  check('pnpm store：主 store 可写却用本地降级必须报', pnpmCodes(pnpmBase({ childNm: { kind: 'managed', storeDir: '/repo/.agents/worktrees/a/.pnpm/store/v11' } })).includes('fallback-despite-main-store'))
+  check('pnpm store：主 store 不可写时本地降级合法', pnpmCodes(pnpmBase({ mainWritable: false, childNm: { kind: 'managed', storeDir: '/repo/.agents/worktrees/a/.pnpm/store/v11' } })).length === 0)
+  check('pnpm store：用 canonical store 且主 store 不可写仍合法', pnpmCodes(pnpmBase({ mainWritable: false })).length === 0)
 
   return { failures, total }
 }

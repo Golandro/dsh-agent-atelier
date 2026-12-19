@@ -63,7 +63,16 @@ multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-conte
   dispatch is not progress.
 - **Verify once**: `pnpm run check` runs the static guard, `tsc --noEmit`, and
   `vitest` in one pass; the pre-commit hook repeats the same three on commit.
-  Do not re-run any of them by hand after a green `check` or before committing.
+  It prints one `check:` counts line and one `vitest:` summary line; on failure
+  Vitest prints its full log, and the static guard's per-step detail is one
+  `node scripts/check.mjs` away (`--verbose` adds per-item causes). Do not
+  re-run any of them by hand after a green `check` or before committing.
+- **pnpm store stays in the workspace**: `pnpm-workspace.yaml` puts the store
+  under the main root's `.pnpm/store`; installs, syncs, and repairs go through
+  `node scripts/pnpm-worktree.mjs status|sync|migrate|run`. A linked worktree
+  whose main store is not writable falls back to its own `.pnpm/store`, never
+  the global `~` store. Never hand-edit `node_modules` or pass the retired
+  `--store-dir "$PWD/.pnpm-store"`. Details: `docs/agents/harness-facts.md`.
 - **External sources stay external**: host source such as DSH lives under
   `$ProjectRoot/.vendor/` as a **real directory, never a symlink**, and is not
   committed. In a linked worktree, hardlink the main worktree's checkout, or
@@ -93,5 +102,5 @@ multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-conte
 - **Harness facts** → `docs/agents/harness-facts.md` — reach before host-API
   fact-checks, patch mechanics, subagent dispatch, or external DSH source reads.
   Select the section; do not read the file end to end.
-- **Working agreements** → `README.md` — commands, the `pnpm run check`
-  guardrail, install via `plugin_manager install_bundle` only.
+- **Working agreements** → `README.md` — commands (pnpm store / backup
+  scripts), the `pnpm run check` guardrail, install via `plugin_manager install_bundle` only.

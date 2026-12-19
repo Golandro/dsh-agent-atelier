@@ -3,7 +3,7 @@
 本仓是 DSH 的 bundle：宿主连接器在 `src/dsh/host/` 做**结构镜像**（ADR-0001，不 import 宿主包），宿主 API 改名时镜像不会编译失败，而是静默退化成 `undefined`。本 SOP 把「拿到新 DSH RC 后怎么升版」固定为可重复流程，适用于跨 minor 与 RC 内两种模式。
 
 - **真相源**：宿主版本以 gitlink 为准，即 `git ls-files --stage -- .vendor/deepseek-harness` 的 `160000 <commit>`。`.dsh-vendor-pin` 是物化标记，不是 pin 真相源。
-- **验收口径**：`pnpm run check`（静态守卫 17 项 + `tsc --noEmit` + `vitest`）。
+- **验收口径**：`pnpm run check`（静态守卫 18 项 + `tsc --noEmit` + `vitest`）。
 - **裁决来源**：#118（阶段划分）、#119（pin 守卫）、#120（平台口径）、#124（回退预案），实现见 #125 / #126 / #127。
 - **配套文档**：`docs/agents/harness-facts.md`（宿主 API 事实）、`docs/research/2026-12-15-dsh-upgrade-lessons.md`（#115 实践）、`docs/research/2026-12-15-silent-degradation-inventory.md`（静默退化 15 项）、`docs/research/2026-12-15-platform-regression-baseline.md`（平台基线）、`docs/research/2026-12-16-host-api-surface-diff.md`（采集通道）。
 
@@ -55,10 +55,10 @@ cat .vendor/deepseek-harness/.dsh-vendor-pin
 
 修改 `package.json`：把所有宿主 `@deepseek-ai/*` 的精确 pin 改为 `TARGET_VERSION`，peer 与 dev 分层保持现状（运行时消费的宿主包进 `peerDependencies`，测试专用包只进 `devDependencies`）；`@deepseek-ai/cordis`、`@deepseek-ai/schemastery`、`@deepseek-ai/cordis-plugin-include`、`@deepseek-ai/cordis-plugin-loader` 四个独立版本谱系保持独立范围，并与 vendor 的 `vendor/<dir>/package.json` 对齐。同时在 `engines.dsh` 写 `^TARGET_VERSION`（如 `^0.3.0-rc.3`）：DSH 的兼容检查在 `engines.dsh` 存在时只按它判定，0.3.x 的后续 RC 不再被精确 pin 拒绝；精确 pin 继续服务编译、测试与安装对齐，预发布下界须带与运行版本相同的后缀（`^0.3.0` 匹配不到 `0.3.0-rc.3`）。同步修改 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 条目版本号。
 
-安装并核对（DSH 会话沙箱内若全局 store 不可写，追加 `--store-dir "$PWD/.pnpm-store"`）：
+安装并核对（统一用脚本控制 store，不再手传旧 `--store-dir "$PWD/.pnpm-store"`）：
 
 ```sh not-code
-pnpm install --no-frozen-lockfile
+node scripts/pnpm-worktree.mjs run -- install --no-frozen-lockfile
 TARGET_VERSION="$TARGET_VERSION" node --input-type=module -e '
 import { readFileSync } from "node:fs"
 const pkg = JSON.parse(readFileSync("package.json", "utf8"))
@@ -228,8 +228,8 @@ pnpm exec vitest run test/platform/windows.test.ts
 
 基线不是只记「绿 / 红」，必须包含以下五要素，否则下次升版没有可比性：
 
-1. **三步逐项**：静态各步 / `tsc` / `vitest` 分别的结果与计数（来自 P4 的 `pnpm run check` 完整输出）；
-2. **逐文件用例数**：可 diff 的文件 → 用例数 → 状态表（含 skip 数）；
+1. **三步逐项**：静态各步 / `tsc` / `vitest` 分别的结果与计数（`pnpm run check` 只打印 `check:` 与 `vitest:` 两行摘要；逐项取 `node scripts/check.mjs --verbose`、`pnpm run typecheck` 与 `pnpm exec vitest run --reporter=verbose` 的输出）；
+2. **逐文件用例数**：可 diff 的文件 → 用例数 → 状态表（含 skip 数；来自 `vitest --reporter=verbose`）；
 3. **门控清单**：3 处 `describe.runIf`（`test/platform/posix.test.ts` 1 处、`test/platform/windows.test.ts` 2 处）与 4 条 skip；
 4. **provenance**：HEAD、平台、Node 版本、pnpm 版本、vitest 版本、tsc 版本、pin、工作树是否干净；
 5. **anchors 真伪**：anchors 步是「真解析」还是「未判定」（缺 DSH 源码树时它报 warn 不报 fail，绿可能是假的）。
@@ -247,7 +247,7 @@ git status --porcelain
 echo "${DSH_SOURCE:-}"
 ```
 
-anchors 的判定读取 `pnpm run check` 输出中的 anchors 行：出现「全解析」记为真解析；出现「未判定」或「缺少 DSH 源码树」记为未判定。要让 anchors 走到真解析，先确认 DSH 源码树存在：
+anchors 的判定读取 `node scripts/check.mjs` 输出中的 anchors 行（`pnpm run check` 的摘要不含该行）：出现「全解析」记为真解析；出现「未判定」或「缺少 DSH 源码树」记为未判定。要让 anchors 走到真解析，先确认 DSH 源码树存在：
 
 ```sh not-code
 test -d "${DSH_SOURCE:-.vendor/deepseek-harness}/packages" && echo resolvable || echo unverified

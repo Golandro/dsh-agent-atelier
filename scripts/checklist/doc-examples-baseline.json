@@ -3,8 +3,8 @@
   "command": "node scripts/check.mjs --write-doc-examples-baseline",
   "values": {
     "files": 57,
-    "blocks": 51,
+    "blocks": 52,
     "checked": 10,
-    "notCode": 41
+    "notCode": 42
   }
 }

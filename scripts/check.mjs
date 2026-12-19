@@ -7,6 +7,7 @@
  *   self-test  → checklist/self-test.mjs   自身有牙：合成坏输入断言每条判定能报错
  *   bundle     → checklist/bundle.mjs      运行时依赖不得含 `@deepseek-ai/*`
  *   deps       → checklist/deps.mjs        声明的 devDependency 必须已安装
+ *   pnpm store → checklist/pnpm-store.mjs node_modules 的 store 归属合法、无跨 worktree 引用
  *   pin 一致性 → checklist/pin-guard.mjs   本仓 pin 的宿主版本 == vendor 树里那个（票 #119）
  *   形状规则   → checklist/shape-rule.mjs  `src/dsh/host/` 的 `typeof x.method` 探测点必须紧邻
  *                                          `throw` 或在允许名单里（#132 §5 / 票 #134）
@@ -32,7 +33,7 @@
  *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
  *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
  *
- * 默认 17 项（self-test + 上表后 16 项）。`scratch` 是可选步骤（票 #112）：探针目录
+ * 默认 18 项（self-test + 上表后 17 项）。`scratch` 是可选步骤（票 #112）：探针目录
  * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
  * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
  *
@@ -45,6 +46,7 @@
  *   node scripts/check.mjs --self-test  只跑守卫自测
  *   node scripts/check.mjs --hook       pre-commit 模式：附带分支/暂存文件与修复建议（同样默认不含 scratch）
  *   node scripts/check.mjs --verbose    打印每层扫描统计与逐条违规（默认只报数量）
+ *   node scripts/check.mjs --summary    只输出一行汇总数据（全部/通过/警告/拒绝/问题/跳过/耗时）
  *   node scripts/check.mjs --no-color   关闭 ANSI 颜色
  *   node scripts/check.mjs --keys       只跑键提取器，打印键清单与字典交叉核对（迁移与字典核对用）
  *
@@ -95,9 +97,23 @@ const DOC_GUARD_WRITES = new Map([
   ['--write-doc-sections-baseline', docSectionsGuard],
 ])
 
+function summaryLine(total, statusCounts, problems, skipNotes, elapsed) {
+  const parts = [
+    `全部 ${total}`,
+    `通过 ${statusCounts.ok}`,
+    `警告 ${statusCounts.warn}`,
+    `拒绝 ${statusCounts.fail}`,
+    `问题 ${problems.length}`,
+  ]
+  if (skipNotes.length > 0) parts.push(`跳过 ${skipNotes.length}`)
+  parts.push(`${elapsed}ms`)
+  return `${bold('check:')} ${parts.join(' · ')}`
+}
+
 function main() {
   const hook = ARGS.has('--hook')
   const verbose = ARGS.has('--verbose')
+  const summary = ARGS.has('--summary')
   if (ARGS.has('--keys')) {
     console.log(formatKeys({ root: ROOT }))
     return 0
@@ -126,31 +142,46 @@ function main() {
   const steps = [{ label: 'self-test', run: runSelfTest }, ...selectSteps(ARGS)]
   const skipNotes = skippedNotes(ARGS)
   const problems = []
+  const statusCounts = { ok: 0, warn: 0, fail: 0 }
   const started = performance.now()
   const hookContext = hook ? gitContext(ROOT) : null
 
-  console.log(`${bold('check:')} 仓库守卫（TS AST · typescript ${ts.version}${hook ? ' · pre-commit' : ''}）`)
-  if (hook) reportHookContext(hookContext)
+  if (!summary) {
+    console.log(`${bold('check:')} 仓库守卫（TS AST · typescript ${ts.version}${hook ? ' · pre-commit' : ''}）`)
+    if (hook) reportHookContext(hookContext)
+  }
 
   for (const [index, step] of steps.entries()) {
     const stepStarted = performance.now()
     const result = step.run({ root: ROOT, dshSource: DSH_SOURCE, verbose })
-    for (const note of result.preNotes ?? []) console.log(`      ${note}`)
-    reportStep(index + 1, steps.length, step.label, result.status, result.detail, Math.round(performance.now() - stepStarted))
-    for (const note of result.notes ?? []) console.log(`      ${note}`)
-    for (const line of result.errors ?? []) console.error(`      ${line}`)
+    if (result.status === 'ok') statusCounts.ok += 1
+    else if (result.status === 'warn') statusCounts.warn += 1
+    else statusCounts.fail += 1
+    if (!summary) {
+      for (const note of result.preNotes ?? []) console.log(`      ${note}`)
+      reportStep(index + 1, steps.length, step.label, result.status, result.detail, Math.round(performance.now() - stepStarted))
+      for (const note of result.notes ?? []) console.log(`      ${note}`)
+      for (const line of result.errors ?? []) console.error(`      ${line}`)
+    }
     problems.push(...result.problems)
     if (step.label === 'self-test' && ARGS.has('--self-test')) {
-      console.log(problems.length === 0 ? `${green('check: 通过')}（self-test 模式）` : `${red('check: 未通过')}（self-test 模式）`)
+      const elapsed = Math.round(performance.now() - started)
+      if (summary) console.log(summaryLine(1, statusCounts, problems, [], elapsed))
+      else console.log(problems.length === 0 ? `${green('check: 通过')}（self-test 模式）` : `${red('check: 未通过')}（self-test 模式）`)
       return problems.length === 0 ? 0 : 1
     }
+  }
+
+  const elapsed = Math.round(performance.now() - started)
+  if (summary) {
+    console.log(summaryLine(steps.length, statusCounts, problems, skipNotes, elapsed))
+    return problems.length === 0 ? 0 : 1
   }
 
   // 跳过的可选项要留话：不打这句，「通过」会被读成「全都查过」。提示走 stdout、
   // 不进 problems——它描述的是范围，不是问题，不能影响退出码。
   for (const note of skipNotes) console.log(`  ${dim(`- ${note}`)}`)
 
-  const elapsed = Math.round(performance.now() - started)
   if (problems.length === 0) {
     console.log(`\n${green('check: 通过')}（${steps.length} 项检查 · ${elapsed}ms）`)
     if (hook) console.log(`  ${dim('静态守卫通过；pre-commit 接下来跑 typecheck + 单测。')}`)

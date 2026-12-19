@@ -3,7 +3,7 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 57,
-    "urls": 1632,
+    "urls": 1633,
     "redirects": 2,
     "aliases": 1
   },
@@ -32,6 +32,7 @@
     "README.md#commands",
     "README.md#four-tiers-cheapest-first",
     "README.md#installing-into-the-profile",
+    "README.md#pnpm-store-in-linked-worktrees",
     "README.md#reading-the-dsh-source-vendor-checkout",
     "README.md#row-config-compatibility",
     "README.md#start-here",

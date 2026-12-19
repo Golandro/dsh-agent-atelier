@@ -18,6 +18,7 @@ import { runConceptMetrics } from './concept-metrics.mjs'
 import { runDocCoverage } from './doc-coverage.mjs'
 import { runDocCrosslinks } from './doc-crosslinks.mjs'
 import { runDeps } from './deps.mjs'
+import { runPnpmStore } from './pnpm-store.mjs'
 import { runDocDomains } from './doc-domains.mjs'
 import { runDocExamples } from './doc-examples.mjs'
 import { runDocIndex } from './doc-index.mjs'
@@ -35,6 +36,7 @@ export const STEPS = [
   { label: 'scratch', run: runScratch, optional: true },
   { label: 'bundle', run: runBundle },
   { label: 'deps', run: runDeps },
+  { label: 'pnpm store', run: runPnpmStore },
   { label: 'pin 一致性', run: runPinGuard },
   { label: '形状规则', run: runShapeRule },
   { label: 'import 矩阵', run: runMatrix },

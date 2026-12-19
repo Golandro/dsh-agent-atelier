@@ -1,6 +1,9 @@
 allowBuilds:
   esbuild: true
   koffi: false
+# Store 控制器（scripts/pnpm-worktree.mjs）：主根共享 store 解析为 .pnpm/store/v11；
+# 子 worktree 在宿主未授权时退回各自 workspace 内的 .pnpm/store（沙箱可写）。
+storeDir: ${DSH_PNPM_STORE_DIR:-.pnpm/store}
 verifyDepsBeforeRun: false
 # `dsh-client-test-runtime` declares `vitest: ^4.1.11` as a real dependency and
 # imports it at runtime for values (the DOM snapshot serializer, `vi`, the
