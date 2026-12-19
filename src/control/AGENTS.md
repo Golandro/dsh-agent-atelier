@@ -46,7 +46,7 @@
 
 ## 不做的事
 
-- 不注册路线、不读请求体、不做 CSRF / origin 校验：HTTP 入口归 `src/dsh/host/wire.ts` 与 `src/dsh/host/ui-host.ts`。
+- 不注册路线、不读请求体、不做 CSRF / origin 校验：HTTP 入口归 `src/dsh/host/wire.ts` 与 `src/dsh/host/ui-host.ts`，来源准入由宿主 WebServer 按路由 `auth` 负责，control 不做校验。
 - 不定义 host 服务生命周期、不 import Cordis；control 只通过注入的 registries 与文件端口工作。
 - 不解析整份 YAML、不持有独立 registry schema：行 / 标量规则归 yaml，schema 与层语义归 catalog。
 - 不把 chain 解析、列表查询或写计划复制到 UI；所有视图消费 control 的投影或公共函数。

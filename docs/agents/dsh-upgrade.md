@@ -99,7 +99,7 @@ pnpm run check
 | 查什么 | 探测到的 (服务键, 方法名) 对在 pin 的 catalog 里还在不在 | 探测点的代码形状是 fail-closed 还是静默降级 |
 | 依赖 | `.vendor`（查不到就降 warn） | 零外部输入（无 `.vendor` 也能跑） |
 | 覆盖 | 只覆盖归属得到服务键的探测点 | 覆盖全部探测点 |
-| 棘轮 | `DEPENDENCY_ALLOWLIST` / `ALLOWLIST_CEILING = 1` | `SHAPE_ALLOWLIST` / `ALLOWLIST_CEILING = 10` |
+| 棘轮 | `DEPENDENCY_ALLOWLIST` / `ALLOWLIST_CEILING = 1` | `SHAPE_ALLOWLIST` / `ALLOWLIST_CEILING = 9` |
 
 **加一条名单条目 = 动棘轮 = 显式裁决点。** 棘轮只许降不许增（与 `ui-copy` 的基线同法）：名单每多一条，就多一个守卫看不见的角落。所以升级时碰到新报的探测点，默认动作是**改代码 fail-closed**，不是加名单；确实不能抛错时（可选能力、产品语义就是「没有」、缺口机制另有承载），才加一条并写清「为什么这里不能抛错」，同时把 `ALLOWLIST_CEILING` 一并上调——这一次上调要在升版记录里留痕，作为裁决而不是顺手改。
 

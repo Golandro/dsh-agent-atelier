@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 
 import { Context } from '@deepseek-ai/cordis'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { AGENT_CONTROL_SERVICE } from '../src/contract/index.ts'
 import { createAssemblyService } from '../src/assembly/index.ts'
@@ -548,28 +548,114 @@ describe('wire validation surface', () => {
   })
 })
 
+interface HostRoute {
+  readonly kind: string
+  readonly path: string
+  readonly auth?: 'anonymous' | 'required' | 'deny'
+  readonly handler: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    peer?: unknown,
+  ) => void | Promise<void>
+}
+
+/** The decision a mounted connection listener would return from `webserver/authorize`. */
+type HostAdmission =
+  | { readonly kind: 'allow'; readonly peer?: unknown }
+  | { readonly kind: 'deny'; readonly status: 401 | 403 | 503 }
+
 /** A context with the control core and a recording web server, for the row tests. */
-function uiHostContext(): { ctx: Context; routes: Map<string, { kind: string; path: string }> } {
+function uiHostContext(options: { readonly connection?: unknown } = {}): {
+  ctx: Context
+  routes: Map<string, HostRoute>
+  control: ControlCore
+} {
   const ctx = new Context()
-  const routes = new Map<string, { kind: string; path: string }>()
-  ctx.provide(AGENT_CONTROL_SERVICE, createCore())
+  const routes = new Map<string, HostRoute>()
+  const control = createCore()
+  ctx.provide(AGENT_CONTROL_SERVICE, control)
+  if (options.connection !== undefined) ctx.provide('connection', options.connection)
   ctx.provide('webServer', {
-    register(route: { kind: string; path: string }) {
+    register(route: HostRoute) {
       routes.set(route.path, route)
       return () => routes.delete(route.path)
     },
   })
-  return { ctx, routes }
+  return { ctx, routes, control }
 }
 
+function routeFor(routes: Map<string, HostRoute>, path = '/agent-atelier/state'): HostRoute {
+  const route = routes.get(path)
+  if (route === undefined) throw new Error(`route is not registered: ${path}`)
+  return route
+}
+
+/** Mount ui-host with an old-shaped connection and spy on the dispatcher and the row's logger. */
+function mountOldShapedConnection() {
+  const { ctx, routes, control } = uiHostContext({ connection: { requestRejection: () => undefined } })
+  const snapshot = vi.spyOn(control, 'snapshot')
+  const warn = vi.spyOn(ctx.logger, 'warn')
+  applyUiHost(ctx)
+  return { route: routeFor(routes), snapshot, warn }
+}
+
+/**
+ * Minimal host admission model from the pinned WebServer contract: `deny`
+ * answers 403 without an authorization event; otherwise the first listener
+ * decision wins; without one, `anonymous` allows and `required` answers 503.
+ * A `required` allow without a Peer is 503 too. Only an admitted request
+ * reaches the route handler, with the Peer as its third argument.
+ */
+async function requestThroughHost(
+  route: HostRoute,
+  req: IncomingMessage,
+  res: ServerResponse,
+  decision?: HostAdmission,
+): Promise<void> {
+  const policy = route.auth ?? 'required'
+  if (policy === 'deny') {
+    res.statusCode = 403
+    res.end()
+    return
+  }
+  const admission: HostAdmission = decision
+    ?? (policy === 'anonymous' ? { kind: 'allow' } : { kind: 'deny', status: 503 })
+  if (admission.kind === 'deny') {
+    res.statusCode = admission.status
+    res.end()
+    return
+  }
+  if (policy === 'required' && admission.peer === undefined) {
+    res.statusCode = 503
+    res.end()
+    return
+  }
+  await route.handler(req, res, admission.peer)
+}
+
+const STATE_REQUEST = { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage
+
 describe('host row wiring', () => {
-  it('registers one exact route per control path', () => {
-    const { ctx, routes } = uiHostContext()
+  it('registers one exact route per control path with required host admission when connection is mounted', () => {
+    const { ctx, routes } = uiHostContext({ connection: { admit: () => ({ peer: { id: 'trusted' } }) } })
 
     applyUiHost(ctx)
 
     expect([...routes.keys()].sort()).toEqual([...CONTROL_ROUTE_PATHS].sort())
     expect([...routes.values()].every((route) => route.kind === 'exact')).toBe(true)
+    expect([...routes.values()].every((route) => route.auth === 'required')).toBe(true)
+  })
+
+  it('declares anonymous host admission when no connection service is mounted', async () => {
+    const { ctx, routes } = uiHostContext()
+    applyUiHost(ctx)
+
+    expect([...routes.values()].every((route) => route.auth === 'anonymous')).toBe(true)
+
+    const res = fakeResponse()
+    await requestThroughHost(routeFor(routes), STATE_REQUEST, res.response)
+
+    expect(res.status()).toBe(200)
   })
 
   it('unmounts every route when the owning plugin row is disposed', async () => {
@@ -664,146 +750,78 @@ describe('host row wiring', () => {
     }
   })
 
-  it('refuses 503 as well: a failed credential check is still a refusal', async () => {
-    // 0.3.0's `PeerAdmission` added `503` ("verification failed without
-    // success"). It must be treated exactly like the other two refusals — a
-    // fence that only understands 401/403 would let a misconfigured deployment
-    // through instead of failing closed.
+  it('leaves a mounted old-shaped connection to host admission: no decision answers 503 and skips the dispatcher', async () => {
+    // A service with the old face (`requestRejection`, no `admit`, no
+    // `webserver/authorize` listener) is still a mounted connection, so the
+    // route declares `required`. The host sees no authorization decision and
+    // fails closed with 503; ui-host neither warns nor invents its own 403.
+    const { route, snapshot, warn } = mountOldShapedConnection()
+
+    expect(route.auth).toBe('required')
+    expect(warn).not.toHaveBeenCalled()
+
     const res = fakeResponse()
-    await handleControlRequest(
-      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
-      res.response,
-      {
-        control: createCore(),
-        connection: { admit: () => ({ rejection: 503 }) },
-        nextScanId: () => 1,
-      },
-    )
+    await requestThroughHost(route, STATE_REQUEST, res.response)
 
     expect(res.status()).toBe(503)
-    expect(res.body() as { error: { code: string } }).toMatchObject({ error: { code: 'forbidden' } })
+    expect(snapshot).not.toHaveBeenCalled()
   })
 
-  it('falls through when the host admits the request, and never treats a Peer as a refusal', async () => {
-    // THE FAIL-OPEN GUARD. `admit()` answers with a union; reading it with a
-    // truthiness test (`if (admission) refuse`) would refuse everything, while
-    // forgetting the check entirely would allow everything. Both are wrong, so
-    // this pins the admitted branch: `{ peer }` must reach the dispatcher.
+  it('does not manufacture its own 403 for an old-shaped connection once the host admits a Peer', async () => {
+    const { route, snapshot, warn } = mountOldShapedConnection()
+    expect(route.auth).toBe('required')
+    expect(warn).not.toHaveBeenCalled()
+
     const res = fakeResponse()
-    await handleControlRequest(
-      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
-      res.response,
-      {
-        control: createCore(),
-        connection: { admit: () => ({ peer: { id: 'trusted' } }) },
-        nextScanId: () => 1,
-      },
-    )
+    await requestThroughHost(route, STATE_REQUEST, res.response, { kind: 'allow', peer: { id: 'trusted' } })
 
     expect(res.status()).toBe(200)
+    expect(snapshot).toHaveBeenCalledTimes(1)
   })
 
-  it('proceeds when no connection service is mounted at all', async () => {
-    // No `connection` service means there is nothing to ask: the fence is an
-    // addition to the deployment's own access control, not a replacement for it,
-    // so the route stays available rather than refusing everything.
-    //
-    // Contrast with a MOUNTED service that answers malformed: that fails closed
-    // (see the next case).
-    const res = fakeResponse()
-    await handleControlRequest(
-      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
-      res.response,
-      { control: createCore(), nextScanId: () => 1 },
-    )
-
-    expect(res.status()).toBe(200)
-  })
-
-  it('refuses 403 when the mounted connection service has no callable admit', async () => {
-    // THE FAIL-OPEN GUARD (#132 §3.2 item 3). 0.3.0 renamed `requestRejection()`
-    // to `admit()`; a half-upgraded or stale deployment leaves the service
-    // mounted with the old face. Reading that as "no connection service" opens
-    // every control route — including the write routes — with no diagnostic.
-    // The row is mounted for real here, so this pins the whole path from
-    // `applyUiHost` through `optionalConnection` to the 403.
-    const res = fakeResponse()
-    const ctx = new Context()
-    ctx.provide(AGENT_CONTROL_SERVICE, createCore())
-    const handlers = new Map<string, (req: IncomingMessage, response: ServerResponse) => void | Promise<void>>()
-    ctx.provide('webServer', {
-      register(route: { kind: string; path: string; handler: (req: IncomingMessage, response: ServerResponse) => void | Promise<void> }) {
-        handlers.set(route.path, route.handler)
-        return () => handlers.delete(route.path)
-      },
-    })
-    // A mounted service whose face is the OLD one: `requestRejection`, no `admit`.
-    ctx.provide('connection', { requestRejection: () => undefined })
+  it('dispatches after host admission without calling connection.admit inside the handler', async () => {
+    const admit = vi.fn(() => { throw new Error('the handler must not call connection.admit()') })
+    const { ctx, routes, control } = uiHostContext({ connection: { admit } })
+    const snapshot = vi.spyOn(control, 'snapshot')
     applyUiHost(ctx)
-    const handler = handlers.get('/agent-atelier/state')
-    expect(handler).toBeDefined()
-    await handler?.({ method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage, res.response)
+    const route = routeFor(routes)
+    expect(route.auth).toBe('required')
 
-    expect(res.status()).toBe(403)
-    expect(res.body() as { error: { code: string } }).toMatchObject({ error: { code: 'forbidden' } })
+    const res = fakeResponse()
+    await requestThroughHost(route, STATE_REQUEST, res.response, { kind: 'allow', peer: { id: 'trusted' } })
+
+    expect(res.status()).toBe(200)
+    expect(snapshot).toHaveBeenCalledTimes(1)
+    expect(admit).not.toHaveBeenCalled()
   })
 
-  it('answers 500 when admit throws instead of falling through', async () => {
-    // A throw while `admit()` runs belongs to the plugin hook that raised it;
-    // it must never fall through to the dispatcher and must not be misreported
-    // as a trust refusal.
-    const res = fakeResponse()
-    await handleControlRequest(
-      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
-      res.response,
-      {
-        control: createCore(),
-        connection: { admit: () => { throw new TypeError('admit is not a function') } },
-        nextScanId: () => 1,
-      },
-    )
+  it.each([401, 403, 503] as const)('host denial %i reaches the client and never calls the dispatcher', async (status) => {
+    const { ctx, routes, control } = uiHostContext({ connection: { admit: vi.fn() } })
+    const snapshot = vi.spyOn(control, 'snapshot')
+    applyUiHost(ctx)
+    const route = routeFor(routes)
+    expect(route.auth).toBe('required')
 
-    expect(res.status()).toBe(500)
-    expect(res.body() as { error: { code: string } }).toMatchObject({ error: { code: 'internal' } })
+    const res = fakeResponse()
+    await requestThroughHost(route, STATE_REQUEST, res.response, { kind: 'deny', status })
+
+    expect(res.status()).toBe(status)
+    expect(snapshot).not.toHaveBeenCalled()
   })
 
-  it('fails closed when a mounted connection answers malformed', async () => {
-    // A mounted service that returns neither a Peer nor a rejection is a bug in
-    // the deployment, and the route must NOT read that as "admitted": the safe
-    // interpretation of an unreadable admission is refusal.
+  it('accepts the host-admitted Peer at the direct handler seam without any connection dependency', async () => {
+    const core = createCore()
+    const snapshot = vi.spyOn(core, 'snapshot')
     const res = fakeResponse()
     await handleControlRequest(
-      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
+      STATE_REQUEST,
       res.response,
-      {
-        control: createCore(),
-        connection: { admit: () => ({}) as never },
-        nextScanId: () => 1,
-      },
+      { control: core, nextScanId: () => 1 },
+      { principal: { kind: 'owner' } },
     )
 
-    expect(res.status()).toBe(403)
-  })
-
-  it.each([
-    [401, 'unauthorized'],
-    [403, 'forbidden'],
-  ] as const)('applies the connection trust fence before dispatching (%i)', async (rejection, code) => {
-    const res = fakeResponse()
-    await handleControlRequest(
-      { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
-      res.response,
-      {
-        control: createCore(),
-        // 0.3.0: `admit()` returns `{peer}` or `{rejection}`; the fence reads
-        // the rejection branch, so a `{peer}` outcome must fall through.
-        connection: { admit: () => ({ rejection }) },
-        nextScanId: () => 1,
-      },
-    )
-
-    expect(res.status()).toBe(rejection)
-    expect(res.body() as { error: { code: string } }).toMatchObject({ error: { code } })
+    expect(res.status()).toBe(200)
+    expect(snapshot).toHaveBeenCalledTimes(1)
   })
 })
 
