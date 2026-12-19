@@ -181,7 +181,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 1. 改动文档、增删能力域、增删链接或登记新文档后，按守卫失败提示运行对应的 `node scripts/check.mjs --write-<guard>-baseline`；一次只重写一份，不手改 JSON。
 2. 审阅基线 diff：`values` 只应反映本次改动带来的计数变化；出现意外变化先查漏登记或断链。
 3. 基线 JSON 与触发改动的文档 / 代码同提交，commit 说明写清为什么变化；不为让守卫变绿而放宽扫描或删除守卫。
-4. 带日期的 `docs/research/` 与 `docs/archive/` 是冻结快照，不参与链接扫描与基线。
+4. 带日期的 `docs/research/` 与 `docs/archive/` 是冻结快照，不参与链接 / 锚点扫描与基线。
 5. 文档 URL 基线：`--write-doc-urls-baseline` 只重写 `urls` / `values`，保留既有 `redirects` / `aliases`；离开清单的页面 / 锚点缺声明或目标漂移时拒绝写回，先补声明再重写。
 
 ## 维护约定

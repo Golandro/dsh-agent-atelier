@@ -7,7 +7,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { analyzeBarePaths, parseAnchors, parseBarePaths, resolveAnchor } from './anchors.mjs'
+import { analyzeBarePaths, parseAnchors, parseBarePaths, resolveAnchor, runAnchors } from './anchors.mjs'
 import { hostRuntimeDeps } from './bundle.mjs'
 import { buildBaseline as buildConceptMetricsBaseline, DOMAINS as CONCEPT_DOMAINS, judgeConceptMetrics, parseConceptMap, parseGlossary } from './concept-metrics.mjs'
 import { collectCoverageMatrix, renderCoverageMatrix, runCoverageMatrix, tierForRank } from './coverage-matrix.mjs'
@@ -183,6 +183,28 @@ function selfTest() {
     writeFileSync(join(tmp, 'packages', 'a', 'x.ts'), '\n\n')
     writeFileSync(join(tmp, 'packages', 'b', 'x.ts'), '\n\n')
     check('resolveAnchor 对同名多命中报 ambiguous', resolveAnchor({ path: 'x.ts', line: 1 }, { root: tmp, dshSource: tmp }).status === 'ambiguous')
+
+    // 冻结快照（docs/research、docs/archive）不随代码更新，不参与锚点与裸路径扫描；
+    // 现行文档里的越界锚点仍必须报错。
+    const atmp = mkdtempSync(join(tmpdir(), 'check-anchors-'))
+    try {
+      mkdirSync(join(atmp, 'src'), { recursive: true })
+      writeFileSync(join(atmp, 'src', 'index.ts'), 'export const a = 1\n')
+      mkdirSync(join(atmp, 'docs', 'research'), { recursive: true })
+      writeFileSync(join(atmp, 'docs', 'research', 'frozen.md'), '见 `src/index.ts:999` 与 `src/gone.ts`\n')
+      const researchOnly = runAnchors({ root: atmp, dshSource: atmp })
+      check('anchors：冻结快照 docs/research 不参与锚点与裸路径扫描', researchOnly.status === 'ok')
+      check('anchors：冻结快照不计入扫描文件数', researchOnly.detail.includes('扫描 0 个 markdown 文件') && analyzeBarePaths(atmp).files === 0)
+      mkdirSync(join(atmp, 'docs', 'archive'), { recursive: true })
+      writeFileSync(join(atmp, 'docs', 'archive', 'frozen.md'), '见 `src/index.ts:999` 与 `src/gone.ts`\n')
+      check('anchors：冻结快照 docs/archive 不参与锚点与裸路径扫描', runAnchors({ root: atmp, dshSource: atmp }).status === 'ok')
+      writeFileSync(join(atmp, 'docs', 'current.md'), '见 `src/index.ts:999`\n')
+      const withCurrent = runAnchors({ root: atmp, dshSource: atmp })
+      check('anchors：现行文档越界锚点仍报失败', withCurrent.status === 'fail')
+      check('anchors：扫描文件数只统计现行文档', withCurrent.detail.includes('扫描 1 个 markdown 文件') && analyzeBarePaths(atmp).files === 1)
+    } finally {
+      rmSync(atmp, { recursive: true, force: true })
+    }
 
     // 裸路径守卫（ticket 17）：存在的放行、缺失的报错，围栏与带行号写法不误报。
     const btmp = mkdtempSync(join(tmpdir(), 'check-bare-'))

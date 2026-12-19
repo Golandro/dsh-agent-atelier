@@ -1,6 +1,7 @@
 /**
- * 文档守卫共享工具（#144）：现行文档范围、Markdown 链接解析、状态行解析与
- * 基线漂移判定口径。四项文档守卫与概念指标共用这一份，避免各自写一套扫描。
+ * 文档守卫共享工具（#144）：现行文档范围、Markdown 链接解析、状态行解析、
+ * 冻结快照口径与基线漂移判定口径。文档守卫（含 anchors）与概念指标共用这一份，
+ * 避免各自写一套扫描。
  *
  * 范围口径：现行规范文档 = 根入口（README / AGENTS / GLOSSARY）+ docs/README.md +
  * 能力域 README + docs/reference + docs/agents + docs/adr + docs/learn + docs/guides + src/<domain>/AGENTS.md。
@@ -15,6 +16,15 @@ export const NON_DOMAIN_DOC_DIRS = new Set(['adr', 'agents', 'archive', 'guides'
 export const DOMAIN_STATUS = ['写实', '骨架', '归档']
 
 export const toPosix = (path) => path.split(sep).join('/')
+
+/** 冻结快照目录：正文冻结，不参与链接 / 锚点 / 裸路径扫描与基线（ADR-0011）。 */
+export const FROZEN_SNAPSHOT_DOC_DIRS = ['research', 'archive']
+
+/** 是否为冻结快照文档（`docs/research/` 或 `docs/archive/` 下；入参可传相对或绝对路径）。 */
+export function isFrozenSnapshotDoc(file) {
+  const normalized = toPosix(file)
+  return FROZEN_SNAPSHOT_DOC_DIRS.some((dir) => normalized.startsWith(`docs/${dir}/`) || normalized.includes(`/docs/${dir}/`))
+}
 
 export function repoRelative(root, abs) {
   return toPosix(relative(root, abs))
