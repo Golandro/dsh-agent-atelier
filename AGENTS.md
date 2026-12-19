@@ -25,11 +25,25 @@ multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-conte
 
 ## Working rules
 
-- **Symbols before text**: locate the symbol first (`list_symbols` /
-  `find_symbol`), read content second. If no LSP tool is available, say so
-  instead of silently falling back to prose search. A symbol that cannot be
-  found is a semantic problem (name, scope, build, or index), not a cue to grep.
-  Details: `.agents/rules/lsp-userguide.md`.
+- **LSP first, honest fallback**: locate the symbol first (`lsp_symbols` with
+  `dsh-lsp-actions`; `list_symbols` / `find_symbol` / `go_to_symbol` with
+  `agent-lsp`), read content second. DSH sessions expose only the five
+  read-only tools (`lsp_symbols` / `lsp_diagnostics` / `lsp_completion` /
+  `lsp_signature` / `lsp_inlay_hints`); never assume format / rename /
+  code-action tools exist. If no LSP tool is registered, or the file/scope is
+  outside LSP coverage (`.mjs` scripts, Markdown/CSS, host declarations under
+  `node_modules` / `.vendor`), state that limitation and fall back to
+  source / grep / published `.d.ts`. Inside indexed TS/TSX, an expected symbol
+  with zero results is a semantic or index problem to report and verify via
+  source / `tsc`; barrel re-exports and truncated outlines can also return
+  zero/partial results, and grep alone does not prove a symbol absent.
+- **LSP diagnostics are advisory**: record a baseline for affected TS/TSX
+  before edits when comparing before/after; `push` may be stale, `settle` is
+  unconfirmed and `cache` reuses the prior batch — empty is not clean.
+  `pnpm run check` (`tsc --noEmit` + static guards + tests) is the
+  authoritative gate. Report the LSP tools used, their limits/fallbacks, and
+  concrete usage feedback (so the guide and tooling can improve). Details:
+  `.agents/rules/lsp-userguide.md`.
 - **Interfaces live in source**: interface signatures and inline docs land in the
   contract layer; specs and tickets carry the decision summary and a module
   pointer, never a second copy of the signatures.
@@ -65,8 +79,9 @@ multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-conte
 
 ## Pointers
 
-- **LSP rules** → `.agents/rules/lsp-userguide.md` — reach when using the
-  agent-lsp skill family.
+- **LSP rules** → `.agents/rules/lsp-userguide.md` — reach before locating or
+  editing symbols; covers `dsh-lsp-actions` / `agent-lsp`, capability
+  boundaries, fallback routing, and reporting expectations.
 - **Domain terms** → `GLOSSARY.md` — reach when naming or challenging vocabulary
   (Agent vs subagent/teammate, alias, channel).
 - **Decisions** → `docs/adr/` — reach before re-litigating structure (discovery

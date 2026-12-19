@@ -126,7 +126,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 ## 安装包 rc.1 与源码树漂移（2026-11-09，实测）
 
-- **源码树 ≠ 已装版本**：pin 树与已装包必须分别核对。2026-12-15 起 pin 是 `dsh-v0.3.0-rc.2`（`3c8592f541`），已装包同为 `0.3.0-rc.2`；此前 pin 落后已装包若干 RC 是本仓反复踩的坑。票面/事实复核要用**安装包**（`node_modules/@deepseek-ai/dsh-*`）或 pin 树，二者版本对不上时以安装包为准。
+- **源码树 ≠ 已装版本**：pin 树与已装包必须分别核对。2026-12-18 起 pin 是 `dsh-v0.3.0-rc.3`（`181d6850ad`），已装包同为 `0.3.0-rc.3`；此前 pin 落后已装包若干 RC 是本仓反复踩的坑。票面/事实复核要用**安装包**（`node_modules/@deepseek-ai/dsh-*`）或 pin 树，二者版本对不上时以安装包为准。
 - **子代理激活形状（0.3.0 起平铺）**：`SubagentActivationSpec extends Omit<SubagentStartRequest,'label'|'signal'>`，因此 `prompt` / `parent` / `agentOptions` / `maxDepth` / `cwd` 与 `provider` / `label` / `childId` **同级**——rc.1 的嵌套 `request` 对象已不存在。按嵌套形状读 `request.parent.id` 会直接 TypeError。
 - **本地后端判定（0.3.0 起显式声明）**：provider 必须声明 `continuable: true`（`SubagentProvider.continuable?: true`）才走本地/续接路径并接受保留 `childId`；rc.1 的「有 `prepareContinuable` 方法」探测已删除。`continuable` provider 的 `start` 不会被调用——续接管理器自己拥有身份预留、创建、投递与销毁。
 - **子代理 header**：`SessionHeader` 的 `origin`/`delegationDepth` 在 header 顶层（`header.origin === 'subagent'`），不在 `header.meta`。
@@ -135,8 +135,8 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 ## 进程内宿主验收测试（2026-11-09）
 
-- **依赖形态（2026-12-15 起）**：宿主包**精确 pin 到 `0.3.0-rc.2`**（不是 `^` 范围：RC 之间会破 API，浮动的代价是静默漂移），`cordis` 对齐 `~4.2.0`。**运行时消费的宿主包同时进 `peerDependencies`**（宿主共享实例的唯一权威），其余（testkit / test-runtime / remote-mock / jsonl 持久化等测试专用包）只进 `devDependencies`——peer 里放测试包会让 `install_bundle` 在宿主上要求它们存在。当前尚无 `optionalPeerDependencies`，所以「可选 peer」只能靠 devDeps 表达。
-- **`schemastery` 取代 `zod`**：宿主自己的 schema 库是 `@deepseek-ai/schemastery`（`~3.20.0`），服务 Config 声明式契约都走它；本仓不再声明 `zod`（此前只是 reserved、`src/` 从未 import）。
+- **依赖形态（2026-12-18 起）**：宿主包**精确 pin 到 `0.3.0-rc.3`**（不是 `^` 范围：RC 之间会破 API，浮动的代价是静默漂移），`cordis` 对齐 `~4.2.1`、`schemastery` 对齐 `~3.20.1`。运行时兼容范围由 `engines.dsh: "^0.3.0-rc.3"` 单独声明（2026-12-18 裁决：接受 0.3.x 的 RC 内兼容；DSH 对 `engines.dsh` 的存在只按它判定，预发布下界须带 `-rc.3`，手写 `^0.3.0` 匹配不到 `0.3.0-rc.3`），精确 pin 继续用于编译、测试与安装对齐。**运行时消费的宿主包同时进 `peerDependencies`**（宿主共享实例的唯一权威），其余（testkit / test-runtime / remote-mock / jsonl 持久化等测试专用包）只进 `devDependencies`——peer 里放测试包会让 `install_bundle` 在宿主上要求它们存在。当前尚无 `optionalPeerDependencies`，所以「可选 peer」只能靠 devDeps 表达。
+- **`schemastery` 取代 `zod`**：宿主自己的 schema 库是 `@deepseek-ai/schemastery`（`~3.20.1`），服务 Config 声明式契约都走它；本仓不再声明 `zod`（此前只是 reserved、`src/` 从未 import）。
 - **挂载**：`new Context()` → `mountAgentLoopTestDependencies(ctx,{workingDirectory:true})` → `mountAgentLoopTestHarness(ctx)` → 可选 `SubagentRuntime` / `JsonlSessionPersistence({root: mkdtemp})`；用 `ownContext` 统一 `ctx.fiber.dispose()`。
 - **tsc 隔离**：`test/host-*.test.ts`、`test/host-*.test.tsx`、`test/support/host.ts` 与 `test/support/client-host.ts` 从 `tsconfig.json` 排除——宿主包会声明合并 Cordis `Events`，与本仓刻意不 import 宿主包的结构镜像冲突；生产代码仍全量 typecheck，宿主测试由 vitest 运行。注意 glob 的 `*` **不跨 `/`**，所以 jsdom slot bench 那份 `.tsx` 要单列一条，不能指望 `test/host-*.test.ts` 覆盖。
 - **0.3.0 的服务依赖链更深**：`SystemPrompt` 现在 `inject: ['sessionProjections']`，后者又 `inject: ['sessionData']`，而 `ToolRuntime` `inject: ['systemPrompt']`。注入未满足时 cordis 让插件**静默挂起**（fiber 不激活、`ctx.get()` 返回 undefined），不会报错——手工拼挂载前缀的测试会以「服务是 undefined」的形式失败。正解是直接用 testkit 的 `mountAgentLoopTestDependencies`，它按正确顺序挂全链并选中 native root（取代已删除的 `dsh-tool-executor-native`）。
@@ -160,4 +160,3 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 - **接线**：summon 行内 `ctx.effect(() => mountFailureLedger(ctx, recorder, { now: clock }))`；`composeSession` 新增可选 `observations`/`now`，空 ledger 不传（保持无台账时的报告形状）。
 - **证据**：`test/failures.test.ts`（16 例）、`test/failures-wiring.test.ts`（11 例）、`test/control-failures.test.ts`（3 例，阈值+窗口）、`test/host-failures.test.ts`（2 例真机：两条腿合流后一个请求只记一次）。
 - **工作树副本**：vitest 会把 `.agents/`、`.dsh/`、`.trae/` 下的 worktree 测试当成本包套件收集（重复且易因内部构建状态失败）；`vitest.config.ts` 需显式排除。
-

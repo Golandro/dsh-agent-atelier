@@ -122,14 +122,19 @@ export async function handleControlRequest(
         ...req.method === undefined ? {} : { method: req.method },
         ...req.url === undefined ? {} : { url: req.url },
       })
-    } catch {
+    }catch (error) {
+      // A throw while admit() runs belongs to whichever plugin hook raised it
+      // (authentication providers / trust checks). Do not misreport it as a
+      // trust refusal; never dispatch either, so the route stays fail-closed.
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: { code: 'internal', message: errorMessage(error) } })
+      }
+      return
+    }
       // A fence that cannot answer — a renamed `admit` (`TypeError`), or any
       // other throw inside the deployment's access control — must not fall
       // through to the dispatcher. Refusing is the only fail-closed reading of
       // "the fence is broken" (#132 §3.2 item 3).
-      sendJson(res, 403, { error: rejectionBody(403) })
-      return
-    }
     if (!('peer' in admission)) {
       const status = 'rejection' in admission ? admission.rejection : 403
       sendJson(res, status, { error: rejectionBody(status) })

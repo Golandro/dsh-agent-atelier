@@ -11,7 +11,7 @@
 
 | 阶段 | 干什么 | 退出条件（可执行判定） |
 | --- | --- | --- |
-| **P1 落位** | vendor 检出到目标 tag → gitlink → `package.json` 精确 pin → `pnpm-workspace.yaml` → `pnpm-lock.yaml` → `pnpm install` | `pnpm install` 成功 **且** 静态 `deps` 步绿 **且** `node_modules/@deepseek-ai/*` 实际版本 == 目标版本 |
+| **P1 落位** | vendor 检出到目标 tag → gitlink → `package.json` 精确 pin + `engines.dsh` 范围 → `pnpm-workspace.yaml` → `pnpm-lock.yaml` → `pnpm install` | `pnpm install` 成功 **且** 静态 `deps` 步绿 **且** `node_modules/@deepseek-ai/*` 实际版本 == 目标版本 |
 | **P2 采集** | 跨 pin catalog diff + 镜像依赖对过滤，产出变更清单，每条标「静默退化 / 机械改名 / 无影响」 | 硬层：`removed services` / `removed methods` ∩ 本仓依赖对 = 空集，且清单每条都有归属、无「待定」；软层：`changed methods` ∩ 本仓依赖对逐条人看，允许写「看了，判定无影响」，不允许留空 |
 | **P3 修复** | 按 P2 分类批处理，每修一项静默退化补一条负面断言；`src/dsh/host/` 里新增的 `typeof x.method` 探测点要么 fail-closed（分支里紧邻 `throw`），要么进 `SHAPE_ALLOWLIST` 并写明理由（见 §2.1——加名单等于动棘轮，是显式裁决点） | `pnpm run typecheck` 绿 **且** 受影响的定向用例绿 **且** `check` 的形状规则步骤绿 |
 | **P4 收口** | 全量 `pnpm run check`、平台信号、文档、基线记录 | 全量 `pnpm run check` 绿 **且** 记录宿主 API 形状的文档已更新 **且** 基线已写入 |
@@ -53,7 +53,7 @@ git ls-files --stage -- .vendor/deepseek-harness
 cat .vendor/deepseek-harness/.dsh-vendor-pin
 ```
 
-修改 `package.json`：把所有宿主 `@deepseek-ai/*` 的精确 pin 改为 `TARGET_VERSION`，peer 与 dev 分层保持现状（运行时消费的宿主包进 `peerDependencies`，测试专用包只进 `devDependencies`）；`@deepseek-ai/cordis`、`@deepseek-ai/schemastery`、`@deepseek-ai/cordis-plugin-include`、`@deepseek-ai/cordis-plugin-loader` 四个独立版本谱系保持独立范围，并与 vendor 的 `vendor/<dir>/package.json` 对齐。同步修改 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 条目版本号。
+修改 `package.json`：把所有宿主 `@deepseek-ai/*` 的精确 pin 改为 `TARGET_VERSION`，peer 与 dev 分层保持现状（运行时消费的宿主包进 `peerDependencies`，测试专用包只进 `devDependencies`）；`@deepseek-ai/cordis`、`@deepseek-ai/schemastery`、`@deepseek-ai/cordis-plugin-include`、`@deepseek-ai/cordis-plugin-loader` 四个独立版本谱系保持独立范围，并与 vendor 的 `vendor/<dir>/package.json` 对齐。同时在 `engines.dsh` 写 `^TARGET_VERSION`（如 `^0.3.0-rc.3`）：DSH 的兼容检查在 `engines.dsh` 存在时只按它判定，0.3.x 的后续 RC 不再被精确 pin 拒绝；精确 pin 继续服务编译、测试与安装对齐，预发布下界须带与运行版本相同的后缀（`^0.3.0` 匹配不到 `0.3.0-rc.3`）。同步修改 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 条目版本号。
 
 安装并核对（DSH 会话沙箱内若全局 store 不可写，追加 `--store-dir "$PWD/.pnpm-store"`）：
 

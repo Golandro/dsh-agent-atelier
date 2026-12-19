@@ -748,11 +748,10 @@ describe('host row wiring', () => {
     expect(res.body() as { error: { code: string } }).toMatchObject({ error: { code: 'forbidden' } })
   })
 
-  it('refuses 403 when the fence itself throws instead of falling through', async () => {
-    // A fence that cannot answer must not be read as "no fence": any throw
-    // inside the deployment's access control refuses the request (#132 §3.2
-    // item 3). The positive control is the sibling case where `admit` answers
-    // `{ peer }` and the route reaches the dispatcher with 200.
+  it('answers 500 when admit throws instead of falling through', async () => {
+    // A throw while `admit()` runs belongs to the plugin hook that raised it;
+    // it must never fall through to the dispatcher and must not be misreported
+    // as a trust refusal.
     const res = fakeResponse()
     await handleControlRequest(
       { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage,
@@ -764,7 +763,8 @@ describe('host row wiring', () => {
       },
     )
 
-    expect(res.status()).toBe(403)
+    expect(res.status()).toBe(500)
+    expect(res.body() as { error: { code: string } }).toMatchObject({ error: { code: 'internal' } })
   })
 
   it('fails closed when a mounted connection answers malformed', async () => {
