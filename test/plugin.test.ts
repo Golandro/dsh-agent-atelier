@@ -83,7 +83,7 @@ describe('agent-atelier plugin', () => {
     expect(Object.keys(compatibility ?? {}).sort()).toEqual(['plan', 'registerAssemblySections'])
   })
 
-  it('provides the agentControl write face, session-start and chain-report members', async () => {
+  it('provides the agentControl write face, session-start, chain-report and projection members', async () => {
     const { control } = await mounted()
 
     // Ticket 11's six keep their exact names and shapes; 19 added composeSession
@@ -96,6 +96,7 @@ describe('agent-atelier plugin', () => {
       'composeSession',
       'invalidate',
       'plan',
+      'registryView',
       'snapshot',
     ])
   })

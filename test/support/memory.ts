@@ -24,6 +24,7 @@ import type { AgentDirEntry, AgentFileSystem, ControlFileSystem } from '../../sr
 import { createFileSystemAgentProvider } from '../../src/providers/fs/index.ts'
 import { createControlCore, type ControlCore } from '../../src/control/core.ts'
 import type { AgentDiagnostic, AgentModelTarget, AgentAssembly, ModelSelectionPolicy } from '../../src/contract/index.ts'
+import type { ObservationResolver } from '../../src/control/index.ts'
 
 /** Construction options; every path is in-memory and never touched on disk. */
 export interface InMemoryControlOptions {
@@ -46,6 +47,8 @@ export interface InMemoryControlOptions {
    * requested cwd itself as the project root, like a host without a filesystem.
    */
   readonly resolveProjectRootFor?: ((cwd: string) => Promise<string | undefined>) | undefined
+  /** The runtime health observation surface (ticket #194); absent means unavailable. */
+  readonly resolveObservations?: ObservationResolver | undefined
 }
 
 /** The in-memory core, plus direct access to its files for test assertions. */
@@ -167,6 +170,7 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
     resolveDshHome: () => dshHome,
     resolveSelectionPolicy: () => options.selectionPolicy,
     resolveAssembly: () => options.assembly,
+    resolveObservations: options.resolveObservations,
   })
 
   const injected = options.agentDiagnostics ?? []

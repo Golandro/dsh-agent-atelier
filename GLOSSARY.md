@@ -187,6 +187,11 @@ _Avoid_: 切片 / section（v1 不存在，归 14 票再议）
 _Owner_: control
 _Avoid_: 伪造行数 / 占位文件名（原型的 bug 面，禁止回归）
 
+**模型关系投影（model relation projection）**:
+控制核心从同代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断与注入观测计算出的只读 DTO：三空间两类别行、层关系、池与 fan-in / 触达、组折叠事实、计数、可用性与查询结果；健康只在就绪观测轴上给逐条目最终值，不写回配置、不缓存、不重跑层合并。
+_Owner_: control
+_Avoid_: 快照（`ControlSnapshot` 是旧 `/state` 读面）、健康映射（客户端不得自行把路线健康与配置轴合并）
+
 ### 组装与通道
 
 **组合会话（ComposedAgentSession）**:

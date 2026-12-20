@@ -1,17 +1,18 @@
 # Control 写作核心
 
-状态：**写实**（2026-12-17）。
+状态：**写实**（2026-12-20）。
 
 面向维护者与实现者：读这一页知道一次编辑从 compose 到落盘经过哪里，以及哪些入口是公共契约、哪些只是内部 seam。落点清单、依赖方向与测试 seam 见 [src/control/AGENTS.md](../../src/control/AGENTS.md)。
 
 ## 职责
 
-control 是写作核心域：把一份 agent 文档的原始字节组成编辑器可读的块（compose），把编辑计划成逐文件写入并原子落盘（plan / commit），并承载 frontmatter 与 `registry.yaml` 的行级编辑、列表查询求值、会话启动的模型链投影、summon 启动决策与运行时失败台账折叠。它只回答「怎么读、怎么写、怎么解释快照」，不注册 HTTP 路由，也不持有 UI 状态。
+control 是写作核心域：把一份 agent 文档的原始字节组成编辑器可读的块（compose），把编辑计划成逐文件写入并原子落盘（plan / commit），并承载 frontmatter 与 `registry.yaml` 的行级编辑、列表查询求值、会话启动的模型链投影、服务端关系投影与健康观测装饰、summon 启动决策与运行时失败台账折叠。它只回答「怎么读、怎么写、怎么解释快照与关系」，不注册 HTTP 路由，也不持有 UI 状态。
 
 ## 概念地图
 
 - **文档与写面**：组合文档（ComposedAgentDocument）、块（Block）、写入计划（WritePlan）——把原始字节成块、计划编辑并原子落盘的写作词汇。
 - **会话启动**：组合会话（ComposedAgentSession）——一次会话启动的答案与链解析报告，是组装规划的唯一输入面。
+- **关系投影**：模型关系投影（model relation projection）——由同代读面纯计算出的三空间两类别行、关系与健康装饰 DTO；查询、组折叠事实与可写性只在服务端求值一次。
 
 ## 心智模型与不变量
 
@@ -20,6 +21,8 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 - **纯计划与确定性**：`plan` 同输入同计划、逐编辑数据化拒绝；列表查询、链解析投影和失败记录不各写一份规则，层轴统一读 contract 的 `AGENT_SOURCE_RANK`。
 - **链耗尽与 summon 失败必须响**：链跑空是硬错误，message / report 原样透传；默认桥不加 persona、不覆盖父路由；缺 `depthLimit` 而配了上限是拒绝而非静默丢上限。
 - **失败台账语义固定**：请求终态失败记 `failures`，attempt 级只更新展示字段；rate-limit 按 `(session, turn, step)` 去重；不读时钟，`observations(now)` 用注入时刻。
+- **关系投影只在服务端算一次**：`registryView` 与 `snapshot` 共用同代输入读取 helper（避开 assemblies 投影），每请求现算不缓存、不重跑 catalog 合并；模型与别名的声明面 / 生效面、组折叠事实、池、fan-in / reach、层关系、计数与可用性全部来自同一代输入；浏览器只 type-only 消费 DTO，不在生产路径双读。
+- **健康观测三态门控**：`healthObservation` 与 `/chain` 共用 `ready` / `unavailable` / `error`；只有 `ready`（含空台账）才输出逐条目最终 `health`（先判 `available:false`→`disabled`，再复用 resolve 阈值），未就绪全部缺席且配置轴照常；失败带受控错误码、warn 一次、不变 503；不写回 `available`，summon 内部路径保持空台账 pre-R2 形状。
 - **不自造 HTTP 与 UI**：control 不注册路由、不做 CSRF / origin 校验，也不持有 UI 状态；这些分别归 dsh/host 与 client。
 
 ## 何时用 / 何时不用
@@ -29,7 +32,7 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 
 ## 公共入口与链接
 
-- `src/control/index.ts`：公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、两种 client 适配器、query 求值器与全部域类型。跨包读取可经此入口；浏览器主壳与发布 chunk 的运行期值只走下列浏览器安全窄子入口，避免构建图经 barrel 拉起服务端模块。
+- `src/control/index.ts`：公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、两种 client 适配器、query 求值器与全部域类型（含 `RegistryView` 等 DTO 与 `ObservationResolver` 的 type-only 导出）。跨包读取可经此入口；浏览器主壳与发布 chunk 的运行期值只走下列浏览器安全窄子入口，避免构建图经 barrel 拉起服务端模块。
 - `src/control/client-errors.ts`：窄子入口。wire 形状的错误类、写入报告到 HTTP 状态的映射、abort 判据与 mutation 标记头；浏览器安全。
 - `src/control/query.ts`：窄子入口。列表查询求值器 `evaluateAgentQuery` 与层序读取 `layerRankOf`；只依赖 contract，浏览器安全。
 - `src/control/model-entry.ts`：窄子入口。模型条目只读谓词 `isReadOnlyModelEntry`；只依赖 contract 类型，浏览器安全。

@@ -248,8 +248,8 @@ async function handleChain(input: ControlDispatchInput): Promise<ControlDispatch
   const cwd = readCwdValue(parsed.value.cwd)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
   try {
-    const { report, exhausted } = await input.control.chainReport(agentName.value, { cwd: cwd.value })
-    return { status: 200, body: { cwd: cwd.value, report, exhausted } }
+    const { report, exhausted, healthObservation } = await input.control.chainReport(agentName.value, { cwd: cwd.value })
+    return { status: 200, body: { cwd: cwd.value, report, exhausted, healthObservation } }
   } catch (error) {
     if (isUnknownAgent(error)) return fail(404, 'not-found', errorMessage(error))
     throw error

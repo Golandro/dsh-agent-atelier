@@ -4,7 +4,7 @@
 
 ## 本模块定位
 
-写作核心域：把一份 agent 文档的原始字节组成编辑器可读的块（compose），把编辑计划成逐文件写入并原子落盘（plan / commit），并承载 frontmatter 与 `registry.yaml` 的行级编辑、列表查询求值、会话启动的模型链投影、summon 启动决策与运行时失败台账折叠。
+写作核心域：把一份 agent 文档的原始字节组成编辑器可读的块（compose），把编辑计划成逐文件写入并原子落盘（plan / commit），并承载 frontmatter 与 `registry.yaml` 的行级编辑、列表查询求值、会话启动的模型链投影、服务端关系投影与健康观测接缝、summon 启动决策与运行时失败台账折叠。
 
 边界事实：原始文本是唯一真相源，任何字段编辑最终都编译成行拼接，不得在 control 里另建一份 frontmatter 数据模型；一次 commit 要么整文件成功、要么整文件拒绝，绝不半写。
 
@@ -25,11 +25,13 @@
 | 落点 | 关键符号 / 事实 |
 | --- | --- |
 | `src/control/compose.ts` | `composeAgentDocument`、`assembleAgentDocument`。fence 内 frontmatter 与 body 都按原始字节成块；无 fence 的文档合成单 prose 块，字段编辑时才由 assemble 合成 fence（D14）。 |
-| `src/control/core.ts` | `createControlCore`、`ControlCore`、`ControlDependencies`、`planDirtyEdits`、`createAgentDocPort`、`AgentDocPort`。票 11 的六成员（snapshot / compose / plan / commit / applyRegistryEdit / invalidate）加票 19/58 的 `composeSession` / `chainReport`；作用域解析与 registry 编辑都收在这里。 |
+| `src/control/core.ts` | `createControlCore`、`ControlCore`、`ControlDependencies`、`planDirtyEdits`、`createAgentDocPort`、`AgentDocPort`。票 11 的六成员（snapshot / compose / plan / commit / applyRegistryEdit / invalidate）加 `composeSession` / `chainReport` / `registryView`；`readControlInputs` 与 `snapshot()` 共用同代读取（跳过 findings / assemblies 供 projection），`resolveObservations` 读时注入并在 chainReport / registryView 中共用一次解析；作用域解析与 registry 编辑都收在这里。 |
+| `src/control/registry-view.ts` | 纯关系投影核心：`projectRegistryView` 与唯一 DTO 形状（`RegistryView`、`RegistryViewQuery` / 回显、`RegistryRow` / `AliasRow` / `ModelRow`、`GroupFacts` / 成员 / 触发者、层关系、池、fan-in、reach、计数、空间 / 层可用性）。只消费同代输入与解析后的观测；组键用 catalog `modelGroupOf`，健康用 resolve `withAvailability` / `routeKey`，只读谓词用 `isReadOnlyModelEntry`；不读 I/O、不调用 catalog 合并、不缓存、不重跑阈值。 |
+| `src/control/health-observation.ts` | `HealthObservation` 三态、`ObservationRead` / `ObservationResolution` / `ObservationResolver`、`resolveInjectedObservation` / `resolveExplicitObservation` 与观测形状校验；`observation-read-failed` / `observation-invalid-shape` 受控错误码，不含异常文本；显式 `observations` / `now` 优先。 |
 | `src/control/writes.ts` | `planDocumentEdits` 是纯函数（同输入同计划，逐编辑拒绝）；`commitPlan` / `commitEntry` / `atomicWriteFile` 走目录内临时文件、rename、写后重读，返回逐文件报告且不抛。 |
 | `src/control/frontmatter-edit.ts` | `applyFrontmatterField` 一次只替换 / 插入 / 删除一条顶层键行及其缩进块；`serializeFrontmatterScalar` / `serializeFrontmatterArray` 只生成读器可读回的形状，空数组即删除。 |
 | `src/control/registry-edit.ts` | `applyRegistryEdit` 先经 alias registry 解析生效模型定义再选层；built-in / synthesized 条目只读；写前用 `readRegistryLayer` 校验，坏层整体拒绝。 |
-| `src/control/session.ts`、`src/control/session-agent.ts` | 会话启动形状（`SessionStartParameters`、`ComposedAgentSession`、`AgentChainReport`）与 `ChainExhaustedError`、`chainInputOf`、`composeSessionOf`。chain 跑空是硬错误，message / report 原样透传。 |
+| `src/control/session.ts`、`src/control/session-agent.ts` | 会话启动形状（`SessionStartParameters`、`ComposedAgentSession`、`AgentChainReport` 含顶层 `healthObservation`）与 `ChainExhaustedError`、`chainInputOf`、`composeSessionOf`。chain 跑空是硬错误，message / report 原样透传。 |
 | `src/control/summon.ts` | `planSummonStart`、`readSummonArguments`、`summonRestriction`、`isDefaultBridge`、`missingRequiredTools`。纯决策，不碰宿主；默认桥不加 persona、不覆盖父路由（D4）。缺 `agentOptions` 是降级（子 Agent 仍按父路由跑，附一条警告）；缺 `depthLimit` 而配了上限是**拒绝**——`planSummonStart` 抛错，不返回丢掉上限的计划（清单第 7 项）。 |
 | `src/control/query.ts` | `evaluateAgentQuery`：列表筛选与排序的唯一解释者；层轴 `layerRankOf` 读 contract 的 `AGENT_SOURCE_RANK`（唯一 rank 表，本地不再维护），问题权重与稳定并列由它决定，视图与测试不得各写一份；浏览器安全窄子入口。 |
 | `src/control/model-entry.ts` | `isReadOnlyModelEntry`：模型条目只读谓词；写面与视图共用，浏览器安全窄子入口。 |
@@ -41,7 +43,8 @@
 ## 测试 seam
 
 - `test/support/memory.ts`：内存适配器（`createInMemoryControlCore`），用 `Map<string, string>` 跑真实的 provider、registry 与写算法，不复制 merge / serialization。簇 N 把它迁出生产 bundle——它不是公共入口，也不该占领域落点表的位置。
-- `test/control-*.test.ts` 覆盖本域：`control-compose`（fence 与逐字节往返）、`control-core`（内存适配器上的完整读写）、`control-frontmatter-edit`、`control-node-write`（临时文件 / rename）、`control-scope`（工作空间作用域与 registry 编辑）、`control-session`（链解析与 allowlist）、`control-failures`、`control-client`（两种适配器同一契约）、`control-assemblies`（snapshot 的装配投影）。
+- `test/control-*.test.ts` 覆盖本域：`control-compose`（fence 与逐字节往返）、`control-core`（内存适配器上的完整读写）、`control-frontmatter-edit`、`control-node-write`（临时文件 / rename）、`control-scope`（工作空间作用域与 registry 编辑）、`control-session`（链解析与 allowlist）、`control-failures`、`control-client`（两种适配器同一契约）、`control-assemblies`（snapshot 的装配投影）、`control-registry-view`（三空间两类别行 / 关系 / 组事实 / 查询 / 健康 / 只读与同代）。
+- `test/health-observation.test.ts`：观测闭包注入 / 错误态 / warn 一次、真 Context 下 summon 行读面挂载 / 卸载 / HMR、`/chain` 顶层 `healthObservation` 与 `/state` 形状回归。
 - `test/host-wiring.test.ts`：wire 路由只做信封校验再调 control core，字段编辑与冲突 / 只读映射不另造规则。
 - `test/failures-wiring.test.ts`：两条宿主腿「先 delegate 再记录」与 attempt-only 的语义。
 
@@ -51,6 +54,7 @@
 - 不定义 host 服务生命周期、不 import Cordis；control 只通过注入的 registries 与文件端口工作。
 - 不解析整份 YAML、不持有独立 registry schema：行 / 标量规则归 yaml，schema 与层语义归 catalog。
 - 不把 chain 解析、列表查询或写计划复制到 UI；所有视图消费 control 的投影或公共函数。
+- 不在 control 读时钟、不缓存健康 / 关系投影、不写回 `available`；观测来源只能经 `ControlDependencies.resolveObservations` 注入，不在 projection 中调用 assemblies 或重复 catalog 合并。
 
 ## 收口边界
 

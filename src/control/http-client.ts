@@ -13,6 +13,7 @@ import { abortError, CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientErr
 import type { ControlClientOptions } from './client.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
 import type { AgentChainReport } from './session.ts'
+import type { HealthObservation } from './health-observation.ts'
 import type {
   ComposedAgentDocument,
   ControlSnapshot,
@@ -110,7 +111,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       if (typeof exhausted !== 'boolean') {
         throw new ControlClientError(500, 'internal', 'control route response is missing "exhausted"')
       }
-      return { report, exhausted } satisfies AgentChainReport
+      return { report, exhausted, healthObservation: readHealthObservation(body) } satisfies AgentChainReport
     },
 
     async plan(agentName, edits: readonly DocumentEdit[], call) {
@@ -168,6 +169,28 @@ function readField<T>(body: JsonRecord, field: string): T {
   const value = body[field]
   if (value === undefined) throw new ControlClientError(500, 'internal', `control route response is missing "${field}"`)
   return value as T
+}
+
+/** Read and validate the shared top-level observation state of a route body. */
+function readHealthObservation(body: JsonRecord): HealthObservation {
+  const raw = body.healthObservation
+  if (!isRecord(raw)) {
+    throw new ControlClientError(500, 'internal', 'control route response is missing "healthObservation"')
+  }
+  if (raw.state === 'ready') {
+    if (typeof raw.observedAt !== 'number' || !Number.isFinite(raw.observedAt)) {
+      throw new ControlClientError(500, 'internal', 'control route healthObservation is missing a valid "observedAt"')
+    }
+    return { state: 'ready', observedAt: raw.observedAt }
+  }
+  if (raw.state === 'unavailable') return { state: 'unavailable' }
+  if (raw.state === 'error') {
+    if (raw.code !== 'observation-read-failed' && raw.code !== 'observation-invalid-shape') {
+      throw new ControlClientError(500, 'internal', 'control route healthObservation has an unknown error code')
+    }
+    return { state: 'error', code: raw.code }
+  }
+  throw new ControlClientError(500, 'internal', 'control route healthObservation has an unknown state')
 }
 
 /** Map a non-2xx wire body onto the shared client error. */

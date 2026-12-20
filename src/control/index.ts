@@ -8,6 +8,39 @@
 export { createAgentDocPort, createControlCore, planDirtyEdits } from './core.ts'
 export { isReadOnlyModelEntry } from './model-entry.ts'
 export type { AgentDocPort, ControlCore, ControlDependencies } from './core.ts'
+export type {
+  HealthObservation,
+  HealthObservationCode,
+  ObservationRead,
+  ObservationResolution,
+  ObservationResolver,
+} from './health-observation.ts'
+export type {
+  AliasPoolEntry,
+  AliasPoolState,
+  AliasRow,
+  GroupFacts,
+  GroupMemberFacts,
+  GroupTriggerFacts,
+  LayerRef,
+  LayerRelation,
+  LayerRelationKind,
+  ModelRow,
+  ReachAgent,
+  RegistryAvailability,
+  RegistryKind,
+  RegistryLayerAvailability,
+  RegistryLayerDiagnostic,
+  RegistryRow,
+  RegistryRowBase,
+  RegistrySpace,
+  RegistrySpaceAvailability,
+  RegistrySpaceCount,
+  RegistryView,
+  RegistryViewCounts,
+  RegistryViewQuery,
+  RegistryViewQueryEcho,
+} from './registry-view.ts'
 export { ChainExhaustedError } from './session-agent.ts'
 export { classify, createFailureRecorder } from './failures.ts'
 export type { FailureClass, FailureRecorder, FailureRequest, FailureSignal, FailureSource } from './failures.ts'

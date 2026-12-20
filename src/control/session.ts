@@ -10,6 +10,7 @@
  * that same report, so the consumer never re-resolves to explain itself.
  */
 import type { AgentDefinition, ChainObservations, ChainResolutionReport, ModelDefinition, ModelRoute, ModelSelectionPolicy } from '../contract/index.ts'
+import type { HealthObservation } from './health-observation.ts'
 
 /**
  * The session-start parameters one agent resolved to: the route plus what the
@@ -71,6 +72,8 @@ export interface AgentChainReport {
   readonly report: ChainResolutionReport
   /** True when the chain ran out; the session path throws `chain-exhausted` for the same answer. */
   readonly exhausted: boolean
+  /** Top-level observation state shared with the relation projection (#194). */
+  readonly healthObservation: HealthObservation
 }
 
 /** Options of one session-start resolution; every field is per call, never cached. */

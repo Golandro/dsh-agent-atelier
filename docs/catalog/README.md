@@ -22,6 +22,7 @@
 - **合并面即生效面**：两层按层序合并，首次出现的名字胜出，同名最多一条；`layers` 保存被遮蔽的声明只供 UI 展示层间阴影，任何消费方不得自己按层重算。
 - **built-in `dsh-default` 是加载期快照**：它跟随宿主提供的默认 provider/model 对；找不到匹配条目时合成一个 `dsh-default` 模型，保证指针永远指向一个 model entry。只有 `invalidate()` 会重读默认对。
 - **modelGroup 折叠**：某个 group 任一 entry 声明 `available: false`，合并后的整组读作 false；引擎仍是逐 entry 判断。
+- **组键单源**：`modelGroup ?? modelName` 由公共 helper `modelGroupOf` 唯一实现，装载期折叠与 control 关系投影都复用它，不在调用方各写一份默认规则。
 - **没有 watcher**：首次查询按项目根记忆，provider 的 register / unregister / invalidate 会清缓存；并发查询共享在途加载，失败的加载不缓存。
 
 ## 何时用 / 何时不用
@@ -32,5 +33,6 @@
 ## 公共入口与链接
 
 - `src/catalog/index.ts`：跨域读取的唯一入口，导出两个注册表服务、文档读器、registry 读器、roots 与少量类型。
+- 公共 helper：`modelGroupOf` 导出 `modelGroup ?? modelName` 的单源组键规则，供 catalog 自身与 control 关系投影共用。
 - `src/catalog/ports.ts`：显式窄子入口，只给文件系统端口类型。providers 与 dsh/client 只需要端口，不需要整个 catalog，所以矩阵为它们开的是这个入口而不是 index。
 - 链接：[catalog 开发说明](../../src/catalog/AGENTS.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0005 文本手术](../adr/0005-text-surgery-serialization.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。

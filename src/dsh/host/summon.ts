@@ -36,6 +36,7 @@ import {
 } from '../../control/index.ts'
 import { mountFailureLedger } from './failures.ts'
 import { AGENT_LIVE_AGENTS_SERVICE, createLiveAgents } from './live-agents.ts'
+import { AGENT_OBSERVATION_READER_SERVICE, createObservationReader } from './observation-reader.ts'
 import { AGENT_SUMMON_HEALTH_SERVICE, createSummonHealth } from './summon-health.ts'
 
 import type { HostLiveAgent, LiveAgents } from './live-agents.ts'
@@ -238,6 +239,10 @@ export function applySummon(ctx: Context, config: SummonPluginConfig = {}): void
   const clock = (): number => Date.now()
   const failures = createFailureRecorder()
   ctx.effect(() => mountFailureLedger(ctx, failures, { now: clock }))
+  // #194: expose a read-only observation face over the same ledger and clock;
+  // write methods stay private to this row and the key never enters contract.
+  const observationReader = createObservationReader(failures, clock)
+  ctx.effect(() => ctx.provide(AGENT_OBSERVATION_READER_SERVICE, observationReader))
   // Ticket 83's read face needs `agentName` → live Agent, and this row is the
   // only writer (see ./live-agents.ts). The table is provided here, next to its
   // writer, and one row-level listener drops entries on disposal.

@@ -20,10 +20,13 @@ import { inspectAliasRegistry } from '../catalog/index.ts'
 import { resolveModelChain } from '../resolve/index.ts'
 
 import type {
+  AgentDiagnostic,
   AgentAssembly,
   AgentDefinition,
   AgentRegistry,
+  AliasDiagnostic,
   AliasRegistry,
+  AliasRegistryLayerSnapshot,
   AliasRegistrySnapshot,
   AssemblyPlan,
   ChainResolution,
@@ -32,7 +35,9 @@ import type {
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import { errorMessage, UnknownAgentError } from './client-errors.ts'
 import { composeAgentDocument } from './compose.ts'
+import { resolveExplicitObservation, resolveInjectedObservation } from './health-observation.ts'
 import { applyRegistryEdit, type RegistryEditContext } from './registry-edit.ts'
+import { projectRegistryView } from './registry-view.ts'
 import { sessionChainContext } from './resolve.ts'
 import type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, ComposedAgentSession } from './session.ts'
 import { ChainExhaustedError, chainInputOf, composeSessionOf } from './session-agent.ts'
@@ -48,6 +53,8 @@ import type {
   WriteReport,
   WriteRejection,
 } from './types.ts'
+import type { ObservationResolver, ResolvedObservation } from './health-observation.ts'
+import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 
 /** Host-side access injected into the control core. */
 export interface ControlDependencies {
@@ -83,6 +90,14 @@ export interface ControlDependencies {
    * `assemblies` projection, never a second planning path.
    */
   readonly resolveAssembly?: (() => AgentAssembly | undefined) | undefined
+  /**
+   * The host's runtime health observation surface, read at use time (#194):
+   * the summon row can mount after this core row and unload / HMR independently.
+   * `undefined` means unavailable; malformed answers / thrown reads map to the
+   * shared `error` states instead of failing the request. Called at most once
+   * per projection / chain-report call; never captured at construction.
+   */
+  readonly resolveObservations?: ObservationResolver | undefined
 }
 
 /** The control face: six members, everything else is inside. */
@@ -135,6 +150,13 @@ export interface ControlCore {
    * `UnknownAgentError`; that is the only failure not carried as data here.
    */
   chainReport(agentName: string, options?: ChainReportOptions): Promise<AgentChainReport>
+  /**
+   * One registry relation projection read (#194): rows, relations, group facts,
+   * counts, availability and health decoration from one same-generation input
+   * read. The client-facing query and the health observation are passed in;
+   * nothing is cached and no assembly projection runs.
+   */
+  registryView(query: RegistryViewQuery, options?: { readonly cwd?: string | null | undefined }): Promise<RegistryView>
 }
 
 /** One resolved call scope: what to scan, what was asked for, where it came from. */
@@ -168,21 +190,49 @@ async function resolveScope(
   return { scanCwd: requested, requestedCwd: requested, projectRoot }
 }
 
+/** The same-generation inputs shared by `snapshot()` and `registryView()`. */
+interface ControlReadInputs {
+  readonly scope: ResolvedScope
+  readonly agents: readonly AgentDefinition[]
+  readonly aliasSnapshot: AliasRegistrySnapshot
+  readonly aliasLayers: readonly AliasRegistryLayerSnapshot[]
+  readonly agentDiagnostics: readonly AgentDiagnostic[]
+  readonly aliasDiagnostics: readonly AliasDiagnostic[]
+}
+
+/**
+ * Read the registry-side inputs once, in parallel, for the resolved scope.
+ * Both readers share this helper so a snapshot and a relation projection of the
+ * same call can never stitch together two generations; no assemblies here.
+ */
+async function readControlInputs(
+  dependencies: ControlDependencies,
+  options: { readonly cwd?: string | null | undefined } | undefined,
+): Promise<ControlReadInputs> {
+  const scope = await resolveScope(dependencies, options)
+  const cwd = scope.scanCwd
+  const [agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics] = await Promise.all([
+    dependencies.agentRegistry.list({ cwd }),
+    dependencies.aliasRegistry.snapshot({ cwd }),
+    dependencies.aliasRegistry.layers({ cwd }),
+    dependencies.agentRegistry.diagnostics({ cwd }),
+    dependencies.aliasRegistry.diagnostics({ cwd }),
+  ])
+  return { scope, agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics }
+}
+
+function scopeViewOf(scope: ResolvedScope): { readonly cwd: string | null; readonly projectRoot: string | null } {
+  return { cwd: scope.requestedCwd, projectRoot: scope.projectRoot }
+}
+
 /** Create the control core over the two registries and the write port. */
 export function createControlCore(dependencies: ControlDependencies): ControlCore {
   const resolveProjectRoot = (): string | undefined => dependencies.resolveProjectRoot?.()
 
   return {
     async snapshot(options) {
-      const scope = await resolveScope(dependencies, options)
+      const { scope, agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics } = await readControlInputs(dependencies, options)
       const cwd = scope.scanCwd
-      const [agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics] = await Promise.all([
-        dependencies.agentRegistry.list({ cwd }),
-        dependencies.aliasRegistry.snapshot({ cwd }),
-        dependencies.aliasRegistry.layers({ cwd }),
-        dependencies.agentRegistry.diagnostics({ cwd }),
-        dependencies.aliasRegistry.diagnostics({ cwd }),
-      ])
       // One normalized view; the UI renders it and never re-merges the families.
       const findings: ControlFinding[] = [
         ...agentDiagnostics.map((diagnostic) => ({ origin: 'agent-scan' as const, diagnostic })),
@@ -205,7 +255,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         assemblies: await projectAssemblies(dependencies, agents, cwd),
         // What the answer was read against: the UI needs it to say "fell back to
         // user-global" and "this directory's project root is X" honestly.
-        scope: { cwd: scope.requestedCwd, projectRoot: scope.projectRoot },
+        scope: scopeViewOf(scope),
       }
     },
 
@@ -252,6 +302,19 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
     chainReport(agentName, options) {
       return chainReportFor(dependencies, agentName, options)
+    },
+
+    async registryView(query, options) {
+      const inputs = await readControlInputs(dependencies, options)
+      const observation = resolveInjectedObservation(dependencies.resolveObservations)
+      return projectRegistryView({
+        agents: inputs.agents,
+        aliasSnapshot: inputs.aliasSnapshot,
+        registryLayers: inputs.aliasLayers,
+        aliasDiagnostics: inputs.aliasDiagnostics,
+        scope: scopeViewOf(inputs.scope),
+        cwd: inputs.scope.requestedCwd,
+      }, query, observation)
     },
   }
 }
@@ -330,8 +393,30 @@ async function chainReportFor(
   options: ChainReportOptions | undefined,
 ): Promise<AgentChainReport> {
   const scope = await resolveScope(dependencies, options)
-  const { resolution } = await resolveAgentChain(dependencies, agentName, scope.scanCwd, { ...options, cwd: scope.scanCwd })
-  return { report: resolution.report, exhausted: !resolution.ok }
+  const observation = resolveChainObservation(dependencies, options)
+  const chainOptions: ComposeSessionOptions = {
+    ...options,
+    cwd: scope.scanCwd,
+    ...(observation.observations === undefined ? {} : { observations: observation.observations }),
+    ...(observation.observedAt === undefined ? {} : { now: observation.observedAt }),
+  }
+  const { resolution } = await resolveAgentChain(dependencies, agentName, scope.scanCwd, chainOptions)
+  return { report: resolution.report, exhausted: !resolution.ok, healthObservation: observation.healthObservation }
+}
+
+/**
+ * Resolve the observation input of one chain report. Explicit caller options
+ * win (and never consult the injected closure); otherwise the host closure is
+ * read exactly once, matching the relation projection's rule.
+ */
+function resolveChainObservation(
+  dependencies: ControlDependencies,
+  options: ChainReportOptions | undefined,
+): ResolvedObservation {
+  if (options?.observations !== undefined || options?.now !== undefined) {
+    return resolveExplicitObservation(options.observations, options.now)
+  }
+  return resolveInjectedObservation(dependencies.resolveObservations)
 }
 
 /**

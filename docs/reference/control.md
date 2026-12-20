@@ -448,7 +448,7 @@
 
 ### 3. 行为契约
 
-接口当前有八个方法：
+接口当前有九个方法：
 
 | 方法 | 输入 / 输出与语义 |
 | --- | --- |
@@ -460,6 +460,7 @@
 | `invalidate` | 同时清 `agentRegistry` 与 `aliasRegistry` 的 memoise 缓存；无返回值。 |
 | `composeSession` | 按 `ComposeSessionOptions` 解析链；成功返回 `ComposedAgentSession`，链耗尽抛 `ChainExhaustedError`，未知 agent 抛 `UnknownAgentError`。 |
 | `chainReport` | 与 `composeSession` 相同的读取与引擎调用，但链耗尽作为 `exhausted: true` 数据返回；未知 agent 仍抛。 |
+| `registryView` | 接收 `RegistryViewQuery` 与可选 `cwd`，经与 `snapshot` 共用的同代输入 helper 读取 agents / 合并快照 / 层投影 / 层诊断，委托纯投影 module 计算三空间 × 两类别行、层关系、池、fan-in / reach、组折叠事实、计数、可用性与查询结果，并读取一次注入观测得到顶层 `healthObservation`；不调用 assemblies、不缓存、不写回 `available`。 |
 
 范围解析（`resolveScope`）：`options.cwd === null` → `{ scanCwd: undefined, requestedCwd: null, projectRoot: null }`；`undefined` → 读 `resolveProjectRoot?.()`，仍无则 user-global；显式字符串 → `scanCwd` 为请求目录，`projectRoot` 由注入的 `resolveProjectRootFor` 向上查找，缺席则把请求目录本身报告为项目根，返回 `undefined` 时报告 `null` 但 `scanCwd` 仍保留请求值。
 
@@ -468,7 +469,9 @@
 - **同一代读取**：`composeSession` 与 `chainReport` 共用 `resolveAgentChain`，并行读取 `agentRegistry.get` 与 `aliasRegistry.snapshot`；同一范围下文档与快照来自同一代 memoised 读取，不会拼出半刷新结果。
 - **唯一解析路径**：会话解析、链报告、`snapshot().assemblies` 都走同一个 `resolveModelChain` 调用；`planDirtyEdits` 是「edits → plan」的唯一分组实现，wire 不得另写分组。
 - **缓存失效**：没有文件 watcher；读取靠 registry 的按项目根 memoise，`invalidate()` 清两个 registry，下一次调用重扫。
-- **按需读依赖**：`resolveProjectRoot`、`resolveSelectionPolicy`、`resolveAssembly` 都在调用时读取，不在 `createControlCore` 时捕获。
+- **按需读依赖**：`resolveProjectRoot`、`resolveSelectionPolicy`、`resolveAssembly` 与 `resolveObservations` 都在调用时读取，不在 `createControlCore` 时捕获；观测闭包每次 projection / chainReport 调用最多求值一次。
+- **同代读面**：`snapshot` 与 `registryView` 共用 `readControlInputs`，一次并行读取同一 scope 的 agents / alias snapshot / layers / 两类诊断；`registryView` 跳过 findings 与 assemblies 投影。
+- **健康观测三态**：`healthObservation` 取 `ready` / `unavailable` / `error`；只有 `ready`（含空台账）才把逐条目最终 `health` 装饰到行与池条目上，先按 `available:false` 判 `disabled` 再复用 resolve 阈值；`error` 带 `observation-read-failed` / `observation-invalid-shape`，不泄露原始异常、不使读面失败。`/chain` 与关系投影共用同一状态结构；显式传入 `observations` / `now` 时以显式值为准且不调用注入闭包，`composeSession` 不自动读观测。
 - `snapshot().assemblies` 只吞 `ChainExhaustedError`（转成省略该 key）；其它异常原样重抛。assembly 服务缺席返回 `{}`。
 
 ### 5. 错误与失败语义
@@ -481,14 +484,14 @@
 
 ### 6. 扩展点
 
-- `ControlDependencies` 可注入：两个 registry、`fileSystem`、`resolveProjectRoot` / `resolveProjectRootFor`、`resolveDshHome`、`warn`、`resolveSelectionPolicy`、`resolveAssembly`；宿主装配在 `src/dsh/host/ui-host.ts`。
+- `ControlDependencies` 可注入：两个 registry、`fileSystem`、`resolveProjectRoot` / `resolveProjectRootFor`、`resolveDshHome`、`warn`、`resolveSelectionPolicy`、`resolveAssembly`、`resolveObservations`；宿主装配入口是 `src/dsh/host/core.ts` 与 `src/dsh/host/ui-host.ts`，观测闭包由 `src/dsh/host/observation-reader.ts` 构造并读时解析 summon 行的内部只读服务。
 - 新控制能力应加在 `ControlCore` 接口并由实现内部完成，再同步两个客户端适配器与 wire 路由 / 校验；不要把领域规则上移到 wire 或 UI。
 - 会话选项由 `ComposeSessionOptions` 传入（`flavor`、`policy`、`itemEffort`、`observations`、`now`）；新增字段应来自引擎 / 解析层合同，不在 core 重新推导。
 
 ### 7. 示例或测试指针
 
 - 调用方：`src/control/client.ts`（内存适配器）、`src/dsh/host/wire.ts`、`src/dsh/host/ui-host.ts`。
-- 测试：`test/control-core.test.ts`、`test/control-scope.test.ts`、`test/control-session.test.ts`、`test/control-assemblies.test.ts`、`test/control-node-write.test.ts`。
+- 测试：`test/control-core.test.ts`、`test/control-scope.test.ts`、`test/control-session.test.ts`、`test/control-assemblies.test.ts`、`test/control-node-write.test.ts`、`test/control-registry-view.test.ts`、`test/health-observation.test.ts`。
 
 ### 8. 相关链接
 
@@ -558,7 +561,7 @@
 
 ### 1. 一句话职责
 
-把一条模型链的解析结果作为数据返回：引擎原始 `report` 加上 `exhausted` 标志，让设置面板在不运行引擎、不抛异常的前提下展示未到达 / 跳过 / 健康状况；未知 agent 仍是错误。
+把一条模型链的解析结果作为数据返回：引擎原始 `report`、`exhausted` 标志与顶层 `healthObservation`，让设置面板在不运行引擎、不抛异常的前提下展示未到达 / 跳过 / 健康状况；未知 agent 仍是错误。
 
 ### 2. 定义 / 入口
 
@@ -568,10 +571,11 @@
 
 ### 3. 行为契约
 
-- 形状：`report` 为引擎原始 `ChainResolutionReport`（两段链结果、全部 skip 原因、winner 溯源信息原样保留），`exhausted` 为布尔；`exhausted === true` 当且仅当解析失败（链耗尽）。
+- 形状：`report` 为引擎原始 `ChainResolutionReport`（两段链结果、全部 skip 原因、winner 溯源信息原样保留），`exhausted` 为布尔；`exhausted === true` 当且仅当解析失败（链耗尽）；`healthObservation` 与关系投影共用三态 `ready` / `unavailable` / `error`（`ready` 带 `observedAt`，`error` 带 `observation-read-failed` / `observation-invalid-shape`）。
 - 读取与 `composeSession` 共用同一 `resolveAgentChain`（同一文档、快照、policy 与引擎调用），因此两者报告永不矛盾；耗尽在会话路径抛 `ChainExhaustedError`，此处作为数据返回。
 - scope 规则与 `snapshot` 相同：`cwd: null` 表示 user-global；`undefined` 回退宿主默认；字符串向上解析项目根。
-- wire 返回 `{ cwd, report, exhausted }`，状态 200；HTTP 客户端要求 `report` 字段与 `exhausted` 为布尔（缺 `exhausted` 或缺字段抛 `ControlClientError(500, 'internal')`，不做默认化，避免 schema 漂移被读成「链已解析」）。
+- 观测输入优先级：调用方显式给出 `observations` 或 `now` 时使用显式值且不调用注入闭包；否则经注入闭包读取一次。`ready` 时把观测与同一 `observedAt` 传给引擎，空台账也传 `{ routes: [] }`；`unavailable` / `error` 时不传观测、候选不带 `health`。summon 内部 `composeSession` 路径保持显式传参，不自动读观测。
+- wire 返回 `{ cwd, report, exhausted, healthObservation }`，状态 200；HTTP 客户端要求 `report`、布尔 `exhausted` 与合法 `healthObservation`（缺字段或形状不符抛 `ControlClientError(500, 'internal')`，不做默认化，避免 schema 漂移被读成「链已解析」）。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -588,11 +592,11 @@
 ### 6. 扩展点
 
 - 选项经 `ChainReportOptions` 传入（`ComposeSessionOptions` 去 `cwd` 后再允许 `cwd: null`）：`flavor`、`policy`、`itemEffort`、`observations`、`now`；policy 缺省读宿主 `resolveSelectionPolicy()`。
-- 报告字段属于 resolve / contract 层，不在该 DTO 扩字段；不要在 `chainReport` 里把耗尽改为抛错或添加第二条解析。
+- 报告内字段属于 resolve / contract 层，不在该 DTO 扩报告字段；顶层 `healthObservation` 是与关系投影共享的观测状态；不要在 `chainReport` 里把耗尽改为抛错或添加第二条解析。
 
 ### 7. 示例或测试指针
 
-- 测试：`test/control-session.test.ts`（与 `composeSession` 同 report、exhausted、未知 agent reject、`cwd: null`）、`test/control-client.test.ts`（两适配器 `chainReport` 一致、404）、`test/host-wiring.test.ts`（`/chain` 200 / 404）、`test/control-failures.test.ts`（observations 注入）。
+- 测试：`test/control-session.test.ts`（与 `composeSession` 同 report、exhausted、未知 agent reject、`cwd: null`）、`test/health-observation.test.ts`（注入观测、显式优先、三态、`/chain` wire 与 summon 路径隔离）、`test/control-client.test.ts`（两适配器 `chainReport` 一致、404）、`test/host-wiring.test.ts`（`/chain` 200 / 404）、`test/control-failures.test.ts`（observations 注入）。
 
 ### 8. 相关链接
 
@@ -786,6 +790,150 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
 - [ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## RegistryView
+
+### 1. 一句话职责
+
+`RegistryView` 是服务端关系投影的只读 DTO：回答某个空间与类别的模型 / 别名关系、层与组折叠事实、查询结果、计数、可用性与健康观测状态；它不是旧 `ControlSnapshot` 的别名，也不回到浏览器侧遍历快照重算关系。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/registry-view.ts`（`RegistryView`、`RegistryViewQuery`、`RegistryViewQueryEcho`、`RegistryRow`、`AliasRow`、`ModelRow`、`GroupFacts`、`RegistryViewCounts`、`RegistryAvailability` 及关联行类型）；经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出。
+- **计算入口**：`src/control/registry-view.ts` 的纯投影 `projectRegistryView`，消费同一代 `RegistryViewInput`、规范查询与解析后的观测；`ControlCore.registryView()`（`src/control/core.ts`）负责解析 scope、读取同代输入与调用注入观测，返回 `RegistryView`。
+- **数据来源**：`AgentRegistry` 的 agents、`AliasRegistry` 的合并快照 / 层投影 / 层诊断；组键用 catalog 公共 helper `modelGroupOf`，健康用 resolve 公共 `withAvailability` 与 `routeKey`，只读谓词用 `isReadOnlyModelEntry`。
+
+### 3. 行为契约
+
+- **查询**：输入 `RegistryViewQuery` 必填 `space`（`merged` / `project` / `user`）与 `kind`（`alias` / `model`）；`text` trim 后用 haystack 子串匹配（大小写不敏感，空串不过滤），`onlyIssues` 缺省 `false`，`sort` 缺省 `name`（`name` / `refs` / `layer`），`direction` 缺省 `asc`；先过滤后排序，方向只作用于主轴，并列固定按 `name` 再 `key` 升序；响应 `query` 回显含默认值与 trim 后 `text` 的规范查询。
+- **旧客户端类型对应**：`RegistryViewQuery` 对应旧客户端 `RegistryListQuery` 加上必填 `space` / `kind`，`RegistryViewQueryEcho` 是响应回显的规范化查询；行类型名 `RegistrySpace` / `AliasRow` / `ModelRow` 与旧客户端同名条目的字段含义对齐，但健康值直接用 contract `RouteHealth`，不再是旧客户端 `RegistryHealth` 镜像；旧 chunk 的推导与镜像在客户端迁移票前保持原样，本阶段不新增生产双读。
+- **模型行**：`ModelRow` 同时给声明面（`declaration`、`provider` / `model` / `route`、`declaredAvailable?`、`declaredGroup?`）与生效面（`effective`、`effectiveRoute`、`available`、`group`、`effectiveDeclaration`、`editable`、`folded`、`effectiveDisabledBy`）；`group` 是生效组键 `modelGroup ?? modelName`，`readOnly` 由生效条目判定；`undefined` 声明值只用于内置 / 合成条目，绝不用生效值顶替；模型行不携带顶层 `sysPrompt`。
+- **别名行与池**：`AliasRow` 的 `declaration` 是本行声明面，`effective` 是合并赢家；`targets`、`pool`、`selectedTarget`、`target`、`available`、`health`、`fanIn` 均按生效面求值（层行 raw 池保留在 `declaration.targets`）。池状态按声明顺序为 `unknown-model` / `disabled` / `selected` / `not-reached`，`selected` 只按配置选择，不因健康重排；别名行 `health` 取生效选中目标，无选中目标时缺席，池条目的 `health` 取目标模型最终值。
+- **层关系与组事实**：每行 `layer` 给出 `none` / `shadows` / `covers` / `covered`、计数及 `coveredBy` / `covered` / `takeover`；模型类别响应级 `groups` 给完整成员（不因过滤截断）、`available`、`triggers`（仅生效赢家声明 `false` 的成员，带声明层 `source` / `path?` / `route`）、`opaque` 与按请求空间计算的成员 `editable`，顺序不依赖语言环境；别名类别省略 `groups`。
+- **计数与可用性**：`counts` 含过滤前请求空间 / 类别 `total`、`visible` 以及三空间 × 两类别计数；`availability.spaces.project` 由解析后的项目根是否为 `null` 决定，`merged` / `user` 恒真；`availability.layers` 给每层 `present` / `models` / `aliases` / `dropped` 与已弃用层的机器诊断键（`code` / `messageKey?` / `params?`，不含文案）；`project` 无项目根时返回空行与零计数，不回退 `merged`；回显 `cwd` 与 `scope`。
+- **健康装饰**：顶层 `healthObservation` 三态共享 `/chain`；只有 `ready` 才在模型行与池条目出现最终 `health`（`active` / `degraded` / `disabled`），空台账同样判 `active` / `disabled`；`unavailable` / `error` 时全部行（含 `available:false`）省略 `health`，配置轴仍完整；错误码为 `observation-read-failed` / `observation-invalid-shape`，不含异常文本或栈。
+
+### 4. 不变量与状态 / 生命周期
+
+- **每请求现算、无缓存**：投影从同一代读取输入一次建请求内索引；不调用 catalog 合并、不读文件、不调用 assemblies、不缓存健康或投影结果；`invalidate()` 后下一次调用看到新一代。
+- **两轴分离**：`available` 是持久配置（含 catalog 装载期组折叠），`health` 是观测面就绪时的临时装饰；投影不写回 `available`、不丢行、不重排，也不参与写拒绝。
+- **路线身份结构化**：行内 `route` / `effectiveRoute` / 池 `route` 都是 `{ provider, model }` 对象，内部以 resolve 的 `routeKey` 作无歧义键，禁止用拼接字符串当身份；`health` / fan-in / 组事实均按结构化路线求值。
+- **类型单一来源**：DTO 只在 control 定义一次并由 `src/control/index.ts` type-only 导出；旧客户端 chunk 的推导与类型镜像在客户端迁移票前保持原样，不新增生产双读。
+
+### 5. 错误与失败语义
+
+- **观测失败数据化**：注入闭包缺席为 `unavailable`，闭包抛错为 `observation-read-failed`，返回值或观测形状不符为 `observation-invalid-shape`；读取失败不使 `registryView` 或 `/chain` 失败（不转 503），行与 `healthObservation` 正常返回。
+- **读面依赖失败冒泡**：agents / registry / 层读取本身失败时 Promise reject（由上层按统一错误映射处理）；投影自身不抛业务拒绝。
+- **无隐藏合并**：`project` 空间无项目根不是错误也不是回退，`availability.spaces.project=false` 与空行/零计数是数据化答案。
+
+### 6. 扩展点
+
+- 新增行事实或组事实只在 `src/control/registry-view.ts` 的 DTO 与纯投影中落地，复用 contract 既有类型（`ModelDefinition` / `AliasDefinition` / `ModelDeclaration` / `AliasDeclaration` / `RouteHealth` / `ModelRoute`），不另造镜像；需要共享静态关系时由 control 层内复用该 module。
+- 新增查询轴、空间或可写性规则时同步 `RegistryViewQuery`、wire 校验票、纯求值器与 Reference / Learn；不要在客户端复制求值或组折叠规则。
+- 观测来源只通过 `ControlDependencies.resolveObservations` 注入；宿主内部只读服务键在 `src/dsh/host/observation-reader.ts`，不进 `src/contract/service-keys.ts`。
+
+### 7. 示例或测试指针
+
+- 调用方：`ControlCore.registryView`（`src/control/core.ts`）；当前尚未有公开 HTTP 路由，路由与 wire 校验由后续实现票接入。
+- 测试：`test/control-registry-view.test.ts`（三空间两类别行 / 关系 / 组事实 / 查询 / 可用性 / 健康装饰 / 只读与同代）、`test/health-observation.test.ts`（观测接缝、`/chain` 与宿主读面）、`test/failures.test.ts` 与 `test/observations.test.ts`（阈值与台账纯规则）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[模型与别名 · 健康度](../learn/models.md#健康度)
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)、[catalog README](../catalog/README.md)、[resolve README](../resolve/README.md)
+- [Control 核心接口参考 · ControlCore](./control.md#controlcore)、[Control 核心接口参考 · AgentChainReport](./control.md#agentchainreport)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
+- [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
+## ObservationResolver
+
+### 1. 一句话职责
+
+`ObservationResolver` 是注入 control core 的读时只读闭包类型：一次调用返回失败台账观测与注入时刻，或受控错误状态，或 `undefined` 表示观测面未挂载；它不拥有台账、不读时钟、不持久化，也不暴露写方法。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/health-observation.ts`（`ObservationResolver`、`ObservationRead`、`ObservationResolution`、`HealthObservation`、`HealthObservationCode` 及解析函数）；经 `src/control/index.ts` type-only 导出。
+- **控制注入**：`ControlDependencies.resolveObservations`（`src/control/core.ts`）按读时解析；`resolveInjectedObservation` / `resolveExplicitObservation` 把结果规范为 `ResolvedObservation`，供 `ControlCore.registryView` 与 `chainReportFor` 共用。
+- **宿主生产**：`src/dsh/host/observation-reader.ts` 的 `createObservationReader` 由 summon 行用同一 recorder 与 clock 建只读 `read()`；`createObservationResolver` 在宿主侧读时取内部服务键并做形状防御与一次性 warn。
+
+### 3. 行为契约
+
+- 返回 `undefined` = `unavailable`（服务未挂载）；返回 `{ observations, observedAt }` 或 `{ state: 'ready', observations, observedAt }` = `ready`；返回 `{ state: 'error', code }` = `error`。
+- `observations` 必须含 `routes` 数组，条目带 `route.provider` / `route.model` 字符串与合法可选数值字段；`observedAt` 必须是有限数字（epoch ms）。
+- 闭包抛错映射为 `observation-read-failed`；闭包返回畸形值或观测形状漂移映射为 `observation-invalid-shape`；两种错误都只带机器码，不带异常文本 / 栈，不使读面请求失败。
+- 每次 projection / chainReport 调用最多求值一次；显式 `ChainReportOptions.observations` / `now` 优先且不调用注入闭包；`composeSession` 不自动读闭包。
+
+### 4. 不变量与状态 / 生命周期
+
+- 闭包按读时解析：宿主行晚挂载、卸载或 HMR 时，下一次调用自然从 `unavailable` 进入 `ready` 或回到 `unavailable`；旧台账不缓存、不跨行合并。
+- `ready`（含空台账）才带逐行 / 池 `health`；`unavailable` / `error` 下所有 `health` 缺席（含配置停用条目），配置轴照常。
+- 观测只投影到读面，不写回 `available`、不参与写拒绝、不进入 `ControlSnapshot` / `/state`。
+
+### 5. 错误与失败语义
+
+- 解析层不把“未挂载”和“读取失败”混同：缺席闭包是 `unavailable`，抛错与坏形状是带 code 的 `error`；`error` 的 code 只允许 `observation-read-failed` / `observation-invalid-shape`。
+- 宿主 `createObservationResolver` 对形状漂移或读取异常只 warn 一次（按闭包生命周期），后续调用仍返回对应 `error`；不改变路由状态码。
+
+### 6. 扩展点
+
+- 新观测状态或错误码：先改 `HealthObservationCode` / `ObservationResolution` 与校验，再同步 `HealthObservation`、宿主闭包、`/chain` / 投影消费与 Reference；不要让客户端从配置轴推导健康。
+- 新宿主台账来源必须保持只读 `read()` 形状与单所有者语义，内部键留在宿主 bundle，不进入 `src/contract/service-keys.ts`。
+
+### 7. 示例或测试指针
+
+- 生产接线：`src/dsh/host/core.ts` 注入 `createObservationResolver(ctx, warn)`；`src/dsh/host/summon.ts` 用 `createObservationReader(failures, clock)` 提供内部服务键。
+- 测试：`test/control-registry-view.test.ts`（注入三态与逐行 health）、`test/health-observation.test.ts`（解析错误、warn 一次、summon 挂载 / 卸载 / HMR、`/chain` 与 `/state`）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 失败台账](../learn/models.md#失败台账)、[模型与别名 · 健康度](../learn/models.md#健康度)
+- [control README](../control/README.md)、[dsh README](../dsh/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
+- [Control 核心接口参考 · RegistryView](./control.md#registryview)、[Control 核心接口参考 · ControlCore](./control.md#controlcore)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
+- [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
+## FailureRecorder
+
+### 1. 一句话职责
+
+`FailureRecorder` 是运行时失败台账的读写接口：按路线折叠失败信号与限流窗口，向链解析 / 健康投影提供 `ChainObservations`；它不持久化、不读时钟，写入与重置归 summon 行所有。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/failures.ts`（`FailureRecorder`、`FailureSignal`、`FailureRequest`、`FailureSource`、`FailureClass`、`classify` 与 `createFailureRecorder`）；经 `src/control/index.ts` 导出。
+- **写侧与读侧**：`src/dsh/host/failures.ts` 的两条事件腿写入 recorder；`src/dsh/host/observation-reader.ts` 的 `createObservationReader` 只暴露 `read()` 返回当前 `observations(observedAt)` 与同一时刻；`src/dsh/host/summon.ts` 的工具路径直接调用 `observations(now)` 并保持空台账 pre-R2 形状。
+
+### 3. 行为契约
+
+- `record(signal)` 总函数、不抛：不可归因的类丢弃；attempt 级只更新展示字段；terminal 请求按 `(sessionId, turn, step)` 去重；限流连续计数在窗口内累加，其他 terminal 请求打断 streak；计入类按类保留最大计数。
+- `observations(now)` 按 routeKey 稳定排序，输出非零 failures、窗口内 rateLimitStreak / rateLimitSince 与展示字段；`reset(route?)` 删除单路线或清空全部台账与去重键。
+- 路线键由 `routeKey({ provider, model })` 定义，不依赖拼接字符串；同路线多条目共享运行时条件，最终 `health` 仍逐条目按 `available` 门控由投影决定。
+
+### 4. 不变量与状态 / 生命周期
+
+- 每个 `createFailureRecorder()` 拥有独立内存台账；summon 行每次挂载新建一份，卸载 / HMR 后旧记录消失。
+- recorder 不读时钟；信号 `at` 与判断窗口的 `now` 由接线 / 调用方注入，同一输入产生同一答案。
+- `FailureRecorder` 是 control 公共面类型；宿主只读面只暴露 `read()`，不暴露 `record` / `reset`，也不持久化台账。
+
+### 5. 错误与失败语义
+
+- 记录器自身永不抛；接线可在事件边界防御性包裹，缺陷不会打断被观察请求。
+- 无法分类或不属于路线证据的失败被丢弃而不是猜测降级；读取 / 投影异常由 `ObservationResolver` 映射为受控错误态。
+
+### 6. 扩展点
+
+- 新失败类或码：改 `classify` 与 `ACCOUNTED_CLASSES`，同步 `FailureClass`、contract 观测字段与测试；阈值规则留在 resolve，不在 control 复制。
+- 新观测输出字段：在 `observations(now)` 投影并在 `ObservationResolver` 校验中同步，保持读面 DTO 只含纯数据。
+
+### 7. 示例或测试指针
+
+- 测试：`test/failures.test.ts`（分类、attempt / terminal、去重、限流窗口、reset）、`test/failures-wiring.test.ts`（宿主写侧接线）、`test/health-observation.test.ts`（只读 handoff 与时钟）、`test/control-failures.test.ts`（进入链解析）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 失败台账](../learn/models.md#失败台账)、[模型与别名 · 健康度](../learn/models.md#健康度)
+- [control README](../control/README.md)、[resolve README](../resolve/README.md)、[dsh README](../dsh/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [Control 核心接口参考 · createFailureRecorder](./control.md#createfailurerecorder)、[Control 核心接口参考 · ObservationResolver](./control.md#observationresolver)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
+- [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
 
 ## ControlClient
 
@@ -1348,7 +1496,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - 取消：请求前、fetch 抛错且已中止、读完 body 后 signal 已中止 → `abortError()`（`name === 'AbortError'`）；未中止的网络错误原样重抛。
 - 非 2xx → `ControlClientError`：`status` 为 HTTP 状态，`code` 优先 body `error.code`，缺省默认表（400 `invalid-request` / 401 `unauthorized` / 403 `forbidden` / 404 `not-found` / 409 `conflict` / 413 `payload-too-large` / 415 `unsupported-media-type` / 499 `aborted` / 其余 `internal`），并带可选 `rejections` / `report`。
-- 2xx 但非 JSON / 非对象 / 缺字段 / `exhausted` 类型不符 → `ControlClientError`，`code: 'internal'`（缺字段固定 500）；不把协议错误读成成功结果。
+- 2xx 但非 JSON / 非对象 / 缺字段 / `exhausted` 类型不符 / `healthObservation` 形状不符 → `ControlClientError`，`code: 'internal'`（缺字段固定 500）；不把协议错误读成成功结果。
 
 ### 6. 扩展点
 

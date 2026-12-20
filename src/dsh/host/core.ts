@@ -18,6 +18,7 @@ import { createControlCore } from '../../control/index.ts'
 import { createNodeControlFileSystem, createNodeFileSystem } from '../../providers/fs/index.ts'
 import { installAgentCatalog } from './catalog.ts'
 import { optionalFileSystem } from './fs.ts'
+import { createObservationResolver } from './observation-reader.ts'
 
 import type { AgentAssembly, AgentModelTarget, AgentProviders, ModelRoute, ModelSelectionPolicy } from '../../contract/index.ts'
 import type { ControlCore } from '../../control/index.ts'
@@ -95,6 +96,9 @@ export function applyCore(ctx: Context): { readonly providers: AgentProviders } 
     // resolved per snapshot. Absent means an empty projection, never a second
     // planning path.
     resolveAssembly: () => optionalAssembly(ctx),
+    // #194: the observation reader is owned by the summon row, which mounts
+    // after this row; resolve it at use time and keep the only warning sink here.
+    resolveObservations: createObservationResolver(ctx, (message) => ctx.logger.warn(message)),
   })
   ctx.effect(() => ctx.provide(AGENT_CONTROL_SERVICE, control))
 

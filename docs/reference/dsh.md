@@ -177,7 +177,7 @@
 
 ### 1. 一句话职责
 
-`applySummon` 是宿主侧的 summon 插件行：它注册模型可见的 `summon_agent` 工具、在子 Agent 的 `agent/created` 窗口装配 assembly 与工具掩码、把既有 Agent 也纳入同一套掩码，并通过两张宿主内部服务表把活 Agent 与掩码失败可读地交给提示词预览；它不重新实现会话组装、链解析或子代理 provider。
+`applySummon` 是宿主侧的 summon 插件行：它注册模型可见的 `summon_agent` 工具、在子 Agent 的 `agent/created` 窗口装配 assembly 与工具掩码、把既有 Agent 也纳入同一套掩码，并通过宿主内部服务把活 Agent、掩码失败与只读观测面交给读侧；它不重新实现会话组装、链解析或子代理 provider。
 
 ### 2. 定义 / 入口
 
@@ -188,7 +188,7 @@
 
 **挂载与装配时机**
 
-- 进入 `applySummon` 即建立 row-lived 失败台账、活 Agent 表与 summon 健康表，并用 `ctx.effect` 提供 `AGENT_LIVE_AGENTS_SERVICE` 与 `AGENT_SUMMON_HEALTH_SERVICE`；同时监听 `agent/disposed`，从两张表删除对应 Agent。
+- 进入 `applySummon` 即建立 row-lived 失败台账、活 Agent 表与 summon 健康表，并用 `ctx.effect` 提供 `AGENT_LIVE_AGENTS_SERVICE`、`AGENT_SUMMON_HEALTH_SERVICE` 与内部只读观测服务键（`src/dsh/host/observation-reader.ts` 的 `AGENT_OBSERVATION_READER_SERVICE`，不进 `src/contract/service-keys.ts`）；观测服务的 `read()` 用同一 recorder 与 clock 返回 `{ observations, observedAt }`，不暴露写方法。同时监听 `agent/disposed`，从两张表删除对应 Agent。
 - 用 `ctx.inject` 等待 `tools`、`subagents`、`agents` 三个宿主服务；三者任一缺席时记一条 warn 并保持 inert。
 - 服务就绪后按固定顺序动作：先注册 `summon_agent` 工具，再注册 `agent/created` 监听，最后遍历 `agents.list()` 清扫已有 Agent（覆盖热重载时已经存在的 Agent）。先注册工具和监听器，确保清扫抛错回滚的是同一组资源，也确保替换隐藏原生入口前本包自己的入口已经存在。
 
@@ -196,7 +196,7 @@
 
 - 参数只接受 `agent`、`description`、`prompt`（必填非空字符串）、`flavor`（可选 `spawn` / `fork`）、`cwd`（可选非空字符串）；未知字段直接拒绝，不做静默忽略。成功输出 `{ kind: 'activation', subagentId }`，`isConcurrencySafe` 恒为真。
 - 调用必须带调用方 agent（`exec.agent`）且能取到 `agentControl`；否则抛错。父工作目录优先由 `workingDirectory.ensure(parent, signal)` 解析，非 abort 的失败 warn 后回落到 `parent.session.header.cwd`，abort 原样抛出。
-- 用同一时钟读数读取失败台账，并调用 `agentControl.composeSession` 解析专家会话；台账为空时不传 `observations`，保持原有报告形状。provider 取解析后会话的 `parameters.flavor`，而不是原始参数。
+- 用同一时钟读数读取失败台账，并调用 `agentControl.composeSession` 解析专家会话；台账为空时不传 `observations`，保持原有报告形状（读面 `/chain` 与关系投影走 `chainReport` / `registryView`，ready 时即使空台账也传 `{ routes: [] }`，两条路径形状差异有意保留）。provider 取解析后会话的 `parameters.flavor`，而不是原始参数。
 - `planSummonStart` 决定 `provider`、可选 `agentOptions`、`maxDepth` 与告警：`default` 桥接不强制 `agentOptions`；provider 不支持 `agentOptions` 时只 warn（子 Agent 继承父路由）；配置了深度上限但 provider 不支持 `depthLimit` 时拒绝启动，不静默丢弃上限。
 - 只有声明 `continuable === true` 的 provider 才能承载本包专家：否则没有本地子 Agent、也没有 `agent/created` 可装配 persona 与工具掩码，工具调用直接抛错而不是降级成裸委派。
 - 预留 `randomUUID()` 的 `childId` 并写入 pending 表，再用扁平 activation spec（`provider`、`label`、`childId`、`prompt`、`parent`、可选 `agentOptions` / `maxDepth` / `cwd`、`signal`、`delivery: 'parent'`）调用 `startActivation`。`activation.result` settle 或启动抛错时清理对应 pending 项。
@@ -213,7 +213,7 @@
 - **pending 表以子 Agent 主键精确关联**：`childId` 在调用前预留，只有命中 `pending.get(agent.id)` 的 `agent/created` 才视为本包保留子；并发召唤不靠时序猜身份。pending 在监听命中、启动异常或 `activation.result` settle 时删除，不留跨批次残留。
 - **一张活 Agent 表、一张健康表**：两者都是 row-lived 的宿主行内交换；活 Agent 表只由 `installRestrictions` 的保留子分支写入，健康表只由 summon 行写入；`agent/disposed` 同时清理二者。
 - **结构性只读**：活 Agent 表只按 `agentName` 保存强引用（活 Agent 本身应由会话持有）；预览读取不通过 `ctx.agents.list()` 或会话头反推名字，拿不到就如实降级。健康表按宿主 `agent.id` 记录，不混用 atelier 名字。
-- **一次失败只警告一次**：非保留路径用 `warnOnce` 防止热重载清扫或大量 Agent 创建把同一条形状漂移刷屏；持久信号在健康表，重复记录保留第一次根因。工具注册、监听器、掩码、服务 provide 和失败台账都挂在 Cordis effect 上，行卸载时撤销，掩码不留在仍在运行的 Agent 上。
+- **一次失败只警告一次**：非保留路径用 `warnOnce` 防止热重载清扫或大量 Agent 创建把同一条形状漂移刷屏；持久信号在健康表，重复记录保留第一次根因。工具注册、监听器、掩码、服务 provide 和失败台账都挂在 Cordis effect 上，行卸载时撤销，掩码不留在仍在运行的 Agent 上；观测服务键随行卸载 / HMR 撤下，宿主 resolver 在行缺席时看到 `unavailable`、重挂载后从空台账开始。
 
 ### 5. 错误与失败语义
 
@@ -231,7 +231,7 @@
 
 ### 7. 示例或测试指针
 
-- **调用方与测试**：安装面在 `src/dsh/host/plugin.ts` 与 `src/index.ts`；工具与 Agent 生命周期由 `test/host-tools.test.ts`、`test/host-summon.test.ts`、`test/summon.test.ts` 覆盖参数校验、provider 能力、深度上限、掩码计算与保留/非保留两路；`test/host-prompt-preview.test.ts` 覆盖端到端后的活表与健康表读面。升级步骤见 `docs/agents/dsh-upgrade.md`。
+- **调用方与测试**：安装面在 `src/dsh/host/plugin.ts` 与 `src/index.ts`；工具与 Agent 生命周期由 `test/host-tools.test.ts`、`test/host-summon.test.ts`、`test/summon.test.ts` 覆盖参数校验、provider 能力、深度上限、掩码计算与保留/非保留两路；`test/host-prompt-preview.test.ts` 覆盖端到端后的活表与健康表读面；`test/health-observation.test.ts` 覆盖只读观测 handoff、行卸载 / HMR 与宿主 resolver 错误态。升级步骤见 `docs/agents/dsh-upgrade.md`。
 
 ### 8. 相关链接
 
@@ -271,7 +271,7 @@
 | --- | --- |
 | `GET state` | 调用 `control.snapshot({ cwd })`，返回 `{ cwd, scanId, snapshot }`；`cwd` 重复是 400。 |
 | `POST compose` | 返回 `{ cwd, document }`；`UnknownAgentError` → 404 `not-found`。 |
-| `POST chain` | 返回 `{ cwd, report, exhausted }`；链耗尽仍是 200 数据，不转成错误；未知 agent → 404。 |
+| `POST chain` | 返回 `{ cwd, report, exhausted, healthObservation }`；观测面 `ready`（含空台账）时把当前观测与同一 `observedAt` 传给链解析，候选带 `health`；`unavailable` / `error`（`observation-read-failed` / `observation-invalid-shape`）时候选不带 `health` 且仍为 200，不转 503；链耗尽仍是 200 数据；未知 agent → 404。 |
 | `POST plan` | `planDirtyEdits` 的逐条拒绝作为 `{ cwd, plan }` 的 200 数据返回，不写入。 |
 | `POST commit` | 先 `planDirtyEdits`；有 rejections 时返回 400，`error.code` 为 `edit-rejected` 并附 `rejections`，不写入。无拒绝时调用 `control.commit`，经 `reportResult` 映射为 200/404/409/500。 |
 | `POST registry` | 读取一条 `RegistryEdit` 后调用 `control.applyRegistryEdit`，同样经 `reportResult`。 |
@@ -293,19 +293,19 @@
 ### 5. 错误与失败语义
 
 - **请求错误不 throw**：格式、路由、围栏、限制与未知 agent 等请求类问题都转成 `ControlDispatchResult` 状态；业务调用抛出的非 abort 异常在 catch 中变成 500 `internal`（消息经 `errorMessage` 规整），abort 变 499 `aborted`。状态集合为 404 `not-found`、405 `method-not-allowed`、403 `forbidden`、415 `unsupported-media-type`、400 `invalid-request`（含 commit 编辑被拒）、413 `payload-too-large`、503 `unavailable`、499 `aborted`、500 `internal`。
-- **写报告与预览降级不是异常**：commit / registry 的宿主失败以 report 结果返回，按 404 / 409 / 500 映射并携带 `report`；预览读面的缺服务、缺会话、缺模型选择、装配失败等降级档由 `preview.preview` 自答为 200 响应中的 `degraded` 数据，分发器只额外把未知 agent 映射为 404、读面未挂载映射为 503。
+- **写报告与预览降级不是异常**：commit / registry 的宿主失败以 report 结果返回，按 404 / 409 / 500 映射并携带 `report`；预览读面的缺服务、缺会话、缺模型选择、装配失败等降级档由 `preview.preview` 自答为 200 响应中的 `degraded` 数据，分发器只额外把未知 agent 映射为 404、读面未挂载映射为 503；`/chain` 的观测面未挂载 / 读取失败也是 200 数据中的 `healthObservation` 状态，不映射 503。
 - **路由准入**：控制路由在注册时声明宿主 WebServer 的 `auth` 策略——有 `connection` 服务时 `required`、完全缺席时 `anonymous`。准入集中在宿主 WebServer 的 `webserver/authorize`：拒绝时返回 401/403/503 且在进入本分发器前结束，只有获准的请求（连同选定的 Peer）到达 handler；旧形状 `connection` 没有授权决策时按 `required` 返回 503。请求体在传输层先做有界读取，超限和 abort 也可在进分发器前返回 413 / 499。
 
 ### 6. 扩展点
 
-- 新增路由：同时修改 `src/dsh/host/wire.ts` 的 `CONTROL_ROUTE_PATHS`、`ROUTES` 与分发分支，并同步客户端适配器；`applyUiHost` 会遍历路径清单注册 exact 路由，不能依赖通配匹配。
+- 新增路由：同时修改 `src/dsh/host/wire.ts` 的 `CONTROL_ROUTE_PATHS`、`ROUTES` 与分发分支，并同步客户端适配器；`applyUiHost` 会遍历路径清单注册 exact 路由，不能依赖通配匹配。观测面通过 `ControlDependencies.resolveObservations` 注入，wire 只序列化顶层 `healthObservation`，不自行读时钟或判定健康。
 - 新增编辑种类：`DocumentEdit` / `RegistryEdit` 的新 kind 必须同时补上 `readEdit` 或 `REGISTRY_EDIT_READERS` 的 reader；后者以键类型做穷尽检查，漏掉 reader 会编译失败。
 - 调整限制：在 `wire.ts` 的具名上限常量处改，并让 `ui-host` 的传输层读取上限与之一致；不要在 handler 内嵌私有限制。
 - 预览扩展：`preview` 注入是可缺省的读面端口；新读能力走 `PromptPreview` 的实现与 `createPromptPreview`，wire 只做信封校验和状态映射，不重写投影；领域规则继续落在 `control` / `catalog` / `assembly` 公共入口，wire 不复制合并、编辑或链解析逻辑。
 
 ### 7. 示例或测试指针
 
-- **传输与测试**：传输与挂载见 `src/dsh/host/ui-host.ts` 的 `applyUiHost` / `handleControlRequest` 与 `src/dsh/host/plugin.ts`。测试：`test/host-wiring.test.ts`（路由集合、宿主 `auth` 声明、字段校验、状态映射、`cwd` 回退、路由注册与卸载）；`test/prompt-preview-route/wire.test.ts`（预览路由与活表接线）；`test/prompt-preview-port.test.ts`（读面端口）；`test/i18n-diagnostic-emit.test.ts`（tier A 诊断消息键经 wire 透传）；`test/control-client.test.ts`（HTTP 适配器与服务端契约一致）。
+- **传输与测试**：传输与挂载见 `src/dsh/host/ui-host.ts` 的 `applyUiHost` / `handleControlRequest` 与 `src/dsh/host/plugin.ts`。测试：`test/host-wiring.test.ts`（路由集合、宿主 `auth` 声明、字段校验、状态映射、`cwd` 回退、路由注册与卸载）；`test/health-observation.test.ts`（`/chain` 顶层观测状态与 `/state` 形状回归）；`test/prompt-preview-route/wire.test.ts`（预览路由与活表接线）；`test/prompt-preview-port.test.ts`（读面端口）；`test/i18n-diagnostic-emit.test.ts`（tier A 诊断消息键经 wire 透传）；`test/control-client.test.ts`（HTTP 适配器与服务端契约一致）。
 
 ### 8. 相关链接
 

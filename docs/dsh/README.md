@@ -23,6 +23,7 @@
 - **wire 只校验信封**：只校验信封、调 control 公共面并序列化结果，不实现域规则；mutation 要 JSON content-type + `x-dsh-agent-atelier: 1`；cwd 缺失 / 坏值退用户全局，非字符串才是 400。
 - **插件行是安装面**：省略 config（或给 `{}`）依序挂 core / assembly / summon / providers 是包根 `main` 的兼容承诺；`role: 'ui-host'` 只挂控制路由；`./assembly` 子路径与 `apply` 同义。
 - **缺服务不伪造能力**：缺服务时 warning 且不挂路由，不编造规划；控制路由按宿主 WebServer 路由准入声明 `auth`（有 `connection` 服务时 `required`、完全缺席时 `anonymous`），准入由宿主按 `webserver/authorize` 决策，旧形状 `connection` 没有授权决策时由宿主返回 503；读不到 tools / skills 时目录快照标 `incomplete`；刷新失败保留上一份目录并追加独立来源的过期说明。
+- **健康观测只读交接**：summon 行用内部只读服务键提供 `read(): { observations, observedAt }`，不算契约级 Cordis 服务、不持久化、不合并多行台账；control 的 `resolveObservations` 闭包在用时解析该键，形状漂移或读取异常只 warn 一次并返回受控错误码，不使路由失败。关系投影与 `/chain` 顶层共用同一三态 `healthObservation`；行卸载 / HMR 后自然回到 `unavailable`，summon 内部 `composeSession` 路径保持空台账 pre-R2 形状。
 
 ### `agentAtelier.views` 运行时契约
 
@@ -52,6 +53,7 @@
 ## 公共入口与链接
 
 - 宿主入口 `src/dsh/host/index.ts`：插件行 `apply` / `applyCore` / `applyProviders` / `applyAssembly` / `applySummon` / `applyUiHost`，失败台账 `mountFailureLedger`、wire 的 `CONTROL_BASE_PATH` / `CONTROL_ROUTE_PATHS` / `dispatchControlRequest` / `MAX_BODY_BYTES` / `MAX_EDITS`、`handleControlRequest`、`optionalFileSystem`，以及 provider rank 常量与 `BUNDLED_AGENTS_DIR`。
+- 宿主内部读面：`src/dsh/host/observation-reader.ts` 的 `createObservationReader`（summon 行提供）与 `createObservationResolver`（`core.ts` 注入 control），只读交接失败台账；键留在宿主 bundle，刻意不进 `src/contract/service-keys.ts`。
 - 浏览器入口 `src/dsh/client/index.ts`：`apply`、`inject`、`AgentControlPage`、`AgentControlIcon` 与类型 `AgentControlPageProps` / `AtelierMainInjected`；连接面是 `ctx.slots` 的两个座（`main` 声明 `agentAtelier.views` 子槽并经注册面 `inject` 提供 `useViews`，不注入范围数据）。chunk 合约与加载器分别是 `src/dsh/client/chunk-contracts.ts` 与 `src/dsh/client/chunk-loader.ts`，slot 契约（视图条目槽、页签来源快照类型与 `useWorkspaces` / `useSessions` 的声明合并）在 `src/dsh/client/slot-contracts.ts`，页签来源快照源在 `src/dsh/client/views-source.ts`；连接器不再读取宿主客户端服务（`ClientContext` 无 `get`），范围数据由宿主标准 hooks 经 `main` 座位 props 交付。
 - 包级入口：`src/index.ts` 是兼容 all-in-one 入口；`package.json` 的 `./core`、`./assembly`、`./providers/fs` 子路径挂载 granular 行，根行以 `config.role: 'ui-host'` 只装路由（根名必须可被 client 扫描器看到）。
 - 链接：[dsh 开发说明](../../src/dsh/AGENTS.md)、[ADR-0004 运行期 Cordis Service 基类](../adr/0004-runtime-cordis-service-base.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。

@@ -55,6 +55,47 @@
 - [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[ADR-0005 文本手术](../adr/0005-text-surgery-serialization.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
 
+## modelGroupOf
+
+### 1. 一句话职责
+
+`modelGroupOf` 是模型组键的唯一纯 helper：返回模型声明的 `modelGroup ?? modelName`；它只决定组键字符串，不判断可用性、不执行折叠，也不拥有组成员关系。
+
+### 2. 定义 / 入口
+
+- **定义与入口**：`src/catalog/alias-registry.ts` 的 `modelGroupOf`；经 `src/catalog/index.ts`（域公共入口）导出，供目录装载期折叠与 control 关系投影共用。
+- **消费方**：`src/catalog/alias-registry.ts` 的组折叠与混合组检查、`src/control/registry-view.ts` 的生效组键与声明组键计算；浏览器侧不运行期 import 该函数，未来只消费投影 DTO 的 `group` 字段。
+
+### 3. 行为契约
+
+- 输入是实现 `ModelDeclaration` 形状的模型声明（至少含 `modelName` 与可选 `modelGroup`）；`modelGroup` 有值时原样返回，缺失（`undefined`）时返回 `modelName`。
+- 纯函数、无 I/O、无缓存、不读时钟；相同声明恒返回相同组键。不规范化大小写、空白或保留名，也不替调用方校验声明形状（schema 校验归 registry reader）。
+
+### 4. 不变量与状态 / 生命周期
+
+- **单源组键**：合并折叠、control 生效 / 声明组键与后续组级意图共用这一份缺省规则，禁止在 control 或 client 再写 `modelGroup ?? modelName` 副本。
+- 无状态：不持缓存，不随 `invalidate()` 变化；组键只由声明字段决定。
+
+### 5. 错误与失败语义
+
+- 不抛业务错误；对不合法的 `ModelDeclaration` 不做额外校验，类型系统与 registry reader 负责在更早的边界拒绝坏声明。
+
+### 6. 扩展点
+
+- 若未来组键引入额外字段或保留名规则，只在本 helper 与 registry schema 同步修改；control 投影和折叠逻辑继续调用公共 helper，不复制分支。
+
+### 7. 示例或测试指针
+
+- 调用方：`src/catalog/alias-registry.ts`、`src/control/registry-view.ts`。
+- 测试：`test/alias-registry.test.ts`（折叠与混合组）、`test/control-registry-view.test.ts`（公共导出与模型 / 组事实）、`test/registry-file.test.ts`（声明 schema）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[模型与别名 · 生效声明](../learn/models.md#生效声明)
+- [catalog README](../catalog/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)、[control README](../control/README.md)
+- [Catalog 核心接口参考 · createAliasRegistryService](./catalog.md#createaliasregistryservice)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
+- [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
 ## parseAgentDocument
 
 ### 1. 一句话职责

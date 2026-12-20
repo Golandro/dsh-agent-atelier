@@ -12,7 +12,7 @@
 - `src/providers` 与 `src/dsh/client` 的 catalog 读取面被矩阵限定为 `src/catalog/ports.ts`。当前 `src/providers/fs/` 的适配器确实只从 ports 取 `AgentFileSystem` / `ControlFileSystem`；`src/dsh/client/chunk-contracts.ts` 此刻只引用 contract，ports 是它日后需要文件端口时的唯一入口。
 - 反向依赖不存在：catalog 不 import resolve、providers、assembly、control、dsh。发现需要的 `AgentProviders` 是**接口注入**，不是 import 实现。
 
-深模块（`src/catalog/lazy-load.ts`、`AgentDocumentError`、`modelGroupOf` 等）不跨域暴露；跨域只用 `src/catalog/index.ts` 与 `src/catalog/ports.ts` 两个面。
+深模块（`src/catalog/lazy-load.ts`、`AgentDocumentError` 等）不跨域暴露；`modelGroupOf` 是组键单源规则，随 `src/catalog/index.ts` 跨域导出；跨域只用 `src/catalog/index.ts` 与 `src/catalog/ports.ts` 两个面。
 
 ## 常用命令
 
@@ -44,6 +44,7 @@
 | `createAliasRegistryService` | `src/catalog/alias-registry.ts` | 注册 `aliasRegistry`：`snapshot` / `layers` / `getAlias` / `getModel` / `diagnostics` / `invalidate` |
 | `aliasRegistryLayers` | `src/catalog/alias-registry.ts` | 每项目根的层路径表（workspace 优先、global 其次），写面按 source 找落点 |
 | `inspectAliasRegistry` | `src/catalog/alias-registry.ts` | 纯检查：unknown alias / unknown model target / raw escape / fan-in / pool 混合；只产出 finding，不 throw |
+| `modelGroupOf` | `src/catalog/alias-registry.ts` | 组键单源 helper：`modelGroup ?? modelName`；装载期折叠与 control 关系投影共用，不在调用方复制缺省规则 |
 | `findProjectRoot` | `src/catalog/roots.ts` | 从 cwd 向上找最近的 `.git`，找不到回退 cwd |
 | `resolveDshHome` / `resolveAgentsHome` | `src/catalog/roots.ts` | 显式路径 > 环境变量（`DSH_HOME` / `DSH_AGENTS_HOME`）> 默认 home；支持 `~` |
 
