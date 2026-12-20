@@ -355,7 +355,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 6. 扩展点
 
-- 新增 code 是契约变更：同步 `AgentDiagnosticCode`、`DiagnosticKeyTable.agent`、locale 词典与发射测试；渲染侧由 `diagnosticText` 按闭集 switch 翻译，不在组件里查键名。
+- 新增 code 是契约变更：同步 `AgentDiagnosticCode`、`DiagnosticKeyTable.agent`、locale 词典与发射测试；渲染侧由 `diagnosticText` 按闭集映射翻译，不在组件里查键名。
 - 不键化的 code 必须保持 `never`，渲染回退 `message` 原文。
 
 ### 7. 示例或测试指针
@@ -1579,7 +1579,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 所有诊断形状复用的基座：`{message, messageKey?, params?}`。`AgentDiagnostic`、`AliasDiagnostic`、`PromptSegmentDiagnostic`、`PromptPreviewMissing`、`PromptPreviewDegradation`、`PromptPreviewNote` 都扩展它；`message` 永不缺席，`messageKey` 只在闭集允许时出现。
 
-- **渲染**（`diagnosticText(t, diag, fallback)`）：用 `switch` + 字面量键做闭集判定与翻译（不用动态键查表）；`messageKey` 在闭集且字典有键 → 翻译 `params`；否则返回 `message`；不显示 key 名。
+- **渲染**（`diagnosticText(t, diag, fallback)`）：键域由 `DiagnosticKey` 与 `KeySeat<K>` 在编译期约束，运行期把键变量交给译者；`messageKey` 在闭集且字典有键 → 翻译 `params`；否则返回 `message`；不显示 key 名。
 - `notes` / `sideEffects` 不进 `diagnosticText` wire 通道，由渲染侧按 `messageKey + params` 直接查字典。
 
 概念见 [Agent Atelier 的核心概念 · 诊断](../learn/README.md#诊断)。
@@ -1597,7 +1597,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 ### 6. 扩展点
 
-- 新增诊断族先扩展 `DiagnosticKeyTable`，再补 `zh.ts` / `en.ts`、`diagnostic-text.ts` 的 switch 分支与发射测试。
+- 新增诊断族先扩展 `DiagnosticKeyTable`，再补 `zh.ts` / `en.ts` 与发射测试。
 - 生产侧：`src/catalog/{discovery,frontmatter,registry-file,alias-registry}.ts`、`src/resolve/observations.ts`、`src/assembly/{planner,segments}.ts`、`src/dsh/host/prompt-preview.ts`、`src/control/*`。
 
 ### 7. 示例或测试指针

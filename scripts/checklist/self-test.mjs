@@ -32,7 +32,7 @@ import { findScratchDirs, runScratch } from './scratch.mjs'
 import { ALLOWLIST_CEILING as SHAPE_ALLOWLIST_CEILING, hostSourceFiles, judgeShapeProbes, runShapeRule, scanShapeProbes, SHAPE_ALLOWLIST } from './shape-rule.mjs'
 import { DEPENDENCY_ALLOWLIST, ALLOWLIST_CEILING, collectHostDependencies, declaredHostVersions, missingDependencies, stripRange, vendorShape } from './pin-guard.mjs'
 import { selectSteps, skippedNotes } from './steps.mjs'
-import { buildBaseline, collectUiCopy, DICTIONARY_PATH, judgeUiCopy, readDictionaryKeys } from './ui-copy.mjs'
+import { buildBaseline, collectUiCopy, DICTIONARY_PATH, judgeUiCopy, readContractKeys, readDictionaryKeys } from './ui-copy.mjs'
 import { red } from './ui.mjs'
 
 function selfTest() {
@@ -639,6 +639,10 @@ function selfTest() {
         { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } },
         { minimumFiles: 1 },
       ).problems.some((problem) => problem.text.includes('panel.editor.noDirty')))
+      check('契约闭集读取：DiagnosticKey + ScopeNoticeKey 展开为完整键集', (() => {
+        const keys = readContractKeys()
+        return keys.length === 77 && keys.includes('diagnostic.agent.invalidAgentName') && keys.includes('scopeNotice.projectRoot.path')
+      })())
       check('字典读取：真实字典非空且键形合规', (() => {
         const keys = readDictionaryKeys()
         return keys !== null && keys.length > 0 && keys.every((key) => /^[a-z][a-zA-Z0-9]*(?:[._-][a-zA-Z0-9]+)+$/.test(key))

@@ -272,7 +272,7 @@ export type PreviewSideEffectKey = Extract<PreviewDiagnosticKey, `diagnostic.pre
  * 它是界面自己算出来的状态提示（工作区列表不可用、已回退、项目根不同…），
  * 从来没有 code，也没有 wire。放进同一份闭集的理由是**渲染点只该有一套翻译器**：
  * 形状同构（`{message, messageKey?, params?}` ↔ `{text, textKey?, params?}`），
- * 复用 `diagnosticText` 的 switch，不发明第二份「键 → 译文」的映射表。
+ * 走 `diagnosticText` 的独立闭集键类型，不发明第二份「键 → 译文」的映射表。
  *
  * 键形仍是 `diagnostic.<family>.<camelCode>` 的兄弟形态 `scopeNotice.<camelCode>`。
  * 与诊断族的关键差别：这些键的**取值域是闭的、由界面自己产生**，所以不存在

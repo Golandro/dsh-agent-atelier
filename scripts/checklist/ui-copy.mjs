@@ -24,6 +24,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import ts from 'typescript'
 import { listFiles } from './files.mjs'
 import { analyzeUiCopy, extractDictionaryKeys, LOCALE_KEY, mayHoldOutput } from './i18n-ast.mjs'
 import { ROOT } from './paths.mjs'
@@ -55,6 +56,9 @@ export const BASELINE_PATH = 'scripts/checklist/i18n-baseline.json'
  * 的观测点。
  */
 export const DICTIONARY_PATH = 'src/client/locales/zh.ts'
+
+/** 闭集契约文件：诊断键与界面状态提示键的类型真相。 */
+export const CONTRACT_PATH = 'src/contract/diagnostics.ts'
 
 /** 读基线；缺失就报错（不许「没有基线所以通过」）。 */
 export function loadBaseline(root = ROOT, path = BASELINE_PATH) {
@@ -103,6 +107,13 @@ export function collectUiCopy(root = ROOT, files = sourceFiles(root)) {
     for (const entry of result.dynamicKeys) dynamicKeys.push(`${file}:${entry.line} ${entry.text}`)
     for (const entry of result.forwardedKeys) forwardedKeys.push(`${file}:${entry.line} ${entry.key}`)
   }
+  // 闭集类型本身就是键引用：渲染器用键变量转发后，键域由 contract 的联合类型钉住。
+  for (const key of readContractKeys(root)) {
+    const bucket = keyIndex.get(key) ?? []
+    const where = `${CONTRACT_PATH}:closed-set`
+    if (!bucket.includes(where)) bucket.push(where)
+    keyIndex.set(key, bucket)
+  }
   return {
     files: files.length,
     occurrences,
@@ -114,6 +125,48 @@ export function collectUiCopy(root = ROOT, files = sourceFiles(root)) {
     translators,
     elementFactories,
   }
+}
+
+/**
+ * 从契约层的闭集类型解析全部诊断键与状态提示键。
+ *
+ * 渲染器不再逐键写 `t('literal')`，键域由 `DiagnosticKey` / `ScopeNoticeKey`
+ * 在类型层表达；这里用 TypeScript 类型检查器把这两个联合展开成运行期键集，
+ * 让交叉核对仍能证明「字典里的闭集键都有人引用」。契约文件缺席（如自测临时根）
+ * 时返回空数组，不制造假键。
+ * @param {string} root - 仓库根。
+ * @returns {string[]} 排序后的闭集键。
+ */
+export function readContractKeys(root = ROOT) {
+  const file = join(root, CONTRACT_PATH)
+  if (!existsSync(file)) return []
+  const program = ts.createProgram([file], {
+    noEmit: true,
+    strict: true,
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    skipLibCheck: true,
+  })
+  const checker = program.getTypeChecker()
+  const sourceFile = program.getSourceFile(file)
+  if (sourceFile === undefined) return []
+  const keys = new Set()
+  for (const name of ['DiagnosticKey', 'ScopeNoticeKey']) {
+    let symbol
+    ts.forEachChild(sourceFile, (node) => {
+      if (ts.isTypeAliasDeclaration(node) && node.name.text === name) {
+        symbol = checker.getSymbolAtLocation(node.name)
+      }
+    })
+    if (symbol === undefined) continue
+    const type = checker.getDeclaredTypeOfSymbol(symbol)
+    const literals = type.isUnion() ? type.types : [type]
+    for (const literal of literals) {
+      if (literal.isStringLiteral()) keys.add(literal.value)
+    }
+  }
+  return [...keys].sort((a, b) => a.localeCompare(b))
 }
 
 /**
@@ -309,7 +362,7 @@ export function formatKeys({ root = ROOT } = {}) {
     const extracted = new Set(scan.keys.map(([key]) => key))
     const orphan = scan.dictionaryKeys.filter((key) => !extracted.has(key))
     lines.push(orphan.length === 0
-      ? `交叉核对：字典 ${scan.dictionaryKeys.length} 条全部有字面量引用`
+      ? `交叉核对：字典 ${scan.dictionaryKeys.length} 条全部有引用`
       : red(`交叉核对：字典有键、代码里没有可提取的引用 ${orphan.length} 条：${orphan.join(', ')}`))
   }
   return lines.join('\n')

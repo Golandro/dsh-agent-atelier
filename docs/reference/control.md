@@ -176,7 +176,7 @@
 ### 6. 扩展点
 
 - 新增 `kind` 需同步三处：`src/control/types.ts` 的联合、`src/control/registry-edit.ts` 的 splice 分支、`src/dsh/host/wire.ts` 按 `kind` 键控的 reader 表（缺 reader 会编译失败）。
-- 新诊断文案需加 `DiagnosticKey` 闭集与 `diagnosticText` 的 `case`。
+- 新诊断文案需加 `DiagnosticKey` 闭集与 i18n 字典条目。
 - 不要绕过 `aliasRegistryLayers` 直接拼层文件路径；层优先级只由 catalog 决定。
 
 ### 7. 示例或测试指针
@@ -401,14 +401,14 @@
 
 - 参数为译者座位 `t`、带可选 `messageKey` / `params` 的 `DiagnosticWire`、以及 `fallback` 原文。
 - `messageKey === undefined` → 返回 `fallback`。
-- 键命中 `DiagnosticKey` 闭集 → 以字面量键与 `wire.params` 调 `t(key, params)`。
-- 未知键（例如宿主比本包新）落 `default` → 返回 `fallback`，绝不返回键名。
-- `scopeNoticeText` 处理界面状态提示 `{ text, textKey?, params? }`（`ScopeNoticeKey` 闭集），规则相同；**两个 switch 不得合并**：合并会把入参放宽成并集，破坏「`diagnosticText` 只回答 wire 可能出现的键」这一闭集不变式。
+- 键命中 `DiagnosticKey` 闭集 → 以键变量与 `wire.params` 调 `t(key, params)`。
+- 未知键（例如宿主比本包新）由译者原样返回键名 → 返回 `fallback`，绝不返回键名。
+- `scopeNoticeText` 处理界面状态提示 `{ text, textKey?, params? }`（`ScopeNoticeKey` 闭集），规则相同；**两个闭集键类型不得合并**：合并会把入参放宽成并集，破坏「`diagnosticText` 只回答 wire 可能出现的键」这一闭集不变式。
 
 ### 4. 不变量与状态 / 生命周期
 
 - 翻译只发生在渲染点：数据层与 store 只带键与参数，切语言不重取快照；ADR-0010 的 wire `message` 原文永久保留。
-- 每个键一条字面量 `case` 并调用 `t('literal', params)`，不得写 `t(变量)`，否则 i18n 键提取器看不到该键。
+- 渲染器不写翻译键字面量：键变量经参数转发助手调 `t(key, params)`，键域由 `DiagnosticWire.messageKey` / `ScopeNotice.textKey` 与 `KeySeat<K>` 在编译期保证；i18n 守卫把这条 `t(key)` 记为参数转发，并从 contract 的 `DiagnosticKey` / `ScopeNoticeKey` 类型解析闭集键用于字典交叉核对。
 - 纯函数：无状态、无 I/O、不读全局 locale；相同座位与载荷得到相同文案。
 
 ### 5. 错误与失败语义
@@ -418,8 +418,8 @@
 
 ### 6. 扩展点
 
-- 新增 wire 诊断键需同步：contract 的 `DiagnosticKey` / 键表、i18n 字典、本文件 `diagnosticText` 的 `case`；三者缺一会退回原文，避免键名泄露。
-- 新增界面自有闭集（如 `ScopeNoticeKey`）应新增独立函数与独立 switch，不要并入 `diagnosticText`。
+- 新增 wire 诊断键需同步：contract 的 `DiagnosticKey` / 键表与 i18n 字典；缺闭集或字典键会在测试 / 类型层失败。
+- 新增界面自有闭集（如 `ScopeNoticeKey`）应新增独立函数与独立键类型，不要并入 `diagnosticText`。
 - 不要在 store 或数据层提前翻译；不要在错误通道另造第二份翻译。
 
 ### 7. 示例或测试指针
@@ -684,7 +684,7 @@
 ### 6. 扩展点
 
 - 新增失败码需同步 `WriteFailureCode`、发射站点、`statusForWriteReport` / `codeForReport`、HTTP 默认码与相关测试。
-- 新诊断文案应带 `messageKey` / `params` 并在 `diagnosticText` 加 `case`。
+- 新诊断文案应带 `messageKey` / `params` 并在 `DiagnosticKey` 闭集与字典中登记。
 - 不要在写路径把单文件失败改为抛出。
 
 ### 7. 示例或测试指针
@@ -888,7 +888,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 6. 扩展点
 
-- 新增拒绝码需同步 `WriteRejectionCode`、发射站点、wire / 客户端测试；新文案需有对应 `WriteDiagnosticKey` 并在 `diagnosticText` 添加 `case`。
+- 新增拒绝码需同步 `WriteRejectionCode`、发射站点、wire / 客户端测试；新文案需有对应 `WriteDiagnosticKey` 并在字典中登记。
 - 不可键化文案（如文档解析拼接）保持显式 `message`，不伪造键。
 - 不要在 planner 中改为抛错误。
 

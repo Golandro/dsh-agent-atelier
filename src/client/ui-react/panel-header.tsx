@@ -103,7 +103,7 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
 
         <div className="panel-header-tools">
           {/* 票 #108：提示的文案在**渲染点**翻（数据层只带 textKey + params）。
-              走 scopeNoticeText 的闭集 switch——直接写 `t(notice.textKey)` 的实参是
+              走 scopeNoticeText 的闭集键类型——直接写 `t(notice.textKey)` 的实参是
               变量，键提取器会判动态键。`title` 与文本节点用同一份译文。 */}
           {notice !== undefined && (
             <span
