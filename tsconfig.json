@@ -37,6 +37,8 @@
   // this bundle's self-contained structural mirrors (the bundle never imports
   // host packages). Keep them in the runtime test island, outside tsc.
   "include": ["src", "test", "scripts/vite-client.config.ts", "scripts/build-client.ts", "scripts/jsx-runtime.ts", "scripts/client-build"],
+  // `test/script/` holds suites for untyped `scripts/*.mjs` modules; they are
+  // excluded from tsc and from the default vitest run, and run via `test:script`.
   // `test/fixtures/i18n/` holds deliberately-broken compile probes: they are
   // compiled by their own tsconfig from `test/i18n-types.test.ts`, never here.
   // The `host-*` island: real DSH packages mount here, and their Cordis Events
@@ -48,6 +50,7 @@
     "test/host-*.test.tsx",
     "test/support/host.ts",
     "test/support/client-host.ts",
+    "test/script",
     "test/fixtures"
   ]
 }

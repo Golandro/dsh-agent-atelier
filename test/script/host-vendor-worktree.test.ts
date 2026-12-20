@@ -1,9 +1,10 @@
 /**
  * Tests for `scripts/vendor-worktree.mjs`.
  *
- * The `host-*` name keeps this out of `tsconfig.json`: the module under test is
- * plain `.mjs` with no type declarations, so `tsc --noEmit` would reject the
- * import. Keep this suite in the vitest-only island, like host-surface-diff.
+ * The `test/script/` directory keeps this out of `tsconfig.json` and out of the
+ * default vitest run: the module under test is plain `.mjs` with no type
+ * declarations, and these suites spawn git/node fixtures that depend on the
+ * caller's environment. Run them explicitly with `pnpm run test:script`.
  */
 import { spawnSync } from 'node:child_process'
 import { execFileSync } from 'node:child_process'
@@ -13,9 +14,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { HELP_TEXT, isAncestor, isDowngrade, parseArgs, resolveCommit } from '../scripts/vendor-worktree.mjs'
+import { HELP_TEXT, isAncestor, isDowngrade, parseArgs, resolveCommit } from '../../scripts/vendor-worktree.mjs'
 
-const SCRIPT = fileURLToPath(new URL('../scripts/vendor-worktree.mjs', import.meta.url))
+const SCRIPT = fileURLToPath(new URL('../../scripts/vendor-worktree.mjs', import.meta.url))
 
 let tempRoot: string
 let emptyConfig: string

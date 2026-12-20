@@ -57,9 +57,10 @@ ever passed and which behaved exactly like omitting the field.)
 
 ```bash not-code
 pnpm run build      # tsc + client bundles -> lib/ (must exist before install)
-pnpm test           # vitest run (minimal reporter)
-pnpm run test:hook  # vitest run --reporter=minimal (what the pre-commit hook runs)
-pnpm run test:summary # vitest run with a one-line success summary (what pnpm run check runs)
+pnpm test           # vitest run (minimal reporter; skips test/script)
+pnpm run test:hook  # vitest run --reporter=minimal (what the pre-commit hook runs; skips test/script)
+pnpm run test:summary # vitest run with a one-line success summary (what pnpm run check runs; skips test/script)
+pnpm run test:script # vitest run --config vitest.script.config.ts (script suites only; CI/explicit runs)
 pnpm run check      # static guardrail + typecheck + tests (also the pre-commit hook)
 node scripts/check.mjs --scratch             # also look for leftover probe dirs (.probe/)
 node scripts/vendor-worktree.mjs --help      # usage, --switch and tiers
@@ -75,6 +76,12 @@ shows per-step detail), and passing tests collapse to one `vitest: Test Files ..
 summary line; failures print the full captured log. The pre-commit hook runs the
 same three, so a green `check` needs no hand re-run and no extra pass before
 committing.
+
+`test/script/` holds the suites for `scripts/*.mjs`. They spawn git/node fixtures
+and inherit the caller's Git environment, so `pnpm test`, `test:hook`,
+`test:summary`, `pnpm run check`, and the pre-commit hook all skip them. Run them
+explicitly with `pnpm run test:script` — intended for CI or a clean shell, never
+for a git hook.
 
 The static guard runs `self-test` plus the steps defined in
 `scripts/checklist/steps.mjs` (including the doc guards and anchors).

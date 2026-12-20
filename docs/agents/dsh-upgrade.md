@@ -115,12 +115,13 @@ pnpm run check
 | --- | --- |
 | P1 末 | `pnpm run check`（全量一次） |
 | P2 | 不跑测试（只读采集） |
-| P3 | `pnpm run typecheck` + 定向 `pnpm exec vitest run <file>` |
+| P3 | `pnpm run typecheck` + 定向 `pnpm exec vitest run <file>`（脚本测试用 `pnpm run test:script`，默认与 hook 跳过） |
 | P4 末 | `pnpm run check`（全量一次） |
 
 ```sh not-code
 pnpm run typecheck
 pnpm exec vitest run test/platform/posix.test.ts
+pnpm run test:script
 ```
 
 **P3 的定向用例通过 ≠ 可以提交**。提交闸门唯一地留在 P4：全量 `pnpm run check` 绿是提交的唯一前提。

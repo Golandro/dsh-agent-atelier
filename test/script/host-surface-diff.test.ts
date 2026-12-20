@@ -3,14 +3,14 @@
  *
  * Every fixture here is SYNTHETIC on purpose. The real check — two host pins
  * against a live object store — depends on a machine having DSH history, which
- * would turn `pnpm test` into an environment test. What the script must get
+ * would turn the script suite into an environment test. What the script must get
  * right is the judging: which differences count, and when it must refuse to
  * answer at all (exit 2, never a silent 0).
  *
- * The `host-*.test.ts` name keeps this out of `tsconfig.json`: the module under
- * test is plain `.mjs` with no type declarations, so `tsc --noEmit` would
- * reject the import. Keep this suite in the vitest-only island, like the other
- * host-* tests.
+ * The `test/script/` directory keeps this out of `tsconfig.json` and out of the
+ * default vitest run: the module under test is plain `.mjs` with no type
+ * declarations, and these suites spawn git/node fixtures that depend on the
+ * caller's environment. Run them explicitly with `pnpm run test:script`.
  */
 import { describe, expect, it } from 'vitest'
 
@@ -28,7 +28,7 @@ import {
   resolveRepo,
   scrubbedEnv,
   Undecided,
-} from '../scripts/host-surface-diff.mjs'
+} from '../../scripts/host-surface-diff.mjs'
 
 /** A minimal catalog in the host's own generated shape. */
 function catalog(services, events = []) {

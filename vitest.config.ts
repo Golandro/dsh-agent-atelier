@@ -99,8 +99,12 @@ export default defineConfig({
     // `.pnpm/` holds the pnpm store; on pnpm 11 its `store/v11/projects/*` entries are
     // symlinks back to each worktree root, so globbing through them would rediscover
     // `.vendor/` DSH test suites and run them as part of this package's tests.
+    // `test/script/` holds suites for `scripts/*.mjs`: they spawn git/node fixtures
+    // and inherit the caller's Git environment, so they are opt-in via
+    // `pnpm run test:script` (explicit/CI runs) and never run in pre-commit.
     exclude: [
       ...configDefaults.exclude,
+      'test/script/**',
       '.pnpm/**',
       '**/.pnpm/**',
       '.vendor/**',

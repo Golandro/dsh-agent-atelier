@@ -69,7 +69,9 @@ multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-conte
   It prints one `check:` counts line and one `vitest:` summary line; on failure
   Vitest prints its full log, and the static guard's per-step detail is one
   `node scripts/check.mjs` away (`--verbose` adds per-item causes). Do not
-  re-run any of them by hand after a green `check` or before committing.
+  re-run any of them by hand after a green `check` or before committing. Script
+  suites under `test/script/` are excluded from default `test`/`check`/pre-commit
+  and run only via `pnpm run test:script` (CI or explicit shell, never git hooks).
 - **pnpm store stays in the workspace**: `pnpm-workspace.yaml` puts the store
   under the main root's `.pnpm/store`; installs, syncs, and repairs go through
   `node scripts/pnpm-worktree.mjs status|sync|migrate|run`. A linked worktree

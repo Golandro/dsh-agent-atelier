@@ -43,6 +43,7 @@
     "test": "vitest run",
     "test:hook": "vitest run --reporter=minimal",
     "test:summary": "node scripts/test-summary.mjs",
+    "test:script": "vitest run --config vitest.script.config.ts",
     "check:static": "node scripts/check.mjs",
     "check": "node scripts/check.mjs --summary && pnpm run --silent typecheck && pnpm run --silent test:summary",
     "proto": "vite --config prototype/settings-ui/vite.config.ts --host 127.0.0.1 --port 4188",
