@@ -62,6 +62,7 @@ pnpm run test:hook  # vitest run --reporter=minimal (what the pre-commit hook ru
 pnpm run test:summary # vitest run with a one-line success summary (what pnpm run check runs)
 pnpm run check      # static guardrail + typecheck + tests (also the pre-commit hook)
 node scripts/check.mjs --scratch             # also look for leftover probe dirs (.probe/)
+node scripts/vendor-worktree.mjs --help      # usage, --switch and tiers
 node scripts/vendor-worktree.mjs --dry-run   # show what the DSH source checkout would do
 node scripts/pnpm-worktree.mjs status        # inspect pnpm store ownership across worktrees
 node scripts/pnpm-worktree.mjs sync          # ensure node_modules uses the allowed store (A or local fallback)
@@ -112,9 +113,11 @@ can share it, it stays read-only by default, and it is reusable for secondary
 development. Materialize the in-workspace copy with the script:
 
 ```bash not-code
+node scripts/vendor-worktree.mjs --help              # usage, flags and examples
 node scripts/vendor-worktree.mjs --dry-run           # probe only; touches nothing
 node scripts/vendor-worktree.mjs                     # create or repair this workspace
 node scripts/vendor-worktree.mjs --root <worktree>   # repair another worktree
+node scripts/vendor-worktree.mjs --switch <tag|commit> # move the pin and re-materialize (downgrade needs --force)
 ```
 
 ### Four tiers, cheapest first
@@ -175,7 +178,7 @@ Cross-volume links fail with `EXDEV` — use `--copy` there.
 so a clone knows exactly which commit the LSP is supposed to see:
 
 ```text not-code
-160000 4b399c39a6... .vendor/deepseek-harness   # dsh-v0.2.3-alpha.2
+160000 22a53e17f6... .vendor/deepseek-harness   # dsh-v0.3.0-rc.4
 ```
 
 `.gitmodules` pairs it with `update = none`, which makes `git submodule
@@ -196,24 +199,33 @@ the pin is an ordinary `git add .vendor/deepseek-harness` — no `-f` required. 
 content never needs to be checked out first: record the new commit in the index
 and let the script materialize it.
 
+**Switching the pin.** `--switch <tag|commit>` resolves the ref in the canonical
+checkout, verifies it carries the DSH `packages/` tree, refuses to move to an
+ancestor of the current pin (a downgrade) unless `--force` is passed, updates the
+index gitlink, and re-materializes the checkout; if materialization fails, the
+index pin is restored. `--dry-run` reports the switch without touching the pin or
+files. `--help` prints the full option list and examples.
+
 **Bumping the pin against a read-only source.** When the canonical checkout is on
 a read-only mount, nothing can be checked out *in* it and no worktree can be
-registered from it, so the pin moves like this instead:
+registered from it, so use `--switch`, or perform the equivalent manual steps:
 
 ```sh not-code
-# 1. point the index at the new commit (this IS the pin — content is not tracked)
+# preferred: move the pin and re-materialize (downgrades need --force)
+node scripts/vendor-worktree.mjs --switch <tag|commit>
+# manual equivalent: point the index at the new commit (this IS the pin —
+# content is not tracked), then re-materialize this worktree from that pin
 git update-index --cacheinfo 160000,<new-commit>,.vendor/deepseek-harness
-# 2. re-materialize this worktree from that pin
 node scripts/vendor-worktree.mjs
-# 3. verify
+# verify
 git submodule status          # should print the new commit, no leading '-' or '+'
 cat .vendor/deepseek-harness/.dsh-vendor-pin
 ```
 
-Step 2 detects that the existing tree (or the farm source it would copy) is not at
-the pin and falls back to a shared clone. Every other worktree refreshes itself
-the same way on its next `node scripts/vendor-worktree.mjs`; until it does, its
-`.vendor` keeps the commit it was built from, which the marker makes explicit.
+Materialization detects that the existing tree (or the farm source it would copy)
+is not at the pin and falls back to a shared clone. Every other worktree refreshes
+itself the same way on its next `node scripts/vendor-worktree.mjs`; until it does,
+its `.vendor` keeps the commit it was built from, which the marker makes explicit.
 
 ## pnpm store in linked worktrees
 

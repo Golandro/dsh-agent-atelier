@@ -50,8 +50,10 @@
  *      canonical copy OUTSIDE the workspace under `$DSH_HOME`.
  *
  * Usage:
+ *   node scripts/vendor-worktree.mjs [--help]
  *   node scripts/vendor-worktree.mjs [--root <worktree>] [--source <path>] [--ref <ref>]
  *                                    [--dry-run] [--copy] [--rebuild] [--clone] [--worktree]
+ *   node scripts/vendor-worktree.mjs --switch <tag|commit> [--force] [--dry-run]
  *
  * `--worktree` asks for a registered `git worktree` instead of the default shared
  * clone. It is the older behaviour and needs a writable source repository.
@@ -72,7 +74,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** Where this script lives: two levels above it, so callers cannot skew the default. */
@@ -80,35 +82,153 @@ const SCRIPT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 /** Upstream used only when `--clone` is requested and no checkout exists. */
 const REPO_URL = 'https://github.com/deepseek-ai/deepseek-harness.git'
 
-const args = process.argv.slice(2)
-const dryRun = args.includes('--dry-run')
-const wantClone = args.includes('--clone')
-const wantCopy = args.includes('--copy')
-const wantRebuild = args.includes('--rebuild')
-const wantWorktree = args.includes('--worktree')
-const explicitSource = flagValue('--source')
-const explicitRef = flagValue('--ref')
-const explicitRoot = flagValue('--root')
+export const HELP_TEXT = [
+  'Usage:',
+  '  node scripts/vendor-worktree.mjs [options]',
+  '',
+  'Materialize the pinned DSH source checkout at .vendor/deepseek-harness and keep',
+  'node_modules resolvable. With no options, create or repair this workspace at the',
+  'commit recorded in the index gitlink.',
+  '',
+  'Options:',
+  '  --switch <tag|commit>  Pin .vendor/deepseek-harness to <tag|commit>, update the',
+  '                         index gitlink, and re-materialize the checkout.',
+  '  --force                Allow --switch to move to an ancestor of the current pin',
+  '                         (a downgrade). Refused otherwise.',
+  '  --ref <ref>            Materialize <ref> without changing the tracked pin.',
+  '  --root <worktree>      Act on another workspace/worktree (default: this checkout).',
+  '  --source <path>        Canonical DSH checkout to materialize from.',
+  '  --dry-run              Print the plan; do not change the pin or files.',
+  '  --rebuild              Replace an existing checkout/farm even if already at the pin.',
+  '  --copy                 Make an independent editable copy instead of a shared clone.',
+  '  --worktree             Use a registered git worktree; needs a writable source repo.',
+  '  --clone                Clone the canonical repo outside the workspace if none exists.',
+  '  -h, --help             Show this help and exit.',
+  '',
+  'Source lookup: --source, $DSH_SOURCE, $DSH_HOME/.<project>/vendor/deepseek-harness,',
+  'then ~/repo/deepseek-harness. --clone reaches the network only when no source exists.',
+  '',
+  'Examples:',
+  '  node scripts/vendor-worktree.mjs --dry-run',
+  '  node scripts/vendor-worktree.mjs --switch dsh-v0.3.0-rc.4',
+  '  node scripts/vendor-worktree.mjs --switch <commit> --dry-run',
+  '  node scripts/vendor-worktree.mjs --switch <older-tag> --force',
+  '  node scripts/vendor-worktree.mjs --root ../worktree --switch dsh-v0.3.0-rc.4',
+].join('\n')
 
+const DEFAULT_FLAGS = Object.freeze({
+  help: false,
+  dryRun: false,
+  clone: false,
+  copy: false,
+  rebuild: false,
+  worktree: false,
+  force: false,
+  root: undefined,
+  source: undefined,
+  ref: undefined,
+  switchRef: undefined,
+})
+
+const VALUE_FLAGS = new Map([
+  ['--root', 'root'],
+  ['--source', 'source'],
+  ['--ref', 'ref'],
+  ['--switch', 'switchRef'],
+])
+
+const BOOLEAN_FLAGS = new Map([
+  ['--dry-run', 'dryRun'],
+  ['--clone', 'clone'],
+  ['--copy', 'copy'],
+  ['--rebuild', 'rebuild'],
+  ['--worktree', 'worktree'],
+  ['--force', 'force'],
+])
+
+/** A user-facing CLI failure; reported with the script's prefix and exit code 1. */
+export class CliError extends Error {
+  constructor(message) {
+    super(message)
+    this.name = 'CliError'
+  }
+}
+
+/**
+ * Parse CLI flags. Throws CliError for unknown flags, missing values, and
+ * contradictory combinations instead of silently ignoring them.
+ */
+export function parseArgs(argv) {
+  const flags = { ...DEFAULT_FLAGS }
+  if (argv.includes('--help') || argv.includes('-h')) return { ...flags, help: true }
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]
+    const equals = arg.startsWith('--') ? arg.indexOf('=') : -1
+    const name = equals === -1 ? arg : arg.slice(0, equals)
+    if (VALUE_FLAGS.has(name)) {
+      let value
+      if (equals === -1) {
+        value = argv[index + 1]
+        if (value === undefined || value.startsWith('--')) throw new CliError(`${name} requires a value`)
+        index += 1
+      } else {
+        value = arg.slice(equals + 1)
+        if (value === '') throw new CliError(`${name} requires a value`)
+      }
+      flags[VALUE_FLAGS.get(name)] = value
+      continue
+    }
+    if (BOOLEAN_FLAGS.has(name)) {
+      if (equals !== -1) throw new CliError(`${name} does not take a value`)
+      flags[BOOLEAN_FLAGS.get(name)] = true
+      continue
+    }
+    throw new CliError(`unknown argument: ${arg} (run with --help for usage)`)
+  }
+  if (flags.force && flags.switchRef === undefined) throw new CliError('--force is only valid with --switch')
+  if (flags.switchRef !== undefined && flags.ref !== undefined) {
+    throw new CliError('--switch and --ref cannot be combined')
+  }
+  return flags
+}
+
+let dryRun = false
+let wantClone = false
+let wantCopy = false
+let wantRebuild = false
+let wantWorktree = false
+let force = false
+let switchRef
+let explicitSource
+let explicitRef
+let explicitRoot
 /**
  * The workspace this run acts on. Defaults to the tree holding this script; a
  * linked worktree carries its own older copy of the script, so repairing one
  * from the main checkout passes `--root` instead of shipping the fix first.
  */
-const ROOT = explicitRoot === undefined ? SCRIPT_ROOT : resolve(explicitRoot)
+let ROOT = SCRIPT_ROOT
 /** This package's name, used for the per-project harness directory. */
-const PROJECT = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).name
+let PROJECT
 /** Where the LSP-visible checkout must appear. */
-const TARGET = join(ROOT, '.vendor', 'deepseek-harness')
-const ref = explicitRef ?? pinnedRef() ?? 'HEAD'
+let TARGET = join(SCRIPT_ROOT, '.vendor', 'deepseek-harness')
+let ref = 'HEAD'
 
-/** Read a `--flag value` pair, or `undefined` when absent. */
-function flagValue(name) {
-  const index = args.indexOf(name)
-  if (index === -1) return undefined
-  const value = args[index + 1]
-  if (value === undefined || value.startsWith('--')) fail(`${name} requires a value`)
-  return value
+function configure(flags) {
+  dryRun = flags.dryRun
+  wantClone = flags.clone
+  wantCopy = flags.copy
+  wantRebuild = flags.rebuild
+  wantWorktree = flags.worktree
+  force = flags.force
+  switchRef = flags.switchRef
+  explicitSource = flags.source
+  explicitRef = flags.ref
+  explicitRoot = flags.root
+  ROOT = explicitRoot === undefined ? SCRIPT_ROOT : resolve(explicitRoot)
+  PROJECT = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).name
+  TARGET = join(ROOT, '.vendor', 'deepseek-harness')
+  ref = explicitRef ?? pinnedRef() ?? 'HEAD'
 }
 
 /**
@@ -134,10 +254,9 @@ function relTarget() {
   return relative(ROOT, TARGET)
 }
 
-/** Report a fatal condition and exit non-zero. */
+/** Report a fatal condition; thrown, reported by `main`, and turned into exit 1. */
 function fail(message) {
-  console.error(`vendor-worktree: ${message}`)
-  process.exit(1)
+  throw new CliError(message)
 }
 
 /** Print one status line. */
@@ -594,8 +713,8 @@ function cloneCanonical() {
   return destination
 }
 
-/** Entry point: probe, then reach the smallest state that makes LSP work. */
-function main() {
+/** Probe, then reach the smallest state that makes LSP work. */
+function materialize() {
   const state = targetState()
   say(`target ${TARGET} is ${state}`)
 
@@ -716,4 +835,136 @@ function main() {
   say('done')
 }
 
-main()
+/** Resolve a tag/commit to its commit sha in `repo`, or undefined when it does not exist. */
+export function resolveCommit(repo, rev) {
+  if (typeof rev !== 'string' || rev.trim() === '' || rev.startsWith('-')) return undefined
+  try {
+    return git(repo, ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]) || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether `ancestor` is reachable from `descendant` (equal counts as ancestor). */
+export function isAncestor(repo, ancestor, descendant) {
+  if (ancestor === descendant) return true
+  try {
+    execFileSync('git', ['-C', repo, 'merge-base', '--is-ancestor', ancestor, descendant], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether moving from `current` to `target` is a downgrade: `target` is a strict
+ * ancestor of `current` in the source repository's history.
+ */
+export function isDowngrade(repo, current, target) {
+  if (current === undefined || target === undefined || current === target) return false
+  return isAncestor(repo, target, current)
+}
+
+/** Whether `commit` carries the DSH monorepo layout (`packages/`). */
+function commitHasDshTree(repo, commit) {
+  try {
+    execFileSync('git', ['-C', repo, 'cat-file', '-e', `${commit}:packages`], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Update the tracked gitlink pin in this workspace's index (undefined removes it). */
+function writePin(commit) {
+  const pathspec = relTarget().split(sep).join('/')
+  try {
+    if (commit === undefined) {
+      execFileSync('git', ['-C', ROOT, 'update-index', '--force-remove', '--', pathspec], { stdio: 'ignore' })
+    } else {
+      execFileSync('git', ['-C', ROOT, 'update-index', '--add', '--cacheinfo', `160000,${commit},${pathspec}`], {
+        stdio: 'ignore',
+      })
+    }
+  } catch (error) {
+    fail(`could not update the ${pathspec} gitlink pin in ${ROOT}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/** Handle `--switch <tag|commit>`: validate, guard downgrades, move the pin, re-materialize. */
+function runSwitch() {
+  let source = findExistingSource()
+  if (source === undefined && wantClone) source = cloneCanonical()
+  if (source === undefined) {
+    fail(
+      'no existing DSH checkout found. Pass --source <path> with a checkout you already have, ' +
+        'or --clone to create one outside the workspace.',
+    )
+  }
+  const targetCommit = resolveCommit(source, switchRef)
+  if (targetCommit === undefined) {
+    fail(`cannot resolve --switch ${switchRef} to a commit in ${source}`)
+  }
+  if (!commitHasDshTree(source, targetCommit)) {
+    fail(`refusing to switch to ${switchRef}: ${targetCommit.slice(0, 10)} has no packages/ tree (not a DSH commit)`)
+  }
+  const oldPin = pinnedRef()
+  const currentPin = oldPin ?? readPinMarker()
+  if (isDowngrade(source, currentPin, targetCommit)) {
+    if (!force) {
+      fail(
+        `refusing to switch to ${switchRef} (${targetCommit.slice(0, 10)}): it is an ancestor of the current pin ` +
+          `${currentPin.slice(0, 10)} (a downgrade); pass --force to allow downgrades`,
+      )
+    }
+    say(`--force: allowing downgrade ${currentPin.slice(0, 10)} -> ${targetCommit.slice(0, 10)}`)
+  }
+  const oldLabel = oldPin === undefined ? '(none)' : oldPin.slice(0, 10)
+  if (dryRun) {
+    say(`[dry-run] would switch pin ${oldLabel} -> ${targetCommit.slice(0, 10)} (${switchRef})`)
+    ref = targetCommit
+    materialize()
+    return
+  }
+  writePin(targetCommit)
+  ref = targetCommit
+  try {
+    materialize()
+  } catch (error) {
+    // Keep the index pin and the materialized tree from contradicting each other.
+    try {
+      writePin(oldPin)
+    } catch {
+      /* report the original materialization failure below */
+    }
+    throw error
+  }
+  say(`switched pin ${oldLabel} -> ${targetCommit.slice(0, 10)} (${switchRef})`)
+}
+
+/** CLI entry point. Returns an exit code; never throws. */
+export function main(argv = process.argv.slice(2)) {
+  try {
+    const flags = parseArgs(argv)
+    if (flags.help) {
+      console.log(HELP_TEXT)
+      return 0
+    }
+    configure(flags)
+    if (switchRef !== undefined) {
+      runSwitch()
+    } else {
+      materialize()
+    }
+    return 0
+  } catch (error) {
+    console.error(`vendor-worktree: ${error instanceof Error ? error.message : String(error)}`)
+    return 1
+  }
+}
+
+const invokedPath = process.argv[1] === undefined ? undefined : resolve(process.argv[1])
+const selfPath = fileURLToPath(import.meta.url)
+if (invokedPath !== undefined && realpathSync(invokedPath) === realpathSync(selfPath)) {
+  process.exitCode = main(process.argv.slice(2))
+}

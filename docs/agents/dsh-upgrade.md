@@ -44,11 +44,13 @@ TARGET_VERSION=${TARGET_TAG#dsh-v}
 printf 'target pin: %s\ntarget version: %s\n' "$TARGET_PIN" "$TARGET_VERSION"
 ```
 
-把 gitlink 指向目标 commit 并重新物化（源只读时唯一可行的顺序；`git submodule status` 在农场上有假性前导 `-`，不作为判据）：
+把 gitlink 指向目标 commit 并重新物化（首选 `--switch`：解析 tag/commit、校验 DSH 树、拒绝祖先降级——降级须 `--force`、更新 gitlink、重新物化，失败回滚索引；手工等价步骤用于只读源；`git submodule status` 在农场上有假性前导 `-`，不作为判据）：
 
 ```sh not-code
-git update-index --cacheinfo "160000,${TARGET_PIN},.vendor/deepseek-harness"
-node scripts/vendor-worktree.mjs
+node scripts/vendor-worktree.mjs --switch "$TARGET_TAG"
+# 手工等价步骤：
+# git update-index --cacheinfo "160000,${TARGET_PIN},.vendor/deepseek-harness"
+# node scripts/vendor-worktree.mjs
 git ls-files --stage -- .vendor/deepseek-harness
 cat .vendor/deepseek-harness/.dsh-vendor-pin
 ```

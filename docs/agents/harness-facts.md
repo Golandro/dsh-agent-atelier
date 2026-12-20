@@ -47,7 +47,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 - **闸门是包含性检查，不是沙箱。** 官方 seam（`lsp/lsp-stdio/src/host.ts:101`）与已装的 `dsh-lsp-actions`（其 `lib/host.js` 第 63 行）都有同一道 `if (!fs.contains(workspace.target, target)) throw`。链条有两段：共享解析器 `resolveTarget` 用 **realpath** 定型 target（`util/file-operations/src/index.ts:578`），`contains` 再对这两个已定型 target 做 `relative` 判定（`fs-local/src/index.ts:154`）。所以**指向工作区外的软链必然失败**：`source "<path>" resolves outside the workspace`。
 - **提权无效。** `fs-sandbox` 的读操作完全透传（`fs-sandbox/src/index.ts:7-8`），`contains` 不看 `sandboxMode`；`danger-full-access` 也不会让软链通过。
-- **可执行入口：`node scripts/vendor-worktree.mjs [--dry-run]`**（幂等、探测优先、默认不联网）。源 checkout 留在工作区外共享；脚本在工作区内物化 `git worktree` 并补 `node_modules` 软链。已有 checkout 直接复用，绝不重复克隆。细节见 README「Reading the DSH source」。
+- **可执行入口：`node scripts/vendor-worktree.mjs [--dry-run]`**（幂等、探测优先、默认不联网；`--help` 打印用法，`--switch <tag|commit>` 解析目标、更新索引 gitlink 并重新物化，检测到祖先降级须 `--force`）。源 checkout 留在工作区外共享；脚本在工作区内物化 `git worktree` 并补 `node_modules` 软链。已有 checkout 直接复用，绝不重复克隆。细节见 README「Reading the DSH source」。
 - **可用形态：`git worktree` 检出到 `$ProjectRoot/.vendor/<name>/`。** 文件真实位于工作区内 ⇒ realpath 在根下 ⇒ 闸门通过。实测：`lsp_diagnostics` 0 条、`lsp_symbols` 39 符号、hover/definition/references 与原仓库完全一致。
 - **必须补 `node_modules` 软链。** worktree 只含受版本控制的文件，不含 `node_modules`；依赖解析会一路找到本仓的 `node_modules`，第三方包（如 `execa`）因此 `TS2307`。补 `ln -s <源仓库>/node_modules .vendor/<name>/node_modules` 后解析正常（`tsc` 通过；依赖解析沿软链生效，不受包含性检查约束）。
 - **根的粒度要够。** 语言服务器需要**工程根**（有 `tsconfig` 的那层）才建索引。实测把根设成源仓库的**父目录**（无 tsconfig 的那层）时，`documentSymbol` / `hover` / `references` 全部**静默返回空**（90 秒静置仍为空）——不报错，比报错更危险。本仓文件挂在祖先根下同样归零，是普遍规律。
@@ -86,7 +86,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 - **刷新时机**：主工作区 `.vendor` 一旦被 `--rebuild` 重建，各农场的硬链接就断了（不会坏，只是变成独立副本，磁盘开始真占）。重建主 vendor 后重跑各 worktree 的 `--rebuild`。
 
-- **升 pin 的机械流程（源只读时唯一可行）**：`git update-index --cacheinfo 160000,<新 commit>,.vendor/deepseek-harness` 改索引 → `node scripts/vendor-worktree.mjs` 重新物化 → `git submodule status` 核（前面不带 `-`/`+`）→ `cat .vendor/deepseek-harness/.dsh-vendor-pin` 核。**不要**指望在只读源里 `checkout` 或 `worktree add`：2026-11-28 实测两者都因只读挂载失败（`index.lock` / `.git/worktrees` 建不出）。
+- **升 pin 的机械流程**：首选 `node scripts/vendor-worktree.mjs --switch <tag|commit>`（解析 tag/commit、校验 DSH 树、拒绝祖先降级——降级须 `--force`、更新索引 gitlink、重新物化；失败回滚索引）；手工等价步骤（源只读时可行）：`git update-index --cacheinfo 160000,<新 commit>,.vendor/deepseek-harness` 改索引 → `node scripts/vendor-worktree.mjs` 重新物化 → `git submodule status` 核（前面不带 `-`/`+`）→ `cat .vendor/deepseek-harness/.dsh-vendor-pin` 核。**不要**指望在只读源里 `checkout` 或 `worktree add`：2026-11-28 实测两者都因只读挂载失败（`index.lock` / `.git/worktrees` 建不出）。
 
 - **平台差异**：NTFS 没有目录硬链接，农场在 Windows 上靠逐文件 `fs.linkSync`（同卷可用）。NTFS 的重解析点（junction / 目录符号链接）是软链语义，过不了上面两道闸门。Windows 上优先第 2 档，要 LSP 才用逐文件农场；跨卷（`EXDEV`）只能 `--copy`。
 
@@ -128,7 +128,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 ## 安装包 rc.1 与源码树漂移（2026-11-09，实测）
 
-- **源码树 ≠ 已装版本**：pin 树与已装包必须分别核对。2026-12-18 起 pin 是 `dsh-v0.3.0-rc.3`（`181d6850ad`），已装包同为 `0.3.0-rc.3`；此前 pin 落后已装包若干 RC 是本仓反复踩的坑。票面/事实复核要用**安装包**（`node_modules/@deepseek-ai/dsh-*`）或 pin 树，二者版本对不上时以安装包为准。
+- **源码树 ≠ 已装版本**：pin 树与已装包必须分别核对。2026-12-20 起 pin 是 `dsh-v0.3.0-rc.4`（`22a53e17f6`），已装包同为 `0.3.0-rc.4`；此前 pin 落后已装包若干 RC 是本仓反复踩的坑。票面/事实复核要用**安装包**（`node_modules/@deepseek-ai/dsh-*`）或 pin 树，二者版本对不上时以安装包为准。
 - **子代理激活形状（0.3.0 起平铺）**：`SubagentActivationSpec extends Omit<SubagentStartRequest,'label'|'signal'>`，因此 `prompt` / `parent` / `agentOptions` / `maxDepth` / `cwd` 与 `provider` / `label` / `childId` **同级**——rc.1 的嵌套 `request` 对象已不存在。按嵌套形状读 `request.parent.id` 会直接 TypeError。
 - **本地后端判定（0.3.0 起显式声明）**：provider 必须声明 `continuable: true`（`SubagentProvider.continuable?: true`）才走本地/续接路径并接受保留 `childId`；rc.1 的「有 `prepareContinuable` 方法」探测已删除。`continuable` provider 的 `start` 不会被调用——续接管理器自己拥有身份预留、创建、投递与销毁。
 - **子代理 header**：`SessionHeader` 的 `origin`/`delegationDepth` 在 header 顶层（`header.origin === 'subagent'`），不在 `header.meta`。
@@ -137,7 +137,7 @@ Provider（host）：`Service.listService` / `Event.listEvents` / `Config.listCo
 
 ## 进程内宿主验收测试（2026-11-09）
 
-- **依赖形态（2026-12-18 起）**：宿主包**精确 pin 到 `0.3.0-rc.3`**（不是 `^` 范围：RC 之间会破 API，浮动的代价是静默漂移），`cordis` 对齐 `~4.2.1`、`schemastery` 对齐 `~3.20.1`。运行时兼容范围由 `engines.dsh: "^0.3.0-rc.3"` 单独声明（2026-12-18 裁决：接受 0.3.x 的 RC 内兼容；DSH 对 `engines.dsh` 的存在只按它判定，预发布下界须带 `-rc.3`，手写 `^0.3.0` 匹配不到 `0.3.0-rc.3`），精确 pin 继续用于编译、测试与安装对齐。**运行时消费的宿主包同时进 `peerDependencies`**（宿主共享实例的唯一权威），其余（testkit / test-runtime / remote-mock / jsonl 持久化等测试专用包）只进 `devDependencies`——peer 里放测试包会让 `install_bundle` 在宿主上要求它们存在。当前尚无 `optionalPeerDependencies`，所以「可选 peer」只能靠 devDeps 表达。
+- **依赖形态（2026-12-20 起）**：宿主包**精确 pin 到 `0.3.0-rc.4`**（不是 `^` 范围：RC 之间会破 API，浮动的代价是静默漂移），`cordis` 对齐 `~4.2.1`、`schemastery` 对齐 `~3.20.1`。运行时兼容范围由 `engines.dsh: "^0.3.0-rc.4"` 单独声明（2026-12-18 裁决：接受 0.3.x 的 RC 内兼容；DSH 对 `engines.dsh` 的存在只按它判定，预发布下界须带 `-rc.4`，手写 `^0.3.0` 匹配不到 `0.3.0-rc.4`），精确 pin 继续用于编译、测试与安装对齐。**运行时消费的宿主包同时进 `peerDependencies`**（宿主共享实例的唯一权威），其余（testkit / test-runtime / remote-mock / jsonl 持久化等测试专用包）只进 `devDependencies`——peer 里放测试包会让 `install_bundle` 在宿主上要求它们存在。当前尚无 `optionalPeerDependencies`，所以「可选 peer」只能靠 devDeps 表达。
 - **`schemastery` 取代 `zod`**：宿主自己的 schema 库是 `@deepseek-ai/schemastery`（`~3.20.1`），服务 Config 声明式契约都走它；本仓不再声明 `zod`（此前只是 reserved、`src/` 从未 import）。
 - **挂载**：`new Context()` → `mountAgentLoopTestDependencies(ctx,{workingDirectory:true})` → `mountAgentLoopTestHarness(ctx)` → 可选 `SubagentRuntime` / `JsonlSessionPersistence({root: mkdtemp})`；用 `ownContext` 统一 `ctx.fiber.dispose()`。
 - **tsc 隔离**：`test/host-*.test.ts`、`test/host-*.test.tsx`、`test/support/host.ts` 与 `test/support/client-host.ts` 从 `tsconfig.json` 排除——宿主包会声明合并 Cordis `Events`，与本仓刻意不 import 宿主包的结构镜像冲突；生产代码仍全量 typecheck，宿主测试由 vitest 运行。注意 glob 的 `*` **不跨 `/`**，所以 jsdom slot bench 那份 `.tsx` 要单列一条，不能指望 `test/host-*.test.ts` 覆盖。连接器 type-only 导入 `ui-sidebar` 的真实声明还会经 workspace-controller / product-analytics 传递引入 `dsh-llm` 的 `llm/stream` Events 增补；`src/dsh/host/failures.ts` 在 `ctx.on('llm/stream', ...)` 注册处经本地 `StreamListener` 窄桥接合并后的重载（本地事件镜像不变；监听器入参与 `wrapStream` 返回值仍做形状检查，不 cast 输出流）。
