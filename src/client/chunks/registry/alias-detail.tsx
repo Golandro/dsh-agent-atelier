@@ -7,9 +7,8 @@
 import type { ChangeEvent, ReactNode } from 'react'
 import { Button, PathLabel, Pill, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PanelFocus, RegistryDestination } from '../../../dsh/client/chunk-contracts.ts'
-import type { ControlSnapshot } from '../../../control/index.ts'
-import type { AliasRow, RegistrySpace } from './registry-model.ts'
-import { healthLabel, layerRelationLabel, registryLayerLabel } from './registry-model.ts'
+import type { AliasRow, ControlSnapshot, RegistrySpace, RegistryView } from '../../../control/index.ts'
+import { formatRoute, healthLabel, layerRelationLabel, registryLayerLabel } from './registry-model.ts'
 import { spaceLabel } from './model-links.ts'
 import {
   activeRemapOption,
@@ -38,6 +37,8 @@ export interface AliasDetailProps {
   readonly snapshot: ControlSnapshot
   readonly row: AliasRow
   readonly space: RegistrySpace
+  /** 关系投影的观测状态：非 ready 时 DTO 池条目健康保持「未判定」（链候选健康归 /chain 报告）。 */
+  readonly healthObservation: RegistryView['healthObservation']
   readonly chain: AliasChainState
   readonly remapTarget: string | null
   readonly onRetryChain?: (() => void) | undefined
@@ -81,7 +82,12 @@ export function AliasDetailBody(props: AliasDetailProps): ReactNode {
           {row.layer.kind === 'none' ? props.t('registry.relation.none') : layerRelationLabel(props.t, row.layer)}
         </Fact>
       </dl>
-      <AliasPoolSection t={props.t} row={row} candidates={candidates} />
+      <AliasPoolSection
+        t={props.t}
+        row={row}
+        candidates={candidates}
+        healthObservation={props.healthObservation}
+      />
       <ChainSection t={props.t} row={row} chain={chain} candidates={candidates} onRetryChain={props.onRetryChain} />
       <UsersSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
       <FanInSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
@@ -109,7 +115,7 @@ function AliasTargetFact(props: AliasTargetFactProps): ReactNode {
   return (
     <>
       <code>{target.name}</code>
-      <span className="dim">{' · ' + (target.route ?? props.t('registry.alias.routeUnknown'))}</span>
+      <span className="dim">{' · ' + (target.route === undefined ? props.t('registry.alias.routeUnknown') : formatRoute(target.route))}</span>
       <Button
         size="sm"
         variant="outline"
@@ -128,6 +134,7 @@ interface AliasPoolSectionProps {
   readonly t: RegistryTranslator
   readonly row: AliasRow
   readonly candidates: readonly AliasChainCandidate[]
+  readonly healthObservation: RegistryView['healthObservation']
 }
 
 function AliasPoolSection(props: AliasPoolSectionProps): ReactNode {
@@ -136,7 +143,7 @@ function AliasPoolSection(props: AliasPoolSectionProps): ReactNode {
       <h5 className="detail-sec-title">{props.t('registry.alias.pool.title', { count: String(props.row.targets.length) })}</h5>
       <ol className="alias-pool">
         {props.row.pool.map((entry) => {
-          const health = poolHealthOf(entry, props.candidates)
+          const health = poolHealthOf(entry, props.candidates, props.healthObservation)
           return (
             <li
               key={String(entry.index) + entry.name}
@@ -150,7 +157,7 @@ function AliasPoolSection(props: AliasPoolSectionProps): ReactNode {
                 <Tag tone={toneOf(healthTagClass(health))}>{healthLabel(props.t, health)}</Tag>
               </span>
               <span className="alias-pool-reason">{poolReasonLabel(props.t, entry)}</span>
-              {entry.route === undefined ? null : <code className="alias-pool-route">{entry.route}</code>}
+              {entry.route === undefined ? null : <code className="alias-pool-route">{formatRoute(entry.route)}</code>}
             </li>
           )
         })}

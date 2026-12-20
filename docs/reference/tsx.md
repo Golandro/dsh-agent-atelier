@@ -72,7 +72,7 @@ th / h4 / h5 / summary——按实测调用点开，不按「以后可能要用�
 ```tsx
 import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { kindNoun } from '../../src/client/chunks/registry/model-links.ts'
-import type { RegistryRow } from '../../src/client/chunks/registry/registry-model.ts'
+import type { RegistryRow } from '../../src/control/index.ts'
 import type { RegistryTranslator } from '../../src/dsh/client/chunk-contracts.ts'
 
 // 条件子节点、拼接、多子节点 → 普通 TSX
@@ -96,7 +96,7 @@ import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { sourceTagClass } from '../../src/client/chunks/registry/model-links.ts'
 import { registryLayerLabel } from '../../src/client/chunks/registry/registry-model.ts'
 import { toneOf } from '../../src/client/chunks/registry/tag-tone.ts'
-import type { RegistryRow } from '../../src/client/chunks/registry/registry-model.ts'
+import type { RegistryRow } from '../../src/control/index.ts'
 import type { RegistryTranslator } from '../../src/dsh/client/chunk-contracts.ts'
 
 // chunks/registry/model-rows.tsx —— 合法

@@ -23,16 +23,14 @@ import type { ModelsPageViewProps } from '../src/client/chunks/registry/model-li
 import {
   EMPTY_ADD_MODEL_DRAFT,
   addModelCheckOf,
-  availabilityFactsOf,
   deleteGateOf,
-  groupTogglePlanOf,
-  modelGroupFactsOf,
   writeHeadlineOf,
   writeLinesOf,
 } from '../src/client/chunks/registry/model-detail.ts'
 import {
   aliasTargetLabel,
   kindNoun,
+  registryQueryOf,
   rowIssueTags,
   rowPathLabel,
   rowRefLabel,
@@ -40,16 +38,15 @@ import {
   spaceTitle,
 } from '../src/client/chunks/registry/model-links.ts'
 import {
-  buildRegistryRows,
   healthLabel,
   layerRelationLabel,
   registryLayerLabel,
 } from '../src/client/chunks/registry/registry-model.ts'
+import { viewOfSnapshot } from './support/registry-view.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
-import type { ControlSnapshot } from '../src/control/index.ts'
+import type { AliasRow, ControlSnapshot, ModelRow } from '../src/control/index.ts'
 import type { RegistryWriteOutcome } from '../src/dsh/client/chunk-contracts.ts'
-import type { AliasRow, ModelRow } from '../src/client/chunks/registry/registry-model.ts'
 
 const PROJECT_PATH = '/work/.dsh/agents/registry.yaml'
 const USER_PATH = '/home/me/.dsh/agents/registry.yaml'
@@ -110,16 +107,27 @@ function fixture(): ControlSnapshot {
 
 const WRITE_EXTRAS: Partial<ModelsPageViewProps> = {
   onToggleAvailable: () => {},
-  onToggleGroup: () => {},
   onDeleteModel: () => {},
   onAddModel: () => {},
 }
 
-function render(t: ModelsPageViewProps['t'], patch: Partial<typeof INITIAL_MODELS_PAGE_STATE> = {}, extra: Partial<ModelsPageViewProps> = {}): string {
+function render(t: ModelsPageViewProps['t'], patch: Partial<typeof INITIAL_MODELS_PAGE_STATE> = {}, extra: Partial<ModelsPageViewProps> = {}, snapshot: ControlSnapshot = fixture()): string {
+  const pageState = { ...INITIAL_MODELS_PAGE_STATE, ...patch }
+  const view = viewOfSnapshot(snapshot, registryQueryOf({
+    space: pageState.space,
+    kind: pageState.kind,
+    text: pageState.text,
+    sort: pageState.sort,
+    direction: pageState.direction,
+    onlyIssues: pageState.onlyIssues,
+  }))
+  const knownRows = viewOfSnapshot(snapshot, { space: view.query.space, kind: view.query.kind }).rows
   return renderToStaticMarkup(h(ModelsPageView, {
     t,
-    snapshot: fixture(),
-    state: { ...INITIAL_MODELS_PAGE_STATE, ...patch },
+    snapshot,
+    view,
+    knownRows,
+    state: pageState,
     onState: () => {},
     onSelect: () => {},
     ...extra,
@@ -128,26 +136,20 @@ function render(t: ModelsPageViewProps['t'], patch: Partial<typeof INITIAL_MODEL
 
 /** 类型收窄的行查找：fixture 缺行时直接炸，而不是在断言里读到 undefined。 */
 function modelRow(snapshot: ControlSnapshot, space: 'merged' | 'project' | 'user', name: string): ModelRow {
-  const found = buildRegistryRows(snapshot, space, 'model').find((row) => row.name === name)
+  const found = viewOfSnapshot(snapshot, { space, kind: 'model' }).rows.find((row) => row.name === name)
   if (found === undefined || found.kind !== 'model') throw new Error('fixture is missing model ' + name + ' in ' + space)
   return found
 }
 
 function aliasRow(snapshot: ControlSnapshot, name: string): AliasRow {
-  const found = buildRegistryRows(snapshot, 'merged', 'alias').find((row) => row.name === name)
+  const found = viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias' }).rows.find((row) => row.name === name)
   if (found === undefined || found.kind !== 'alias') throw new Error('fixture is missing alias ' + name)
   return found
 }
 
 /** 完全没有条目的快照：详情壳退到「未选择条目」+ 计数页脚。 */
 function emptySnapHtml(t: ModelsPageViewProps['t'] = testT): string {
-  return renderToStaticMarkup(h(ModelsPageView, {
-    t,
-    snapshot: { ...fixture(), models: [], aliases: [], registryLayers: [] },
-    state: { ...INITIAL_MODELS_PAGE_STATE, kind: 'model', selected: null },
-    onState: () => {},
-    onSelect: () => {},
-  }))
+  return render(t, { kind: 'model', selected: null }, {}, { ...fixture(), models: [], aliases: [], registryLayers: [] })
 }
 
 /** 详情区（从 model-detail 开始），把列表与详情分开断言。 */
@@ -231,7 +233,8 @@ describe('批次三：中文逐字不变', () => {
     expect(detail).toContain('声明层：project · .dsh · ' + PROJECT_PATH + '；开关写这一层。')
     expect(detail).toContain('本条 available 开关 gpu-a')
     expect(detail).toContain('组成员（×3）')
-    expect(detail).toContain('整组开启（写 1 条）')
+    expect(detail).toContain('整组停用')
+    expect(detail).not.toContain('data-model-group-toggle')
     expect(detail).toContain('折叠触发')
     expect(detail).toContain(' · 本条')
     expect(detail).toContain('声明 停用')
@@ -279,14 +282,12 @@ describe('批次三：中文逐字不变', () => {
       { ...shadowed.registryLayers[0]!, models: [...shadowed.registryLayers[0]!.models, { modelName: 'dup', provider: 'acme', model: 'dup', available: true }] },
       shadowed.registryLayers[1]!,
     ]
-    const covered = detailOf(renderToStaticMarkup(h(ModelsPageView, {
-      t: testT,
-      snapshot: { ...shadowed, registryLayers: shadowedLayers },
-      state: { ...INITIAL_MODELS_PAGE_STATE, kind: 'model', space: 'user', selected: { kind: 'model', name: 'dup' } },
-      onState: () => {},
-      onSelect: () => {},
-      ...WRITE_EXTRAS,
-    })))
+    const covered = detailOf(render(
+      testT,
+      { kind: 'model', space: 'user', selected: { kind: 'model', name: 'dup' } },
+      WRITE_EXTRAS,
+      { ...shadowed, registryLayers: shadowedLayers },
+    ))
     expect(covered).toContain('被覆盖')
   })
 
@@ -359,7 +360,7 @@ describe('批次三：英文真的键化（同一输入换座位即整体变英�
     expect(detail).toContain('Effective: Disabled')
     expect(detail).toContain('Group members (×3)')
     expect(detail).toContain('Group disabled')
-    expect(detail).toContain('Enable group (1 edits)')
+    expect(detail).not.toContain('data-model-group-toggle')
     expect(detail).toContain('Fold trigger')
     expect(detail).toContain(' · this one')
     expect(detail).toContain('Declared Disabled')
@@ -460,25 +461,14 @@ describe('批次三：纯助手在两种语言下的渲染结果', () => {
     expect(rowIssueTags(testTEn, base as never).map((tag) => tag.text)).toEqual(['Built-in · read-only'])
   })
 
-  it('整组计划：两种语言的拦截原因与说明', () => {
-    const group = modelGroupFactsOf(snapshot, 'merged', gpu)
-    const zhOpen = groupTogglePlanOf(testT, group, 'open')
-    expect(zhOpen.blocked).toBeUndefined()
-    // 只有一条触发者时不带 note（原行为：triggers.length === 1 不出说明）。
-    expect(zhOpen.note).toBeUndefined()
-    const enOpen = groupTogglePlanOf(testTEn, group, 'open')
-    expect(enOpen.edits).toEqual(zhOpen.edits)
-    expect(enOpen.blocked).toBeUndefined()
-    expect(enOpen.note).toBeUndefined()
-
-    const userGroup = modelGroupFactsOf(snapshot, 'user', modelRow(snapshot, 'user', 'gpu-b'))
-    expect(groupTogglePlanOf(testT, userGroup, 'open').blocked).toContain('合并视图')
-    expect(groupTogglePlanOf(testTEn, userGroup, 'open').blocked).toContain('merged view')
-
-    const fastGroup = modelGroupFactsOf(snapshot, 'merged', modelRow(snapshot, 'merged', 'fast'))
-    const closeZh = groupTogglePlanOf(testT, fastGroup, 'close')
-    expect(closeZh.note).toContain('的 available:false')
-    expect(groupTogglePlanOf(testTEn, fastGroup, 'close').note).toContain('Writing available:false for')
+  it('组事实由服务端投影给出：组员 / 触发者 / 可写性', () => {
+    const merged = viewOfSnapshot(snapshot, { space: 'merged', kind: 'model' })
+    const group = merged.groups?.gpu
+    expect(group?.members.map((member) => member.name)).toEqual(['fast', 'gpu-a', 'gpu-b'])
+    expect(group?.triggers.map((trigger) => trigger.name)).toEqual(['gpu-a'])
+    expect(group?.members.find((member) => member.name === 'gpu-b')?.editable).toBe(true)
+    const user = viewOfSnapshot(snapshot, { space: 'user', kind: 'model' })
+    expect(user.groups?.gpu?.members.find((member) => member.name === 'fast')?.editable).toBe(false)
   })
 
   it('删除门禁：三种拦截原因两种语言都在', () => {
@@ -488,14 +478,16 @@ describe('批次三：纯助手在两种语言下的渲染结果', () => {
     // 所以门禁是允许 + 二次确认（reason 缺席）。
     expect(deleteGateOf(testT, idle as never).allowed).toBe(true)
     expect(deleteGateOf(testT, idle as never).reason).toBeUndefined()
-    const shadowedIdle = buildRegistryRows({
+    const shadowedSnapshot: ControlSnapshot = {
       ...fixture(),
       aliases: [...fixture().aliases, { alias: 'idle-alias', targets: ['idle'], source: 'project-dsh', path: PROJECT_PATH }],
       registryLayers: [
         { ...fixture().registryLayers[0]!, aliases: [...fixture().registryLayers[0]!.aliases, { alias: 'idle-alias', targets: ['idle'] }] },
         fixture().registryLayers[1]!,
       ],
-    }, 'merged', 'model').find((row) => row.name === 'idle')
+    }
+    const shadowedIdle = viewOfSnapshot(shadowedSnapshot, { space: 'merged', kind: 'model' }).rows
+      .find((row) => row.name === 'idle')
     expect(deleteGateOf(testT, shadowedIdle as never).reason).toContain('会让别名悬空')
     expect(deleteGateOf(testTEn, shadowedIdle as never).reason).toContain('dangling')
   })
@@ -542,10 +534,10 @@ describe('批次三：纯助手在两种语言下的渲染结果', () => {
     expect(writeLinesOf(testTEn, rowFailed)[0]?.text).toBe('Write failed (invalid-edit): boom')
   })
 
-  it('可用性事实不随语言变（数据层只放机器事实）', () => {
-    const zhFacts = availabilityFactsOf(gpu)
-    const enFacts = availabilityFactsOf(gpu)
-    expect(zhFacts).toEqual(enFacts)
-    expect(JSON.stringify(zhFacts)).not.toMatch(/[\u4e00-\u9fff]/)
+  it('DTO 只放机器事实，不含中文译文', () => {
+    const view = viewOfSnapshot(snapshot, { space: 'merged', kind: 'model' })
+    expect(gpu.name).toBe('gpu-a')
+    expect(JSON.stringify(view.rows)).not.toMatch(/[\u4e00-\u9fff]/)
+    expect(JSON.stringify(view.groups)).not.toMatch(/[\u4e00-\u9fff]/)
   })
 })

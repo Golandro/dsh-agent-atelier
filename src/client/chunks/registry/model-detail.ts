@@ -1,240 +1,29 @@
 /**
- * 模型条目详情的纯投影（票 66 / 67）：可用性事实、组成员与整组开关计划、
- * 引用 / 可达、删除门禁、新增校验与写结果词表。无 React、无 IO；宿主已解析
- * 的快照是唯一输入。
- *
- * 这里的「组折叠」只读现有声明，用于注明触发条目；折叠本身已由装载期完成
- * （#35），本模块不再判一遍可用性。删除 / 新增只产出 RegistryEdit，真正落盘
- * 仍走页面的单一写通道（票 62）。
+ * 模型条目详情的 UI helper（票 66 / 67 / #196）：引用 / 可达展示、删除门禁、
+ * 新增校验与写结果词表。无 React、无 IO。行与组事实直接来自服务端 RegistryView
+ * DTO；删除 / 新增只产出 RegistryEdit，真正落盘仍走页面的单一写通道（票 62）。
  */
 import { diagnosticText } from '../../../control/diagnostic-text.ts'
-import { isReadOnlyModelEntry } from '../../../control/model-entry.ts'
-import type { ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
+import type { ControlSnapshot, ModelRow, RegistryEdit, RegistrySpace } from '../../../control/index.ts'
 import type { RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
-import { declaredAvailableOf, layerSourceOf, registryLayerLabel, routeKey } from './registry-model.ts'
-
-import type { LayerRef, ModelRow, RegistrySource, RegistrySpace } from './registry-model.ts'
+import { registryLayerLabel } from './registry-model.ts'
 
 /** 指向条目的生效别名（含内置指针）。 */
 export type ModelAliasRef = ModelRow['aliases'][number]
 /** 同线路的其它生效别名。 */
 export type ModelFanInRef = ModelRow['fanIn'][number]
 
-/** 一条模型条目的可用性事实：声明值、生效值与声明层。 */
-export interface ModelAvailabilityFacts {
-  /**
-   * 本条声明里的 available（raw 层声明或合并赢家声明）；内置 / 合成条目没有
-   * 层声明，读作 undefined。
-   */
-  readonly declared: boolean | undefined
-  readonly declaredLayer: RegistrySource
-  readonly declaredPath?: string | undefined
-  /** 合并快照里的 available（装载期已折叠组开关）。 */
-  readonly effective: boolean
-  readonly effectiveLayer: RegistrySource
-  readonly effectivePath?: string | undefined
-  /** 本行声明就是生效声明：服务端编辑会落在这一行对应的层文件。 */
-  readonly editable: boolean
-  readonly readOnly: boolean
-  /** 生效值为 false、但本条声明是 true：被组级开关折叠。 */
-  readonly folded: boolean
-  /** 生效组键（合并赢家的 modelGroup ?? modelName）；折叠按这一组求值。 */
-  readonly group: string
-}
-
-/**
- * 详情里的生效组键：合并赢家声明的 modelGroup ?? modelName。层空间的 raw
- * 声明可能被覆盖，组折叠必须按生效组求值。
- */
-export function effectiveGroupOf(row: ModelRow): string {
-  return row.effective.modelGroup ?? row.effective.modelName
-}
-
-/** 详情头 / 可用开关区共用的一组事实；折叠触发者由组成员区同一份投影给出。 */
-export function availabilityFactsOf(row: ModelRow): ModelAvailabilityFacts {
-  return {
-    declared: row.declaredAvailable,
-    declaredLayer: row.source,
-    ...(row.path === undefined ? {} : { declaredPath: row.path }),
-    effective: row.available,
-    effectiveLayer: row.effective.source,
-    ...(row.effective.path === undefined ? {} : { effectivePath: row.effective.path }),
-    editable: !row.readOnly && row.source === row.effective.source,
-    readOnly: row.readOnly,
-    folded: row.groupFolded,
-    group: effectiveGroupOf(row),
-  }
-}
-
 /** 同一线路里不重复计入「指向本条目的别名」的那些别名。 */
 export function fanInOthersOf(row: ModelRow): readonly ModelFanInRef[] {
   return row.fanIn.filter((alias) => !row.aliases.some((pointer) => pointer.alias === alias.alias))
 }
 
-/** 生效的系统提示词：模型详情预览的是运行时生效值，不重放层合并。 */
-export function modelPromptOf(row: ModelRow): string | undefined {
-  return row.effective.sysPrompt
+/** 生效的系统提示词：详情暂读旧快照的合并模型（等 #179 继承投影迁移）。 */
+export function modelPromptOf(snapshot: ControlSnapshot, row: ModelRow): string | undefined {
+  return snapshot.models.find((entry) => entry.modelName === row.name)?.sysPrompt
 }
 
-/* ── 组成员与整组开关 ────────────────────────────────────────────── */
 
-/**
- * 组员事实（按合并生效面求值）。
- *
- * `declaredAvailable` 只读层声明：内置 / 合成条目没有可读的层声明，读作
- * undefined，绝不拿已折叠的生效值顶替——否则被组折叠的只读条目会冒充触发者。
- */
-export interface GroupMemberFacts {
-  readonly name: string
-  readonly route: string
-  readonly declaredAvailable: boolean | undefined
-  readonly effective: boolean
-  readonly declaredLayer: RegistrySource
-  readonly declaredPath?: string | undefined
-  readonly readOnly: boolean
-  /** 本空间写入这一条会落在生效声明所在文件。 */
-  readonly editable: boolean
-  /** 声明可读且为 false：整组停用的触发者。 */
-  readonly trigger: boolean
-}
-
-/** 组成员与整组可用性；折叠已由宿主完成，这里只做投影。 */
-export interface ModelGroupFacts {
-  readonly name: string
-  /** 本条在合并快照里的 available（宿主已折叠整组）。 */
-  readonly available: boolean
-  readonly triggers: readonly string[]
-  /** 声明不可读的组员名（内置 / 合成）。 */
-  readonly opaque: readonly string[]
-  readonly members: readonly GroupMemberFacts[]
-}
-
-/** 组内声明可读且为 false 的条目：唯一能解释折叠的触发者。 */
-function triggersOf(members: readonly GroupMemberFacts[]): readonly string[] {
-  return members
-    .filter((member) => member.trigger)
-    .map((member) => member.name)
-    .sort((left, right) => left.localeCompare(right, 'zh-CN'))
-}
-
-function groupMemberOf(
-  snapshot: ControlSnapshot,
-  spaceSource: RegistrySource | undefined,
-  model: ControlSnapshot['models'][number],
-): GroupMemberFacts {
-  const declaredAvailable = declaredAvailableOf(snapshot, model.modelName)
-  const readOnly = isReadOnlyModelEntry(model)
-  return {
-    name: model.modelName,
-    route: routeKey(model),
-    declaredAvailable,
-    effective: model.available,
-    declaredLayer: model.source,
-    ...(model.path === undefined ? {} : { declaredPath: model.path }),
-    readOnly,
-    editable: !readOnly && (spaceSource === undefined || model.source === spaceSource),
-    trigger: declaredAvailable === false,
-  }
-}
-
-/**
- * 同组成员的完整投影。合并空间所有非只读条目都可写；工作区 / 用户空间只
- * 能写生效声明落在本层的那一条（与单条开关的 editable 口径一致）。
- */
-export function modelGroupFactsOf(
-  snapshot: ControlSnapshot,
-  space: RegistrySpace,
-  row: ModelRow,
-): ModelGroupFacts {
-  const name = effectiveGroupOf(row)
-  const spaceSource = layerSourceOf(space)
-  const members = snapshot.models
-    .filter((model) => (model.modelGroup ?? model.modelName) === name)
-    .map((model) => groupMemberOf(snapshot, spaceSource, model))
-    .sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'))
-  return {
-    name,
-    available: row.available,
-    triggers: triggersOf(members),
-    opaque: members.filter((member) => member.declaredAvailable === undefined).map((member) => member.name),
-    members,
-  }
-}
-
-export type ModelGroupAction = 'close' | 'open'
-
-/** 整组动作的计划：多笔 setAvailable，串行交给页面写通道。 */
-export interface ModelGroupTogglePlan {
-  readonly action: ModelGroupAction
-  readonly group: string
-  readonly edits: readonly RegistryEdit[]
-  readonly blocked?: string | undefined
-  readonly note?: string | undefined
-}
-
-function namesOf(members: readonly GroupMemberFacts[]): string {
-  return members.map((member) => member.name).join(' / ')
-}
-
-/**
- * 整组关闭 / 开启的计划。折叠规则（任一条 false ⇒ 整组 false）由宿主执行，
- * 这里只按「声明值」决定写哪几条：
- * - 关闭：写组内可写且声明 true 的条目。写一条已足够让整组停用，逐条写是为了
- *   单条被重新开启后整组仍保持停用；写不到的组员保持原值并注明。
- * - 开启：清掉全部声明 false 的条目。只要有一条停用声明在本空间写不到，整组
- *   就开不起来——直接拦下并指向合并视图，不写半批。
- *
- * 内置 / 合成条目恒为 available:true（宿主合成时就写死），因此只读组员永远
- * 不是触发者；拦截文案里的「写不到」只会指向更高层的声明。
- */
-export function groupTogglePlanOf(
-  t: RegistryTranslator,
-  facts: ModelGroupFacts,
-  action: ModelGroupAction,
-): ModelGroupTogglePlan {
-  const triggers = facts.members.filter((member) => member.trigger)
-  if (action === 'open') {
-    if (triggers.length === 0) {
-      return { action, group: facts.name, edits: [], blocked: t('registry.group.blocked.openAlreadyAvailable') }
-    }
-    const locked = triggers.filter((member) => !member.editable)
-    if (locked.length > 0) {
-      return {
-        action,
-        group: facts.name,
-        edits: [],
-        blocked: t('registry.group.blocked.openNotWritable', { members: namesOf(locked) }),
-      }
-    }
-    return {
-      action,
-      group: facts.name,
-      edits: triggers.map((member) => ({ kind: 'setAvailable', modelName: member.name, available: true })),
-      ...(triggers.length === 1
-        ? {}
-        : { note: t('registry.group.openNote', { count: String(triggers.length) }) }),
-    }
-  }
-  const targets = facts.members.filter((member) => member.editable && member.declaredAvailable === true)
-  const skipped = facts.members.filter((member) => !member.editable && member.declaredAvailable === true)
-  if (targets.length === 0) {
-    return {
-      action,
-      group: facts.name,
-      edits: [],
-      blocked: skipped.length === 0
-        ? t('registry.group.blocked.closeAlreadyDisabled')
-        : t('registry.group.blocked.closeNotWritable', { members: namesOf(skipped) }),
-    }
-  }
-  return {
-    action,
-    group: facts.name,
-    edits: targets.map((member) => ({ kind: 'setAvailable', modelName: member.name, available: false })),
-    note: t('registry.group.closeNote', { members: namesOf(targets) })
-      + (skipped.length === 0 ? '' : t('registry.group.closeNoteSkipped', { members: namesOf(skipped) })),
-  }
-}
 
 /* ── 删除门禁 ─────────────────────────────────────────────────────── */
 
@@ -254,8 +43,8 @@ export interface ModelDeleteGate {
   readonly reason?: string | undefined
   /** 指向本条目的生效别名；拒绝 / 接管时都给 UI 展示。 */
   readonly refs: readonly ModelAliasRef[]
-  /** 删除后接管的下一条声明（由行模型给出）。 */
-  readonly takeover?: LayerRef | undefined
+  /** 删除后接管的下一条声明（由服务端行模型给出）。 */
+  readonly takeover?: ModelRow['layer']['takeover']
   /** 删除会改写的层文件。 */
   readonly file?: string | undefined
   /** 允许删除时始终要求确认；确认面板同时显示接管 / 引用信息。 */
@@ -280,7 +69,7 @@ export function deleteGateOf(t: RegistryTranslator, row: ModelRow): ModelDeleteG
       needsConfirm: false,
     }
   }
-  if (row.source !== row.effective.source) {
+  if (!row.effectiveDeclaration) {
     return {
       ...base,
       allowed: false,

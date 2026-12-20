@@ -43,7 +43,7 @@ import {
 } from '../src/client/chunks/registry/prompt-preview-model.ts'
 import { INITIAL_PROMPTS_PAGE_STATE, PromptsPageView } from '../src/client/chunks/registry/prompts.tsx'
 import { promptActionLabel, promptPathLabel } from '../src/client/chunks/registry/prompt-model.ts'
-import { buildRegistryRows } from '../src/client/chunks/registry/registry-model.ts'
+import { viewOfSnapshot } from './support/registry-view.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
 import type { ControlSnapshot } from '../src/control/index.ts'
@@ -99,7 +99,7 @@ function fixture(): ControlSnapshot {
 }
 
 function aliasRowOf(name: string) {
-  const found = buildRegistryRows(fixture(), 'merged', 'alias').find((row) => row.name === name)
+  const found = viewOfSnapshot(fixture(), { space: 'merged', kind: 'alias' }).rows.find((row) => row.name === name)
   if (found === undefined || found.kind !== 'alias') throw new Error('fixture is missing alias ' + name)
   return found
 }
@@ -133,6 +133,7 @@ function aliasBody(t: typeof testT, row = aliasRowOf('smart'), chain: AliasChain
     snapshot: fixture(),
     row,
     space,
+    healthObservation: viewOfSnapshot(fixture(), { space, kind: 'alias' }).healthObservation,
     chain,
     remapTarget: 'gpu-b',
     onRetryChain: () => {},

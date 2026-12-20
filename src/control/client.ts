@@ -16,6 +16,7 @@ import { composeError, ControlClientError, reportOrThrow, throwIfAborted } from 
 import type { AgentChainReport } from './session.ts'
 import type { PromptPreviewView } from '../contract/index.ts'
 import type { PreviewCapableControlClient, PromptPreviewPort } from './preview.ts'
+import type { RegistryViewPort } from './registry-view-port.ts'
 import type {
   ComposedAgentDocument,
   ControlSnapshot,
@@ -64,7 +65,7 @@ export interface MemoryControlClientOptions {
 }
 
 /** The in-memory adapter: the control core behind the client port. */
-export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): PreviewCapableControlClient {
+export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): PreviewCapableControlClient & RegistryViewPort {
   // The port's absent `cwd` means user-global (ticket 37) — the same thing the
   // HTTP adapter gets by omitting the field, so both adapters agree.
   const scopeOf = (call: ControlClientOptions | undefined) => ({ cwd: call?.cwd ?? options.cwd ?? null })
@@ -131,6 +132,11 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
     async promptPreview(agentName, options) {
       throwIfAborted(options?.signal)
       return await previewOf(agentName, options)
+    },
+
+    async registryView(query, options) {
+      throwIfAborted(options?.signal)
+      return await core.registryView(query, scopeOf(options))
     },
   }
 

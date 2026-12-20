@@ -2,7 +2,7 @@
 
 状态：**现行专题（2026-12-17）**。本页是「核心 API reference」的 client 域页：按外置覆盖清单的 Tier A → Tier B 顺序覆盖 client 域符号，并补充三个 client 域导出 class 与 `dsh/client` 接线恢复条目（C1–C5）；条目写法见 [docs/README.md](../README.md) 的「reference 条目模板」。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
 
-> 权威顺序：类型与字段形状以 [src/client/locales/zh.ts](../../src/client/locales/zh.ts)、[src/client/ui-core/workspace-scope.ts](../../src/client/ui-core/workspace-scope.ts)、[src/client/chunks/registry/registry-model.ts](../../src/client/chunks/registry/registry-model.ts) 与 [src/dsh/client/chunk-contracts.ts](../../src/dsh/client/chunk-contracts.ts) 等源码为准；工作空间范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；提示词预览数据来源以 [ADR-0009](../adr/0009-prompt-preview-data-source.md) 为准；诊断跨 wire 键化以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)；i18n 概念与判据见 [i18n.md](./i18n.md)。
+> 权威顺序：类型与字段形状以 [src/client/locales/zh.ts](../../src/client/locales/zh.ts)、[src/client/ui-core/workspace-scope.ts](../../src/client/ui-core/workspace-scope.ts)、[src/client/chunks/registry/registry-model.ts](../../src/client/chunks/registry/registry-model.ts)、[src/control/registry-view.ts](../../src/control/registry-view.ts) 与 [src/dsh/client/chunk-contracts.ts](../../src/dsh/client/chunk-contracts.ts) 等源码为准；模型关系 DTO 的唯一来源在 control；工作空间范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；提示词预览数据来源以 [ADR-0009](../adr/0009-prompt-preview-data-source.md) 为准；诊断跨 wire 键化以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)；i18n 概念与判据见 [i18n.md](./i18n.md)。
 
 ## AtelierKey
 
@@ -146,20 +146,20 @@
 
 ### 1. 一句话职责
 
-`registryLayerLabel` 把 registry 条目的机器来源 `RegistrySource` 翻成当前语言的层标签；不计算层关系，也不用于搜索 haystack。
+`registryLayerLabel` 把 registry 行 DTO 的机器来源（`RegistryRow['source']`）翻成当前语言的层标签；不计算层关系，也不用于搜索 haystack。
 
 ### 2. 定义 / 入口
 
 - **定义**：`src/client/chunks/registry/registry-model.ts`（registry 私有件，模块导出）。
 - **消费方**：`src/client/chunks/registry/model-links.ts` 的 `rowAriaLabel`，以及模型行/详情与提示词页的行展示。
-- **出口边界**：不进入 `src/client/index.ts` 公共入口，跨 chunk 不可用。
+- **出口边界**：不进入 `src/client/index.ts` 公共入口，跨 chunk 不可用；展示词只消费 `RegistryRow` DTO 字段。
 
 ### 3. 行为契约
 
-- 接收译者座位作为第一个参数与 `RegistrySource`，返回**译文**，不是键名。
+- 接收译者座位作为第一个参数与 `RegistryRow['source']`，返回**译文**，不是键名。
 - 三种来源映射固定：`project-dsh` → `registry.layer.projectDsh`、`user-dsh` → `registry.layer.userDsh`、其余（built-in）→ `registry.layer.builtIn`；中文示例为 `project · .dsh` / `user · ~/.dsh` / `built-in`，英文为 `Project · .dsh` / `User · ~/.dsh` / `Built-in`。
 - 必须用 `switch` + 字面量键（或等价可提取形状），不能返回键名再让调用方写 `t(helper(x))`，否则键提取器看不到值。
-- 搜索 haystack 用机器值 `source` 原值，不随语言变化；层标签只用于展示。
+- 服务端搜索 haystack 用机器值 `source` 原值，不随语言变化；层标签只用于展示。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -173,12 +173,12 @@
 
 ### 6. 扩展点
 
-- 新增 `RegistrySource` 成员时，同步扩展 `registryLayerLabel`、`sourceTagClass` 与 zh/en 字典键；不要在组件里硬编码展示词。
-- 层标签只负责展示，不能反过来修改 `ControlSnapshot` 或 registry 数据。
+- 新增 `AliasRegistrySource`（`RegistryRow['source']`）成员时，同步扩展 `registryLayerLabel`、`sourceTagClass` 与 zh/en 字典键；不要在组件里硬编码展示词。
+- 层标签只负责展示，不能反过来修改 registry DTO 或 registry 数据。
 
 ### 7. 示例或测试指针
 
-- `test/registry-model.test.ts`（层标签/行模型）、`test/registry-model-page.test.ts`（页面行与层标签）、`test/registry-i18n-batch3.test.ts`（文案座位）。
+- `test/registry-model.test.ts`（层标签/展示词）、`test/registry-model-page.test.ts`（页面行与层标签）、`test/registry-i18n-batch3.test.ts`（文案座位）。
 - 调用方：`src/client/chunks/registry/model-links.ts`、`src/client/chunks/registry/model-rows.tsx`、`src/client/chunks/registry/model-detail.tsx`。
 
 ### 8. 相关链接
@@ -334,11 +334,11 @@
 
 ### 1. 一句话职责
 
-`layerRelationLabel` 把 `LayerRelation` 中的机器事实翻成当前语言的层关系展示词；它不计算遮蔽、覆盖或被覆盖关系。
+`layerRelationLabel` 把行 DTO 的 `layer`（`LayerRelation`）机器事实翻成当前语言的层关系展示词；它不计算遮蔽、覆盖或被覆盖关系。
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/client/chunks/registry/registry-model.ts`；`LayerRelation` / `LayerRelationKind` 在同文件定义。
+- **定义**：`src/client/chunks/registry/registry-model.ts`（展示词助手）；`LayerRelation` / `LayerRelationKind` 由 `src/control/registry-view.ts` 定义并经 `src/control/index.ts` type-only 引用。
 - **消费方**：`src/client/chunks/registry/model-links.ts` 的 `rowAriaLabel`、模型行/详情与别名详情的层关系展示。
 - **出口边界**：registry chunk 私有件，不在 `src/client/index.ts` 公共入口。
 
@@ -348,7 +348,7 @@
 - `shadows` → `t('registry.relation.shadows', { count: String(count) })`（如「遮蔽 1」/「Shadows 1」）；`covers` → `registry.relation.covers`（如「覆盖 1」/「Covers 1」）；`covered` → `registry.relation.covered`（如「被覆盖」/「Overridden」）；`none` 返回空字符串 `''`。
 - 调用方用空字符串判定「无同名冲突」：`rowAriaLabel` 在关系为空时选 `registry.row.ariaLabel`，否则选带关系位的 `registry.row.ariaLabelRelation`。
 - 数据只放机器事实：`LayerRelation` 中不保存中文或展示词；展示词只由本助手通过 `switch` + 字面量键翻译，禁止用常量表 + `t(TABLE[k])` 的动态键。
-- 关系语义由 `registry-model.ts` 构造：merged 行是 `shadows`（`count` 为被遮蔽低层数，`takeover` 指向接管的首个低层）；project 行是 `covers`（`covered` 列低层，`takeover`）；user 行是 `covered`（`coveredBy` 是高层赢家）；无同名冲突为 `none` 且 `count` 为 0。
+- 关系语义由服务端 `projectRegistryView` 构造：merged 行是 `shadows`（`count` 为被遮蔽低层数，`takeover` 指向接管的首个低层）；project 行是 `covers`（`covered` 列低层，`takeover`）；user 行是 `covered`（`coveredBy` 是高层赢家）；无同名冲突为 `none` 且 `count` 为 0。客户端只翻译行上已有事实。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -368,7 +368,7 @@
 
 ### 7. 示例或测试指针
 
-- 测试：`test/registry-model.test.ts`（层关系构造与词条）、`test/registry-model-page.test.ts`（行展示）、`test/registry-i18n-batch3.test.ts`。
+- 测试：`test/registry-model.test.ts`（层关系词条）、`test/registry-model-page.test.ts`（行展示）、`test/registry-i18n-batch3.test.ts`；关系构造本身由 `test/control-registry-view.test.ts` 覆盖。
 - 调用方：`src/client/chunks/registry/model-links.ts`、`src/client/chunks/registry/model-detail.tsx`。
 
 ### 8. 相关链接
@@ -467,55 +467,6 @@
 - [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
 
-## buildRegistryRows
-
-### 1. 一句话职责
-
-`buildRegistryRows` 把宿主已解析的 `ControlSnapshot`、空间与类别投影成 registry 列表行（别名行或模型行）；不重跑层合并、不调用链解析、不触 IO 与 React。
-
-### 2. 定义 / 入口
-
-- **定义**：`src/client/chunks/registry/registry-model.ts`；内部按 `kind` 分派到 `buildAliasRows` / `buildModelRows`，配套查询求值器 `evaluateRegistryQuery` 同文件导出。
-- **消费方**：`src/client/chunks/registry/model-links.ts` 的 `registryListOf` / `modelsRowsOf` 与 `resolveFocusTarget`，页面组件经这些纯函数消费。
-- **出口边界**：registry chunk 私有件，不在 client 公共入口；只跨包 type-only 引用 `src/control/index.ts`。
-
-### 3. 行为契约
-
-- 输入为 `ControlSnapshot`、`RegistrySpace`（`merged` / `project` / `user`）、`RegistryKind`（`alias` / `model`）与可选 `RegistryBuildOptions`；行 key 固定为 `kind:space:name`（`rowKey`），切换空间不会误命中。
-- `merged` 行来自 `snapshot.aliases` / `snapshot.models`（含 built-in / synthesized）；`project` / `user` 行来自 `snapshot.registryLayers` 对应层的原始声明；该层缺失时返回空数组，找不到同名生效条目或层声明的条目跳过。
-- 层空间展示的 `provider` / `model` / `declaredAvailable` 等是原始声明；`available`、`effective` 与关联面（`aliases`、`fanIn`、`reach`、`health`）按合并生效面求值，因此被覆盖的 user 行声明与生效值可以不同。
-- `options.healthByRoute` 只做 route → `RegistryHealth`（`active` / `degraded` / `disabled`）的纯数据透传；缺省时行上无 `health` 字段，UI 用 `healthLabel` 渲染为「未判定」，不按 `available` 猜测。
-- 模型行的 `declaredAvailable`：merged 行通过 `declaredAvailableOf` 取最高优先级层的声明；built-in / synthesized 没有层声明时读作 `undefined`，绝不用生效值顶替。`group` 为 `modelGroup ?? modelName`；`groupFolded` 只在生效行上为真（声明 true 但生效 `available` 为 false）。`readOnly` 由 `isReadOnlyModelEntry(effective)`（`src/control/model-entry.ts`：`built-in` 或无 `path`）给出；`hasIssues` 为 `declaredAvailable === false || !effective.available`。
-- 别名行的 `pool` 按声明顺序求值：第一个存在且可用的 target 为 `selected`，之后可用的是 `not-reached`，不存在的是 `unknown-model`，存在但不可用的是 `disabled`；`dangling` 表示池为空或含不存在目标，`disabled` 表示没有选中且至少一个被跳过，`hasIssues` 由二者合并；`users` 来自 `agent.modelOrder` 命中该别名的 agent，`fanIn` 为同路线的其它生效别名（排 built-in 与自身）。
-- `evaluateRegistryQuery` 是列表唯一的查询求值器：先过滤后排序，文本在已转小写的 haystack 上匹配（名称、target/路线、path、user/agent/别名、来源原值、fan-in 等），`onlyIssues` 只留 `hasIssues` 行，排序轴 `name` / `refs` / `layer` 缺省 `name`、方向缺省升序，同轴 tie-break 按 name 再 key（`zh-CN` 比较）；不修改输入数组。
-
-### 4. 不变量与状态 / 生命周期
-
-- 纯投影：同一输入快照、空间、类别与选项得到相同行；不修改快照，不缓存跨调用结果。
-- 模块边界由 `test/registry-model.test.ts` 钉住：无 React、无 IO、无宿主 import；不从 `registryLayers` 自行推导合并结果。
-- 行上的机器事实不随语言变化；搜索用 `source` 原值，不把译文塞进 haystack。
-
-### 5. 错误与失败语义
-
-- 不返回错误 Union、不抛错：缺层返回 `[]`，缺生效条目/引用跳过，缺健康值省略字段。
-- 不调用链解析或文件系统；写操作、选中状态与 UI 交互不在本函数职责内。
-
-### 6. 扩展点
-
-- 健康字段的接线点保留在 `RegistryBuildOptions.healthByRoute`；新读面字段须先在 control 契约落类型，再在投影层消费，不在 UI 内联重算。
-- 新增空间或类别须同步 `RegistrySpace` / `RegistryKind`、两个行构造分支、`rowKey` 与列表求值器；新展示词走 `registryLayerLabel` 等助手，不写入行数据。
-- 列表过滤与排序只调用 `evaluateRegistryQuery`，禁止在组件中另写一份。
-
-### 7. 示例或测试指针
-
-- 测试：`test/registry-model.test.ts`（行构造、层关系、查询求值、模块边界）、`test/registry-model-page.test.ts`、`test/registry-chunk.test.ts`。
-- 调用方：`src/client/chunks/registry/model-links.ts`、`src/client/chunks/registry/index.tsx`。
-
-### 8. 相关链接
-
-- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
-- [control 核心接口参考](./control.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
-- [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## INITIAL_PREVIEW_PANEL_STATE
 
@@ -659,51 +610,6 @@
 - 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [TSX 写法规范](./tsx.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
-## RegistrySpace
-
-### 1. 一句话职责
-
-`RegistrySpace` 是 registry 页面三个展示空间的封闭联合（`merged` 生效面 / `project` 工作区层 / `user` 用户层）；它不是数据来源枚举 `RegistrySource`。
-
-### 2. 定义 / 入口
-
-- **定义**：`src/client/chunks/registry/registry-model.ts`，与 `RegistryKind`、`RegistryRow` 等行模型同文件。
-- **配套函数**：`layerSourceOf`（空间到层来源的唯一映射，`merged` 返回 `undefined`）；`model-links.ts` 的 `layerOf`、`spaceLabel` / `spaceTitle`、`emptyReasonOf`、`modelsRowsOf`。
-- **出口边界**：registry chunk 私有件；不进入 client 公共入口。
-
-### 3. 行为契约
-
-- 闭集为 `'merged' | 'project' | 'user'`。`merged` 是合并生效面（没有自己的层）；`project` 对应层来源 `project-dsh`；`user` 对应 `user-dsh`。
-- `layerOf(snapshot, space)` 在 `snapshot.registryLayers` 中查对应层，`merged` 返回 `undefined`；`modelsRowsOf` 在 `snapshot.scope.projectRoot === null` 时把 `project` 回退到 `merged`。
-- `resolveFocusTarget` 在当前空间找不到目标、merged 空间存在同名条目时切到 `merged`；空态原因闭集为 `space-unavailable`、`layer-missing`、`layer-empty`、`registry-empty`、`filtered`。
-- 行 key 由 `rowKey(kind, space, name)` 生成，包含空间；`effectiveSelection` 在切空间/写后回读时按 `kind` + `name` 保留选中，目标不在新空间时跟到第一条。
-- 展示词走 `spaceLabel` / `spaceTitle`（`switch` + 字面量键）；空间切换的本地 `SOURCE_RANK` 视图常量与快照层表由 `test/registry-model.test.ts` 同步断言。
-
-### 4. 不变量与状态 / 生命周期
-
-- 封闭联合，空间只是 UI 展示概念；快照的 `registryLayers` 原样展示，不重算合并。
-- `merged` 永远没有自己的层；`project` 不可用时回退 `merged` 而非伪造层。
-- 空间展示词与来源标签互相独立：空间用 `spaceLabel`，行来源用 `registryLayerLabel` / `sourceTagClass`（视图层再把 `sourceTagClass` 的 token 映射成宿主 `Tag` tone）。
-
-### 5. 错误与失败语义
-
-- 类型层限制为三值；缺层由 `buildRegistryRows` 返回 `[]`，页面空态用 `layer-missing` / `space-unavailable` 等数据化原因表达，不抛错。
-- 无异步、无 IO。
-
-### 6. 扩展点
-
-- 新增空间须同步联合类型、`layerSourceOf`、行构造与查询、选中/空态、展示词与测试；不要用 `RegistrySource` 冒充空间。
-- 展示词只放 `model-links.ts` 的助手与字典，不写进 `ControlSnapshot` 或行数据。
-
-### 7. 示例或测试指针
-
-- 测试：`test/registry-model.test.ts`、`test/registry-model-page.test.ts`、`test/registry-chunk.test.ts`。
-- 调用方：`src/client/chunks/registry/model-links.ts`、`src/client/chunks/registry/model-rows.tsx`、`src/client/chunks/registry/model-detail.tsx`、`src/client/chunks/registry/prompts.tsx`。
-
-### 8. 相关链接
-
-- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
-- [control 核心接口参考](./control.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## sourceTagClass
 
@@ -750,53 +656,6 @@
 - 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[i18n 索引](./i18n.md)、[TSX 写法规范](./tsx.md)、[GLOSSARY](../../GLOSSARY.md)
 
-## ModelRow
-
-### 1. 一句话职责
-
-`ModelRow` 是 registry 列表里一条模型条目的纯数据投影：同时说明本空间的原始声明与合并生效面的赢家、层关系、只读/异常状态与关联面；不携带回调或 UI 状态。
-
-### 2. 定义 / 入口
-
-- **定义**：`src/client/chunks/registry/registry-model.ts`；继承公共基座 `RegistryRowBase`，与 `AliasRow` 组成 `RegistryRow`。
-- **生产**：`buildModelRows` / `buildRegistryRows`（同文件）。
-- **出口边界**：registry chunk 私有件，跨包只 type-only 引用 `src/control/index.ts` 的投影类型。
-
-### 3. 行为契约
-
-- 基座字段：`key`（`model:space:name`）、`kind: 'model'`、`space`、`name`、`source`、可选 `path`、`layer`（`LayerRelation` 机器事实）、`readOnly`、`hasIssues`。
-- 声明面：`declaration`（merged 行是赢家声明，层空间是 raw 声明）、`provider`、`model`、`route`（声明的 `provider/model`）、`group`（`modelGroup ?? modelName`）、可选 `sysPrompt`（仅声明存在时出现）。
-- 生效面：`effective`（合并快照同名条目）、`effectiveRoute`、`available`（生效 `available`，已含组折叠）、`declaredAvailable`（本行 raw 声明值；merged 行经 `declaredAvailableOf` 取最高层声明；built-in / synthesized 无层声明时为 `undefined`，绝不用生效值顶替）、`synthesized`、`groupFolded`（只在生效行且声明为 true 但生效 `available` 为 false 时为真）。
-- 关联面：`aliases`（指向本条目名的生效别名，含 built-in）、`fanIn`（同路线的生效别名，按线路去重，含指向本条目者，排除 built-in）、`reach`（经别名与 fanIn 触达的 agent，按 agent 去重，`via` 按 `zh-CN` 排序），可选 `health`（按 `healthByRoute` 传入；缺省不出现，UI 渲染「未判定」）。
-- `readOnly` 由 `isReadOnlyModelEntry(effective)` 给出（`src/control/model-entry.ts`：来源为 `built-in` 或无 `path`）；`hasIssues` 为 `declaredAvailable === false || !effective.available`。
-- 层空间的 `provider` / `model` / `declaredAvailable` 来自 raw 声明，`available` 与关联按 merged 生效面求值，所以被 project 覆盖的 user 行声明值与生效值可以不同。
-
-### 4. 不变量与状态 / 生命周期
-
-- 纯投影：同一快照/空间/选项得到相同行；不修改 `ControlSnapshot`，不重跑层合并，不调用链解析引擎。
-- 行数据不随语言变化；展示词（层标签、健康词、关系词）由 `registryLayerLabel` / `healthLabel` / `layerRelationLabel` 在渲染点翻译。
-- merged 行来自 `snapshot.models`（含内置/合成），层空间行来自 `snapshot.registryLayers` 的 raw 声明；同一代读取由快照保证。
-
-### 5. 错误与失败语义
-
-- 无错误 Union、无抛出：缺失健康值省略字段，缺失层声明读作 `undefined`，缺层由上层返回空行。
-- 不从 `available` 猜测健康或声明值；没有文件的内置/合成条目不伪造 `path`。
-
-### 6. 扩展点
-
-- 新投影字段须先在 `src/control/index.ts` 暴露的 `ControlSnapshot` 类型落点，再在这里结构性引用（不 import contract 深路径）。
-- 新展示词加助手与字典键，不写入行；新查询/过滤逻辑走 `evaluateRegistryQuery`。
-- 写操作与编辑状态归页面/写管线，不塞进 `ModelRow`。
-
-### 7. 示例或测试指针
-
-- 测试：`test/registry-model.test.ts`（字段、组折叠、层关系、关联面、模块边界）、`test/registry-model-page.test.ts`、`test/registry-model-detail.test.ts`。
-- 调用方：`src/client/chunks/registry/model-rows.tsx`、`model-detail.tsx`、`prompts.tsx`、`prompt-model.ts`。
-
-### 8. 相关链接
-
-- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
-- [control 核心接口参考](./control.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## PanelTab
 
@@ -1283,7 +1142,8 @@ function MyViewEntry({ activeViewId }) {
 
 ### C3 `src/dsh/client/chunk-contracts.ts`：跨 bundle 形状
 
-- 导出跨 bundle 协作形状：`EditorChunk`、`ListChunk`、`RegistryChunk`、`DocumentEditorOptions` / `DocumentEditorHandle`、`EditorBlock` / `EditorBlockKind` / `EditorFraming`、`PanelFocus` / `PanelFocusKind` / `RegistryDestination`、`ChunkTranslator` / `RegistryTranslator`、`AgentListViewProps`、`RegistryViewProps`、`RegistryWriteOutcome` / `RegistryWriteRow` / `RegistryWriteFailureCode` / `RegistryWriteHandler`、`RegistryChainHandler`。
+- 导出跨 bundle 协作形状：`EditorChunk`、`ListChunk`、`RegistryChunk`、`DocumentEditorOptions` / `DocumentEditorHandle`、`EditorBlock` / `EditorBlockKind` / `EditorFraming`、`PanelFocus` / `PanelFocusKind` / `RegistryDestination`、`ChunkTranslator` / `RegistryTranslator`、`AgentListViewProps`、`RegistryViewProps`、`RegistryViewHandler`、`RegistryWriteOutcome` / `RegistryWriteRow` / `RegistryWriteFailureCode` / `RegistryWriteHandler`、`RegistryChainHandler`。
+- 关系投影读面的 `RegistryViewProps.onRegistryView` 只收 `RegistryViewHandler`（`(query, signal?) => Promise<RegistryView>`）；`RegistryView` / `RegistryViewQuery` 从 `src/control/index.ts` type-only 引用，不在本文件重导出或复制；主壳经 `src/client/ui-core/registry-view-request.ts` 把 `ControlClient` 的可选 `RegistryViewPort` 绑定 `cwd` / `signal` 注入。
 - 系统提示词预览的视图 DTO 与渲染信封在此做 **type-only re-export**：定义在 `src/contract/prompt-preview.ts` 与 `src/contract/prompt-preview-route.ts`（`PromptPreviewView`、`PromptPreviewHandler`、`PromptPreviewDegradation`、`PromptPreviewTier`、`PromptSegmentsView` 等），不保留第二份定义；投影函数留在 `src/assembly/`，运行期代码不过界。
 - 约束：chunk 只读 contract 与 `chunk-contracts`；本文件只读 contract、control 与 `src/client/index.ts`，不得走 client 深路径。
 

@@ -32,7 +32,8 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 
 ## 公共入口与链接
 
-- `src/control/index.ts`：公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、两种 client 适配器、query 求值器与全部域类型（含 `RegistryView` 等 DTO 与 `ObservationResolver` 的 type-only 导出）。跨包读取可经此入口；浏览器主壳与发布 chunk 的运行期值只走下列浏览器安全窄子入口，避免构建图经 barrel 拉起服务端模块。
+- `src/control/index.ts`：公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、两种 client 适配器、query 求值器与全部域类型（含 `RegistryView` 等 DTO、可选能力端口 `RegistryViewPort` / `RegistryViewCapableControlClient` 与 `ObservationResolver` 的 type-only 导出）。跨包读取可经此入口；浏览器主壳与发布 chunk 的运行期值只走下列浏览器安全窄子入口，避免构建图经 barrel 拉起服务端模块。
+- `src/control/registry-view-port.ts`：可选关系投影读取端口的交叉类型定义（不单独作为包 exports 子入口，经公共入口 type-only 导出）；两个适配器都实现它，不扩冻结的 `ControlClient` 成员表。
 - `src/control/client-errors.ts`：窄子入口。wire 形状的错误类、写入报告到 HTTP 状态的映射、abort 判据与 mutation 标记头；浏览器安全。
 - `src/control/query.ts`：窄子入口。列表查询求值器 `evaluateAgentQuery` 与层序读取 `layerRankOf`；只依赖 contract，浏览器安全。
 - `src/control/model-entry.ts`：窄子入口。模型条目只读谓词 `isReadOnlyModelEntry`；只依赖 contract 类型，浏览器安全。

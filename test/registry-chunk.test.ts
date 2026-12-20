@@ -1,17 +1,18 @@
 // @vitest-environment jsdom
 /**
- * 票 59 / 63 / 68 registry chunk 的行为锚点（SSR 静态输出；jsdom 只用于宿主原语加载）。
- *
- * 用 react-dom/server 渲染 chunk 视图：模型关联页（票 63）走列表外壳、纯数据
- * 计数与真实行；系统提示词页（票 68）走生效层卡片。挂载器首帧是加载态（静态
- * 渲染不执行 effect，也不会真的请求 chunk）。
+ * 票 59 / 63 / 68 / #196 registry chunk 的行为锚点（SSR 静态输出；jsdom 只
+ * 用于宿主原语加载）。模型关联页的列表内容由 ModelsPageView + 服务端
+ * RegistryView 夹具覆盖；chunk 入口断言投影读面的缺席 / 加载态，以及提示词
+ * 页仍走 snapshot 的既有行为。
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { ModelRegistryView, PromptRegistryView } from '../src/client/chunks/registry/index.tsx'
+import { INITIAL_MODELS_PAGE_STATE, ModelsPageView } from '../src/client/chunks/registry/model-links.tsx'
 import { RegistryMount } from '../src/client/ui-react/registry-mount.tsx'
+import { viewOfSnapshot } from './support/registry-view.ts'
 
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
 
@@ -55,28 +56,25 @@ const SMART: AliasDefinition = {
 const snapshot = snapshotWith([FAST], [SMART])
 
 describe('registry chunk 视图', () => {
-  it('模型关联视图：ListPane 外壳 + 可见/全部计数 + 行', () => {
+  it('模型关联视图：未接入投影读面时如实说明，不自行从快照推导', () => {
     const html = renderToStaticMarkup(h(ModelRegistryView, { t: testT, snapshot }))
     expect(html).toContain('data-registry-view="models"')
-    expect(html).toContain('list-pane-title')
-    expect(html).toContain('模型关联')
-    expect(html).toContain('1/1')
-    expect(html).toContain('role="listbox"')
-    expect(html).toContain('model-row')
-    expect(html).toContain('smart')
-    // 票 #103：chunk 外壳换英文座位必须整体变英文。只断批次三负责的外壳与行
-    // ——别名正文（目标池 / 链诊断）归批次四 #104，现在还是中文。
+    expect(html).toContain('没有接入关系投影读面')
+    expect(html).not.toContain('model-row')
     const en = renderToStaticMarkup(h(ModelRegistryView, { t: testTEn, snapshot }))
     expect(en).toContain('aria-label="Model links"')
-    expect(en).toContain('aria-label="Alias list"')
-    expect(en).toContain('aria-label="Entry details"')
-    expect(en).toContain('Search aliases / targets / users')
-    expect(en).toContain('Issues only')
-    expect(en).not.toContain('aria-label="模型关联"')
-    expect(en).not.toContain('aria-label="条目详情"')
+    expect(en).toContain('No relation-projection read face is wired')
   })
 
-  it('系统提示词视图：空快照走空态，有模型时出生效层卡片', () => {
+  it('模型关联视图：接入 handler 后首帧是投影读取态', () => {
+    const handler = async () => viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias' })
+    const html = renderToStaticMarkup(h(ModelRegistryView, { t: testT, snapshot, onRegistryView: handler }))
+    expect(html).toContain('正在读取模型关联…')
+    const en = renderToStaticMarkup(h(ModelRegistryView, { t: testTEn, snapshot, onRegistryView: handler }))
+    expect(en).toContain('Reading model links…')
+  })
+
+  it('系统提示词视图：空快照走空态，有模型时出生效层卡片（仍走 snapshot）', () => {
     const empty = renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot: snapshotWith([]) }))
     expect(empty).toContain('data-registry-view="prompts"')
     expect(empty).toContain('系统提示词')
@@ -88,15 +86,22 @@ describe('registry chunk 视图', () => {
     expect(filled).toContain('data-prompt-card="fast"')
     expect(filled).toContain('1 条目')
     expect(filled).not.toContain('model-row')
-
-    // 系统提示词页本身的文案归批次四 #104；这里只确认批次三没有把它的
-    // 空态词表抢过去（模型关联页的空态是 registry.empty.*，两套互不覆盖）。
   })
 
   it('两个视图的层标签都随座位换语言（票 #100）', () => {
-    // 层标签是这三个助手里唯一出现在两个页面上的词；换座位即换语言。
-    expect(renderToStaticMarkup(h(ModelRegistryView, { t: testT, snapshot }))).toContain('project · .dsh')
-    const modelsEn = renderToStaticMarkup(h(ModelRegistryView, { t: testTEn, snapshot }))
+    const view = viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias' })
+    const knownRows = view.rows
+    const modelsPage = (t: typeof testT) => renderToStaticMarkup(h(ModelsPageView, {
+      t,
+      snapshot,
+      view,
+      knownRows,
+      state: INITIAL_MODELS_PAGE_STATE,
+      onState: () => {},
+      onSelect: () => {},
+    }))
+    expect(modelsPage(testT)).toContain('project · .dsh')
+    const modelsEn = modelsPage(testTEn)
     expect(modelsEn).toContain('Project · .dsh')
     expect(modelsEn).not.toContain('project · .dsh')
 

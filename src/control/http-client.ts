@@ -12,8 +12,10 @@ import { abortError, CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientErr
 
 import type { ControlClientOptions } from './client.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
+import type { RegistryViewPort } from './registry-view-port.ts'
 import type { AgentChainReport } from './session.ts'
 import type { HealthObservation } from './health-observation.ts'
+import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type {
   ComposedAgentDocument,
   ControlSnapshot,
@@ -43,8 +45,8 @@ export interface HttpControlClientOptions {
 
 type JsonRecord = Record<string, unknown>
 
-/** The HTTP adapter: one `ControlClient` over the eight exact routes. */
-export function createHttpControlClient(options: HttpControlClientOptions = {}): PreviewCapableControlClient {
+/** The HTTP adapter: one `ControlClient` over the nine exact routes. */
+export function createHttpControlClient(options: HttpControlClientOptions = {}): PreviewCapableControlClient & RegistryViewPort {
   const baseUrl = trimTrailingSlash(options.baseUrl ?? DEFAULT_BASE_URL)
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 
@@ -53,13 +55,20 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     method: 'GET' | 'POST',
     payload: JsonRecord | undefined,
     call: ControlClientOptions | undefined,
+    query?: Readonly<Record<string, string | undefined>>,
   ): Promise<JsonRecord> {
     const signal = call?.signal
     if (isAborted(signal)) throw abortError()
     const cwd = call?.cwd ?? options.cwd
-    const url = method === 'GET' && cwd !== undefined
-      ? `${baseUrl}/${endpoint}?${new URLSearchParams({ cwd }).toString()}`
-      : `${baseUrl}/${endpoint}`
+    const search = new URLSearchParams()
+    if (method === 'GET' && cwd !== undefined) search.set('cwd', cwd)
+    if (method === 'GET' && query !== undefined) {
+      for (const [key, value] of Object.entries(query)) {
+        if (value !== undefined) search.set(key, value)
+      }
+    }
+    const serialized = search.toString()
+    const url = `${baseUrl}/${endpoint}${serialized === '' ? '' : `?${serialized}`}`
     const headers: Record<string, string> = { accept: 'application/json', ...options.headers }
     if (method === 'POST') {
       headers['content-type'] = 'application/json'
@@ -139,10 +148,50 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       return previewViewOf(body as unknown as PromptPreviewResponse, agentName)
     },
 
+    async registryView(query, call) {
+      const body = await request('registry-view', 'GET', undefined, call, registryViewQueryParams(query))
+      return readRegistryView(body)
+    },
+
     async invalidate(call) {
       await request('invalidate', 'POST', {}, call)
     },
   }
+}
+
+/** Serialize one relation-projection query; absent optional fields stay absent. */
+function registryViewQueryParams(query: RegistryViewQuery): Readonly<Record<string, string | undefined>> {
+  return {
+    space: query.space,
+    kind: query.kind,
+    text: query.text,
+    onlyIssues: query.onlyIssues === undefined ? undefined : String(query.onlyIssues),
+    sort: query.sort,
+    direction: query.direction,
+  }
+}
+
+/**
+ * Read the top-level relation-projection response shape. A 2xx body missing a
+ * required member is a protocol error (500 internal), never a half-shaped view.
+ */
+function readRegistryView(body: JsonRecord): RegistryView {
+  if (body.cwd !== null && typeof body.cwd !== 'string') {
+    throw new ControlClientError(500, 'internal', 'control route registry-view has an invalid "cwd"')
+  }
+  for (const field of ['scope', 'query', 'counts', 'availability']) {
+    if (!isRecord(body[field])) {
+      throw new ControlClientError(500, 'internal', `control route response is missing or invalid "${field}"`)
+    }
+  }
+  if (!Array.isArray(body.rows)) {
+    throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "rows"')
+  }
+  readHealthObservation(body)
+  if (body.groups !== undefined && !isRecord(body.groups)) {
+    throw new ControlClientError(500, 'internal', 'control route registry-view has an invalid "groups"')
+  }
+  return body as unknown as RegistryView
 }
 
 /** Read the abort flag through a call, so TS does not narrow the object state. */

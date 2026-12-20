@@ -1,0 +1,260 @@
+// @vitest-environment jsdom
+/**
+ * #196 模型关联 chunk 的异步读面行为：服务端投影请求可中止，旧响应不得
+ * 覆盖新查询；失败可重试；过滤隐藏选中行用已见行缓存保详情，写后重取。
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createElement, useState } from 'react'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { ModelRegistryView } from '../src/client/chunks/registry/model-links.tsx'
+import { viewOfSnapshot } from './support/registry-view.ts'
+import { testT } from './support/i18n.ts'
+
+import type {
+  ControlSnapshot,
+  RegistryView,
+  RegistryViewQuery,
+} from '../src/control/index.ts'
+import type { RegistryWriteOutcome } from '../src/dsh/client/chunk-contracts.ts'
+import type { ReactNode } from 'react'
+
+const testGlobals = globalThis as unknown as Record<string, unknown>
+testGlobals.ResizeObserver ??= class {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+if (typeof HTMLElement !== 'undefined') {
+  (HTMLElement.prototype as unknown as Record<string, unknown>).scrollIntoView ??= () => {}
+}
+
+const PROJECT_PATH = '/work/.dsh/agents/registry.yaml'
+
+function snapshot(): ControlSnapshot {
+  return {
+    agents: [],
+    models: [
+      { modelName: 'fast', provider: 'acme', model: 'chat', available: true, source: 'project-dsh', path: PROJECT_PATH },
+      { modelName: 'one', provider: 'acme', model: 'one', available: true, source: 'project-dsh', path: PROJECT_PATH },
+      { modelName: 'two', provider: 'acme', model: 'two', available: true, source: 'project-dsh', path: PROJECT_PATH },
+    ],
+    aliases: [
+      { alias: 'one', targets: ['one'], source: 'project-dsh', path: PROJECT_PATH },
+      { alias: 'two', targets: ['two'], source: 'project-dsh', path: PROJECT_PATH },
+    ],
+    registryLayers: [{
+      source: 'project-dsh',
+      path: PROJECT_PATH,
+      models: [
+        { modelName: 'fast', provider: 'acme', model: 'chat', available: true },
+        { modelName: 'one', provider: 'acme', model: 'one', available: true },
+        { modelName: 'two', provider: 'acme', model: 'two', available: true },
+      ],
+      aliases: [
+        { alias: 'one', targets: ['one'] },
+        { alias: 'two', targets: ['two'] },
+      ],
+    }],
+    agentDiagnostics: [],
+    aliasDiagnostics: [],
+    findings: [],
+    assemblies: {},
+    scope: { cwd: '/work', projectRoot: '/work' },
+  }
+}
+
+function viewOf(text = ''): RegistryView {
+  return viewOfSnapshot(snapshot(), { space: 'merged', kind: 'alias', text })
+}
+
+function modelViewOf(text = ''): RegistryView {
+  return viewOfSnapshot(snapshot(), { space: 'merged', kind: 'model', text })
+}
+
+function snapshotWith(available: boolean, cwd = '/work'): ControlSnapshot {
+  const base = snapshot()
+  const models = base.models.map((model) => model.modelName === 'one' ? { ...model, available } : model)
+  const registryLayers = base.registryLayers.map((layer) => ({
+    ...layer,
+    models: layer.models.map((model) => model.modelName === 'one' ? { ...model, available } : model),
+  }))
+  return {
+    ...base,
+    models,
+    registryLayers,
+    scope: { cwd, projectRoot: cwd },
+  }
+}
+
+interface DeferredCall {
+  readonly query: RegistryViewQuery
+  readonly signal: AbortSignal | undefined
+  resolve(view: RegistryView): void
+  reject(error: unknown): void
+}
+
+/** A handler whose promises resolve manually; the signal is recorded, not auto-rejected. */
+function deferredHandler(calls: DeferredCall[]) {
+  return (query: RegistryViewQuery, signal?: AbortSignal): Promise<RegistryView> =>
+    new Promise<RegistryView>((resolve, reject) => {
+      calls.push({ query, signal, resolve, reject })
+    })
+}
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('ModelRegistryView 异步投影读面', () => {
+  it('切换查询会中止旧请求，迟到响应不能覆盖新结果', async () => {
+    const calls: DeferredCall[] = []
+    const view = render(createElement(ModelRegistryView, {
+      t: testT,
+      snapshot: snapshot(),
+      onRegistryView: deferredHandler(calls),
+    }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await act(async () => { calls[0]?.resolve(viewOf('')) })
+
+    const input = view.container.querySelector<HTMLInputElement>('input[type="search"]')
+    if (input === null) throw new Error('search input is missing')
+    fireEvent.change(input, { target: { value: 'one' } })
+    await waitFor(() => expect(calls).toHaveLength(2))
+    fireEvent.change(input, { target: { value: 'two' } })
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(calls[1]?.query.text).toBe('one')
+    expect(calls[2]?.query.text).toBe('two')
+    expect(calls[1]?.signal?.aborted).toBe(true)
+
+    await act(async () => { calls[2]?.resolve(viewOf('two')) })
+    await waitFor(() => expect(view.container.querySelector('[data-model-row="alias:merged:two"]')).not.toBeNull())
+    expect(view.container.querySelector('[data-model-row="alias:merged:one"]')).toBeNull()
+
+    // Late answer from the superseded query: must be ignored even if it resolves.
+    await act(async () => { calls[1]?.resolve(viewOf('one')) })
+    expect(view.container.querySelector('[data-model-row="alias:merged:two"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-model-row="alias:merged:one"]')).toBeNull()
+  })
+
+  it('投影读取失败时显示错误与重试，重试成功后恢复列表', async () => {
+    const calls: DeferredCall[] = []
+    render(createElement(ModelRegistryView, {
+      t: testT,
+      snapshot: snapshot(),
+      onRegistryView: deferredHandler(calls),
+    }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await act(async () => { calls[0]?.reject(new Error('boom')) })
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('模型关联读取失败：boom'))
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    await act(async () => { calls[1]?.resolve(viewOf('')) })
+    await waitFor(() => expect(document.querySelector('[data-model-row="alias:merged:one"]')).not.toBeNull())
+  })
+
+  it('过滤隐藏选中行时用已见行缓存保住详情，写后快照变化触发重取', async () => {
+    const initialSnapshot = snapshot()
+    const nextSnapshot = snapshotWith(false)
+    const calls: DeferredCall[] = []
+    const handler = deferredHandler(calls)
+
+    function Harness(): ReactNode {
+      const [current, setCurrent] = useState(initialSnapshot)
+      return createElement(ModelRegistryView, {
+        t: testT,
+        snapshot: current,
+        onRegistryView: handler,
+        onRegistryWrite: async (): Promise<RegistryWriteOutcome> => {
+          setCurrent(nextSnapshot)
+          return {
+            status: 'ok',
+            changedCount: 1,
+            rows: [{ ok: true, file: PROJECT_PATH, editIndex: 0 }],
+            snapshot: nextSnapshot,
+          }
+        },
+      })
+    }
+
+    const view = render(createElement(Harness))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await act(async () => { calls[0]?.resolve(viewOf('')) })
+
+    fireEvent.click(screen.getByRole('tab', { name: '模型条目' }))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1]?.query).toMatchObject({ space: 'merged', kind: 'model', text: '' })
+    await act(async () => { calls[1]?.resolve(modelViewOf('')) })
+
+    const oneRow = view.container.querySelector<HTMLButtonElement>('[data-model-row="model:merged:one"]')
+    if (oneRow === null) throw new Error('row one is missing')
+    fireEvent.click(oneRow)
+
+    const input = view.container.querySelector<HTMLInputElement>('input[type="search"]')
+    if (input === null) throw new Error('search input is missing')
+    fireEvent.change(input, { target: { value: 'two' } })
+    await waitFor(() => expect(calls).toHaveLength(3))
+    await act(async () => { calls[2]?.resolve(modelViewOf('two')) })
+    await waitFor(() => expect(view.container.querySelector('[data-model-row="model:merged:two"]')).not.toBeNull())
+    // The selected row is filtered out, but its detail survives from the seen-row cache.
+    expect(view.container.querySelector('.model-detail-name')?.textContent).toBe('one')
+
+    const toggle = screen.getByRole('switch', { name: /本条 available 开关 one/ })
+    fireEvent.click(toggle)
+    await waitFor(() => expect(calls).toHaveLength(5))
+    expect(calls[3]?.query).toMatchObject({ space: 'merged', kind: 'model', text: 'two' })
+    const refresh = calls.slice(3).find((call) => call.query.text === 'one')
+    expect(refresh?.query).toMatchObject({
+      space: 'merged',
+      kind: 'model',
+      onlyIssues: false,
+      sort: 'name',
+      direction: 'asc',
+    })
+    await act(async () => { calls[3]?.resolve(viewOfSnapshot(nextSnapshot, { space: 'merged', kind: 'model', text: 'two' })) })
+    await act(async () => { refresh?.resolve(viewOfSnapshot(nextSnapshot, { space: 'merged', kind: 'model', text: 'one' })) })
+    await waitFor(() => expect(
+      screen.getByRole('switch', { name: /本条 available 开关 one/ }).getAttribute('aria-checked'),
+    ).toBe('false'))
+    expect(view.container.querySelector('.model-detail-name')?.textContent).toBe('one')
+  })
+
+  it('切换工作空间（handler / cwd）时已见行缓存不串用', async () => {
+    const callsA: DeferredCall[] = []
+    const callsB: DeferredCall[] = []
+    const view = render(createElement(ModelRegistryView, {
+      t: testT,
+      snapshot: snapshot(),
+      onRegistryView: deferredHandler(callsA),
+    }))
+    await waitFor(() => expect(callsA).toHaveLength(1))
+    await act(async () => { callsA[0]?.resolve(viewOf('')) })
+
+    fireEvent.click(screen.getByRole('tab', { name: '模型条目' }))
+    await waitFor(() => expect(callsA).toHaveLength(2))
+    await act(async () => { callsA[1]?.resolve(modelViewOf('')) })
+
+    const oneRow = view.container.querySelector<HTMLButtonElement>('[data-model-row="model:merged:one"]')
+    if (oneRow === null) throw new Error('row one is missing')
+    fireEvent.click(oneRow)
+    const input = view.container.querySelector<HTMLInputElement>('input[type="search"]')
+    if (input === null) throw new Error('search input is missing')
+    fireEvent.change(input, { target: { value: 'two' } })
+    await waitFor(() => expect(callsA).toHaveLength(3))
+    await act(async () => { callsA[2]?.resolve(modelViewOf('two')) })
+    await waitFor(() => expect(view.container.querySelector('.model-detail-name')?.textContent).toBe('one'))
+
+    const otherSnapshot = snapshotWith(true, '/other')
+    view.rerender(createElement(ModelRegistryView, {
+      t: testT,
+      snapshot: otherSnapshot,
+      onRegistryView: deferredHandler(callsB),
+    }))
+    await waitFor(() => expect(callsB).toHaveLength(1))
+    await act(async () => {
+      callsB[0]?.resolve(viewOfSnapshot(otherSnapshot, { space: 'merged', kind: 'model', text: 'two' }))
+    })
+    await waitFor(() => expect(view.container.querySelector('.model-detail-name')?.textContent).toBe('two'))
+  })
+})

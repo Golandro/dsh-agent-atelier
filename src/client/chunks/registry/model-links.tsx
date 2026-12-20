@@ -1,16 +1,13 @@
 /**
- * 模型关联页（票 63）：主从双栏的列表与空间/类别切换。
+ * 模型关联页（票 63 / #196）：主从双栏的列表与空间/类别切换。
  *
  * 页面分两层：
- * - ModelsPageView 是受控视图（快照 + 页面状态 + 两个回调），静态可测；
- * - ModelRegistryView 是 chunk 入口，持有状态、消费跨页聚焦目标，并把选中
- *   交给列表。详情内容归票 64/66，本票的右侧只落「身份与层事实」的详情壳，
- *   解析链、影响预览与写动作由后续票替换。
+ * - ModelsPageView 是受控视图（服务端 RegistryView + 页面状态 + 回调），静态可测；
+ * - ModelRegistryView 是 chunk 入口，持有查询 UI 状态、经 onRegistryView 发可中止
+ *   的投影查询，并消费跨页聚焦目标。
  *
- * 数据纪律：行只来自 registry-model 的 buildRegistryRows（宿主已解析快照，
- * 不重跑层合并）；搜索/排序只走 evaluateRegistryQuery。切空间时若同名条目
- * 在目标空间仍存在就保留选中，否则跟到第一条，空间为空才清空——规则写在
- * model-links.ts 并由测试固定。
+ * 数据纪律：行、查询、计数、可用性与组事实全部来自服务端 RegistryView DTO；
+ * 本地只保留选择/焦点/空态推导与展示词，不重算层合并、池、组折叠或查询。
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from 'react'
@@ -26,7 +23,16 @@ import {
 import type { SegmentedControlOption } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PanelFocus, RegistryDestination, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
 import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
-import type { ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
+import type {
+  ControlSnapshot,
+  ModelRow,
+  RegistryEdit,
+  RegistryKind,
+  RegistryRow,
+  RegistrySpace,
+  RegistryView,
+  RegistryViewQuery,
+} from '../../../control/index.ts'
 import { AliasDetailBody } from './alias-detail.tsx'
 import { ListPane } from './list-pane.tsx'
 import { AddModelForm, ModelDetailBody } from './model-detail.tsx'
@@ -35,20 +41,20 @@ import {
   addModelCheckOf,
   buildAddModelEdit,
   deleteModelEditOf,
-  groupTogglePlanOf,
-  modelGroupFactsOf,
   setAvailableEditOf,
 } from './model-detail.ts'
 import { ModelRowView } from './model-rows.tsx'
 import { PaneSplitter, usePaneLayout } from './pane.tsx'
 import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'
+import { useRegistryProjection } from './registry-view-read.ts'
 import {
   emptyReasonOf,
   kindNoun,
   layerCountsOf,
-  modelsRowsOf,
+  registryQueryOf,
   relationTagClass,
   resolveFocusTarget,
+  selectionStateOf,
   selectionKey,
   selectionOfRow,
   sourceTagClass,
@@ -63,17 +69,10 @@ import type {
   RegistrySelection,
 } from './model-links.ts'
 import type { AliasChainState, AliasCopyStatus } from './alias-detail.ts'
-import type { AddModelDraft, ModelGroupAction, ModelWriteUi } from './model-detail.ts'
-import type {
-  ModelRow,
-  RegistryKind,
-  RegistryListQuery,
-  RegistryRow,
-  RegistrySpace,
-} from './registry-model.ts'
+import type { AddModelDraft, ModelWriteUi } from './model-detail.ts'
 
-/** 列表排序轴：与 RegistryListQuery 的 sort 词表一一对应。 */
-export type RegistrySortKey = NonNullable<RegistryListQuery['sort']>
+/** 列表排序轴：与 RegistryViewQuery 的 sort 词表一一对应。 */
+export type RegistrySortKey = NonNullable<RegistryViewQuery['sort']>
 
 const SORT_KEYS: readonly RegistrySortKey[] = ['name', 'refs', 'layer']
 
@@ -138,6 +137,10 @@ export interface ModelsPageViewProps {
   /** 译者座位（票 #100）：展示词助手收它、返回译文。 */
   readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
+  /** 服务端关系投影回答（行、计数、可用性、组事实与观测状态）。 */
+  readonly view: RegistryView
+  /** 当前空间/类别已见过的行缓存；过滤隐藏选中行时保住详情。 */
+  readonly knownRows?: readonly RegistryRow[] | undefined
   readonly state: ModelsPageState
   onState(patch: ModelsPagePatch): void
   onSelect(selection: RegistrySelection): void
@@ -153,36 +156,40 @@ export interface ModelsPageViewProps {
   /** 写通道在途：禁用开关 / 删除 / 新增提交。 */
   readonly writeBusy?: boolean | undefined
   readonly onToggleAvailable?: ((row: ModelRow, available: boolean) => void) | undefined
-  /** 整组开关。 */
-  readonly onToggleGroup?: ((row: ModelRow, action: ModelGroupAction) => void) | undefined
   readonly onDeleteModel?: ((row: ModelRow) => void) | undefined
   readonly onAddModel?: ((draft: AddModelDraft) => void) | undefined
 }
 
 /** 受控视图：所有状态由外部传入，SSR / 组件测试直接按状态渲染。 */
 export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
-  const { snapshot, state } = props
-  const projectAvailable = snapshot.scope.projectRoot !== null
-  // 页面与 chunk 入口共用 modelsRowsOf：工作区不可用时已回退合并，选中已落地。
-  const page = useMemo(() => modelsRowsOf(snapshot, state), [snapshot, state])
-  const { space, allRows, rows, selection, selectedRow } = page
+  const { snapshot, state, view } = props
+  const kind = view.query.kind
+  const space = view.query.space
+  const rows = view.rows
+  const projectAvailable = view.availability.spaces.project
+  // 选择规则只消费服务端投影出的可见行与已见行缓存，不在客户端重算行。
+  const page = useMemo(
+    () => selectionStateOf(view, props.knownRows ?? [], state.selected),
+    [view, props.knownRows, state.selected],
+  )
+  const { selection, selectedRow } = page
   const selectedKey = selection === null ? null : selectionKey(selection, space)
   // 选中行被筛选掉时，roving tab stop 落在可见首行；否则列表没有可 Tab 进入的行。
   const tabStopKey = selectedKey !== null && rows.some((row) => row.key === selectedKey)
     ? selectedKey
     : (rows[0]?.key ?? null)
-  const emptyReason = emptyReasonOf(snapshot, space, state.kind, allRows, rows)
-  const counts = layerCountsOf(snapshot)
+  const emptyReason = emptyReasonOf(view, rows)
+  const counts = layerCountsOf(view)
 
   const pageRef = useRef<HTMLElement | null>(null)
   const listRef = useRef<HTMLElement | null>(null)
-  const pane = usePaneLayout(pageRef, { measureKey: `${space}:${state.kind}` })
+  const pane = usePaneLayout(pageRef, { measureKey: `${space}:${kind}` })
   /** 键盘步进后要把 DOM 焦点放到新行；鼠标点击已经自带焦点。 */
   const keyboardFocusRef = useRef<string | null>(null)
 
   useLayoutEffect(() => {
     findRowElement(listRef.current, selectedKey)?.scrollIntoView({ block: 'nearest' })
-  }, [selectedKey, space, state.kind])
+  }, [selectedKey, space, kind])
 
   useLayoutEffect(() => {
     const key = keyboardFocusRef.current
@@ -247,7 +254,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
           listRef={listRef}
           className="models-list"
           title={props.t('registry.page.models')}
-          count={`${rows.length}/${allRows.length}`}
+          count={`${view.counts.visible}/${view.counts.total}`}
           headAction={
             <SegmentedControl
               id="registry-space"
@@ -264,8 +271,8 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
                 className="list-search"
                 type="search"
                 value={state.text}
-                placeholder={state.kind === 'alias' ? props.t('registry.search.placeholder.alias') : props.t('registry.search.placeholder.model')}
-                aria-label={state.kind === 'alias' ? props.t('registry.search.label.alias') : props.t('registry.search.label.model')}
+                placeholder={kind === 'alias' ? props.t('registry.search.placeholder.alias') : props.t('registry.search.placeholder.model')}
+                aria-label={kind === 'alias' ? props.t('registry.search.label.alias') : props.t('registry.search.label.model')}
                 onChange={(event: ChangeEvent<HTMLInputElement>) => props.onState({ text: event.target.value })}
               />
               <div className="list-filter-row">
@@ -273,7 +280,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
                   id="registry-kind"
                   className="seg-control"
                   label={props.t('registry.kind.group')}
-                  value={state.kind}
+                  value={kind}
                   options={kindOptions}
                   onChange={(next) => props.onState({ kind: next })}
                 />
@@ -304,7 +311,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
                 >
                   {props.t('registry.filter.issues.only')}
                 </Button>
-                {state.kind === 'model' && props.onAddModel !== undefined
+                {kind === 'model' && props.onAddModel !== undefined
                   ? (
                     <Button
                       size="sm"
@@ -374,12 +381,13 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
           : null}
         {state.detailOpen
           ? (
-            <ModelDetailPane
-              t={props.t}
-              snapshot={snapshot}
-              space={space}
-              selectedRow={selectedRow}
-              counts={counts}
+              <ModelDetailPane
+               t={props.t}
+               snapshot={snapshot}
+               view={view}
+               space={space}
+               selectedRow={selectedRow}
+               counts={counts}
               chain={props.chain}
               copied={props.copied ?? 'idle'}
               remapTarget={state.remapTarget}
@@ -392,8 +400,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
               onCopyName={props.onCopyName}
               onRetryChain={props.onRetryChain}
               onRemapTarget={(name: string) => props.onState({ remapTarget: name })}
-              onToggleAvailable={props.onToggleAvailable}
-              onToggleGroup={props.onToggleGroup}
+               onToggleAvailable={props.onToggleAvailable}
               onDeleteModel={props.onDeleteModel}
               onAddModel={props.onAddModel}
               onRequestFocus={props.onRequestFocus}
@@ -455,6 +462,7 @@ function emptyCopy(
 interface ModelDetailPaneProps {
   readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
+  readonly view: RegistryView
   readonly space: RegistrySpace
   readonly selectedRow: RegistryRow | null
   readonly counts: LayerCounts
@@ -471,7 +479,6 @@ interface ModelDetailPaneProps {
   readonly onRetryChain?: (() => void) | undefined
   readonly onRemapTarget?: ((name: string) => void) | undefined
   readonly onToggleAvailable?: ((row: ModelRow, available: boolean) => void) | undefined
-  readonly onToggleGroup?: ((row: ModelRow, action: ModelGroupAction) => void) | undefined
   readonly onDeleteModel?: ((row: ModelRow) => void) | undefined
   readonly onAddModel?: ((draft: AddModelDraft) => void) | undefined
   readonly onRequestFocus?: ((focus: PanelFocus, destination?: RegistryDestination) => void) | undefined
@@ -576,6 +583,7 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
                   snapshot={props.snapshot}
                   row={row}
                   space={props.space}
+                  healthObservation={props.view.healthObservation}
                   chain={props.chain ?? IDLE_CHAIN}
                   remapTarget={props.remapTarget}
                   onRetryChain={props.onRetryChain}
@@ -587,6 +595,7 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
                 <ModelDetailBody
                   t={props.t}
                   snapshot={props.snapshot}
+                  view={props.view}
                   row={row}
                   space={props.space}
                   spaceName={spaceLabel(props.t, props.space)}
@@ -596,9 +605,6 @@ function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
                   onToggleAvailable={props.onToggleAvailable === undefined
                     ? undefined
                     : (available: boolean) => props.onToggleAvailable?.(row, available)}
-                  onToggleGroup={props.onToggleGroup === undefined
-                    ? undefined
-                    : (action: ModelGroupAction) => props.onToggleGroup?.(row, action)}
                   onRequestDelete={props.onDeleteModel === undefined
                     ? undefined
                     : () => props.onState({ deleteConfirm: true })}
@@ -642,7 +648,34 @@ function focusedRowKey(target: EventTarget | null): string | null {
   return target.closest<HTMLElement>('[data-model-row]')?.dataset.modelRow ?? null
 }
 
-/** chunk 入口：状态在这里，视图在 ModelsPageView。 */
+interface ModelsStatusProps {
+  readonly t: RegistryTranslator
+  readonly message: string
+  readonly alert?: boolean | undefined
+  readonly onRetry?: (() => void) | undefined
+}
+
+function ModelsStatus(props: ModelsStatusProps): ReactNode {
+  return (
+    <section
+      className="models-page detail-closed"
+      data-registry-view="models"
+      aria-label={props.t('registry.page.models')}
+    >
+      <div
+        className={props.alert === true ? 'list-chunk-status list-chunk-status-error' : 'list-chunk-status'}
+        role={props.alert === true ? 'alert' : 'status'}
+      >
+        <p>{props.message}</p>
+        {props.onRetry === undefined
+          ? null
+          : <Button variant="outline" size="sm" onClick={props.onRetry}>{props.t('shell.retry')}</Button>}
+      </div>
+    </section>
+  )
+}
+
+/** chunk 入口：UI 状态在这里，数据来自服务端 RegistryView 投影。 */
 export function ModelRegistryView(props: RegistryViewProps): ReactNode {
   const [state, setState] = useState<ModelsPageState>(INITIAL_MODELS_PAGE_STATE)
   const [write, setWrite] = useState<ModelWriteUi>({ status: 'idle' })
@@ -673,9 +706,38 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
     }))
   }
 
-  const page = useMemo(() => modelsRowsOf(props.snapshot, state), [props.snapshot, state])
-  const aliasName = page.selectedRow?.kind === 'alias' ? page.selectedRow.name : null
-  const chainAgent = page.selectedRow?.kind === 'alias' ? page.selectedRow.users[0] : undefined
+  // 旧的必有 project→merged 回退仍留在页面层；服务端返回请求空间与可用性事实。
+  const requestSpace: RegistrySpace = state.space === 'project' && props.snapshot.scope.projectRoot === null
+    ? 'merged'
+    : state.space
+  const trimmedText = state.text.trim()
+  const query = useMemo<RegistryViewQuery>(() => registryQueryOf({
+    space: requestSpace,
+    kind: state.kind,
+    text: trimmedText,
+    sort: state.sort,
+    direction: state.direction,
+    onlyIssues: state.onlyIssues,
+  }), [requestSpace, state.kind, trimmedText, state.sort, state.direction, state.onlyIssues])
+  const handler = props.onRegistryView
+  const [retryTick, setRetryTick] = useState(0)
+  const {
+    queryError,
+    matchingView,
+    displayView,
+    knownRows,
+    selectionState,
+    loadFocusRows,
+  } = useRegistryProjection({
+    handler,
+    query,
+    snapshot: props.snapshot,
+    retryTick,
+    selected: state.selected,
+  })
+  const selectedRow = selectionState.selectedRow
+  const aliasName = selectedRow?.kind === 'alias' ? selectedRow.name : null
+  const chainAgent = selectedRow?.kind === 'alias' ? selectedRow.users[0] : undefined
 
   // 按需读面：别名详情按「第一个使用方」读一次解析报告；切选中 / 回读会中止
   // 上一请求。切换瞬间仍拿到旧报告时，视图按 chainForAlias 当未读取处理。
@@ -726,13 +788,17 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
   // 写动作统一走页面的单一写通道（票 62）：这里是唯一的 in-flight 状态来源，
   // 写失败是结果行而不是异常；只有 abort 会 reject。
   const runWrite = (edits: readonly RegistryEdit[], label: string, afterOk?: () => void): void => {
-    const handler = props.onRegistryWrite
-    if (handler === undefined) return
+    const writeHandler = props.onRegistryWrite
+    if (writeHandler === undefined) return
     setWrite({ status: 'writing', label })
-    handler(edits)
+    writeHandler(edits)
       .then((outcome) => {
         setWrite({ status: 'done', outcome })
-        if (outcome.changedCount > 0) afterOk?.()
+        if (outcome.changedCount > 0) {
+          // 写后回读成功会换新 snapshot（触发重取）；回读失败时主动重取投影。
+          if (outcome.snapshot === undefined) setRetryTick((value) => value + 1)
+          afterOk?.()
+        }
       })
       .catch((error: unknown) => {
         if (isAbortError(error)) {
@@ -754,10 +820,10 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
   }
 
   const addModel = (draft: AddModelDraft): void => {
-    const check = addModelCheckOf(props.t, props.snapshot, page.space, draft)
+    const check = addModelCheckOf(props.t, props.snapshot, matchingView?.query.space ?? requestSpace, draft)
     if (!check.canSubmit || check.target === undefined) return
     const name = draft.name.trim()
-    // 写后回读会让新行进入快照；选中先指向它，回读完成后详情自动接上。
+    // 写后回读会让新行进入投影；选中先指向它，重取完成后详情自动接上。
     setState((previous) => ({ ...previous, selected: { kind: 'model', name } }))
     runWrite([buildAddModelEdit(check.target, draft)], props.t('registry.write.label.add', { name }), () => {
       setState((previous) => ({
@@ -770,48 +836,60 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
     })
   }
 
-  // 计划由 model-detail 的纯函数求值：视图用它渲染按钮与拦截原因，这里用它
-  // 决定写什么。被拦下的计划没有编辑，直接报原因，不发请求。
-  const toggleGroup = (row: ModelRow, action: ModelGroupAction): void => {
-    const group = modelGroupFactsOf(props.snapshot, page.space, row)
-    const plan = groupTogglePlanOf(props.t, group, action)
-    if (plan.blocked !== undefined) {
-      setWrite({ status: 'error', message: plan.blocked })
-      return
-    }
-    runWrite(plan.edits, action === 'open'
-      ? props.t('registry.write.label.groupOpen', { name: group.name, count: String(plan.edits.length) })
-      : props.t('registry.write.label.groupClose', { name: group.name, count: String(plan.edits.length) }))
-  }
-
-  // 跨页聚焦：目标在当前空间找不到时切合并空间（票 60 的裁决），找到才消费；
-  // 目标还没进快照就不消费，等下一份快照再试。
+  // 跨页聚焦：经服务端投影查目标；当前空间没有、merged 有就切 merged。
+  // 找不到不消费，等下一份快照 / 投影再试。
   useEffect(() => {
     const focus = props.focus
-    if (focus === null || focus === undefined) return
-    const target = resolveFocusTarget(focus, props.snapshot, state.space)
-    if (target === null) return
-    setWrite({ status: 'idle' })
-    setState((previous) => ({
-      ...previous,
-      space: target.space,
-      kind: target.kind,
-      text: '',
-      onlyIssues: false,
-      selected: { kind: target.kind, name: target.name },
-      detailOpen: true,
-      remapTarget: null,
-      addOpen: false,
-      addDraft: EMPTY_ADD_MODEL_DRAFT,
-      deleteConfirm: false,
-    }))
-    props.onFocusConsumed?.()
-  }, [props.focus, props.snapshot, state.space, props.onFocusConsumed])
+    if (focus === null || focus === undefined || handler === undefined) return
+    if (focus.kind !== 'alias' && focus.kind !== 'model') return
+    const controller = new AbortController()
+    resolveFocusTarget(focus, state.space, (space, kind) => loadFocusRows(space, kind, focus.name, controller.signal))
+      .then((target) => {
+        if (controller.signal.aborted || target === null) return
+        setWrite({ status: 'idle' })
+        setState((previous) => ({
+          ...previous,
+          space: target.space,
+          kind: target.kind,
+          text: '',
+          onlyIssues: false,
+          selected: { kind: target.kind, name: target.name },
+          detailOpen: true,
+          remapTarget: null,
+          addOpen: false,
+          addDraft: EMPTY_ADD_MODEL_DRAFT,
+          deleteConfirm: false,
+        }))
+        props.onFocusConsumed?.()
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || isAbortError(error)) return
+      })
+    return () => { controller.abort() }
+  }, [props.focus, props.onFocusConsumed, props.snapshot, handler, state.space, loadFocusRows])
 
+  if (handler === undefined) {
+    return <ModelsStatus t={props.t} message={props.t('registry.view.unwired')} />
+  }
+  if (queryError !== null) {
+    return (
+      <ModelsStatus
+        t={props.t}
+        alert
+        message={props.t('registry.view.failed', { message: queryError })}
+        onRetry={() => setRetryTick((value) => value + 1)}
+      />
+    )
+  }
+  if (displayView === null) {
+    return <ModelsStatus t={props.t} message={props.t('registry.view.loading')} />
+  }
   return (
     <ModelsPageView
       t={props.t}
       snapshot={props.snapshot}
+      view={displayView}
+      knownRows={knownRows}
       state={state}
       onState={applyState}
       onSelect={select}
@@ -822,7 +900,6 @@ export function ModelRegistryView(props: RegistryViewProps): ReactNode {
       write={write}
       writeBusy={props.registryWriteBusy === true || write.status === 'writing'}
       onToggleAvailable={props.onRegistryWrite === undefined ? undefined : toggleAvailable}
-      onToggleGroup={props.onRegistryWrite === undefined ? undefined : toggleGroup}
       onDeleteModel={props.onRegistryWrite === undefined ? undefined : deleteModel}
       onAddModel={props.onRegistryWrite === undefined ? undefined : addModel}
       onRequestFocus={props.onRequestFocus}

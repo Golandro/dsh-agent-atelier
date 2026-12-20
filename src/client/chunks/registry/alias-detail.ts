@@ -7,14 +7,15 @@
  * aliasChain 的 orderIndex 与 candidates 对齐。池里每条 target 的健康只按
  * 路线匹配候选；匹配不到读作「未判定」，不按 available 猜测。
  */
-import type { AgentChainReport, ControlSnapshot } from '../../../control/index.ts'
 import type {
+  AgentChainReport,
   AliasPoolEntry,
   AliasPoolState,
   AliasRow,
-  RegistryHealth,
-} from './registry-model.ts'
-import { healthLabel, remapImpact, routeKey } from './registry-model.ts'
+  ControlSnapshot,
+  RegistryView,
+} from '../../../control/index.ts'
+import { formatRoute, healthLabel, sameRoute } from './registry-model.ts'
 import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
 /** 链报告（票 58 的 AgentChainReport 投影），不 import contract 深路径。 */
@@ -67,7 +68,7 @@ export function aliasCandidatesOf(
 export function candidateRouteLabel(t: RegistryTranslator, candidate: AliasChainCandidate): string {
   return candidate.route === undefined
     ? t('registry.alias.candidateRoute.missing')
-    : routeKey(candidate.route)
+    : formatRoute(candidate.route)
 }
 
 /** 池条目按路线对齐候选；缺路线的条目（悬空目标）不硬猜是哪一条候选。 */
@@ -77,16 +78,22 @@ export function candidateForPool(
 ): AliasChainCandidate | undefined {
   if (entry.route === undefined) return undefined
   return candidates.find(
-    (candidate) => candidate.route !== undefined && routeKey(candidate.route) === entry.route,
+    (candidate) => sameRoute(candidate.route, entry.route),
   )
 }
 
-/** 池条目的健康：候选优先，其次构建器透传，最后缺省未判定。 */
+/**
+ * 池条目的健康：链候选健康来自 /chain 报告本身，命中时优先展示；否则回落到
+ * 关系投影 DTO 的池条目健康，它只在投影观测 ready 时有效，非 ready 保持未判定。
+ */
 export function poolHealthOf(
   entry: AliasPoolEntry,
   candidates: readonly AliasChainCandidate[],
-): RegistryHealth | undefined {
-  return candidateForPool(entry, candidates)?.health ?? entry.health
+  healthObservation: RegistryView['healthObservation'],
+): AliasPoolEntry['health'] {
+  const candidateHealth = candidateForPool(entry, candidates)?.health
+  if (candidateHealth !== undefined) return candidateHealth
+  return healthObservation.state === 'ready' ? entry.health : undefined
 }
 
 /**
@@ -126,7 +133,7 @@ export function poolStateTagClass(
 
 /** 健康分色：未判定灰（不是按 available 猜），正常 ok，降级 warn，已停用 err。 */
 export function healthTagClass(
-  health: RegistryHealth | undefined,
+  health: AliasPoolEntry['health'],
 ): 'tag-ok' | 'tag-warn' | 'tag-err' | 'tag-dim' {
   switch (health) {
     case 'active':
@@ -144,8 +151,9 @@ export function poolHealthLabel(
   t: RegistryTranslator,
   entry: AliasPoolEntry,
   candidates: readonly AliasChainCandidate[],
+  healthObservation: RegistryView['healthObservation'],
 ): string {
-  return healthLabel(t, poolHealthOf(entry, candidates))
+  return healthLabel(t, poolHealthOf(entry, candidates, healthObservation))
 }
 
 /**
@@ -271,7 +279,7 @@ export function remapOptionsOf(
     .filter((entry) => entry.available)
     .map((entry) => ({
       name: entry.modelName,
-      route: routeKey(entry),
+      route: formatRoute(entry),
       current: entry.modelName === currentName,
     }))
     .sort((left, right) => {
@@ -312,4 +320,31 @@ export function remapPreviewOf(
     current: target.current,
     affected: remapImpact(row.name, [target.name], snapshot.agents),
   }
+}
+
+/* ── 重映射影响（只读旧快照的 agent modelOrder，不重跑链解析） ─────── */
+
+/** `agent.modelOrder` 命中该别名的 agent 名，按快照顺序。 */
+export function agentsUsingAlias(
+  alias: string,
+  agents: ControlSnapshot['agents'],
+): readonly string[] {
+  return agents
+    .filter((agent) => (agent.modelOrder ?? []).includes(alias))
+    .map((agent) => agent.agentName)
+}
+
+/**
+ * 重映射影响预览：只按 `modelOrder` 是否命中别名统计受影响 agent，不重跑
+ * 链解析。`newTargets` 收 0 / 1 / N 个目标（#36 落地前 UI 先传单元素）；
+ * 目标形状不影响受影响集合，因为改名不改注入名。
+ */
+export function remapImpact(
+  alias: string,
+  newTargets: readonly string[],
+  agents: ControlSnapshot['agents'],
+): readonly string[] {
+  // 形状是接口的一部分；受影响集合只由 agent 侧 modelOrder 决定。
+  void newTargets
+  return agentsUsingAlias(alias, agents)
 }

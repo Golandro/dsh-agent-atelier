@@ -31,6 +31,7 @@ import { ControlClientError, abortError, errorMessage, isAbortError } from '../.
 import { routeFocusRequest } from '../ui-core/panel-focus.ts'
 import { REGISTRY_WRITE_BUSY, createRegistryWriter } from '../ui-core/registry-writes.ts'
 import { previewHandlerOf } from '../ui-core/preview-request.ts'
+import { registryViewHandlerOf } from '../ui-core/registry-view-request.ts'
 import { nsClass } from '../ui-core/class-names.ts'
 import { selectSnapshot } from '../ui-core/selectors.ts'
 import { PanelHeader } from '../ui-react/panel-header.tsx'
@@ -62,6 +63,7 @@ import type {
   PanelFocus,
   PromptPreviewHandler,
   RegistryDestination,
+  RegistryViewHandler,
   RegistryWriteOutcome,
 } from '../../dsh/client/chunk-contracts.ts'
 import type { FocusPending } from '../ui-core/panel-focus.ts'
@@ -283,6 +285,12 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
    */
   const handlePreviewRequest = useMemo<PromptPreviewHandler | undefined>(
     () => previewHandlerOf(client, cwd),
+    [client, cwd],
+  )
+
+  /** 模型关联的关系投影读面：cwd 跟随当前工作空间，signal 让切换查询中止旧请求。 */
+  const handleRegistryView = useMemo<RegistryViewHandler | undefined>(
+    () => registryViewHandlerOf(client, cwd),
     [client, cwd],
   )
 
@@ -540,6 +548,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
       onRegistryWrite: handleRegistryWrite,
       registryWriteBusy,
       onChainReport: handleChainReport,
+      onRegistryView: handleRegistryView,
     },
     prompts: {
       snapshot,

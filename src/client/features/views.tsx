@@ -29,6 +29,7 @@ import type {
   PromptPreviewHandler,
   RegistryChainHandler,
   RegistryDestination,
+  RegistryViewHandler,
   RegistryWriteHandler,
 } from '../../dsh/client/chunk-contracts.ts'
 import type { DocState, SaveState } from './editor-parts.tsx'
@@ -87,6 +88,7 @@ export interface RegistryBaseViewProps {
 /** 模型关联视图的纯 props。 */
 export interface ModelsViewProps extends RegistryBaseViewProps {
   readonly activeViewId: string
+  readonly onRegistryView?: RegistryViewHandler | undefined
 }
 
 /** 系统提示词视图的纯 props。 */
@@ -258,6 +260,7 @@ export function ModelsView(props: ModelsViewProps): ReactNode {
         onRegistryWrite={props.onRegistryWrite}
         registryWriteBusy={props.registryWriteBusy}
         onChainReport={props.onChainReport}
+        onRegistryView={props.onRegistryView}
       />
     </section>
   )

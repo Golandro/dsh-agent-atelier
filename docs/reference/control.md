@@ -795,7 +795,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 1. 一句话职责
 
-`RegistryView` 是服务端关系投影的只读 DTO：回答某个空间与类别的模型 / 别名关系、层与组折叠事实、查询结果、计数、可用性与健康观测状态；它不是旧 `ControlSnapshot` 的别名，也不回到浏览器侧遍历快照重算关系。
+`RegistryView` 是服务端关系投影的只读 DTO：回答某个空间与类别的模型 / 别名关系、层与组折叠事实、查询结果、计数、可用性与健康观测状态；它不是旧 `ControlSnapshot` 的别名，客户端只消费 DTO 行与事实，不再遍历快照重算关系。
 
 ### 2. 定义 / 入口
 
@@ -807,7 +807,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 3. 行为契约
 
 - **查询**：输入 `RegistryViewQuery` 必填 `space`（`merged` / `project` / `user`）与 `kind`（`alias` / `model`）；`text` trim 后用 haystack 子串匹配（大小写不敏感，空串不过滤），`onlyIssues` 缺省 `false`，`sort` 缺省 `name`（`name` / `refs` / `layer`），`direction` 缺省 `asc`；先过滤后排序，方向只作用于主轴，并列固定按 `name` 再 `key` 升序；响应 `query` 回显含默认值与 trim 后 `text` 的规范查询。
-- **旧客户端类型对应**：`RegistryViewQuery` 对应旧客户端 `RegistryListQuery` 加上必填 `space` / `kind`，`RegistryViewQueryEcho` 是响应回显的规范化查询；行类型名 `RegistrySpace` / `AliasRow` / `ModelRow` 与旧客户端同名条目的字段含义对齐，但健康值直接用 contract `RouteHealth`，不再是旧客户端 `RegistryHealth` 镜像；旧 chunk 的推导与镜像在客户端迁移票前保持原样，本阶段不新增生产双读。
+- **类型边界**：`RegistryViewQuery` 是投影读面输入（必填 `space` / `kind`），`RegistryViewQueryEcho` 是响应回显的规范化查询；行类型 `RegistrySpace` / `RegistryRow` / `AliasRow` / `ModelRow` 由本 module 唯一定义，健康值直接用 contract `RouteHealth`，不再保留客户端 `RegistryHealth` 镜像。客户端 chunk 仅 type-only 引用 `src/control/index.ts`，不重导出、不造第二份形状；#196 已删除旧客户端本地推导，不存在生产双读。
 - **模型行**：`ModelRow` 同时给声明面（`declaration`、`provider` / `model` / `route`、`declaredAvailable?`、`declaredGroup?`）与生效面（`effective`、`effectiveRoute`、`available`、`group`、`effectiveDeclaration`、`editable`、`folded`、`effectiveDisabledBy`）；`group` 是生效组键 `modelGroup ?? modelName`，`readOnly` 由生效条目判定；`undefined` 声明值只用于内置 / 合成条目，绝不用生效值顶替；模型行不携带顶层 `sysPrompt`。
 - **别名行与池**：`AliasRow` 的 `declaration` 是本行声明面，`effective` 是合并赢家；`targets`、`pool`、`selectedTarget`、`target`、`available`、`health`、`fanIn` 均按生效面求值（层行 raw 池保留在 `declaration.targets`）。池状态按声明顺序为 `unknown-model` / `disabled` / `selected` / `not-reached`，`selected` 只按配置选择，不因健康重排；别名行 `health` 取生效选中目标，无选中目标时缺席，池条目的 `health` 取目标模型最终值。
 - **层关系与组事实**：每行 `layer` 给出 `none` / `shadows` / `covers` / `covered`、计数及 `coveredBy` / `covered` / `takeover`；模型类别响应级 `groups` 给完整成员（不因过滤截断）、`available`、`triggers`（仅生效赢家声明 `false` 的成员，带声明层 `source` / `path?` / `route`）、`opaque` 与按请求空间计算的成员 `editable`，顺序不依赖语言环境；别名类别省略 `groups`。
@@ -819,7 +819,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - **每请求现算、无缓存**：投影从同一代读取输入一次建请求内索引；不调用 catalog 合并、不读文件、不调用 assemblies、不缓存健康或投影结果；`invalidate()` 后下一次调用看到新一代。
 - **两轴分离**：`available` 是持久配置（含 catalog 装载期组折叠），`health` 是观测面就绪时的临时装饰；投影不写回 `available`、不丢行、不重排，也不参与写拒绝。
 - **路线身份结构化**：行内 `route` / `effectiveRoute` / 池 `route` 都是 `{ provider, model }` 对象，内部以 resolve 的 `routeKey` 作无歧义键，禁止用拼接字符串当身份；`health` / fan-in / 组事实均按结构化路线求值。
-- **类型单一来源**：DTO 只在 control 定义一次并由 `src/control/index.ts` type-only 导出；旧客户端 chunk 的推导与类型镜像在客户端迁移票前保持原样，不新增生产双读。
+- **类型单一来源**：DTO 只在 control 定义一次并由 `src/control/index.ts` type-only 导出；客户端旧推导与类型镜像已随 #196 删除，不新增生产双读或第二份行/查询规则。
 
 ### 5. 错误与失败语义
 
@@ -947,6 +947,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - **接口定义**：`src/control/client.ts`（含 `ControlClientOptions`、`MemoryControlClientOptions`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
 - **实现**：内存适配器 `createMemoryControlClient()`（`src/control/client.ts`）；HTTP 适配器 `createHttpControlClient()`（`src/control/http-client.ts`）。
 - **可选预览能力**：`PreviewCapableControlClient = ControlClient & PromptPreviewPort`（`src/control/preview.ts`），以交叉类型补充，不改冻结的 `ControlClient` 成员表。
+- **可选关系投影能力**：`RegistryViewPort`（`registryView(query, options?)`）与交叉类型 `RegistryViewCapableControlClient = ControlClient & RegistryViewPort`（`src/control/registry-view-port.ts`）；两个适配器都实现它，仍不改 `ControlClient` 成员表。
 - **wire 对端**：`src/dsh/host/wire.ts` 的精确路由；路径清单以 `CONTROL_ROUTE_PATHS` 为准。
 
 ### 3. 行为契约
@@ -966,11 +967,12 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - 内存适配器：`compose` / `chainReport` 捕获 core 错误经 `composeError` 转为 `ControlClientError`（未知 agent 404 `not-found`，其余 500 `internal`）；`plan` 先 compose 再 pure plan；`commit` 先 `planDirtyEdits`，有拒绝抛 `ControlClientError(400, 'edit-rejected', first.message, { rejections })`，否则 `reportOrThrow(core.commit(plan))`；`applyRegistryEdit` 走 `reportOrThrow`。
 - HTTP 适配器：POST 带 `content-type: application/json` 与 marker 头；响应体空串按 `{}`；非法 JSON / 非对象 / 缺必需字段都抛 `ControlClientError`；非 2xx 由 `errorFromBody` 还原 `status` / `code` / `message` / `rejections` / `report`。
 - 预览：内存适配器仅当注入 `preview` 回调时提供 `promptPreview()`，否则抛 503 `unavailable`；HTTP 适配器走 `POST prompt-preview` 并用 `previewViewOf` 搬入渲染信封。
+- 关系投影：内存适配器调用 `ControlCore.registryView(query, scopeOf(options))`（已预取消检查）；HTTP 适配器走 `GET registry-view`，严格序列化 `cwd` / `space` / `kind` / 可选 `text` / `onlyIssues` / `sort` / `direction` 查询串，不带 mutation marker / content-type / body，回答直接作为 `RegistryView` 返回。
 
 ### 4. 不变量与状态 / 生命周期
 
 - 两个适配器是同一个契约的两实现：同一输入应在状态码、错误码、报告与拒绝列表上给出相同结果（契约套件 `test/control-client.test.ts` 同时跑两者）。
-- `ControlClient` 成员表冻结为七个；新增能力（如预览）通过交叉类型 / 可选方法扩展，不往接口里加成员。
+- `ControlClient` 成员表冻结为七个；新增能力（如预览与关系投影）通过交叉类型 / 可选方法扩展，不往接口里加成员。
 - 读操作不写盘；`plan` 不写盘；`commit` 遇拒绝整体不写。
 - 适配器均 Node-free（`client-errors.ts` 与 `http-client.ts` 不 import `node:*`），浏览器 bundle 与 `test/` 可共用；`invalidate` 后下一次读才重扫。
 
@@ -983,14 +985,14 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 6. 扩展点
 
-- 新增操作是对冻结接口的破坏性变更：优先作为交叉类型的可选能力（模式同 `PreviewCapableControlClient`）；同时需新增 wire 路由（`CONTROL_ROUTE_PATHS` + dispatcher + 信封校验）与两个适配器实现。
+- 新增操作是对冻结接口的破坏性变更：优先作为交叉类型的可选能力（模式同 `PreviewCapableControlClient` / `RegistryViewPort`）；同时需新增 wire 路由（`CONTROL_ROUTE_PATHS` + dispatcher + 信封校验）与两个适配器实现。
 - 构造注入：内存适配器注入 `ControlCore` 与可选 `preview` 回调；HTTP 适配器 `HttpControlClientOptions` 支持 `baseUrl`、`cwd`、`fetchImpl`、`headers`。
 - 不要在浏览器适配器引入宿主服务或 `node:*` 模块；不要在适配器里重写领域规则。
 
 ### 7. 示例或测试指针
 
 - 调用方：`src/client` 设置页数据层、`src/client/ui-core/registry-writes.ts`、`test/` 两适配器契约套件。
-- 测试：`test/control-client.test.ts`（两适配器同结果、未知 agent 404、只读 409、预取消 abort、marker 只随 mutation 发送）、`test/prompt-preview-port.test.ts`（预览能力切片）、`test/host-wiring.test.ts`、`test/registry-writes.test.ts`。
+- 测试：`test/control-client.test.ts`（两适配器同结果、未知 agent 404、只读 409、预取消 abort、marker 只随 mutation 发送）、`test/prompt-preview-port.test.ts`（预览能力切片）、`test/registry-view-port.test.ts`（关系投影能力与 GET 查询串）、`test/host-wiring.test.ts`、`test/registry-writes.test.ts`。
 
 ### 8. 相关链接
 
@@ -1472,24 +1474,24 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/http-client.ts`（窄子入口，含 `HttpControlClientOptions`）；经 `src/control/index.ts` 导出。
-- **返回类型**：`PreviewCapableControlClient`（`ControlClient & PromptPreviewPort`）；默认 `baseUrl` 为文档相对的 `agent-atelier`（去尾斜杠）。
-- **wire 对端**：`src/dsh/host/wire.ts` 的 8 条精确路由，路径清单以 `CONTROL_ROUTE_PATHS` 为准（`state`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview`）。
+- **返回类型**：`PreviewCapableControlClient & RegistryViewPort`（`ControlClient` 加上可选的预览与关系投影能力）；默认 `baseUrl` 为文档相对的 `agent-atelier`（去尾斜杠）。
+- **wire 对端**：`src/dsh/host/wire.ts` 的 9 条精确路由，路径清单以 `CONTROL_ROUTE_PATHS` 为准（`state`、`registry-view`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview`）。
 - **构造选项**：`baseUrl?`、`cwd?`、`fetchImpl?`、`headers?`。
 
 ### 3. 行为契约
 
 - 每次 `request()`：若调用 signal 已中止立即抛 `abortError()`；`cwd` 取「调用 `cwd` → 构造选项 `cwd`」。
-- URL 与方法：`GET state` 仅在 `cwd !== undefined` 时附 `?cwd=` 查询参数；其余 POST 路径不带查询参数。
+- URL 与方法：`GET state` 仅在 `cwd !== undefined` 时附 `?cwd=`；`GET registry-view` 附 `cwd`（若已定义）及严格查询串 `space` / `kind` 与可选 `text` / `onlyIssues` / `sort` / `direction`（缺省字段不发送）；其余 POST 路径不带查询参数。
 - POST 请求：`accept: application/json`，强制 `content-type: application/json` 与 marker 头；body 在 `cwd` 已定义时为 `{ ...payload, cwd }`，否则为 `payload ?? {}`；`invalidate` 发 `{}`。
 - `fetch` 抛错：signal 已中止则抛 `abortError()`，否则原样重抛；读完 body text 后再检查一次 signal 取消。
 - 响应解析：空 body 视为 `{}`；非法 JSON → `ControlClientError(response.status, 'internal', 'control route returned invalid JSON')`；非对象 → `control route returned a non-object body`；非 2xx → `errorFromBody`（`code` 取 body `error.code`，否则按状态默认表；`message` 取 body `error.message`，否则 `control route failed with HTTP <status>`；透传 `rejections` / `report`）。
-- 2xx 必需字段：`snapshot` → `snapshot`；`compose` → `document`；`plan` → `plan`；`commit` / `registry` → `report`；`chain` → `report` 且 `exhausted` 必须是布尔（否则 500 `control route response is missing "exhausted"`）；缺失字段抛 `500 internal` `control route response is missing "<field>"`。`promptPreview` 走 `POST prompt-preview`，结果经 `previewViewOf` 转渲染信封；`invalidate` 忽略响应体。
+- 2xx 必需字段：`snapshot` → `snapshot`；`compose` → `document`；`plan` → `plan`；`commit` / `registry` → `report`；`chain` → `report` 且 `exhausted` 必须是布尔（否则 500 `control route response is missing "exhausted"`）；`registryView` 直接返回响应体作为 `RegistryView`；缺失字段抛 `500 internal` `control route response is missing "<field>"`。`promptPreview` 走 `POST prompt-preview`，结果经 `previewViewOf` 转渲染信封；`invalidate` 忽略响应体。
 - 模块不 import `node:*`，可在浏览器与 `test/` 同时运行。
 
 ### 4. 不变量与状态 / 生命周期
 
 - 文档相对 base URL，使 Desktop 与子路径宿主一致；适配器自身无缓存，`invalidate` 只是转发给宿主。
-- 每个 mutation 都带 marker 与 content-type；`GET state` 永不携带 marker、content-type 或 body；signal 原样传入 `fetch`。
+- 每个 mutation 都带 marker 与 content-type；只读的 `GET state` / `GET registry-view` 永不携带 marker、content-type 或 body；signal 原样传入 `fetch`。
 - 2xx 协议漂移不默认化（尤其 `exhausted` 必须显式布尔），错误统一为 `ControlClientError`；abort 与业务错误分离。
 - 与内存适配器共享同一 `ControlClientError` 类与 marker 常量，契约测试对两者同跑。
 
@@ -1503,7 +1505,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - 新增 wire 路由需同步：`src/dsh/host/wire.ts` 的 `CONTROL_ROUTE_PATHS` / `ROUTES` / dispatcher、本适配器的方法分支、HTTP 默认码表与契约测试；字段信封校验同步更新。
 - 测试注入 `fetchImpl` / `headers` / `baseUrl`；`cwd` 默认值可经构造选项统一配置；保持 Node-free 边界，不引入 `node:*` 或宿主服务。
-- 预览等可选能力通过交叉类型 `PreviewCapableControlClient` 扩展，不修改冻结的 `ControlClient`。
+- 预览与关系投影等可选能力通过交叉类型（`PreviewCapableControlClient` / `RegistryViewPort`）扩展，不修改冻结的 `ControlClient`。
 
 ### 7. 示例或测试指针
 
@@ -1516,3 +1518,263 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [client README](../client/README.md)、[dsh README](../dsh/README.md)、[ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)
 - [ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)、[GLOSSARY](../../GLOSSARY.md)
+## RegistrySpace
+
+### 1. 一句话职责
+
+`RegistrySpace` 是关系投影查询的展示空间闭集：`merged`（合并生效面）、`project`（工作区层）与 `user`（用户层）；它不是数据来源枚举 `AliasRegistrySource`。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/registry-view.ts`；随 `RegistryView` 经 `src/control/index.ts` type-only 导出。
+- **消费方**：`RegistryViewQuery.space` / `RegistryViewQueryEcho.space`、`RegistrySpaceAvailability` / `RegistrySpaceCount` 的键；客户端 UI 空间标签助手按它 switch。
+
+### 3. 行为契约
+
+- 三值闭集；`project` 对应 `project-dsh` 层、`user` 对应 `user-dsh` 层，`merged` 没有自己的层。
+- 无项目根时服务端仍可回答 `space=project`，用 `availability.spaces.project=false` 与零计数表达不可用；是否回退 `merged` 由客户端页面决定。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯类型常量，无状态；空间只表达展示面，不重定义层合并顺序。
+
+### 5. 错误与失败语义
+
+- 非三值的查询输入由 wire / adapter 校验拒绝（400 `invalid-request`）；本类型无运行时抛错。
+
+### 6. 扩展点
+
+- 新空间须同步 `projectRegistryView`、wire 查询校验、客户端空间选项/标签与测试。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-registry-view.test.ts`、`test/registry-view-route.test.ts`、`test/registry-model-page.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [control README](../control/README.md)、[client README](../client/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## RegistryViewQuery
+
+### 1. 一句话职责
+
+`RegistryViewQuery` 是一次关系投影读取的输入查询：空间、类别与可选文本 / 仅异常 / 排序 / 方向；它不携带选中、分页或 UI 状态。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/registry-view.ts`；经 `src/control/index.ts` type-only 导出，不进 contract。
+- **消费方**：`ControlCore.registryView`、`GET /agent-atelier/registry-view` 的严格查询校验、`RegistryViewPort.registryView` 与客户端 `registryQueryOf`。
+
+### 3. 行为契约
+
+- 必填 `space`（`RegistrySpace`）与 `kind`（`alias` / `model`）；可选 `text`、`onlyIssues`、`sort`（`name` / `refs` / `layer`）、`direction`（`asc` / `desc`）。
+- 服务端把输入规范化为 `RegistryViewQueryEcho`（缺省 `sort=name` / `direction=asc` / `onlyIssues=false`、`text` trim）并执行过滤后排序；客户端只序列化请求并消费回显查询结果。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据、无方法；同一输入与同一代输入得到同一投影。
+
+### 5. 错误与失败语义
+
+- wire 对缺失必填、非法枚举、重复 / 未知参数、`text` 超长返回 400 `invalid-request`；cwd 坏值按软边界退化而非 400。
+
+### 6. 扩展点
+
+- 新查询轴同步类型、wire 校验、`projectRegistryView` 求值、服务端测试与客户端 `registryQueryOf`；不要在客户端新增第二套过滤/排序。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-registry-view.test.ts`、`test/registry-view-route.test.ts`、`test/registry-model-view.test.tsx`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [control README](../control/README.md)、[RegistryView 参考](./control.md#registryview)、[GLOSSARY](../../GLOSSARY.md)
+
+## RegistryRow
+
+### 1. 一句话职责
+
+`RegistryRow` 是关系投影列表行的联合：`AliasRow` 或 `ModelRow`，共享稳定 key、空间、来源、路径、层关系、只读与异常谓词。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/registry-view.ts`（共享基座 `RegistryRowBase`）；经 `src/control/index.ts` type-only 导出。
+- **消费方**：`RegistryView.rows`、客户端列表行组件/展示助手；客户端不保留第二份行形状。
+
+### 3. 行为契约
+
+- 基座字段包含 `key`、`kind`、`space`、`name`、`source`、可选 `path`、`layer`、`readOnly` 与 `hasIssues`。
+- 行只由服务端 `projectRegistryView` 产出，已按服务端查询结果过滤与排序；客户端不重新推导行。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据；`key` 为 `kind:space:name`，跨空间不串号；行数组不可变。
+
+### 5. 错误与失败语义
+
+- 无错误 Union、无运行时方法；缺层由服务端返回空行集合而非抛错。
+
+### 6. 扩展点
+
+- 新行事实只在 control 的 DTO 与投影中添加，客户端 type-only 引用并更新展示助手；不要复制行类型或本地构造行。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-registry-view.test.ts`、`test/registry-model-page.test.ts`、`test/registry-model.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [control README](../control/README.md)、[RegistryView 参考](./control.md#registryview)、[GLOSSARY](../../GLOSSARY.md)
+
+## AliasRow
+
+### 1. 一句话职责
+
+`AliasRow` 是别名类别的投影行：区分本行声明面与合并生效面，并携带池、选中目标、使用者、fan-in 与问题谓词。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/registry-view.ts`；经 `src/control/index.ts` type-only 导出。
+- **消费方**：别名列表与详情（池、目标、使用者、fan-in、重映射入口）。
+
+### 3. 行为契约
+
+- `declaration` 是本行空间声明，`effective` 是合并赢家；`targets`、`pool`、`selectedTarget`、`target`、`available`、`health`、`fanIn` 按生效面求值。
+- `users` 来自 `agent.modelOrder` 命中；池状态顺序为 `unknown-model` / `disabled` / `selected` / `not-reached`，选中仅按配置。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据；健康只在观测 ready 时出现；客户端展示词按译者座位翻译，不写回行。
+
+### 5. 错误与失败语义
+
+- 悬空 / 停用是数据谓词（`dangling` / `disabled` / `hasIssues`），不是异常。
+
+### 6. 扩展点
+
+- 池或关联规则变更只改服务端投影；客户端新增展示字段需先在 DTO 与参考页登记。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-registry-view.test.ts`、`test/registry-alias-detail.test.ts`、`test/registry-i18n-batch4.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [control README](../control/README.md)、[RegistryView 参考](./control.md#registryview)、[GLOSSARY](../../GLOSSARY.md)
+
+## ModelRow
+
+### 1. 一句话职责
+
+`ModelRow` 是模型条目的投影行：同时给出声明面与生效面、层关系、组折叠、可写性、别名 / fan-in / reach 与健康装饰。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/registry-view.ts`；经 `src/control/index.ts` type-only 导出。
+- **消费方**：模型列表、模型详情（可用性、组事实、引用 / 触达、删除门禁）与提示词页的旧快照过渡路径。
+
+### 3. 行为契约
+
+- 声明面：`declaration`、`provider` / `model` / `route`、`declaredAvailable?`、`declaredGroup?`；生效面：`effective`、`effectiveRoute`、`available`、`group`、`effectiveDeclaration`、`editable`、`folded`、`effectiveDisabledBy`。
+- `readOnly` 由生效条目判定；`hasIssues` 为声明停用或生效停用；不携带顶层 `sysPrompt`。
+- `groups` 响应级事实提供完整成员、触发者、opaque 与按请求空间的 `editable`；成员不随列表过滤截断。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据；路线以 `{ provider, model }` 结构表示；健康只在观测 ready 时出现且不写回 `available`。
+
+### 5. 错误与失败语义
+
+- 无错误 Union、无方法；缺少声明层时 `declaredAvailable?` 缺席，不用生效值顶替。
+
+### 6. 扩展点
+
+- 新展示事实先扩服务端 DTO / 投影，再改客户端 type-only 消费与展示助手；不在客户端重算组折叠或可写性。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-registry-view.test.ts`、`test/registry-model-detail.test.ts`、`test/registry-model.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [control README](../control/README.md)、[RegistryView 参考](./control.md#registryview)、[GLOSSARY](../../GLOSSARY.md)
+
+## ControlClientOptions
+
+### 1. 一句话职责
+
+`ControlClientOptions` 是控制客户端所有调用共享的选项形状：工作区 `cwd` 与取消 `signal`；它不承载查询参数或写载荷。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/client.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **消费方**：`ControlClient`、`PreviewCapableControlClient`、`RegistryViewPort` 与两个适配器的每次调用。
+
+### 3. 行为契约
+
+- `cwd?`：省略时用适配器构造选项的 `cwd`，仍无则用户全局；显式传入会覆盖构造默认。
+- `signal?`：已中止在请求前抛 `abortError()`；HTTP 适配器把 signal 透传 `fetch`，内存适配器在 await 前后检查。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据、无方法；每次调用独立，不跨调用持久化取消状态。
+
+### 5. 错误与失败语义
+
+- 取消使用独立 `AbortError`（不是 `ControlClientError`）；cwd 坏值由宿主按软边界回退。
+
+### 6. 扩展点
+
+- 新增选项须同步两个适配器、`scopeOf` 语义、HTTP 查询/body 编码与契约测试；不要把领域查询轴塞进通用选项。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`、`test/registry-view-port.test.ts`、`test/prompt-preview-port.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [control README](../control/README.md)、[ControlClient 参考](./control.md#controlclient)、[GLOSSARY](../../GLOSSARY.md)
+
+## RegistryViewPort
+
+### 1. 一句话职责
+
+`RegistryViewPort` 是控制客户端上的可选关系投影读取能力：一次调用传入 `RegistryViewQuery` 与通用调用选项，返回服务端 `RegistryView`。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/registry-view-port.ts`；经 `src/control/index.ts` type-only 导出。
+- **实现**：`createMemoryControlClient` 与 `createHttpControlClient` 都返回带此能力的结果；`RegistryViewCapableControlClient = ControlClient & RegistryViewPort`。
+- **页面接线**：`src/client/ui-core/registry-view-request.ts` 用结构判定读取该能力，绑定当前 `cwd` 与 `signal` 后作为 `RegistryViewHandler` 传给 registry chunk。
+
+### 3. 行为契约
+
+- 不修改冻结的 `ControlClient` 成员表；调用语义与 `ControlClientOptions` 一致（abort 预检查、`cwd` 覆盖、错误映射）。
+- HTTP 走 `GET /agent-atelier/registry-view` 严格查询串；内存走 `ControlCore.registryView`，两者共享同一 DTO 与契约测试。
+
+### 4. 不变量与状态 / 生命周期
+
+- 可选能力、无内部缓存；每次调用独立请求，读面不写盘。
+
+### 5. 错误与失败语义
+
+- 传输/协议失败（含 2xx 缺必填字段 / 形状不符）映射 `ControlClientError`；取消为 `AbortError`；查询参数非法由宿主 400 `invalid-request`。
+
+### 6. 扩展点
+
+- 新增投影能力先扩端口方法、两个适配器与端口契约测试，再更新 `chunk-contracts` handler 与页面接线。
+
+### 7. 示例或测试指针
+
+- 测试：`test/registry-view-port.test.ts`（两适配器等价、GET 查询串、无 mutation 头、非 2xx / 传输错误 / 畸形 2xx 映射与进行中 abort）、`test/registry-view-request.test.ts`（handler 接线）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [control README](../control/README.md)、[RegistryView 参考](./control.md#registryview)、[client README](../client/README.md)

@@ -3,6 +3,6 @@
   "command": "node scripts/check.mjs --write-doc-links-baseline",
   "values": {
     "files": 64,
-    "links": 1432
+    "links": 1451
   }
 }

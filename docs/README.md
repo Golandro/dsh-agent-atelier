@@ -326,6 +326,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-20：Vite 客户端构建评审收口（#173）——client 主壳与 chunk 运行期值改走 control 浏览器安全窄子入口（`query.ts` / `model-entry.ts` / `client-errors.ts` / `diagnostic-text.ts`）并登记矩阵与子入口清单；构建配置拆入 `scripts/client-build/` 内聚模块，source map 路径策略统一为根相对虚拟路径，chunk 元数据与命名规则单一来源；文档区分源码层封口与产物层共享 chunk，ADR-0008 / 0012 恢复原文并追加 #173 修订。
 - 2026-12-20：服务端关系投影与健康观测接缝（#194）——control 新增 registry-view 纯投影 / 健康观测三态与 ControlCore.registryView；catalog 公开 modelGroupOf 单源 helper；/chain 顶层新增 healthObservation，summon 行提供内部只读观测服务键；文档、GLOSSARY 与控制概念地图及守卫基线同步。
 - 2026-12-20：registry-view 只读路由与 wire 契约收口（#195）——新增 GET /agent-atelier/registry-view，显式只读路由集合（state / registry-view）不要求 mutation marker / body；按 #191 严格校验 space / kind / sort / direction / onlyIssues / text / 重复与未知参数，坏 cwd 软回退；返回 200 的 RegistryView 并保持 /state 与 prompt-preview 围栏不变；文档与基线同步。
+- 2026-12-20：客户端模型关系列表迁移到服务端投影 DTO（#196）——新增可选 RegistryViewPort 与内存 / HTTP 适配器实现、RegistryViewHandler 注入；模型关联 chunk 改为消费 RegistryView 的行 / 计数 / 可用性 / 组事实 / healthObservation 与服务端查询结果（可中止、迟到丢弃、已见行缓存、写后重取），删除本地行构造 / 查询求值 / 池与组折叠规则 / 类型镜像及整组多笔计划；保留 snapshot 供提示词页与详情写表单过渡；文档、Reference 与基线同步。
 
 ## 本页不做的事
 

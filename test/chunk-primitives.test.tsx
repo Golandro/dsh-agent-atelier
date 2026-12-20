@@ -13,11 +13,13 @@ import { cleanup, render } from '@testing-library/react'
 import { Button as HostButton, Tag as HostTag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { AgentListView } from '../src/client/chunks/list/index.tsx'
 import { INITIAL_MODELS_PAGE_STATE, ModelsPageView } from '../src/client/chunks/registry/model-links.tsx'
+import { registryQueryOf } from '../src/client/chunks/registry/model-links.ts'
 import { INITIAL_PREVIEW_PANEL_STATE } from '../src/client/chunks/registry/prompt-preview-model.ts'
 import { PromptPreviewPanel } from '../src/client/chunks/registry/prompt-preview.tsx'
 import { fullView } from './prompt-preview-ui/fixtures.ts'
 import { hostRequire, installSlotBenchRuntime } from './support/client-host.ts'
 import { testT } from './support/i18n.ts'
+import { viewOfSnapshot } from './support/registry-view.ts'
 import type { AgentDefinition, AliasDefinition, AliasRegistryLayerSnapshot, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlSnapshot } from '../src/control/index.ts'
 import type { AgentListViewProps } from '../src/dsh/client/chunk-contracts.ts'
@@ -146,10 +148,23 @@ function renderModels(
   patch: Partial<ModelsPageState> = {},
   extra: Partial<ModelsPageViewProps> = {},
 ): string {
+  const snapshot = registrySnapshot()
+  const pageState = registryState(patch)
+  const view = viewOfSnapshot(snapshot, registryQueryOf({
+    space: pageState.space,
+    kind: pageState.kind,
+    text: pageState.text,
+    sort: pageState.sort,
+    direction: pageState.direction,
+    onlyIssues: pageState.onlyIssues,
+  }))
+  const knownRows = viewOfSnapshot(snapshot, { space: view.query.space, kind: view.query.kind }).rows
   return renderToStaticMarkup(h(ModelsPageView, {
     t: testT,
-    snapshot: registrySnapshot(),
-    state: registryState(patch),
+    snapshot,
+    view,
+    knownRows,
+    state: pageState,
     onState: () => {},
     onSelect: () => {},
     ...extra,
@@ -158,7 +173,6 @@ function renderModels(
 
 const WRITE_EXTRAS: Partial<ModelsPageViewProps> = {
   onToggleAvailable: () => {},
-  onToggleGroup: () => {},
   onDeleteModel: () => {},
   onAddModel: () => {},
 }
@@ -216,15 +230,27 @@ describe('registry chunk 控件换成宿主原语', () => {
     expect(add).toContain('新条目 available')
     expect(add).not.toContain('aria-label="新条目 available"')
 
-    const view = render(h(ModelsPageView, {
+    const snapshot = registrySnapshot()
+    const viewState = registryState({ kind: 'model', selected: { kind: 'model', name: 'fast' }, addOpen: true })
+    const view = viewOfSnapshot(snapshot, registryQueryOf({
+      space: viewState.space,
+      kind: viewState.kind,
+      text: viewState.text,
+      sort: viewState.sort,
+      direction: viewState.direction,
+      onlyIssues: viewState.onlyIssues,
+    }))
+    const testView = render(h(ModelsPageView, {
       t: testT,
-      snapshot: registrySnapshot(),
-      state: registryState({ kind: 'model', selected: { kind: 'model', name: 'fast' }, addOpen: true }),
+      snapshot,
+      view,
+      knownRows: viewOfSnapshot(snapshot, { space: view.query.space, kind: view.query.kind }).rows,
+      state: viewState,
       onState: () => {},
       onSelect: () => {},
       ...WRITE_EXTRAS,
     }))
-    const checkbox = view.getByRole('checkbox', { name: '新条目 available' }) as HTMLInputElement
+    const checkbox = testView.getByRole('checkbox', { name: '新条目 available' }) as HTMLInputElement
     expect(checkbox.checked).toBe(true)
   })
 

@@ -11,8 +11,9 @@
  * （chunks/list / chunks/editor）。
  *
  * 样式归属：页面样式仍由主 bundle 的 styles.css 注入（宿主按 data-plugin
- * 标记认领），本 chunk 只挂既有类名，不建 style 元素。props 只收宿主已解析的
- * 纯数据（ControlSnapshot），不拿 client / service 对象。
+ * 标记认领），本 chunk 只挂既有类名，不建 style 元素。props 只收纯数据与回调：
+ * 模型关联消费 onRegistryView 返回的 RegistryView DTO，提示词页仍读 ControlSnapshot，
+ * 不拿 client / service 对象。
  */
 export { ModelRegistryView } from './model-links.tsx'
 export { PromptRegistryView } from './prompts.tsx'

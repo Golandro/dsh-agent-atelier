@@ -9,18 +9,21 @@
 import type { ChangeEvent, ReactNode } from 'react'
 import { Button, Checkbox, Input, PathLabel, Pill, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PanelFocus, RegistryDestination, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
-import type { ControlSnapshot } from '../../../control/index.ts'
-import type { ModelRow, RegistrySpace } from './registry-model.ts'
-import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'
+import type {
+  ControlSnapshot,
+  GroupFacts,
+  GroupMemberFacts,
+  ModelRow,
+  RegistrySpace,
+  RegistryView,
+} from '../../../control/index.ts'
+import { formatRoute, layerRelationLabel, registryLayerLabel, sameRoute } from './registry-model.ts'
 import { rowPathLabel, sourceTagClass } from './model-links.ts'
 import { toneOf } from './tag-tone.ts'
 import { Fact } from './alias-detail.tsx'
 import {
-  availabilityFactsOf,
   deleteGateOf,
   fanInOthersOf,
-  groupTogglePlanOf,
-  modelGroupFactsOf,
   modelPromptOf,
   writeHeadlineOf,
   writeLinesOf,
@@ -31,11 +34,7 @@ import type {
   AddModelCheck,
   AddModelDraft,
   AddModelProblem,
-  GroupMemberFacts,
-  ModelAvailabilityFacts,
   ModelDeleteGate,
-  ModelGroupAction,
-  ModelGroupFacts,
   ModelWriteUi,
 } from './model-detail.ts'
 
@@ -43,6 +42,7 @@ export interface ModelDetailBodyProps {
   /** 译者座位（票 #100）：展示词助手收它、返回译文。 */
   readonly t: RegistryTranslator
   readonly snapshot: ControlSnapshot
+  readonly view: RegistryView
   readonly row: ModelRow
   readonly space: RegistrySpace
   /** 空间展示词（调用方从 model-links 的 spaceLabel 传下来，避免循环 import）。 */
@@ -51,8 +51,6 @@ export interface ModelDetailBodyProps {
   readonly writeBusy?: boolean | undefined
   readonly deleteConfirm: boolean
   readonly onToggleAvailable?: ((available: boolean) => void) | undefined
-  /** 整组关闭 / 开启。 */
-  readonly onToggleGroup?: ((action: ModelGroupAction) => void) | undefined
   readonly onRequestDelete?: (() => void) | undefined
   readonly onConfirmDelete?: (() => void) | undefined
   readonly onCancelDelete?: (() => void) | undefined
@@ -72,8 +70,7 @@ function relationText(t: RegistryTranslator, row: ModelRow): string {
 /** 模型详情的全部正文；调用方只负责标题栏。 */
 export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
   const row = props.row
-  const facts = availabilityFactsOf(row)
-  const group = modelGroupFactsOf(props.snapshot, props.space, row)
+  const group = props.view.groups?.[row.group]
   const gate = deleteGateOf(props.t, row)
   return (
     <div className="model-detail-model">
@@ -83,51 +80,50 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
           <PathLabel path={rowPathLabel(props.t, row)} />
         </Fact>
         <Fact label={props.t('registry.fact.route')}>
-          <code>{row.route}</code>
-          {row.route === row.effectiveRoute ? null : (
-            <span className="dim">{' · ' + props.t('registry.model.effectiveRoute', { route: row.effectiveRoute })}</span>
+          <code>{formatRoute(row.route)}</code>
+          {sameRoute(row.route, row.effectiveRoute) ? null : (
+            <span className="dim">{' · ' + props.t('registry.model.effectiveRoute', { route: formatRoute(row.effectiveRoute) })}</span>
           )}
         </Fact>
         <Fact label={props.t('registry.fact.layerRelation')}>{relationText(props.t, row)}</Fact>
         <Fact label={props.t('registry.fact.declared')}>
-          {facts.declared === undefined ? (
+          {row.declaredAvailable === undefined ? (
             <Tag tone={toneOf('tag-dim')}>{props.t('registry.model.noLayerDeclaration')}</Tag>
           ) : (
-            <Tag tone={toneOf(facts.declared ? 'tag-ok' : 'tag-warn')}>
-              {facts.declared ? props.t('registry.state.available') : props.t('registry.state.disabled')}
+            <Tag tone={toneOf(row.declaredAvailable ? 'tag-ok' : 'tag-warn')}>
+              {row.declaredAvailable ? props.t('registry.state.available') : props.t('registry.state.disabled')}
             </Tag>
           )}
           <span className="dim">
             {' · ' +
-              (facts.declared === undefined
+              (row.declaredAvailable === undefined
                 ? props.t('registry.model.builtInNoLayer')
-                : registryLayerLabel(props.t, facts.declaredLayer) +
-                  (facts.declaredPath === undefined ? '' : ' · ' + facts.declaredPath))}
+                : registryLayerLabel(props.t, row.source) +
+                  (row.path === undefined ? '' : ' · ' + row.path))}
           </span>
         </Fact>
         <Fact label={props.t('registry.fact.effective')}>
-          <Tag tone={toneOf(facts.effective ? 'tag-ok' : 'tag-warn')}>
-            {facts.effective ? props.t('registry.state.available') : props.t('registry.state.disabled')}
+          <Tag tone={toneOf(row.available ? 'tag-ok' : 'tag-warn')}>
+            {row.available ? props.t('registry.state.available') : props.t('registry.state.disabled')}
           </Tag>
           <span className="dim">
-            {' · ' + props.t('registry.model.afterMerge') + ' · ' + registryLayerLabel(props.t, facts.effectiveLayer)}
+            {' · ' + props.t('registry.model.afterMerge') + ' · ' + registryLayerLabel(props.t, row.effective.source)}
           </span>
         </Fact>
         <Fact label={props.t('registry.fact.group')}>
-          <code>{facts.group}</code>
-          {facts.group === row.name ? <span className="dim">{props.t('registry.model.defaultGroup')}</span> : null}
-          {facts.folded ? <Tag tone={toneOf('tag-warn')}>{props.t('registry.tag.groupDisabled')}</Tag> : null}
+          <code>{row.group}</code>
+          {row.group === row.name ? <span className="dim">{props.t('registry.model.defaultGroup')}</span> : null}
+          {row.folded ? <Tag tone={toneOf('tag-warn')}>{props.t('registry.tag.groupDisabled')}</Tag> : null}
         </Fact>
       </dl>
-      {facts.group === row.name && !facts.folded ? null : (
+      {row.group === row.name && !row.folded ? null : (
         <p className="dim model-avail-note">{props.t('registry.model.mixedGroupsNote')}</p>
       )}
       <WriteFeedback t={props.t} write={props.write} />
       <AvailabilitySection
         t={props.t}
         row={row}
-        facts={facts}
-        triggers={group.triggers}
+        triggers={group?.triggers.map((trigger) => trigger.name) ?? []}
         writeBusy={props.writeBusy}
         onToggleAvailable={props.onToggleAvailable}
       />
@@ -135,13 +131,11 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
         t={props.t}
         group={group}
         rowName={row.name}
-        writeBusy={props.writeBusy}
-        onToggleGroup={props.onToggleGroup}
       />
       <AliasesSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
       <FanInSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
       <ReachSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
-      <PromptSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
+      <PromptSection t={props.t} snapshot={props.snapshot} row={row} onRequestFocus={props.onRequestFocus} />
       <DeleteSection
         t={props.t}
         row={row}
@@ -161,7 +155,6 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
 interface AvailabilitySectionProps {
   readonly t: RegistryTranslator
   readonly row: ModelRow
-  readonly facts: ModelAvailabilityFacts
   /** 组内声明 false 的条目：折叠的唯一解释，与组成员区同源。 */
   readonly triggers: readonly string[]
   readonly writeBusy?: boolean | undefined
@@ -169,29 +162,30 @@ interface AvailabilitySectionProps {
 }
 
 function AvailabilitySection(props: AvailabilitySectionProps): ReactNode {
-  const disabled = !props.facts.editable || props.writeBusy === true || props.onToggleAvailable === undefined
+  const row = props.row
+  const disabled = !row.editable || props.writeBusy === true || props.onToggleAvailable === undefined
   return (
     <section className="detail-sec model-avail">
       <h5 className="detail-sec-title">{props.t('registry.model.availabilityTitle')}</h5>
       <div className="model-avail-row">
         <label className="model-avail-toggle" data-model-available={props.row.name}>
           <Switch
-            checked={props.facts.declared === true}
+            checked={row.declaredAvailable === true}
             disabled={disabled}
             label={props.t('registry.model.toggleAria', { name: props.row.name })}
             onChange={(next) => props.onToggleAvailable?.(next)}
           />
           {props.t('registry.model.declaredAvailable')}
         </label>
-        <Tag tone={toneOf(props.facts.effective ? 'tag-ok' : 'tag-warn')}>
+        <Tag tone={toneOf(row.available ? 'tag-ok' : 'tag-warn')}>
           {props.t('registry.model.effectiveState', {
-            state: props.facts.effective ? props.t('registry.state.available') : props.t('registry.state.disabled'),
+            state: row.available ? props.t('registry.state.available') : props.t('registry.state.disabled'),
           })}
         </Tag>
       </div>
       <p className="dim model-avail-note">
-        {props.t('registry.model.declaredLayer', { layer: registryLayerLabel(props.t, props.facts.declaredLayer) }) +
-          (props.facts.declaredPath === undefined ? '' : ' · ' + props.facts.declaredPath) +
+        {props.t('registry.model.declaredLayer', { layer: registryLayerLabel(props.t, row.source) }) +
+          (row.path === undefined ? '' : ' · ' + row.path) +
           props.t('registry.model.toggleWritesHere')}
       </p>
       {availabilityNotes(props)}
@@ -200,26 +194,26 @@ function AvailabilitySection(props: AvailabilitySectionProps): ReactNode {
 }
 
 function availabilityNotes(props: AvailabilitySectionProps): ReactNode {
-  const facts = props.facts
+  const row = props.row
   // 触发者为空时用一句兜底名；嵌套 t() 提取器看不到，先取到局部变量。
   const foldedFallback = props.t('registry.model.foldedMemberFallback')
   const switches = [
-    facts.folded ? (
+    row.folded ? (
       <p key="folded" className="model-avail-warn" role="alert">
         {props.t('registry.model.foldedWarning', {
-          group: facts.group,
+          group: row.group,
           members: props.triggers.length === 0 ? foldedFallback : props.triggers.join(' / '),
         })}
       </p>
     ) : null,
-    facts.readOnly ? (
+    row.readOnly ? (
       <p key="read-only" className="dim model-avail-note">
         {props.t('registry.model.readOnlyNote')}
       </p>
     ) : null,
-    !facts.readOnly && !facts.editable ? (
+    !row.readOnly && !row.editable ? (
       <p key="covered" className="model-avail-warn">
-        {props.t('registry.model.coveredWarning', { layer: registryLayerLabel(props.t, facts.effectiveLayer) })}
+        {props.t('registry.model.coveredWarning', { layer: registryLayerLabel(props.t, row.effective.source) })}
       </p>
     ) : null,
     props.onToggleAvailable === undefined ? (
@@ -231,31 +225,21 @@ function availabilityNotes(props: AvailabilitySectionProps): ReactNode {
   return <>{switches.filter((entry) => entry !== null)}</>
 }
 
-/* ── 组成员与整组开关 ─────────────────────────────────────────────── */
+/* ── 组成员（只读事实；整组写面归 #177 / #193） ───────────────────── */
 
 interface GroupSectionProps {
   readonly t: RegistryTranslator
-  readonly group: ModelGroupFacts
+  readonly group: GroupFacts | undefined
   readonly rowName: string
-  readonly writeBusy?: boolean | undefined
-  readonly onToggleGroup?: ((action: ModelGroupAction) => void) | undefined
 }
 
 /**
- * 组成员与整组动作。折叠归宿主；这里只展示成员、层与触发者，并把整组
- * 关闭 / 开启落成一批 setAvailable（可写范围按当前空间收敛）。
+ * 组成员事实由服务端关系投影给出。客户端不再拼整组开关的多笔 setAvailable：
+ * 组级意图与服务端展开归 #177 / #193，这里只展示成员、触发者与组可用状态。
  */
 function GroupSection(props: GroupSectionProps): ReactNode {
   const group = props.group
-  if (group.members.length <= 1) return null
-  const action: ModelGroupAction = group.available ? 'close' : 'open'
-  const plan = groupTogglePlanOf(props.t, group, action)
-  const disabled = plan.blocked !== undefined || props.writeBusy === true || props.onToggleGroup === undefined
-  const count = plan.edits.length
-  // 两档闭集各成一句：中文「整组关闭（写 2 条）」，英文「Disable group (2 edits)」，
-  // 动词与括号的语序不同，所以动词先取整词，再套带计数的模板。
-  const verb = action === 'close' ? props.t('registry.group.toggleClose') : props.t('registry.group.toggleOpen')
-  const label = count === 0 ? verb : props.t('registry.group.toggleCount', { verb, count: String(count) })
+  if (group === undefined || group.members.length <= 1) return null
   return (
     <section className="detail-sec model-group" data-model-group={group.name}>
       <h5 className="detail-sec-title">{props.t('registry.group.title', { count: String(group.members.length) })}</h5>
@@ -269,32 +253,7 @@ function GroupSection(props: GroupSectionProps): ReactNode {
         <Tag tone={toneOf(group.available ? 'tag-ok' : 'tag-warn')}>
           {group.available ? props.t('registry.group.stateAvailable') : props.t('registry.group.stateDisabled')}
         </Tag>
-        <Button
-          size="sm"
-          variant="outline"
-          data-model-group-toggle={group.name}
-          data-model-group-action={action}
-          disabled={disabled}
-          onClick={() => props.onToggleGroup?.(action)}
-        >
-          {label}
-        </Button>
       </div>
-      {props.writeBusy === true ? <p className="dim model-avail-note">{props.t('registry.group.busy')}</p> : null}
-      {plan.blocked === undefined ? null : (
-        <p className="model-avail-warn" role="alert" data-group-blocked={group.name}>
-          {plan.blocked}
-        </p>
-      )}
-      {plan.note === undefined ? null : (
-        <p className="dim model-avail-note" data-group-note={group.name}>
-          {plan.note}
-        </p>
-      )}
-      <p className="dim model-avail-note">{props.t('registry.group.actionNote')}</p>
-      {props.onToggleGroup === undefined ? (
-        <p className="dim model-avail-note">{props.t('registry.group.noWriteChannel')}</p>
-      ) : null}
     </section>
   )
 }
@@ -308,11 +267,12 @@ interface GroupMemberRowProps {
 function GroupMemberRow(props: GroupMemberRowProps): ReactNode {
   const member = props.member
   const declared = member.declaredAvailable
+  const declaredLayer = member.declaredSource ?? member.effectiveSource
   const foldTag = member.trigger ? (
     <span data-group-trigger={member.name}>
       <Tag tone={toneOf('tag-warn')}>{props.t('registry.group.trigger')}</Tag>
     </span>
-  ) : declared === true && !member.effective ? (
+  ) : member.folded ? (
     <Tag tone={toneOf('tag-warn')}>{props.t('registry.group.folded')}</Tag>
   ) : null
   return (
@@ -321,8 +281,8 @@ function GroupMemberRow(props: GroupMemberRowProps): ReactNode {
         <code>{member.name}</code>
         {props.current ? <span className="dim">{' · ' + props.t('registry.group.thisOne')}</span> : null}
       </span>
-      <code className="model-group-route">{member.route}</code>
-      <Tag tone={toneOf(sourceTagClass(member.declaredLayer))}>{registryLayerLabel(props.t, member.declaredLayer)}</Tag>
+      <code className="model-group-route">{formatRoute(member.route)}</code>
+      <Tag tone={toneOf(sourceTagClass(declaredLayer))}>{registryLayerLabel(props.t, declaredLayer)}</Tag>
       {declared === undefined ? (
         <Tag tone={toneOf('tag-dim')}>{props.t('registry.model.noLayerDeclaration')}</Tag>
       ) : (
@@ -332,9 +292,9 @@ function GroupMemberRow(props: GroupMemberRowProps): ReactNode {
           })}
         </Tag>
       )}
-      <Tag tone={toneOf(member.effective ? 'tag-ok' : 'tag-warn')}>
+      <Tag tone={toneOf(member.available ? 'tag-ok' : 'tag-warn')}>
         {props.t('registry.group.memberEffective', {
-          state: member.effective ? props.t('registry.state.available') : props.t('registry.state.disabled'),
+          state: member.available ? props.t('registry.state.available') : props.t('registry.state.disabled'),
         })}
       </Tag>
       {foldTag}
@@ -354,15 +314,15 @@ function GroupMemberRow(props: GroupMemberRowProps): ReactNode {
 
 /* ── 别名引用 / fan-in / 触达 ────────────────────────────────────── */
 
-/**
- * 跳转区共用 props。`t` 由 AliasesSection / FanInSection / PromptSection 消费
- * （层标签与 sysPrompt 预览注脚）；ReachSection 只渲染 agent 名，用不到但共用
- * 同一个形状，免得为它单开一个变体。
- */
+/** 跳转区共用 props：四节都渲染译名与跳转；只有 PromptSection 还需要 snapshot。 */
 interface JumpProps {
   readonly t: RegistryTranslator
   readonly row: ModelRow
   readonly onRequestFocus?: ModelDetailBodyProps['onRequestFocus']
+}
+
+interface PromptSectionProps extends JumpProps {
+  readonly snapshot: ControlSnapshot
 }
 
 function AliasesSection(props: JumpProps): ReactNode {
@@ -451,8 +411,8 @@ function ReachSection(props: JumpProps): ReactNode {
 
 /* ── sysPrompt 预览 ─────────────────────────────────────────────── */
 
-function PromptSection(props: JumpProps): ReactNode {
-  const prompt = modelPromptOf(props.row)
+function PromptSection(props: PromptSectionProps): ReactNode {
+  const prompt = modelPromptOf(props.snapshot, props.row)
   return (
     <section className="detail-sec">
       <h5 className="detail-sec-title">{props.t('registry.model.promptTitle')}</h5>

@@ -14,10 +14,8 @@
  */
 import type { PanelFocus, RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
 import { isReadOnlyModelEntry } from '../../../control/model-entry.ts'
-import type { ControlScope, ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
-import { routeKey } from './registry-model.ts'
-
-import type { RegistrySource } from './registry-model.ts'
+import type { ControlScope, ControlSnapshot, RegistryEdit, RegistryRow } from '../../../control/index.ts'
+import { formatRoute } from './registry-model.ts'
 
 /** 一张生效声明卡片的只读事实；提示词正文由草稿层叠加。 */
 export interface PromptCard {
@@ -28,7 +26,7 @@ export interface PromptCard {
   /** 声明路线 `provider/model`。 */
   readonly route: string
   /** 生效声明所在层（built-in = 内置 / 合成条目）。 */
-  readonly source: RegistrySource
+  readonly source: RegistryRow['source']
   readonly path?: string | undefined
   /** 运行时生效的 sysPrompt；缺省读作空串（= 不注入额外提示词）。 */
   readonly prompt: string
@@ -92,7 +90,7 @@ export function buildPromptCards(snapshot: ControlSnapshot): readonly PromptCard
       name: entry.modelName,
       provider: entry.provider,
       model: entry.model,
-      route: routeKey(entry),
+      route: formatRoute(entry),
       source: entry.source,
       ...(entry.path === undefined ? {} : { path: entry.path }),
       prompt: entry.sysPrompt ?? '',
@@ -105,7 +103,9 @@ export function buildPromptCards(snapshot: ControlSnapshot): readonly PromptCard
   // 排序稳定：名称升序，同名的（不应出现）按路线兜底，保证跨页跳转落点不漂。
   return cards.sort((left, right) => {
     const byName = left.name.localeCompare(right.name, 'zh-CN')
-    return byName !== 0 ? byName : left.route.localeCompare(right.route, 'zh-CN')
+    if (byName !== 0) return byName
+    const byProvider = left.provider.localeCompare(right.provider, 'zh-CN')
+    return byProvider !== 0 ? byProvider : left.model.localeCompare(right.model, 'zh-CN')
   })
 }
 

@@ -634,3 +634,41 @@
 
 - 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
 - [dsh README](../dsh/README.md)、[control README](../control/README.md)、[Prompt Preview 核心接口参考](./prompt-preview.md)、[i18n 核心接口参考](./i18n.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[ADR-0009 提示词预览数据源](../adr/0009-prompt-preview-data-source.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
+## RegistryViewHandler
+
+### 1. 一句话职责
+
+`RegistryViewHandler` 是 registry chunk 向主壳发起关系投影查询的纯回调座位：接收 `RegistryViewQuery` 与可选 `AbortSignal`，返回服务端 `RegistryView`；它不持有 client、不重算投影。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/dsh/client/chunk-contracts.ts`；类型只从该窄子入口导出，不进入 `src/dsh/client/index.ts` 或 `src/index.ts`。
+- **类型来源**：`RegistryView` / `RegistryViewQuery` 由 `src/control/index.ts` type-only 引用，不在 `chunk-contracts` 重导出或复制。
+- **接线**：`RegistryViewProps.onRegistryView`；主壳 `src/client/features/page.tsx` 经 `src/client/ui-core/registry-view-request.ts` 把当前 `cwd` 与调用 `signal` 绑定到 `ControlClient` 的可选 `RegistryViewPort`。
+
+### 3. 行为契约
+
+- 调用方（模型关联 chunk）保留查询 UI 状态，每次变化发新请求并中止旧请求；迟到回答不得覆盖新结果。
+- handler 缺席表示投影读面未接线，chunk 如实显示未接线说明；不在客户端从 `ControlSnapshot` 重算行或查询。
+- HTTP 适配走 `GET /agent-atelier/registry-view` 严格查询串；内存适配走 `ControlCore.registryView`；两者返回同一 DTO。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯回调、无内部状态；handler 身份随 `client` 与当前 `cwd` 变化，query 变化由 chunk 的 AbortController / 请求序号处理。
+
+### 5. 错误与失败语义
+
+- 失败由 handler 返回的 Promise reject 表达（`ControlClientError` / 网络错误）；abort 为 `AbortError`，chunk 不把它渲染成错误态。
+
+### 6. 扩展点
+
+- 新增投影读取能力时同步 `RegistryViewPort`、两个控制适配器、本 handler 形状与 chunk 查询状态；不要在 chunk 内直接构造 HTTP 请求。
+
+### 7. 示例或测试指针
+
+- 测试：`test/registry-view-request.test.ts`（handler 绑定 cwd/signal、缺省能力返回 undefined、页面 / 挂载器透传）、`test/registry-model-view.test.tsx`（中止、迟到回答、重试、缓存按 cwd 隔离与写后刷新隐藏选中行）、`test/registry-view-port.test.ts`（适配器契约、错误映射与进行中 abort）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [client README](../client/README.md)、[RegistryView 参考](./control.md#registryview)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)

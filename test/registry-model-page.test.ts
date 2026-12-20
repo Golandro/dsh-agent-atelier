@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 /**
- * 票 63 模型关联页的行为锚点：空间/类别切换、选中规则、空态、行标与详情壳。
- *
- * 组件测试用 react-dom/server 只断言可见输出（jsdom 只用于宿主原语经加载器真实物化）；切换规则、
- * 聚焦落点与空态判定走纯函数，事件处理器本身由列表的 role/option 结构锚定。
+ * 票 63 / #196 模型关联页的行为锚点：空间/类别切换、选中规则、空态、行标与
+ * 详情壳。行、计数、空态与查询结果来自服务端 RegistryView 投影（测试经由
+ * 控制投影 helper 生成 DTO），页面只保留 UI 状态与展示词。
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -18,13 +17,14 @@ import {
   effectiveSelection,
   emptyReasonOf,
   layerCountsOf,
+  registryQueryOf,
   resolveFocusTarget,
   rowIssueTags,
   rowRoute,
   sourceTagClass,
   stepSelection,
 } from '../src/client/chunks/registry/model-links.ts'
-import { buildRegistryRows, evaluateRegistryQuery } from '../src/client/chunks/registry/registry-model.ts'
+import { viewOfSnapshot } from './support/registry-view.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
 import type {
@@ -35,7 +35,7 @@ import type {
   ModelDeclaration,
   ModelDefinition,
 } from '../src/contract/index.ts'
-import type { ControlSnapshot } from '../src/control/index.ts'
+import type { ControlSnapshot, RegistryView } from '../src/control/index.ts'
 
 const PROJECT_PATH = '/work/.dsh/agents/registry.yaml'
 const USER_PATH = '/home/me/.dsh/agents/registry.yaml'
@@ -161,20 +161,43 @@ function state(patch: Partial<ModelsPageState> = {}): ModelsPageState {
   return { ...INITIAL_MODELS_PAGE_STATE, ...patch }
 }
 
+function effectiveSpace(snapshot: ControlSnapshot, pageState: ModelsPageState) {
+  return pageState.space === 'project' && snapshot.scope.projectRoot === null ? 'merged' : pageState.space
+}
+
+function queryFor(snapshot: ControlSnapshot, pageState: ModelsPageState) {
+  return registryQueryOf({
+    space: effectiveSpace(snapshot, pageState),
+    kind: pageState.kind,
+    text: pageState.text,
+    sort: pageState.sort,
+    direction: pageState.direction,
+    onlyIssues: pageState.onlyIssues,
+  })
+}
+
+function viewFor(snapshot: ControlSnapshot, pageState: ModelsPageState): RegistryView {
+  return viewOfSnapshot(snapshot, queryFor(snapshot, pageState))
+}
+
 function render(snapshot: ControlSnapshot, pageState: ModelsPageState, t: ModelsPageViewProps['t'] = testT): string {
+  const view = viewFor(snapshot, pageState)
+  const knownRows = viewOfSnapshot(snapshot, {
+    space: view.query.space,
+    kind: view.query.kind,
+  }).rows
   return renderToStaticMarkup(h(ModelsPageView, {
     t,
     snapshot,
+    view,
+    knownRows,
     state: pageState,
     onState: () => {},
     onSelect: () => {},
   }))
 }
 
-/**
- * 英文座位再渲染一次（票 #103）：中文断「逐字不变」，英文断「真的键化了」。
- * 只断中文的话，一条还硬编码着的文案照样全绿。
- */
+/** 英文座位再渲染一次（票 #103）：中文断「逐字不变」，英文断「真的键化了」。 */
 function renderEn(snapshot: ControlSnapshot, pageState: ModelsPageState): string {
   return render(snapshot, pageState, testTEn)
 }
@@ -183,12 +206,16 @@ function optionCount(html: string): number {
   return (html.match(/role="option"/g) ?? []).length
 }
 
+function rowsOf(snapshot: ControlSnapshot, space: 'merged' | 'project' | 'user', kind: 'alias' | 'model') {
+  return viewOfSnapshot(snapshot, { space, kind }).rows
+}
+
 describe('切空间与切类别的选中规则', () => {
   const snapshot = fullSnapshot()
-  const mergedAliases = buildRegistryRows(snapshot, 'merged', 'alias')
-  const userAliases = buildRegistryRows(snapshot, 'user', 'alias')
-  const projectAliases = buildRegistryRows(snapshot, 'project', 'alias')
-  const mergedModels = buildRegistryRows(snapshot, 'merged', 'model')
+  const mergedAliases = rowsOf(snapshot, 'merged', 'alias')
+  const userAliases = rowsOf(snapshot, 'user', 'alias')
+  const projectAliases = rowsOf(snapshot, 'project', 'alias')
+  const mergedModels = rowsOf(snapshot, 'merged', 'model')
 
   it('同名条目在目标空间仍存在时保留选中', () => {
     expect(effectiveSelection({ kind: 'alias', name: 'smart' }, userAliases, userAliases, 'alias')).toEqual({ kind: 'alias', name: 'smart' })
@@ -196,12 +223,11 @@ describe('切空间与切类别的选中规则', () => {
   })
 
   it('没有可保留的选中时跟可见首行（排序后的第一条）', () => {
-    const visible = evaluateRegistryQuery(mergedAliases, { sort: 'name' })
+    const visible = viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias', sort: 'name' }).rows
     expect(effectiveSelection(null, mergedAliases, visible, 'alias')?.name).toBe(visible[0]?.name)
   })
 
   it('目标不在新空间时跟到第一条', () => {
-    expect(effectiveSelection({ kind: 'alias', name: 'smart' }, projectAliases, projectAliases, 'alias')?.name).toBe(projectAliases[0]?.name)
     expect(effectiveSelection({ kind: 'alias', name: 'legacy' }, projectAliases, projectAliases, 'alias')?.name).toBe(projectAliases[0]?.name)
   })
 
@@ -217,34 +243,36 @@ describe('切空间与切类别的选中规则', () => {
     const first = mergedAliases[0]
     const last = mergedAliases[mergedAliases.length - 1]
     if (first === undefined || last === undefined) throw new Error('this fixture needs at least two aliases')
-    const fromFirst = stepSelection(mergedAliases, first?.key ?? null, 1)
+    const fromFirst = stepSelection(mergedAliases, first.key, 1)
     expect(fromFirst?.name).toBe(mergedAliases[1]?.name)
-    expect(stepSelection(mergedAliases, last?.key ?? null, 1)?.name).toBe(last?.name)
-    expect(stepSelection(mergedAliases, null, -1)?.name).toBe(last?.name)
-    expect(stepSelection(mergedAliases, 'unknown', 1)?.name).toBe(first?.name)
+    expect(stepSelection(mergedAliases, last.key, 1)?.name).toBe(last.name)
+    expect(stepSelection(mergedAliases, null, -1)?.name).toBe(last.name)
+    expect(stepSelection(mergedAliases, 'unknown', 1)?.name).toBe(first.name)
     expect(stepSelection([], null, 1)).toBeNull()
   })
 })
 
 describe('跨页聚焦落点', () => {
   const snapshot = fullSnapshot()
+  const loadRows = async (space: 'merged' | 'project' | 'user', kind: 'alias' | 'model') =>
+    viewOfSnapshot(snapshot, { space, kind }).rows
 
-  it('当前空间有目标就不切空间', () => {
-    expect(resolveFocusTarget({ kind: 'alias', name: 'legacy' }, snapshot, 'user')).toEqual({ space: 'user', kind: 'alias', name: 'legacy' })
+  it('当前空间有目标就不切空间', async () => {
+    expect(await resolveFocusTarget({ kind: 'alias', name: 'legacy' }, 'user', loadRows)).toEqual({ space: 'user', kind: 'alias', name: 'legacy' })
   })
 
-  it('当前空间没有、合并空间有 ⇒ 切合并', () => {
-    expect(resolveFocusTarget({ kind: 'alias', name: 'legacy' }, snapshot, 'project')).toEqual({ space: 'merged', kind: 'alias', name: 'legacy' })
-    expect(resolveFocusTarget({ kind: 'model', name: 'slow' }, snapshot, 'project')).toEqual({ space: 'merged', kind: 'model', name: 'slow' })
+  it('当前空间没有、合并空间有 ⇒ 切合并', async () => {
+    expect(await resolveFocusTarget({ kind: 'alias', name: 'legacy' }, 'project', loadRows)).toEqual({ space: 'merged', kind: 'alias', name: 'legacy' })
+    expect(await resolveFocusTarget({ kind: 'model', name: 'slow' }, 'project', loadRows)).toEqual({ space: 'merged', kind: 'model', name: 'slow' })
   })
 
-  it('合并空间也没有 ⇒ 不消费（等下一份快照）', () => {
-    expect(resolveFocusTarget({ kind: 'alias', name: 'ghost' }, snapshot, 'merged')).toBeNull()
-    expect(resolveFocusTarget({ kind: 'agent', name: 'reviewer' }, snapshot, 'merged')).toBeNull()
+  it('合并空间也没有 ⇒ 不消费（等下一份投影 / 快照）', async () => {
+    expect(await resolveFocusTarget({ kind: 'alias', name: 'ghost' }, 'merged', loadRows)).toBeNull()
+    expect(await resolveFocusTarget({ kind: 'agent', name: 'reviewer' }, 'merged', loadRows)).toBeNull()
   })
 })
 
-describe('空态判定', () => {
+describe('空态判定（counts / availability 事实）', () => {
   const snapshot = fullSnapshot()
   const projectLayerEmpty = snapshotOf({
     projectRoot: '/work',
@@ -261,26 +289,27 @@ describe('空态判定', () => {
   const userGlobal = snapshotOf({ projectRoot: null, layers: [layer('user-dsh')] })
 
   it('有可见行时没有空态；全量行在但筛选空 ⇒ 无匹配', () => {
-    const aliases = buildRegistryRows(snapshot, 'merged', 'alias')
-    expect(emptyReasonOf(snapshot, 'merged', 'alias', aliases, aliases.slice(0, 1))).toBeNull()
-    expect(emptyReasonOf(snapshot, 'merged', 'alias', aliases, [])).toBe('filtered')
+    const all = viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias' })
+    const filtered = viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias', text: 'zzz' })
+    expect(emptyReasonOf(all)).toBeNull()
+    expect(emptyReasonOf(filtered)).toBe('filtered')
   })
 
   it('工作区在用户全局不可用', () => {
-    expect(emptyReasonOf(userGlobal, 'project', 'alias', [], [])).toBe('space-unavailable')
+    expect(emptyReasonOf(viewOfSnapshot(userGlobal, { space: 'project', kind: 'alias' }))).toBe('space-unavailable')
   })
 
   it('层文件缺失与层为空', () => {
-    expect(emptyReasonOf(projectLayerMissing, 'project', 'alias', [], [])).toBe('layer-missing')
-    expect(emptyReasonOf(projectLayerEmpty, 'project', 'alias', [], [])).toBe('layer-empty')
+    expect(emptyReasonOf(viewOfSnapshot(projectLayerMissing, { space: 'project', kind: 'alias' }))).toBe('layer-missing')
+    expect(emptyReasonOf(viewOfSnapshot(projectLayerEmpty, { space: 'project', kind: 'alias' }))).toBe('layer-empty')
   })
 
   it('全局没有任何条目', () => {
-    expect(emptyReasonOf(snapshotOf({ models: [], aliases: [] }), 'merged', 'model', [], [])).toBe('registry-empty')
+    expect(emptyReasonOf(viewOfSnapshot(snapshotOf({ models: [], aliases: [] }), { space: 'merged', kind: 'model' }))).toBe('registry-empty')
   })
 
-  it('分层计数来自宿主投影', () => {
-    expect(layerCountsOf(snapshot)).toEqual({
+  it('分层计数来自服务端投影的 counts / availability', () => {
+    expect(layerCountsOf(viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias' }))).toEqual({
       mergedModels: 4,
       mergedAliases: 5,
       projectModels: 2,
@@ -294,10 +323,10 @@ describe('空态判定', () => {
 
 describe('行展示词', () => {
   const snapshot = fullSnapshot()
-  const aliases = buildRegistryRows(snapshot, 'merged', 'alias')
+  const aliases = rowsOf(snapshot, 'merged', 'alias')
   const smart = aliases.find((row) => row.name === 'smart')
   const broken = aliases.find((row) => row.name === 'broken')
-  const models = buildRegistryRows(snapshot, 'merged', 'model')
+  const models = rowsOf(snapshot, 'merged', 'model')
   const idle = models.find((row) => row.name === 'idle')
 
   it('层标签类与路线来自行', () => {
@@ -305,15 +334,16 @@ describe('行展示词', () => {
     expect(sourceTagClass('project-dsh')).toBe('tag-workspace')
     expect(sourceTagClass('user-dsh')).toBe('tag-user')
     expect(sourceTagClass('built-in')).toBe('tag-bundled')
-    expect(rowRoute(smart as never)).toBe('acme/chat')
+    if (smart === undefined) throw new Error('missing smart row')
+    expect(rowRoute(smart)).toBe('acme/chat')
   })
 
   it('悬空与停用各有一条可见状态词', () => {
-    expect(rowIssueTags(testT, broken as never).map((tag) => tag.text)).toContain('悬空')
-    expect(rowIssueTags(testT, idle as never).map((tag) => tag.text)).toContain('停用')
-    // 票 #103：状态词也是渲染结果，英文座位要给出英文。
-    expect(rowIssueTags(testTEn, broken as never).map((tag) => tag.text)).toContain('Dangling')
-    expect(rowIssueTags(testTEn, idle as never).map((tag) => tag.text)).toContain('Disabled')
+    if (broken === undefined || idle === undefined) throw new Error('fixture rows missing')
+    expect(rowIssueTags(testT, broken).map((tag) => tag.text)).toContain('悬空')
+    expect(rowIssueTags(testT, idle).map((tag) => tag.text)).toContain('停用')
+    expect(rowIssueTags(testTEn, broken).map((tag) => tag.text)).toContain('Dangling')
+    expect(rowIssueTags(testTEn, idle).map((tag) => tag.text)).toContain('Disabled')
   })
 })
 
@@ -435,8 +465,6 @@ describe('模型关联页静态输出', () => {
     expect(detail).toContain('合并 · project · .dsh')
     expect(detail).toContain('目标')
     expect(detail).toContain('acme/chat')
-    // 英文只断批次三负责的「详情壳」：别名正文（目标池 / 链诊断）归批次四 #104，
-    // 现在还是中文，断它会把下一批的活算到这批头上。
     const enHtml = renderEn(snapshot, state({ selected: { kind: 'alias', name: 'smart' } }))
     const enHead = enHtml.slice(enHtml.indexOf('class="model-detail"'), enHtml.indexOf('class="model-detail-body"'))
     expect(enHead).toContain('aria-label="Entry details"')

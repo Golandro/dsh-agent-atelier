@@ -34,12 +34,11 @@ import {
   remapOptionsOf,
   remapPreviewOf,
 } from '../src/client/chunks/registry/alias-detail.ts'
-import { buildRegistryRows } from '../src/client/chunks/registry/registry-model.ts'
+import { viewOfSnapshot } from './support/registry-view.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
 import type { AliasChainReport, AliasChainState, AliasCopyStatus } from '../src/client/chunks/registry/alias-detail.ts'
-import type { AliasRow } from '../src/client/chunks/registry/registry-model.ts'
-import type { AgentChainReport, ControlSnapshot } from '../src/control/index.ts'
+import type { AgentChainReport, AliasRow, ControlSnapshot } from '../src/control/index.ts'
 import type {
   AgentDefinition,
   AliasDeclaration,
@@ -189,7 +188,7 @@ function readyChain(report: AliasChainReport = REVIEWER_REPORT, exhausted = fals
 }
 
 function smartRow(snapshot: ControlSnapshot): AliasRow {
-  const found = buildRegistryRows(snapshot, 'merged', 'alias').find((entry) => entry.name === 'smart')
+  const found = viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias' }).rows.find((entry) => entry.name === 'smart')
   if (found === undefined || found.kind !== 'alias') throw new Error('fixture is missing alias smart')
   return found
 }
@@ -202,11 +201,24 @@ function render(
     readonly copied?: AliasCopyStatus | undefined
     readonly retry?: (() => void) | undefined
   } = {},
+  viewOverride?: import('../src/control/index.ts').RegistryView,
 ): string {
+  const pageState: ModelsPageState = { ...INITIAL_MODELS_PAGE_STATE, ...patch }
+  const view = viewOverride ?? viewOfSnapshot(snapshot, {
+    space: pageState.space,
+    kind: pageState.kind,
+    text: pageState.text,
+    sort: pageState.sort,
+    direction: pageState.direction,
+    onlyIssues: pageState.onlyIssues,
+  })
+  const knownRows = viewOfSnapshot(snapshot, { space: view.query.space, kind: view.query.kind }).rows
   return renderToStaticMarkup(h(ModelsPageView, {
     t: testT,
     snapshot,
-    state: { ...INITIAL_MODELS_PAGE_STATE, ...patch },
+    view,
+    knownRows,
+    state: pageState,
     onState: () => {},
     onSelect: () => {},
     chain: extra.chain,
@@ -250,12 +262,19 @@ describe('解析链到池的投影', () => {
     expect(candidateForPool(entry('ghost') as never, candidates)).toBeUndefined()
   })
 
+  it('路线身份按结构比较：展示串相同但 provider/model 拆分不同不误配', () => {
+    const entry = { index: 0, name: 'x', state: 'selected', route: { provider: 'a/b', model: 'c' } }
+    const candidate = { origin: 'alias', orderIndex: 0, route: { provider: 'a', model: 'b/c' } }
+    expect(candidateForPool(entry as never, [candidate] as never)).toBeUndefined()
+  })
+
   it('健康缺省读作未判定，不按 available 猜', () => {
     const entry = (name: string) => row.pool.find((item) => item.name === name)
-    expect(poolHealthLabel(testT, entry('fast') as never, candidates)).toBe('降级')
-    expect(poolHealthLabel(testT, entry('slow') as never, candidates)).toBe('未判定')
-    expect(poolHealthLabel(testT, entry('idle') as never, candidates)).toBe('已停用')
-    expect(poolHealthLabel(testT, entry('ghost') as never, candidates)).toBe('未判定')
+    const ready = { state: 'ready' as const }
+    expect(poolHealthLabel(testT, entry('fast') as never, candidates, ready)).toBe('降级')
+    expect(poolHealthLabel(testT, entry('slow') as never, candidates, ready)).toBe('未判定')
+    expect(poolHealthLabel(testT, entry('idle') as never, candidates, ready)).toBe('已停用')
+    expect(poolHealthLabel(testT, entry('ghost') as never, candidates, ready)).toBe('未判定')
   })
 
   it('池状态与健康分色：未到达灰，异常 warn/err', () => {
@@ -289,8 +308,9 @@ describe('解析链到池的投影', () => {
     expect(chainSkipLabel(testTEn, 'unsupported-effort')).toBe('Unsupported reasoning effort')
     expect(candidateSkipText(testTEn, candidates[0] as never)).toBe('Matched this time')
     const entry = (name: string) => row.pool.find((item) => item.name === name)
-    expect(poolHealthLabel(testTEn, entry('fast') as never, candidates)).toBe('Degraded')
-    expect(poolHealthLabel(testTEn, entry('ghost') as never, candidates)).toBe('Not determined')
+    const ready = { state: 'ready' as const }
+    expect(poolHealthLabel(testTEn, entry('fast') as never, candidates, ready)).toBe('Degraded')
+    expect(poolHealthLabel(testTEn, entry('ghost') as never, candidates, ready)).toBe('Not determined')
     for (const label of [
       chainSkipLabel(testTEn, 'not-reached'),
       chainSkipLabel(testTEn, 'unknown-alias'),
@@ -431,6 +451,23 @@ describe('别名详情静态输出', () => {
     expect(detail).toContain('新目标 slow')
     expect(detail).toContain('acme/slow')
     expect(detail).toContain('受影响（Agent ×1）')
+  })
+
+  it('池健康来自服务端 DTO，并受顶层 healthObservation 门控', () => {
+    const observed = viewOfSnapshot(aliasSnapshot(), { space: 'merged', kind: 'alias' }, {
+      observations: { routes: [{ route: { provider: 'acme', model: 'chat' }, failures: 2 }] },
+      observedAt: 1000,
+    })
+    const ready = detailOf(render(aliasSnapshot(), { selected }, {}, observed))
+    expect(poolRowOf(ready, 'fast')).toContain('降级')
+    expect(poolRowOf(ready, 'idle')).toContain('已停用')
+
+    const unavailableView = { ...observed, healthObservation: { state: 'unavailable' as const } }
+    const gated = detailOf(render(aliasSnapshot(), { selected }, {}, unavailableView))
+    expect(poolRowOf(gated, 'fast')).toContain('未判定')
+    expect(poolRowOf(gated, 'fast')).not.toContain('降级')
+    expect(poolRowOf(gated, 'idle')).toContain('未判定')
+    expect(poolRowOf(gated, 'idle')).not.toContain('已停用')
   })
 
   it('加载 / 失败态有可见文案与重试入口', () => {

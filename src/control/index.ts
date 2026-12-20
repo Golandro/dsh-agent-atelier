@@ -73,6 +73,7 @@ export type { ControlClient, ControlClientOptions, MemoryControlClientOptions } 
 export { createHttpControlClient } from './http-client.ts'
 export { previewViewOf } from './preview.ts'
 export type { PreviewCapableControlClient, PromptPreviewPort } from './preview.ts'
+export type { RegistryViewCapableControlClient, RegistryViewPort } from './registry-view-port.ts'
 export type { HttpControlClientOptions } from './http-client.ts'
 export {
   abortError,

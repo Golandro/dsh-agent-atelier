@@ -31,7 +31,15 @@
  */
 
 import type { AliasRegistrySource, PromptPreviewHandler } from '../../contract/index.ts'
-import type { AgentChainReport, ControlSnapshot, RegistryEdit, WriteFailureCode, WriteResult } from '../../control/index.ts'
+import type {
+  AgentChainReport,
+  ControlSnapshot,
+  RegistryEdit,
+  RegistryView,
+  RegistryViewQuery,
+  WriteFailureCode,
+  WriteResult,
+} from '../../control/index.ts'
 import type { AtelierDict, AtelierKey, AtelierT } from '../../client/index.ts'
 
 /** Editable block kind the editor chunk renders (v1 ruling: no clip rows). */
@@ -208,6 +216,17 @@ export type RegistryChainHandler = (
 ) => Promise<AgentChainReport>
 
 /**
+ * One projected relation-list read (ticket #196): the page binds the control
+ * client's `registryView` capability to the current cwd; the chunk keeps the
+ * query UI state and passes an abort signal for superseded requests. The DTO
+ * types stay owned by `src/control/index.ts` (type-only import, no re-export).
+ */
+export type RegistryViewHandler = (
+  query: RegistryViewQuery,
+  signal?: AbortSignal,
+) => Promise<RegistryView>
+
+/**
  * The translator seat the registry chunk renders through (ticket #100).
  *
  * A chunk cannot reach `ctx.locale` (it only receives props), so the seat is
@@ -263,6 +282,12 @@ export interface RegistryViewProps {
    * there is no eager preload and no second resolution path.
    */
   readonly onChainReport?: RegistryChainHandler | undefined
+  /**
+   * On-demand relation projection (`GET /agent-atelier/registry-view`). The
+   * models page requests rows, counts, availability, group facts and health
+   * through this handler; absent means the projection read face is not wired.
+   */
+  readonly onRegistryView?: RegistryViewHandler | undefined
   /**
    * On-demand system-prompt preview (ticket 85): the host read face for one
    * agent, already projected into segments. The chunk never projects, never

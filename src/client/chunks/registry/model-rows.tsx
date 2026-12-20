@@ -8,7 +8,7 @@
 import type { ReactNode } from 'react'
 import { PathLabel, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'
-import type { RegistryRow } from './registry-model.ts'
+import type { RegistryRow } from '../../../control/index.ts'
 import { toneOf } from './tag-tone.ts'
 import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import {

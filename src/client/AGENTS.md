@@ -16,6 +16,7 @@
 
 - `src/client/ui-core/`：纯逻辑、类型与写管线，包括首帧范围推导、视图 / 聚焦模型（`PanelTab` 是 `AtelierViewId` 的别名，只覆盖内置聚焦目的地，`panelViewId` 接受任意视图 id）、稳定快照选择器（`selectors.ts`）、registry 写通道与命名空间类；页签键盘契约交由宿主 `SegmentedTabs` 实现。
 - `src/client/ui-react/`：React 绑定与可复用组件，包括侧栏图标、abortable-load、chunk 挂载器、页头（视图元数据 → 宿主 `SegmentedTabs`，无本地键盘处理）、工作区选择与拖拽分栏。
+- `src/client/ui-core/registry-view-request.ts`：把页面单一 `ControlClient` 上可选的 `RegistryViewPort`（结构判定，同 `previewHandlerOf`）绑定当前 `cwd` 与 `signal`，生成 registry chunk 的 `onRegistryView` handler；客户端没有该能力时如实返回 `undefined`。
 - `src/client/ui-react/translator-runtime.tsx`：全局译者运行时（票 #153）。`installTranslatorRuntime(locale)` 由连接器在 `apply` 安装，订阅 locale face 的 `getSnapshot()` / `subscribe()`，按 revision 产生新的 `t` 引用并重新封装 `T`（`createTransText(t)`）；主 bundle 组件经 `useTranslator()` 取 `t` / `T`，不保留显式 `t` props 通道。`installTranslatorRuntime` 经 `src/client/index.ts` 供连接器消费；`trans-text.tsx` 的 `TransText` / `createTransText` 保持平台无关。
 - `src/client/features/`：面板壳、工作区页面、顾问与操作历史，以及页面样式。票 #155 起拆出 `views.tsx`（四个纯 props 业务视图，各自渲染 `role=tabpanel` 根）、`editor-parts.tsx`（编辑器工具条 / 计划预览 / 文档状态 / 懒加载列表 / 来源层标签）、`view-runtime.tsx`（主页面共享状态的 React 上下文）、`view-entries.tsx`（`ATELIER_VIEW_COMPONENTS` 薄入口表，只收所有者属性 `{ activeViewId }`）；`page.tsx` 的 `AgentsWorkspace` 仍持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，经 `renderViews` 回调渲染 `agentAtelier.views` 子槽。
 - `src/client/chunks/`：editor / list / registry 三份发布 chunk 源码；registry chunk 内两个页（`model-links*` 模型关联、`prompts.tsx` + `prompt-model.ts` 系统提示词）共用同一份 chunk 私有件——`prompts.tsx` 复用 `model-detail.tsx` 的写反馈与 `model-links.ts` 的来源词表，页间共享只发生在 chunk 内部，跨 chunk 源码仍然互不引用（产物层可共享公共依赖 chunk）。
@@ -54,8 +55,9 @@ dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走
 | `src/client/ui-react/pane.tsx`、`src/client/ui-core/class-names.ts` | 拖拽夹取与插件命名空间类。 |
 | `src/client/ui-core/registry-writes.ts` | 无 React / host 的纯写管线：逐条 `applyRegistryEdit`，折叠报告与 wire failure，成功批次后一次 read-back。 |
 | `src/client/chunks/registry/prompt-model.ts`、`prompts.tsx` | 系统提示词页：每模型名一张生效声明卡片（只读合并快照，不重跑层合并）、草稿按「范围 + 模型名」分桶 / 脏标记 / `setSysPrompt`（空串 = 移除字段）、写反馈页面级一次、跨页落点滚动 + 高亮（定时器只在卸载时清理）。 |
+| `src/client/chunks/registry/registry-model.ts`、`model-links.ts`、`model-links.tsx`、`model-detail.ts`、`alias-detail.ts`、`registry-view-read.ts` | 模型关联页：`ModelRegistryView` 持有 UI 状态并通过 `onRegistryView(query, signal)` 读取服务端 `RegistryView`；`registry-view-read.ts` 的 `useRegistryProjection` 收拢可中止请求、旧响应丢弃、已见行缓存（按 handler / cwd 隔离）、隐藏选中行补读与聚焦行查询；行 / 计数 / 可用性 / 组事实 / 健康观测都来自 DTO，写后按快照 / 重试重取当前查询并刷新隐藏选中行。`registry-model.ts` 只保留展示词、结构化路线比较与 `rowKey`；`model-detail.ts` / `alias-detail.ts` 保留展示、删除/新增校验、重映射预览与写结果词表。`snapshot` 仅剩页面层请求空间回退与详情过渡消费（提示词预览、重映射选项、新增校验）。 |
 
-registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.test.ts` 同时断言 snapshot 层表与显式期望顺序（project → user → built-in）/ 实际排序一致，不为排序改变查询求值器签名。
+registry chunk 不再保留本地行构造、查询求值、池推导、组折叠规则或路线拼接身份键；服务端关系投影是唯一规则来源。`RegistryViewProps` 只加性新增 `onRegistryView` / `RegistryViewHandler`，DTO 仅 type-only 引用 `src/control/index.ts`，不在 `chunk-contracts` 重导出或造镜像。
 
 ## 测试 seam
 
@@ -68,6 +70,8 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 - `test/host-client-views.test.tsx`：jsdom slot bench（真实 `SlotRegistry` / renderer / locale，挂载真的 `apply` 与 `main` 面板）：全部条目常驻、切 `activeViewId` 只切 `hidden` 不卸载、`SegmentedTabs` 键盘切换、locale 切换后页签标签与视图文案更新。
 - `test/advisor-panel.test.ts`、`test/registry-chunk.test.ts`、`test/abortable-load.test.ts`：顾问、chunk 挂载与共享状态机。
 - `test/registry-prompts-page.test.ts`：系统提示词页的生效声明卡片、草稿分桶与脏标记、`setSysPrompt`、回读失败保留草稿、写反馈只出现一次，以及高亮的 effect 结构（TS AST 断言，含 CSS 断点与常量同源断言）。
+- `test/registry-model*.test.ts`、`test/registry-alias-detail.test.ts`、`test/registry-i18n-batch3/4.test.ts`：模型关联页展示 / 选择 / 空态 / 详情 / i18n 与迁移守卫；DTO 由 `test/support/registry-view.ts` 经真实 control 投影生成。
+- `test/registry-model-view.test.tsx`：异步投影读面的查询中止与迟到响应丢弃、错误重试、已见行缓存保详情、写后重取隐藏选中行与 handler / cwd 切换缓存隔离；`test/registry-view-port.test.ts`：内存 / HTTP 适配器共享契约、错误映射与进行中 abort；`test/registry-view-request.test.ts`：页面 handler 注入与透传。
 - 写路径由 `test/control-client.test.ts` 与 `test/host-wiring.test.ts` 覆盖协议，界面测试不复制协议。
 
 ## 不做的事
@@ -79,6 +83,7 @@ registry 层轴保留本地 `SOURCE_RANK` 视图常量；`test/registry-model.te
 - 不把宿主 renderer / slot 细节写进业务组件；四个视图条目只拿所有者属性 `{ activeViewId }`、共享状态走 React 上下文；不在页头或页面硬编码页签清单；页签键盘由宿主 `SegmentedTabs` 提供，页签标签按宿主 `resolveSlotLabel` 等价语义本地解析，不运行期 import 宿主 `resolveSlotLabel` / `dsh-client-store`。
 - 主 bundle 组件不收显式 `t` props（全局运行时之外的显式座位只存在于 chunk 接口 `ChunkTranslator`）；测试 / 嵌入通过可注入 locale face 安装同一运行时。
 - 不在视图里重算列表查询、模型链或装配计划。
+- 不在客户端重算关系行、池、fan-in / reach、组折叠、健康或路线拼接身份；模型关联页只消费服务端 `RegistryView` DTO，旧 `snapshot` 推导与类型镜像已删除。
 - chunk 源码层不 import 主 bundle 或另一个发布 chunk（产物层共享 chunk 由 Vite 从公共依赖拆出并登记 `deps`）；插件样式只由主 bundle 注入（宿主原语自身样式由宿主提供）。主 bundle 控件只用宿主原语，不保留自绘旧控件样式；editor chunk 的 `btn btn-sm` 与 `dataset.icon` 例外保持原实现。
 - 不做 UI 状态持久化（除工作空间选择的 sessionStorage 记忆）。
 

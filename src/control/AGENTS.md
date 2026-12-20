@@ -37,7 +37,7 @@
 | `src/control/model-entry.ts` | `isReadOnlyModelEntry`：模型条目只读谓词；写面与视图共用，浏览器安全窄子入口。 |
 | `src/control/failures.ts` | `classify`、`createFailureRecorder`。请求终态失败记 `failures`，attempt 级只更新展示字段；rate-limit 按 `(session, turn, step)` 去重；不读时钟，`observations(now)` 用注入时刻。 |
 | `src/control/resolve.ts` | `sessionChainContext`、`projectItemEffort`、`routeNotAllowed`。把文档与已读快照投影进纯链引擎，本身不重排、不改写失败。 |
-| `src/control/client.ts` | `ControlClient` / `createMemoryControlClient` 是两个适配器的共同端口。内存适配器本身是测试装配，簇 N 起在 `test/support/memory.ts`（见「测试 seam」）。 |
+| `src/control/client.ts` | `ControlClient` / `createMemoryControlClient` 是两个适配器的共同端口。内存适配器本身是测试装配，簇 N 起在 `test/support/memory.ts`（见「测试 seam」）。可选能力用交叉类型补：`src/control/preview.ts` 的 `PreviewCapableControlClient` 与 `src/control/registry-view-port.ts` 的 `RegistryViewPort` / `RegistryViewCapableControlClient`；两个适配器都实现 `registryView`，不扩冻结成员表。 |
 | `src/control/types.ts` | 域形状：composed document、edit、write plan / report、registry edit、snapshot / query。不引入字符偏移或编辑器状态。 |
 
 ## 测试 seam
