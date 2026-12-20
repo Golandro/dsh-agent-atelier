@@ -325,6 +325,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-18：client UI slot 化文档收口（#158）——重写 GLOSSARY 的界面翼 / 面板 chunk / slots 注册 / 全局译者运行时词条并新增子槽、所有者属性、视图条目、页签来源与译者三层；`docs/dsh/README.md` 写入 `agentAtelier.views` 运行时契约，client / dsh README、模块 AGENTS、Learn、Reference、harness-facts 与 ADR-0004 / 0008 / 0012 的修订指针按最终代码对齐；文档守卫基线随计数变化重写。
 - 2026-12-20：Vite 客户端构建评审收口（#173）——client 主壳与 chunk 运行期值改走 control 浏览器安全窄子入口（`query.ts` / `model-entry.ts` / `client-errors.ts` / `diagnostic-text.ts`）并登记矩阵与子入口清单；构建配置拆入 `scripts/client-build/` 内聚模块，source map 路径策略统一为根相对虚拟路径，chunk 元数据与命名规则单一来源；文档区分源码层封口与产物层共享 chunk，ADR-0008 / 0012 恢复原文并追加 #173 修订。
 - 2026-12-20：服务端关系投影与健康观测接缝（#194）——control 新增 registry-view 纯投影 / 健康观测三态与 ControlCore.registryView；catalog 公开 modelGroupOf 单源 helper；/chain 顶层新增 healthObservation，summon 行提供内部只读观测服务键；文档、GLOSSARY 与控制概念地图及守卫基线同步。
+- 2026-12-20：registry-view 只读路由与 wire 契约收口（#195）——新增 GET /agent-atelier/registry-view，显式只读路由集合（state / registry-view）不要求 mutation marker / body；按 #191 严格校验 space / kind / sort / direction / onlyIssues / text / 重复与未知参数，坏 cwd 软回退；返回 200 的 RegistryView 并保持 /state 与 prompt-preview 围栏不变；文档与基线同步。
 
 ## 本页不做的事
 

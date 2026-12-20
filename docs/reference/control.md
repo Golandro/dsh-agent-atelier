@@ -801,6 +801,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 - **类型定义**：`src/control/registry-view.ts`（`RegistryView`、`RegistryViewQuery`、`RegistryViewQueryEcho`、`RegistryRow`、`AliasRow`、`ModelRow`、`GroupFacts`、`RegistryViewCounts`、`RegistryAvailability` 及关联行类型）；经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出。
 - **计算入口**：`src/control/registry-view.ts` 的纯投影 `projectRegistryView`，消费同一代 `RegistryViewInput`、规范查询与解析后的观测；`ControlCore.registryView()`（`src/control/core.ts`）负责解析 scope、读取同代输入与调用注入观测，返回 `RegistryView`。
+- **wire 入口**：`GET /agent-atelier/registry-view`（`src/dsh/host/wire.ts` 的 `handleRegistryView`）是显式只读路由：不要求 mutation marker、`content-type` 或 body；严格校验查询参数后调用 `ControlCore.registryView` 并直接返回 `RegistryView`。
 - **数据来源**：`AgentRegistry` 的 agents、`AliasRegistry` 的合并快照 / 层投影 / 层诊断；组键用 catalog 公共 helper `modelGroupOf`，健康用 resolve 公共 `withAvailability` 与 `routeKey`，只读谓词用 `isReadOnlyModelEntry`。
 
 ### 3. 行为契约
@@ -834,8 +835,8 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 7. 示例或测试指针
 
-- 调用方：`ControlCore.registryView`（`src/control/core.ts`）；当前尚未有公开 HTTP 路由，路由与 wire 校验由后续实现票接入。
-- 测试：`test/control-registry-view.test.ts`（三空间两类别行 / 关系 / 组事实 / 查询 / 可用性 / 健康装饰 / 只读与同代）、`test/health-observation.test.ts`（观测接缝、`/chain` 与宿主读面）、`test/failures.test.ts` 与 `test/observations.test.ts`（阈值与台账纯规则）。
+- 调用方：`ControlCore.registryView`（`src/control/core.ts`）与 wire `GET /agent-atelier/registry-view`（`src/dsh/host/wire.ts` 的 `handleRegistryView`）。
+- 测试：`test/control-registry-view.test.ts`（三空间两类别行 / 关系 / 组事实 / 查询 / 可用性 / 健康装饰 / 只读与同代）、`test/registry-view-route.test.ts`（GET 无 marker/body、查询校验、坏 cwd、只读与 `/state` / `/chain` 回归）、`test/health-observation.test.ts`（观测接缝、`/chain` 与宿主读面）、`test/failures.test.ts` 与 `test/observations.test.ts`（阈值与台账纯规则）。
 
 ### 8. 相关链接
 

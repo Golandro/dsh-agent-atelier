@@ -1,12 +1,13 @@
 /**
- * The agent-atelier wire contract (ticket 12): request validation, the eight
+ * The agent-atelier wire contract (ticket 12): request validation, the nine
  * exact routes (state / compose / chain / plan / commit / registry / invalidate /
- * prompt-preview), per-edit rejection semantics, and the status mapping. The
+ * prompt-preview / registry-view), per-edit rejection semantics, and the status mapping. The
  * handler only validates the envelope → calls the ticket-11 control core →
  * serializes the result; no domain rule is re-implemented here.
  *
  * Frozen shapes:
  *   GET  /agent-atelier/state?cwd=…        → { cwd, scanId, snapshot }
+ *   GET  /agent-atelier/registry-view?space=…&kind=… → { cwd, scope, query, rows, counts, availability, groups?, healthObservation }
  *   POST /agent-atelier/compose {agentName}→ { cwd, document }
  *   POST /agent-atelier/chain {agentName}  → { cwd, report, exhausted } (exhaustion is data)
  *   POST /agent-atelier/plan {edits[]}     → { cwd, plan } (rejections are data)
@@ -24,12 +25,14 @@
  * workspace on the caller's behalf.
  *
  * Every mutation requires `content-type: application/json` and the
- * `x-dsh-agent-atelier: 1` marker header; the host WebServer applies route
- * admission (`auth`) before dispatch.
+ * `x-dsh-agent-atelier: 1` marker header; the two GET read routes (`state` /
+ * `registry-view`) require neither marker, content-type, nor body. The read-only
+ * fence is an explicit route set, never a coarse "non-mutation" check. The host
+ * WebServer applies route admission (`auth`) before dispatch.
  *
- * `/prompt-preview` (ticket 83) is the one route that is read-only in the
- * narrow sense — it changes no document, no registry entry and no session — but
- * it is **not** side-effect free: it runs the real
+ * Unlike the two GET read routes, `/prompt-preview` (ticket 83) is a POST route
+ * that changes no document, no registry entry and no session, but it is **not**
+ * side-effect free: it runs the real
  * `system-prompt/assemble` waterfall, so every handler any plugin registered is
  * executed, with whatever IO or cache writes that handler does. The route says
  * so in its own body (`sideEffects`), because the caller is a browser panel that
@@ -53,7 +56,7 @@ import {
 } from '../../control/index.ts'
 import { FRONTMATTER_FIELD_KEYS, isFrontmatterField } from '../../yaml/index.ts'
 
-import type { ControlCore, DocumentEdit, RegistryEdit, WriteReport } from '../../control/index.ts'
+import type { ControlCore, DocumentEdit, RegistryEdit, RegistryViewQuery, WriteReport } from '../../control/index.ts'
 import type { PromptPreview } from './prompt-preview.ts'
 
 /** Root of the plugin's exact route namespace. */
@@ -69,6 +72,7 @@ export const CONTROL_ROUTE_PATHS = [
   `${CONTROL_BASE_PATH}/registry`,
   `${CONTROL_BASE_PATH}/invalidate`,
   `${CONTROL_BASE_PATH}/prompt-preview`,
+  `${CONTROL_BASE_PATH}/registry-view`,
 ] as const
 
 /** Largest JSON request body accepted (bytes). */
@@ -85,6 +89,8 @@ export const MAX_FIELD_VALUE_LENGTH = 64 * 1024
 export const MAX_FIELD_ITEMS = 64
 /** Largest cwd accepted. */
 export const MAX_CWD_LENGTH = 4096
+/** Largest registry-view search text accepted (after URL decoding, before trim). */
+export const MAX_QUERY_TEXT_LENGTH = 1024
 /**
  * Mutation marker header and its only accepted value — the one shared
  * definition lives in `src/control/client-errors.ts` (browser-safe, so the
@@ -93,7 +99,7 @@ export const MAX_CWD_LENGTH = 4096
  */
 export { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE }
 
-type RouteName = 'state' | 'compose' | 'chain' | 'plan' | 'commit' | 'registry' | 'invalidate' | 'prompt-preview'
+type RouteName = 'state' | 'compose' | 'chain' | 'plan' | 'commit' | 'registry' | 'invalidate' | 'prompt-preview' | 'registry-view'
 
 const ROUTES: Readonly<Record<string, { readonly name: RouteName; readonly methods: readonly string[] }>> = {
   [`${CONTROL_BASE_PATH}/state`]: { name: 'state', methods: ['GET'] },
@@ -104,7 +110,11 @@ const ROUTES: Readonly<Record<string, { readonly name: RouteName; readonly metho
   [`${CONTROL_BASE_PATH}/registry`]: { name: 'registry', methods: ['POST'] },
   [`${CONTROL_BASE_PATH}/invalidate`]: { name: 'invalidate', methods: ['POST'] },
   [`${CONTROL_BASE_PATH}/prompt-preview`]: { name: 'prompt-preview', methods: ['POST'] },
+  [`${CONTROL_BASE_PATH}/registry-view`]: { name: 'registry-view', methods: ['GET'] },
 }
+
+/** Explicit GET read-only routes: no mutation marker, content-type, or body. */
+const READ_ONLY_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['state', 'registry-view'])
 
 /** Everything the route handler hands the pure dispatcher. */
 export interface ControlDispatchInput {
@@ -139,7 +149,7 @@ export async function dispatchControlRequest(input: ControlDispatchInput): Promi
     return fail(405, 'method-not-allowed', `method ${input.method} is not allowed on ${input.pathname}`)
   }
 
-  const readOnly = route.name === 'state'
+  const readOnly = READ_ONLY_ROUTES.has(route.name)
   if (!readOnly) {
     if (header(input.headers, CLIENT_MARKER_HEADER) !== CLIENT_MARKER_VALUE) {
       return fail(403, 'forbidden', `mutation requests must carry ${CLIENT_MARKER_HEADER}: ${CLIENT_MARKER_VALUE}`)
@@ -159,6 +169,8 @@ export async function dispatchControlRequest(input: ControlDispatchInput): Promi
     switch (route.name) {
       case 'state':
         return await handleState(input)
+      case 'registry-view':
+        return await handleRegistryView(input)
       case 'compose':
         return await handleCompose(input)
       case 'chain':
@@ -220,6 +232,14 @@ async function handleState(input: ControlDispatchInput): Promise<ControlDispatch
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
   const snapshot = await input.control.snapshot({ cwd: cwd.value })
   return { status: 200, body: { cwd: cwd.value, scanId: input.scanId, snapshot } }
+}
+
+/** `GET /registry-view`: strict search-query envelope over one relation projection read. */
+async function handleRegistryView(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  const read = readRegistryViewQuery(input.search)
+  if (!read.ok) return fail(400, 'invalid-request', read.error)
+  const view = await input.control.registryView(read.value.query, { cwd: read.value.cwd })
+  return { status: 200, body: view }
 }
 
 /** `POST /compose`: one agent document; unknown agent is 404. */
@@ -366,6 +386,74 @@ function readCwdFromSearch(search: URLSearchParams): ReadResult<string | null> {
   const values = search.getAll('cwd')
   if (values.length > 1) return { ok: false, message: 'cwd must be given at most once' }
   return readCwdValue(values[0])
+}
+
+const REGISTRY_VIEW_QUERY_KEYS: ReadonlySet<string> = new Set([
+  'cwd',
+  'space',
+  'kind',
+  'text',
+  'onlyIssues',
+  'sort',
+  'direction',
+])
+
+type RegistryViewQueryRead =
+  | { readonly ok: true; readonly value: { readonly cwd: string | null; readonly query: RegistryViewQuery } }
+  | { readonly ok: false; readonly error: string }
+
+/**
+ * Strict wire reader for `GET /registry-view` (decision #191): every query key
+ * is known and appears at most once, `space` / `kind` are required enums,
+ * `onlyIssues` accepts only lowercase true/false, and `text` is capped at 1024
+ * characters; a malformed cwd still degrades softly through its own reader.
+ */
+function readRegistryViewQuery(search: URLSearchParams): RegistryViewQueryRead {
+  const seen = new Set<string>()
+  for (const key of search.keys()) {
+    if (!REGISTRY_VIEW_QUERY_KEYS.has(key)) return { ok: false, error: `unknown query parameter: ${key}` }
+    if (seen.has(key)) return { ok: false, error: `${key} must be given at most once` }
+    seen.add(key)
+  }
+
+  const space = search.get('space')
+  if (space === null) return { ok: false, error: 'space is required' }
+  if (space !== 'merged' && space !== 'project' && space !== 'user') {
+    return { ok: false, error: 'space must be one of merged, project, user' }
+  }
+  const kind = search.get('kind')
+  if (kind === null) return { ok: false, error: 'kind is required' }
+  if (kind !== 'alias' && kind !== 'model') return { ok: false, error: 'kind must be one of alias, model' }
+
+  const sortRaw = search.get('sort')
+  if (sortRaw !== null && sortRaw !== 'name' && sortRaw !== 'refs' && sortRaw !== 'layer') {
+    return { ok: false, error: 'sort must be one of name, refs, layer' }
+  }
+  const directionRaw = search.get('direction')
+  if (directionRaw !== null && directionRaw !== 'asc' && directionRaw !== 'desc') {
+    return { ok: false, error: 'direction must be one of asc, desc' }
+  }
+  const onlyIssuesRaw = search.get('onlyIssues')
+  if (onlyIssuesRaw !== null && onlyIssuesRaw !== 'true' && onlyIssuesRaw !== 'false') {
+    return { ok: false, error: 'onlyIssues must be "true" or "false"' }
+  }
+  const textRaw = search.get('text') ?? null
+  if (textRaw !== null && textRaw.length > MAX_QUERY_TEXT_LENGTH) {
+    return { ok: false, error: `text exceeds ${MAX_QUERY_TEXT_LENGTH} characters` }
+  }
+
+  const cwd = readCwdFromSearch(search)
+  if (!cwd.ok) return { ok: false, error: cwd.message }
+
+  const query: RegistryViewQuery = {
+    space,
+    kind,
+    ...(textRaw === null ? {} : { text: textRaw }),
+    ...(onlyIssuesRaw === null ? {} : { onlyIssues: onlyIssuesRaw === 'true' }),
+    ...(sortRaw === null ? {} : { sort: sortRaw }),
+    ...(directionRaw === null ? {} : { direction: directionRaw }),
+  }
+  return { ok: true, value: { cwd: cwd.value, query } }
 }
 
 /**
