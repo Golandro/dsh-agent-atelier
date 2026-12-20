@@ -12,7 +12,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/dsh/client/chunk-contracts.ts` 中的 `RegistryTranslator`，是指向 `ChunkTranslator` 的类型别名；后者又等价于 `AtelierT<AtelierKey, AtelierDict>`。键 union 与词典形状由 `src/client/locales/zh.ts`（`AtelierKey` 来自 `keyof typeof zh`、`AtelierDict` 来自 `zh`）和 `src/client/locales/en.ts`（以 `satisfies Record<AtelierKey, string>` 保持键平衡）提供；通用座位形状在 `src/contract/locale.ts`，经 `src/contract/index.ts` 与 `src/client/index.ts` 转出。
+- **类型定义**：`src/dsh/client/chunk-contracts.ts` 中的 `RegistryTranslator`，是指向 `ChunkTranslator` 的类型别名；后者又等价于 `AtelierT<AtelierKey, AtelierDict>`。键 union 与词典形状由 `src/client/locales/index.ts`（`AtelierKey` 来自默认导出 `zh` 的 `keyof typeof zh`、`AtelierDict` 来自 `typeof zh`）和 `src/client/locales/en.ts`（以 `satisfies Record<AtelierKey, string>` 保持键平衡）提供；通用座位形状在 `src/contract/locale.ts`，经 `src/contract/index.ts` 与 `src/client/index.ts` 转出。
 - **导出位置**：只从窄子入口 `src/dsh/client/chunk-contracts.ts` 导出，不在 `src/dsh/client/index.ts` 或 bundle 兼容入口 `src/index.ts` 导出。它是纯类型导出，没有运行期工厂或值；它是 `RegistryViewProps.t` 的必填类型，也用作 registry 展示词助手的首参类型。
 - **运行时来源**：`src/dsh/client/index.ts` 的 `apply` 用 `registerAtelierLocales(ctx.locale)` 以三参形式把 `zh` 与 `en` 注册到命名空间 `agentAtelier`，并安装全局译者运行时（按 locale revision 产生新 `t` 引用）；主 bundle 组件经 `useTranslator()` 取当前 `t`，`RegistryMount` 再把当前 `t` 经 `RegistryViewProps.t` 传给懒加载视图。相关机制见 [src/client/locales/index.ts](../../src/client/locales/index.ts)、[src/client/ui-react/translator-runtime.tsx](../../src/client/ui-react/translator-runtime.tsx) 与 [src/dsh/client/chunk-loader.ts](../../src/dsh/client/chunk-loader.ts)。
 

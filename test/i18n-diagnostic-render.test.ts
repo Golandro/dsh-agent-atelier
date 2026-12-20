@@ -24,7 +24,7 @@ import { INITIAL_PREVIEW_PANEL_STATE } from '../src/client/chunks/registry/promp
 import { diagnosticText } from '../src/control/diagnostic-text.ts'
 import { poolReasonLabel } from '../src/client/chunks/registry/alias-detail.ts'
 import { writeLinesOf } from '../src/client/chunks/registry/model-detail.ts'
-import { zh } from '../src/client/locales/zh.ts'
+import zh from '../src/client/locales/zh.ts'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
 
 import type { ControlSnapshot } from '../src/control/index.ts'

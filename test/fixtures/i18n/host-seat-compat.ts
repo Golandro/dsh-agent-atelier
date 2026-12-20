@@ -7,7 +7,7 @@
  * 「座位能当 prop 用」这件事的证明，不是修辞。
  */
 import type { AtelierT } from '../../../src/contract/index.ts'
-import type { AtelierDict, AtelierKey } from '../../../src/client/locales/zh.ts'
+import type { AtelierDict, AtelierKey } from '../../../src/client/locales/index.ts'
 
 /** 宿主 `Translate` 的形状（结构镜像，不 import 宿主包）。 */
 type HostSeat = (key: string, params?: Record<string, unknown>) => string

@@ -944,13 +944,13 @@ export function analyzeUiCopy(fileName, text) {
 }
 
 /**
- * 字典文件的键清单（票 #111 的交叉核对用）：`export const zh = { … } as const`
- * 的属性名集合。
+ * 字典文件的键清单（票 #111 的交叉核对用）：顶层 `export default { … } as const`
+ * 的属性名集合（同时兼容 `export const zh = { … } as const` 的同名声明）。
  *
- * 要穿透 `as const`：`zh` 的初值是一个 `AsExpression`，直接问「是不是对象字面量」
+ * 要穿透 `as const`：默认导出的初值是一个 `AsExpression`，直接问「是不是对象字面量」
  * 会得到 false，于是核对恒通过——那正是「发现面空转」的形态。
  *
- * 只认**顶层声明名**，不做跨文件解析：字典是单一真相文件（`docs/reference/i18n.md`
+ * 只认**顶层默认导出或声明名**，不做跨文件解析：字典是单一真相文件（`docs/reference/i18n.md`
  * 的「键形规则」），换文件等于换真相，应该显式改常量而不是让核对自动跟着跑。
  */
 export const DICTIONARY_EXPORT = 'zh'
@@ -959,20 +959,24 @@ export const DICTIONARY_EXPORT = 'zh'
 export function extractDictionaryKeys(fileName, text) {
   const sourceFile = parseSourceFile(fileName, text)
   const keys = []
+  const collectFromObject = (init) => {
+    const unwrapped = unwrapExpression(init)
+    if (!ts.isObjectLiteralExpression(unwrapped)) return
+    for (const property of unwrapped.properties) {
+      const name = ts.isPropertyAssignment(property) ? nameText(property.name) : undefined
+      if (name !== undefined) keys.push(name)
+    }
+  }
   const walk = (node) => {
-    if (
+    if (ts.isExportAssignment(node) && !node.isExportEquals) {
+      collectFromObject(node.expression)
+    } else if (
       ts.isVariableDeclaration(node)
       && ts.isIdentifier(node.name)
       && node.name.text === DICTIONARY_EXPORT
       && node.initializer !== undefined
     ) {
-      const init = unwrapExpression(node.initializer)
-      if (ts.isObjectLiteralExpression(init)) {
-        for (const property of init.properties) {
-          const name = ts.isPropertyAssignment(property) ? nameText(property.name) : undefined
-          if (name !== undefined) keys.push(name)
-        }
-      }
+      collectFromObject(node.initializer)
     }
     ts.forEachChild(node, walk)
   }

@@ -607,6 +607,9 @@ function selfTest() {
       check('字典键提取穿透 as const', JSON.stringify(extractDictionaryKeys('zh.ts', `export const ${DICTIONARY_EXPORT} = { 'a.b': '甲', 'a.c': '乙' } as const\n`)) === JSON.stringify(['a.b', 'a.c']))
       check('字典键提取穿透 satisfies / 括号', extractDictionaryKeys('zh.ts', `export const ${DICTIONARY_EXPORT} = ({ 'a.b': '甲' } satisfies Record<string, string>)\n`).length === 1)
       check('字典键提取只认顶层导出名', extractDictionaryKeys('zh.ts', "export const other = { 'a.b': '甲' }\n").length === 0)
+      check('字典键提取支持默认导出 as const', JSON.stringify(extractDictionaryKeys('zh.ts', "export default { 'a.b': '甲', 'a.c': '乙' } as const\n")) === JSON.stringify(['a.b', 'a.c']))
+      check('字典键提取支持默认导出 satisfies / 括号', extractDictionaryKeys('zh.ts', "export default ({ 'a.b': '甲' } satisfies Record<string, string>)\n").length === 1)
+      check('字典键提取不认命名导出 default 别名', extractDictionaryKeys('zh.ts', "const dict = { 'a.b': '甲' }\nexport { dict as default }\n").length === 0)
       const crossOk = judgeUiCopy(
         { ...one, keys: [['a.b', ['m.ts:1']]], dictionaryKeys: ['a.b'] },
         { scope: 'all', total: 1, files: { 'src/client/a.tsx': 1 } },

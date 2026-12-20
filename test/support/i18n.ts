@@ -7,12 +7,12 @@
  * 键集与占位符集都是座位类型的一部分，所以测试注入与宿主注入在类型上等价，
  * 不会出现「测试能过、真机类型不成立」。
  */
-import { en } from '../../src/client/locales/en.ts'
-import { zh } from '../../src/client/locales/zh.ts'
+import en from '../../src/client/locales/en.ts'
+import zh from '../../src/client/locales/zh.ts'
 import { installTranslatorRuntime } from '../../src/client/ui-react/translator-runtime.tsx'
 
 import type { AtelierT } from '../../src/contract/index.ts'
-import type { AtelierDict, AtelierKey } from '../../src/client/locales/zh.ts'
+import type { AtelierDict, AtelierKey } from '../../src/client/locales/index.ts'
 import type { AtelierLocaleFace } from '../../src/client/locales/index.ts'
 
 /**

@@ -1511,7 +1511,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/contract/locale.ts`（`AtelierT`、`Placeholders`、`NoParamKeys`、`WithParamKeys`、`PropsLocale`）；经 `src/contract/index.ts`（域公共入口）与 `src/client/index.ts`（域公共入口）导出。
-- **运行期**：`src/client/locales/zh.ts`（字典与 `AtelierKey`）、`src/client/locales/en.ts`、`src/client/locales/index.ts`（`ATELIER_NS`、`registerAtelierLocales`、`atelierTranslator`、`AtelierLocaleFace` 镜像）；主 bundle 的全局译者运行时在 `src/client/ui-react/translator-runtime.tsx`，连接器在 `src/dsh/client/index.ts`；chunk 座位契约在 `src/dsh/client/chunk-contracts.ts`。
+- **运行期**：`src/client/locales/zh.ts`（中文字典默认导出）、`src/client/locales/en.ts`（英文字典默认导出）、`src/client/locales/index.ts`（`AtelierKey` / `AtelierDict`、`ATELIER_NS`、`registerAtelierLocales`、`atelierTranslator`、`AtelierLocaleFace` 镜像）；主 bundle 的全局译者运行时在 `src/client/ui-react/translator-runtime.tsx`，连接器在 `src/dsh/client/index.ts`；chunk 座位契约在 `src/dsh/client/chunk-contracts.ts`。
 
 ### 3. 行为契约
 
@@ -1519,7 +1519,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 - `NoParamKeys<K, D>`：键集合中字典值不含占位符的键；`WithParamKeys<K, D>`：含至少一个占位符的键。
 - `AtelierT<K, D>` 两个重载：无参键只传 key；有参键必须传 `params`，参数名恰为占位符集合、值均为 `string`。
 - `PropsLocale<K, D>`：通用形状，描述组件 `Props` 里 `t` 座位的形状；本仓 `main` 注册不再声明 locale 座位、不合并 `LocaleNamespaceMap`，主 bundle 组件改由全局运行时的 `useTranslator()` 取 `t` / `T`。
-- 运行期字典：`zh.ts` 导出 `zh` 并以 `keyof typeof zh` 定义 `AtelierKey`；`en.ts` 用 `as const satisfies Record<AtelierKey, string>` 强制覆盖全部键（漏键编译失败）。
+- 运行期字典：`zh.ts` 默认导出中文键真相，`index.ts` 由其推导 `AtelierKey`（`keyof typeof zh`）与 `AtelierDict`（`typeof zh`）；`en.ts` 默认导出并以 `as const satisfies Record<AtelierKey, string>` 强制覆盖全部键（漏键编译失败）。
 - `atelierTranslator(locale)` 返回 `locale.bind(ATELIER_NS)`，读取**当前语言**实时切换文案（不缓存语言）；全局运行时在每次 locale revision 变化时包一层新的 `t` 引用并重新 `createTransText(t)` 封装 `T`（保留按引用换型 / 重渲染语义）。
 - `DiagnosticKey` 是 `AtelierKey` 的子集（`test/i18n-diagnostic-emit.test.ts` 钉住）；键的存在以 `zh.ts` 为运行期真相。
 

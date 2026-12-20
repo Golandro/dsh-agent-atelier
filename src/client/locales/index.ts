@@ -8,16 +8,31 @@
  * degenerates to `never` (`TS2345`). The zh+en balance is held by `en.ts`'s
  * `as const satisfies` instead of by the host.
  */
-import { en } from './en.ts'
-import { zh } from './zh.ts'
+import en from './en.ts'
+import zh from './zh.ts'
 
 import type { AtelierT } from '../../contract/index.ts'
-import type { AtelierDict, AtelierKey } from './zh.ts'
 
-export { en } from './en.ts'
-export { zh } from './zh.ts'
-export type { AtelierDict, AtelierKey } from './zh.ts'
+export { default as en } from './en.ts'
+export { default as zh } from './zh.ts'
 export type { AtelierT, NoParamKeys, Placeholders, WithParamKeys } from '../../contract/index.ts'
+
+/**
+ * Every UI key the atelier ships (derived from the Chinese dictionary, the
+ * single key truth; never hand-maintained).
+ */
+export type AtelierKey = keyof typeof zh
+
+/**
+ * The dictionary type handed to the translator seat: the `as const` literal
+ * object, **not** `Record<AtelierKey, string>`.
+ *
+ * The widening matters: placeholder extraction (`Placeholders`) reads the
+ * template literal type of each value, and `string` has none — a widened
+ * dictionary would silently collapse every key into the no-parameter family
+ * and make the parameter overload unreachable.
+ */
+export type AtelierDict = typeof zh
 
 
 /** The single namespace every atelier dictionary registers under (#87). */

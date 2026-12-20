@@ -12,8 +12,8 @@
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/client/locales/zh.ts`，由 `zh` 的键推导（`keyof typeof zh`）。
-- **域内 barrel**：`src/client/locales/index.ts` 再导出。
+- **定义**：`src/client/locales/index.ts`，由默认导出的 `zh` 字典推导（`keyof typeof zh`）。
+- **域内 barrel**：`src/client/locales/index.ts` 定义并再导出。
 - **公共出口**：`src/client/index.ts` 导出类型 `AtelierKey`。
 - **消费方**：`src/contract/locale.ts` 的 `AtelierT` / `Placeholders` / `NoParamKeys` / `WithParamKeys` 以它参数化；`src/dsh/client/chunk-contracts.ts` 的译者座位类型由它组合。
 
@@ -61,8 +61,8 @@
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/client/locales/zh.ts`，`typeof zh`。
-- **公共出口**：经 `src/client/locales/index.ts` 再导出，并由 `src/client/index.ts` 导出。
+- **定义**：`src/client/locales/index.ts`，`typeof zh`。
+- **公共出口**：由 `src/client/index.ts` 导出。
 - **消费方**：`src/contract/locale.ts` 的 `AtelierT`、`NoParamKeys`、`WithParamKeys`、`Placeholders`；`src/dsh/client/index.ts` 的 `AtelierLocaleFace` 结构镜像与全局译者运行时。
 
 ### 3. 行为契约
@@ -290,7 +290,7 @@
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/client/locales/zh.ts`，以 `as const` 声明的扁平键值对象。
+- **定义**：`src/client/locales/zh.ts`，默认导出的 `as const` 扁平键值对象。
 - **公共出口**：经 `src/client/locales/index.ts` 再导出，并由 `src/client/index.ts` 导出。
 - **注册入口**：`src/client/locales/index.ts` 的 `registerAtelierLocales` 以三参形态 `register(ATELIER_NS, 'zh', zh)` 注册；`src/dsh/client/index.ts` 的 `apply` 在 `ctx.effect` 中调用并回收 disposer。
 
@@ -322,7 +322,7 @@
 ### 7. 示例或测试指针
 
 - 测试：`test/i18n.test.ts`、`test/i18n-types.test.ts`、`test/i18n-panel.test.ts`、`test/chunk-i18n.test.ts`、`test/registry-i18n-batch3.test.ts`、`test/registry-i18n-batch4.test.ts`。
-- 调用方：`src/client/locales/index.ts`、`src/client/locales/en.ts`（键类型来源）、`src/dsh/client/index.ts`（注册）。
+- 调用方：`src/client/locales/index.ts`（`AtelierKey` / `AtelierDict` 与注册）、`src/client/locales/en.ts`（键类型来源）、`src/dsh/client/index.ts`（注册）。
 
 ### 8. 相关链接
 
@@ -385,7 +385,7 @@
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/client/locales/en.ts`，声明为 `as const satisfies Record<AtelierKey, string>`。
+- **定义**：`src/client/locales/en.ts`，默认导出并声明为 `as const satisfies Record<AtelierKey, string>`。
 - **公共出口**：经 `src/client/locales/index.ts`、`src/client/index.ts` 导出。
 - **注册入口**：`registerAtelierLocales` 以三参形态注册到 `ATELIER_NS`（`zh` 与 `en` 各一次）。
 

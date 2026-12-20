@@ -8,8 +8,8 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { en } from '../src/client/locales/en.ts'
-import { zh } from '../src/client/locales/zh.ts'
+import en from '../src/client/locales/en.ts'
+import zh from '../src/client/locales/zh.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
 describe('字典两份', () => {

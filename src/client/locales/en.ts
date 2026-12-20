@@ -7,9 +7,10 @@
  * untyped three-argument form, and **this file is where the zh+en balance is
  * enforced**: a missing key is `TS1360`, an extra key is `TS2353`.
  */
-import type { AtelierKey } from './zh.ts'
 
-export const en = {
+import type { AtelierKey } from './index.ts'
+
+const en = {
   'panel.title': 'Agent Atelier',
   'panel.tabs.label': 'Agent Atelier views',
   'panel.tab.agents': 'Agents',
@@ -656,3 +657,5 @@ export const en = {
   'scopeNotice.projectRoot.path': 'Project root: {path}',
   'scopeNotice.staleRemembered': 'The remembered workspace no longer exists; the scope was re-selected',
 } as const satisfies Record<AtelierKey, string>
+
+export default en

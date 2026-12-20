@@ -21,12 +21,12 @@ import { inspectAliasRegistry, readRegistryLayer } from '../src/catalog/index.ts
 import { applyFrontmatterField } from '../src/control/frontmatter-edit.ts'
 import { planDocumentEdits } from '../src/control/writes.ts'
 import { CONTROL_ROUTE_PATHS, dispatchControlRequest } from '../src/dsh/host/wire.ts'
-import { en } from '../src/client/locales/en.ts'
-import { zh } from '../src/client/locales/zh.ts'
+import en from '../src/client/locales/en.ts'
+import zh from '../src/client/locales/zh.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 
 import type { DiagnosticKey, ScopeNoticeKey } from '../src/contract/index.ts'
-import type { AtelierKey } from '../src/client/locales/zh.ts'
+import type { AtelierKey } from '../src/client/locales/index.ts'
 
 /**
  * 闭集里每一个键都必须在字典里（编译期）。

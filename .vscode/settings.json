@@ -1,0 +1,20 @@
+{
+    "i18n-ally.localesPaths": [
+        "src/client/locales/"
+    ],
+    "i18n-ally.pathMatcher": "{locale}.{ext}",
+    "i18n-ally.enabledParsers": [
+        "ts"
+    ],
+    "i18n-ally.enabledFrameworks": [
+        "general"
+    ],
+    "i18n-ally.sourceLanguage": "zh",
+    "i18n-ally.displayLanguage": "zh",
+    "i18n-ally.regex.usageMatch": [
+        "(?:^|[^\\w\\d])t\\s*\\(\\s*['\"`]({key})['\"`]"
+    ],
+    "i18n-ally.dirStructure": "file",
+    "i18n-ally.languageTagSystem": "none",
+    "i18n-ally.keystyle": "flat"
+}

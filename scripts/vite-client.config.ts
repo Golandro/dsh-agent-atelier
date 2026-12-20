@@ -38,7 +38,6 @@ export function createClientConfig(): InlineConfig {
         formats: ['cjs'],
       },
       rolldownOptions: {
-        experimental: { nativeMagicString: true },
         external: PLATFORM_EXTERNALS,
         output: {
           entryFileNames: CLIENT_ENTRY_FILE,

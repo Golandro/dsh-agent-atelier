@@ -7,7 +7,8 @@
  * (`/^[a-z][a-zA-Z0-9]*(?:[._-][a-zA-Z0-9]+)+$/`) and follow
  * `<area>.<subject>.<role>` (#87).
  */
-export const zh = {
+
+const zh = {
   'panel.title': '智能体工坊',
   'panel.tabs.label': '智能体工坊视图',
   'panel.tab.agents': '智能体',
@@ -679,16 +680,4 @@ export const zh = {
   'scopeNotice.staleRemembered': '上次的工作空间已不存在，已重新选择',
 } as const
 
-/** Every UI key the atelier ships (derived, never hand-maintained). */
-export type AtelierKey = keyof typeof zh
-
-/**
- * The dictionary type handed to the translator seat: the `as const` literal
- * object, **not** `Record<AtelierKey, string>`.
- *
- * The widening matters: placeholder extraction (`Placeholders`) reads the
- * template literal type of each value, and `string` has none — a widened
- * dictionary would silently collapse every key into the no-parameter family
- * and make the parameter overload unreachable.
- */
-export type AtelierDict = typeof zh
+export default zh
