@@ -14,7 +14,7 @@
 
 - **类型定义**：`src/control/types.ts`（`ControlSnapshot`、`ControlScope`、`ControlFinding`）；经 `src/control/index.ts`（域公共入口）与 `src/index.ts`（bundle 兼容入口）导出。
 - **宿主生产**：`ControlCore.snapshot()`（接口定义在 `src/control/core.ts`，实现由 `createControlCore` 返回）；`ControlDependencies` 在同一文件。
-- **客户端消费**：`ControlClient.snapshot()`（`src/control/client.ts`），两个适配器：内存版 `createMemoryControlClient`（`src/control/client.ts`）与 HTTP 版 `createHttpControlClient`（`src/control/http-client.ts`）。调用选项是 `ControlClientOptions`（`cwd?`、`signal?`）。
+- **客户端消费**：`ControlClient.snapshot()`（`src/control/client.ts`），三个适配器：内存版 `createMemoryControlClient`（`src/control/client.ts`）、HTTP 版 `createHttpControlClient`（`src/control/http-client.ts`）与 RPC 版 `createRpcControlClient`（`src/control/rpc-client.ts`）。调用选项是 `ControlClientOptions`（`cwd?`、`signal?`）。
 - **wire 入口**：`GET /agent-atelier/state?cwd=…`，由 `dispatchControlRequest`（`src/dsh/host/wire.ts`）处理，路由经 `src/dsh/host/ui-host.ts` 注册到 `ctx.webServer`；路径清单常量 `CONTROL_ROUTE_PATHS` 也在 `src/dsh/host/wire.ts`。
 - **数据来源**：agent 列表与诊断来自 `AgentRegistry`，模型/别名合并、层投影与诊断来自 `AliasRegistry`（catalog 域，入口 `src/catalog/index.ts`）；跨层 findings 由 `inspectAliasRegistry`（`src/catalog/alias-registry.ts`）计算。
 
@@ -945,9 +945,10 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 2. 定义 / 入口
 
 - **接口定义**：`src/control/client.ts`（含 `ControlClientOptions`、`MemoryControlClientOptions`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
-- **实现**：内存适配器 `createMemoryControlClient()`（`src/control/client.ts`）；HTTP 适配器 `createHttpControlClient()`（`src/control/http-client.ts`）。
+- **实现**：内存适配器 `createMemoryControlClient()`（`src/control/client.ts`）；HTTP 适配器 `createHttpControlClient()`（`src/control/http-client.ts`）；RPC 适配器 `createRpcControlClient()`（`src/control/rpc-client.ts`，浏览器安全、运行期零宿主包，消费连接器传入的 Remote 实例）。
 - **可选预览能力**：`PreviewCapableControlClient = ControlClient & PromptPreviewPort`（`src/control/preview.ts`），以交叉类型补充，不改冻结的 `ControlClient` 成员表。
-- **可选关系投影能力**：`RegistryViewPort`（`registryView(query, options?)`）与交叉类型 `RegistryViewCapableControlClient = ControlClient & RegistryViewPort`（`src/control/registry-view-port.ts`）；两个适配器都实现它，仍不改 `ControlClient` 成员表。
+- **可选关系投影能力**：`RegistryViewPort`（`registryView(query, options?)`）与交叉类型 `RegistryViewCapableControlClient = ControlClient & RegistryViewPort`（`src/control/registry-view-port.ts`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
+- **可选读面令牌能力**：`ReadTokenPort`（`src/control/read-token-port.ts`）提供 `readSnapshot` / `readRegistryView`；HTTP 按 `ifNoneMatch` 发条件请求，RPC 透传服务端令牌，跨面同值。
 - **wire 对端**：`src/dsh/host/wire.ts` 的精确路由；路径清单以 `CONTROL_ROUTE_PATHS` 为准。
 
 ### 3. 行为契约
@@ -971,7 +972,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 4. 不变量与状态 / 生命周期
 
-- 两个适配器是同一个契约的两实现：同一输入应在状态码、错误码、报告与拒绝列表上给出相同结果（契约套件 `test/control-client.test.ts` 同时跑两者）。
+- 三个适配器是同一个契约的三实现：同一输入应在状态码、错误码、报告与拒绝列表上给出相同结果（契约套件 `test/control-client.test.ts` 同时跑内存 / HTTP / RPC）。
 - `ControlClient` 成员表冻结为七个；新增能力（如预览与关系投影）通过交叉类型 / 可选方法扩展，不往接口里加成员。
 - 读操作不写盘；`plan` 不写盘；`commit` 遇拒绝整体不写。
 - 适配器均 Node-free（`client-errors.ts` 与 `http-client.ts` 不 import `node:*`），浏览器 bundle 与 `test/` 可共用；`invalidate` 后下一次读才重扫。
@@ -985,14 +986,14 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 6. 扩展点
 
-- 新增操作是对冻结接口的破坏性变更：优先作为交叉类型的可选能力（模式同 `PreviewCapableControlClient` / `RegistryViewPort`）；同时需新增 wire 路由（`CONTROL_ROUTE_PATHS` + dispatcher + 信封校验）与两个适配器实现。
+- 新增操作是对冻结接口的破坏性变更：优先作为交叉类型的可选能力（模式同 `PreviewCapableControlClient` / `RegistryViewPort` / `ReadTokenPort`）；同时需新增 wire 路由（`CONTROL_ROUTE_PATHS` + dispatcher + 信封校验）与适配器实现（HTTP 与 RPC 两个面共享同一 handler）。
 - 构造注入：内存适配器注入 `ControlCore` 与可选 `preview` 回调；HTTP 适配器 `HttpControlClientOptions` 支持 `baseUrl`、`cwd`、`fetchImpl`、`headers`。
 - 不要在浏览器适配器引入宿主服务或 `node:*` 模块；不要在适配器里重写领域规则。
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/client` 设置页数据层、`src/client/ui-core/registry-writes.ts`、`test/` 两适配器契约套件。
-- 测试：`test/control-client.test.ts`（两适配器同结果、未知 agent 404、只读 409、预取消 abort、marker 只随 mutation 发送）、`test/prompt-preview-port.test.ts`（预览能力切片）、`test/registry-view-port.test.ts`（关系投影能力与 GET 查询串）、`test/host-wiring.test.ts`、`test/registry-writes.test.ts`。
+- 调用方：`src/client` 设置页数据层、`src/client/ui-core/registry-writes.ts`、`test/` 三适配器契约套件。
+- 测试：`test/control-client.test.ts`（内存 / HTTP / RPC 同结果、未知 agent 404、只读 409、预取消与取消 abort、marker 只随 HTTP mutation 发送）、`test/control-rpc-surface.test.ts`（令牌透传与失败映射）、`test/prompt-preview-port.test.ts`（预览能力切片）、`test/registry-view-port.test.ts`（关系投影能力与 GET 查询串）、`test/host-wiring.test.ts`、`test/registry-writes.test.ts`。
 
 ### 8. 相关链接
 
@@ -1474,7 +1475,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/http-client.ts`（窄子入口，含 `HttpControlClientOptions`）；经 `src/control/index.ts` 导出。
-- **返回类型**：`PreviewCapableControlClient & RegistryViewPort`（`ControlClient` 加上可选的预览与关系投影能力）；默认 `baseUrl` 为文档相对的 `agent-atelier`（去尾斜杠）。
+- **返回类型**：`PreviewCapableControlClient & RegistryViewPort & ReadTokenPort`（`ControlClient` 加上可选的预览、关系投影与读面令牌能力）；默认 `baseUrl` 为文档相对的 `agent-atelier`（去尾斜杠）。
 - **wire 对端**：`src/dsh/host/wire.ts` 的 9 条精确路由，路径清单以 `CONTROL_ROUTE_PATHS` 为准（`state`、`registry-view`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview`）。
 - **构造选项**：`baseUrl?`、`cwd?`、`fetchImpl?`、`headers?`。
 
@@ -1490,7 +1491,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 4. 不变量与状态 / 生命周期
 
-- 文档相对 base URL，使 Desktop 与子路径宿主一致；适配器自身无缓存，`invalidate` 只是转发给宿主。
+- 文档相对 base URL，使 Desktop 与子路径宿主一致；适配器自身无缓存，`invalidate` 只是转发给宿主。`readSnapshot` / `readRegistryView` 把响应头 `etag` 作为令牌返回；传 `ifNoneMatch` 时发 `If-None-Match`，304 折成 `{ kind: 'not-modified', token }` 且不要求 body。
 - 每个 mutation 都带 marker 与 content-type；只读的 `GET state` / `GET registry-view` 永不携带 marker、content-type 或 body；signal 原样传入 `fetch`。
 - 2xx 协议漂移不默认化（尤其 `exhausted` 必须显式布尔），错误统一为 `ControlClientError`；abort 与业务错误分离。
 - 与内存适配器共享同一 `ControlClientError` 类与 marker 常量，契约测试对两者同跑。
@@ -1505,12 +1506,12 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - 新增 wire 路由需同步：`src/dsh/host/wire.ts` 的 `CONTROL_ROUTE_PATHS` / `ROUTES` / dispatcher、本适配器的方法分支、HTTP 默认码表与契约测试；字段信封校验同步更新。
 - 测试注入 `fetchImpl` / `headers` / `baseUrl`；`cwd` 默认值可经构造选项统一配置；保持 Node-free 边界，不引入 `node:*` 或宿主服务。
-- 预览与关系投影等可选能力通过交叉类型（`PreviewCapableControlClient` / `RegistryViewPort`）扩展，不修改冻结的 `ControlClient`。
+- 预览、关系投影与读面令牌等可选能力通过交叉类型（`PreviewCapableControlClient` / `RegistryViewPort` / `ReadTokenPort`）扩展，不修改冻结的 `ControlClient`。
 
 ### 7. 示例或测试指针
 
 - 调用方：浏览器设置页数据层、`src/client/ui-core/registry-writes.ts`、`test/control-client.test.ts` 的 HTTP 半边。
-- 测试：`test/control-client.test.ts`（两适配器一致契约、404 / 409、abort、marker 只随 mutation）、`test/host-wiring.test.ts`（wire 响应与错误体）、`test/registry-writes.test.ts`、`test/prompt-preview-port.test.ts`。
+- 测试：`test/control-client.test.ts`（适配器一致契约、404 / 409、abort、marker 只随 HTTP mutation）、`test/control-rpc-surface.test.ts`（条件读与跨面令牌）、`test/host-wiring.test.ts`（wire 响应与错误体）、`test/registry-writes.test.ts`、`test/prompt-preview-port.test.ts`。
 
 ### 8. 相关链接
 
@@ -1713,7 +1714,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/client.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
-- **消费方**：`ControlClient`、`PreviewCapableControlClient`、`RegistryViewPort` 与两个适配器的每次调用。
+- **消费方**：`ControlClient`、`PreviewCapableControlClient`、`RegistryViewPort`、`ReadTokenPort` 与各适配器的每次调用。
 
 ### 3. 行为契约
 
@@ -1730,7 +1731,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 6. 扩展点
 
-- 新增选项须同步两个适配器、`scopeOf` 语义、HTTP 查询/body 编码与契约测试；不要把领域查询轴塞进通用选项。
+- 新增选项须同步各适配器、`scopeOf` 语义、HTTP 查询/body 编码与契约测试；不要把领域查询轴塞进通用选项。
 
 ### 7. 示例或测试指针
 
@@ -1750,7 +1751,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/registry-view-port.ts`；经 `src/control/index.ts` type-only 导出。
-- **实现**：`createMemoryControlClient` 与 `createHttpControlClient` 都返回带此能力的结果；`RegistryViewCapableControlClient = ControlClient & RegistryViewPort`。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`RegistryViewCapableControlClient = ControlClient & RegistryViewPort`。
 - **页面接线**：`src/client/ui-core/registry-view-request.ts` 用结构判定读取该能力，绑定当前 `cwd` 与 `signal` 后作为 `RegistryViewHandler` 传给 registry chunk。
 
 ### 3. 行为契约
@@ -1768,13 +1769,237 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 6. 扩展点
 
-- 新增投影能力先扩端口方法、两个适配器与端口契约测试，再更新 `chunk-contracts` handler 与页面接线。
+- 新增投影能力先扩端口方法、各适配器与端口契约测试，再更新 `chunk-contracts` handler 与页面接线。
 
 ### 7. 示例或测试指针
 
-- 测试：`test/registry-view-port.test.ts`（两适配器等价、GET 查询串、无 mutation 头、非 2xx / 传输错误 / 畸形 2xx 映射与进行中 abort）、`test/registry-view-request.test.ts`（handler 接线）。
+- 测试：`test/registry-view-port.test.ts`（内存 / HTTP 适配器等价、GET 查询串、无 mutation 头、非 2xx / 传输错误 / 畸形 2xx 映射与进行中 abort）、`test/control-rpc-surface.test.ts`（RPC 投影与跨面令牌）、`test/registry-view-request.test.ts`（handler 接线）。
 
 ### 8. 相关链接
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
 - [control README](../control/README.md)、[RegistryView 参考](./control.md#registryview)、[client README](../client/README.md)
+
+## createControlHandler
+
+### 1. 一句话职责
+
+`createControlHandler` 构造宿主无关的双兼容控制 handler：REST wrapper 与 Typert RPC 两个面调用同一实例，共享同一份域处理和读面令牌计算。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/endpoint.ts`；经 `src/control/index.ts` 导出。
+- **参数**：`ControlHandlerDependencies`（`core`、可选 `preview` 预览端口、可选 `nextScanId`）。
+- **返回**：`ControlHandler`，成员为 `state` / `registryView` / `compose` / `chain` / `plan` / `commit` / `registry` / `invalidate` / `promptPreview`。
+
+### 3. 行为契约
+
+- `cwd` 是软边界：缺失、非绝对、空、含 NUL 或超长都归一化为 `null`（用户全局）；`invalidate` 与任一成功写推进 revision，失败写与 plan 拒绝不推进。
+- `state` 与 `registryView` 返回 `EndpointRead`（`{ value, token }`），令牌是 `W/"<revision>:<规范化读键>"`，不是内容哈希；plan 拒绝、写报告和未知 agent 分别保持 control 域形状 / `UnknownAgentError`；缺 preview 端口抛 `EndpointUnavailableError`。
+
+### 4. 不变量与状态 / 生命周期
+
+- handler 只依赖 core 公共面、contract 类型与 `node:path`，不 import 宿主包；revision 归 handler 实例所有，两个面共享同一实例即可共享令牌。
+
+### 5. 错误与失败语义
+
+- 域硬失败保持 `UnknownAgentError` / `EndpointUnavailableError` / core 错误，由 RPC factory 翻译为 `RemoteError`、由 REST wire 映射状态；plan 拒绝与失败写报告是数据而不是异常。
+
+### 6. 扩展点
+
+- 新增操作先扩展 `ControlHandler` 与 core，再让两个面的投影按各自通道调用；不要把 HTTP 状态码或 RemoteError 塞进 handler。
+
+### 7. 示例或测试指针
+
+- 测试：`test/endpoint-seam.test.ts`、`test/control-rpc-surface.test.ts`、`test/control-client.test.ts`。
+
+### 8. 相关链接
+
+- [control README](../control/README.md)、[Endpoint 接缝](../learn/host-and-panel.md#控制路由)
+
+## createMemoryControlClient
+
+### 1. 一句话职责
+
+`createMemoryControlClient` 构造内存版控制客户端：直接包住 `ControlCore` 与可选预览端口，供测试、嵌入与适配器契约对照使用。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **参数**：`ControlCore` 与 `MemoryControlClientOptions`（`cwd?`、`preview?`）。
+- **返回**：`PreviewCapableControlClient & RegistryViewPort`（`ControlClient` 的可选预览与关系投影能力）。
+
+### 3. 行为契约
+
+- 实现冻结的 `ControlClient` 七个成员与 `registryView` / `promptPreview` 可选能力；每个方法按调用 `cwd` 覆盖构造默认并遵守 `signal`（预中止与 await 后检查）。
+- `commit` 任一编辑被拒抛 `ControlClientError(400, 'edit-rejected', …, { rejections })`，写报告失败经 `reportOrThrow` 映射 404 / 409 / 500；缺 preview 端口时 `promptPreview` 抛 `503 unavailable`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 适配器无自身缓存；写操作委托 core，`invalidate` 委托 core 失效，读面共享时与 HTTP / RPC 适配器同一端口语义。
+
+### 5. 错误与失败语义
+
+- 错误沿用 `ControlClientError` 与 `AbortError`；compose / chain 的 `UnknownAgentError` 经 `composeError` 折成 `404 not-found`。
+
+### 6. 扩展点
+
+- 新可选能力先作为交叉类型端口加入（如 `ReadTokenPort`），再在适配器实现并纳入同一契约套件。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（与 HTTP / RPC 重复对照，含失败与 abort）、`test/registry-view-port.test.ts`、`test/prompt-preview-port.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [control README](../control/README.md)、[ControlClient 参考](./control.md#controlclient)
+
+## PreviewCapableControlClient
+
+### 1. 一句话职责
+
+`PreviewCapableControlClient` 是冻结 `ControlClient` 与可选提示词预览能力 `PromptPreviewPort` 的交叉类型，表示客户端可调用一次按需系统提示词装配。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/preview.ts`；经 `src/control/index.ts` type-only 导出。
+- **组成**：`ControlClient & PromptPreviewPort`（`promptPreview(agentName, options?)` 返回 `PromptPreviewView`）。
+
+### 3. 行为契约
+
+- 不修改冻结的 `ControlClient` 成员表；内存与 HTTP 适配器返回该能力，RPC 适配器同样实现它；结果经 `previewViewOf` 从 `PromptPreviewResponse` 转渲染信封。
+- 缺读面时调用以 `ControlClientError(503, 'unavailable', …)` 拒绝；`signal` 预中止抛 `AbortError`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 预览是一次按需请求，不缓存、不改变文档与 registry；可选能力缺席时调用方按端口结构判定并禁用入口。
+
+### 5. 错误与失败语义
+
+- 已知 agent 的渲染错误由宿主读面以 `degraded` 数据返回；未知 agent 映射 404 `not-found`；缺功能 503 `unavailable`。
+
+### 6. 扩展点
+
+- 新预览字段须同时改 contract 的 `PromptPreviewResponse` / `PromptPreviewView`、`previewViewOf` 与调用方。
+
+### 7. 示例或测试指针
+
+- 测试：`test/prompt-preview-port.test.ts`、`test/prompt-preview-route/wire.test.ts`、`test/control-rpc-surface.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [control README](../control/README.md)、[PromptPreviewResponse 参考](./contract.md#promptpreviewresponse)
+
+## createRpcControlClient
+
+### 1. 一句话职责
+
+`createRpcControlClient` 构造浏览器安全的控制客户端 RPC 适配器：消费连接器传入的 Remote 服务实例，把 `agent-atelier` 命名空间的结果折回同一 `ControlClientError` / `AbortError` 语义。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/rpc-client.ts`（窄子入口）；经 `src/control/index.ts` 导出；运行期零宿主包。
+- **参数**：`RpcControlClientOptions`（`remote`、`cwd?`）；`remote` 的结构切片是 `AgentAtelierRpcRemote` / `AgentAtelierRpcNamespace`。
+- **返回**：`PreviewCapableControlClient & RegistryViewPort & ReadTokenPort`。
+
+### 3. 行为契约
+
+- 九个方法按连接器挂载的命名空间调用；结果失败分支映射控制错误：`agent-atelier/not-found` → 404，`edit-rejected` → 400（保留 rejections），`conflict` / `read-only` → 409（保留 report），`unavailable` → 503，`gateway/cancelled` → `AbortError`；写报告失败仍走 `reportOrThrow`。
+- `readSnapshot` / `readRegistryView` 返回 `{ kind: 'fresh', value, token }`，透传服务端令牌供本地失效与跨面切换；RPC 面不发送条件请求。
+
+### 4. 不变量与状态 / 生命周期
+
+- 无内部缓存，无运行期宿主 import；连接器传入的 Remote 实例和命名空间是唯一传输入口。
+
+### 5. 错误与失败语义
+
+- 预中止、调用后中止、`AbortError`、`gateway/cancelled` 都折成同一 `AbortError`；`!ok` 的 Remote failure 与抛出的结构化 Remote failure 折成对应 `ControlClientError`，非法结果对象折成 500 `internal`。
+
+### 6. 扩展点
+
+- 新增 RPC 方法须同步 `AgentAtelierRpcNamespace`、手写 Client contribution 与宿主 descriptor；不要改变 `ControlClient` 冻结成员表。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（与内存 / HTTP 三适配器契约）、`test/control-rpc-surface.test.ts`（令牌透传与失败映射）、`test/endpoint-seam.test.ts`（两面同值令牌）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [control README](../control/README.md)、[ADR-0013 RPC 主面](../adr/0013-rpc-primary-face-zero-abstraction.md)、[ADR-0014 读面令牌](../adr/0014-read-face-invalidation-token.md)
+
+## ReadTokenPort
+
+### 1. 一句话职责
+
+`ReadTokenPort` 是 `ControlClient` 的可选读面令牌能力：调用方取得读值与服务端权威失效令牌，或用上一令牌发起 REST 条件请求。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/read-token-port.ts`；经 `src/control/index.ts` type-only 导出（`ReadTokenPort` / `ReadTokenOptions` / `ReadTokenResult` / `ReadTokenCapableControlClient`）。
+- **实现**：HTTP 与 RPC 适配器；结构判定 `isReadTokenCapable` 只在两个方法均为函数时返回真。
+
+### 3. 行为契约
+
+- `readSnapshot(options?)` 与 `readRegistryView(query, options?)` 返回 `{ kind: 'fresh', value, token }` 或 `{ kind: 'not-modified', token }`；`options.ifNoneMatch` 交给 REST 发 `If-None-Match`，RPC 不用条件请求只返回 fresh + token。
+- 同一逻辑状态在 REST 与 RPC 两面返回同一 token；写成功或失效后两面同时得到新 token；不修改 `ControlClient` 成员表。
+
+### 4. 不变量与状态 / 生命周期
+
+- 令牌由服务端 handler 计算（revision + 规范化读键，非内容哈希）；客户端不自行生成令牌，不跨面重新解释。
+
+### 5. 错误与失败语义
+
+- 条件读的 304 必须带 `etag`，否则 500 `internal`；未变化返回 `not-modified` 而不是错误；预中止抛 `AbortError`，与普通调用一致。
+
+### 6. 扩展点
+
+- 未来缓存层使用 fresh token 对比本地缓存；新增带令牌的读面须同时定义查询键归一化并复用服务端同值令牌。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-rpc-surface.test.ts`、`test/endpoint-seam.test.ts`、`test/registry-view-port.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [control README](../control/README.md)、[ADR-0014 读面令牌](../adr/0014-read-face-invalidation-token.md)
+
+## selectControlSurface
+
+### 1. 一句话职责
+
+`selectControlSurface` 是纯客户端选面函数：按能力探测、调试口与成本权重在 RPC 主面与 REST 回退面之间选择；不读取浏览器网络 API。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/surface.ts`（窄子入口）；经 `src/control/index.ts` 导出；辅助 `parseControlSurfaceDebug` / `readControlSurfaceDebug` / `resolveControlSurfaceDebug` 与常量 `CONTROL_SURFACE_QUERY_PARAM = 'agentAtelierSurface'`。
+- **输入**：`ControlSurfaceInput`（`rpcAvailable`、`debug?`、`weights?`）。
+
+### 3. 行为契约
+
+- RPC 不可用恒为 `rest`；否则调试口 `rest` / `rpc` 优先；否则比较可选成本权重（缺省 `rpc:0`、`rest:1`，低者胜、平局取 RPC）。
+- 调试值来自 URL 查询参数或连接器 config，URL 优先；无效值回落自动；没有用户可见切换设置。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数、每次求值独立；权重入参是未来网络信号接缝，当前只有调试口驱动覆盖，不读 `navigator.connection`。
+
+### 5. 错误与失败语义
+
+- 非法调试值 / 非有限权重按缺省处理，不抛错；不可用的强制面不会越过能力探测。
+
+### 6. 扩展点
+
+- 新增成本信号源时只填 `weights` 入参，不改 `ControlClient` 或各适配器。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-rpc-surface.test.ts`、`test/dsh-client-apply.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [control README](../control/README.md)、[dsh README](../dsh/README.md)、[ADR-0014 读面令牌](../adr/0014-read-face-invalidation-token.md)

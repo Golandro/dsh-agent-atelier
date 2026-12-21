@@ -10,7 +10,7 @@
 
 依赖方向：矩阵（`scripts/checklist/matrix.mjs`）给 control 的 entries：`src/contract/index.ts`、`src/yaml/index.ts`、`src/catalog/index.ts`、`src/catalog/ports.ts`、`src/resolve/index.ts`、`src/providers/index.ts`、`src/providers/fs/index.ts`；node 只准 `node:path`，不许 `node:fs`，不许 Cordis。I/O 一律经 `ControlFileSystem` 端口注入。
 
-消费者方向：dsh/host 的 wire 与 ui-host 只读 `src/control/index.ts` 的公共面；dsh/client 与客户端主壳/发布 chunk 的运行期值只经浏览器安全窄子入口 `src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts`、`src/control/query.ts`、`src/control/model-entry.ts`（类型可继续经 `src/control/index.ts`），避免构建图经 barrel 拉起服务端模块；`src/index.ts` 兼容入口从 control 入口取既有导出名。control 反向不 import dsh、host 包或 UI。
+消费者方向：dsh/host 的 wire 与 ui-host 只读 `src/control/index.ts` 的公共面；dsh/client 与客户端主壳/发布 chunk 的运行期值只经浏览器安全窄子入口 `src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/rpc-client.ts`、`src/control/surface.ts`、`src/control/diagnostic-text.ts`、`src/control/query.ts`、`src/control/model-entry.ts`（类型可继续经 `src/control/index.ts`），避免构建图经 barrel 拉起服务端模块；`src/index.ts` 兼容入口从 control 入口取既有导出名。control 反向不 import dsh、host 包或 UI。
 
 内部 seam 不扩大公共面：`test/support/memory.ts` 的 `createInMemoryControlCore`（簇 N 迁出生产 bundle）、`src/control/writes.ts` 的纯计划函数、`src/control/compose.ts` 的块切分仍由 core 组装，测试直接 import 模块。
 
@@ -38,13 +38,16 @@
 | `src/control/model-entry.ts` | `isReadOnlyModelEntry`：模型条目只读谓词；写面与视图共用，浏览器安全窄子入口。 |
 | `src/control/failures.ts` | `classify`、`createFailureRecorder`。请求终态失败记 `failures`，attempt 级只更新展示字段；rate-limit 按 `(session, turn, step)` 去重；不读时钟，`observations(now)` 用注入时刻。 |
 | `src/control/resolve.ts` | `sessionChainContext`、`projectItemEffort`、`routeNotAllowed`。把文档与已读快照投影进纯链引擎，本身不重排、不改写失败。 |
-| `src/control/client.ts` | `ControlClient` / `createMemoryControlClient` 是两个适配器的共同端口。内存适配器本身是测试装配，簇 N 起在 `test/support/memory.ts`（见「测试 seam」）。可选能力用交叉类型补：`src/control/preview.ts` 的 `PreviewCapableControlClient` 与 `src/control/registry-view-port.ts` 的 `RegistryViewPort` / `RegistryViewCapableControlClient`；两个适配器都实现 `registryView`，不扩冻结成员表。 |
+| `src/control/client.ts` | `ControlClient` / `createMemoryControlClient` 是适配器的共同端口。内存适配器本身是测试装配，簇 N 起在 `test/support/memory.ts`（见「测试 seam」）。可选能力用交叉类型补：`src/control/preview.ts` 的 `PreviewCapableControlClient`、`src/control/registry-view-port.ts` 的 `RegistryViewPort` / `RegistryViewCapableControlClient` 与 `src/control/read-token-port.ts` 的 `ReadTokenPort` / `ReadTokenCapableControlClient`；适配器都实现 `registryView`，不扩冻结成员表。 |
+| `src/control/rpc-client.ts` | `createRpcControlClient`、`AGENT_ATELIER_RPC_PACKAGE` / `AGENT_ATELIER_RPC_NAMESPACE` / `AGENT_ATELIER_RPC_SERVICE`、结构切片 `AgentAtelierRpcNamespace` / `AgentAtelierRpcRemote` / `RpcControlResult`。浏览器安全窄子入口，运行期零宿主包；由连接器传入 Client Remote 实例，按 `agent-atelier` 命名空间调九个方法，结果 / RemoteError / 取消折回 `ControlClientError` / `AbortError`，读面令牌随结果透传。 |
+| `src/control/read-token-port.ts` | `ReadTokenPort`、`ReadTokenOptions`、`ReadTokenResult`、`ReadTokenCapableControlClient`、`isReadTokenCapable`。REST 适配器用 `ifNoneMatch` 发条件请求并折 304 为 `not-modified`；RPC 适配器不条件请求、返回 fresh + token；令牌是跨面同值的服务端 revision 弱验证器。 |
+| `src/control/surface.ts` | `ControlSurface` / `ControlSurfaceDebug`、`CONTROL_SURFACE_QUERY_PARAM`、`parseControlSurfaceDebug` / `readControlSurfaceDebug` / `resolveControlSurfaceDebug`、`selectControlSurface` 与成本权重输入接缝；无用户可见切换设置，URL 调试口优先于连接器 config，RPC 不可用强制落 REST。 |
 | `src/control/types.ts` | 域形状：composed document、edit、write plan / report、registry edit、snapshot / query。不引入字符偏移或编辑器状态。 |
 
 ## 测试 seam
 
 - `test/support/memory.ts`：内存适配器（`createInMemoryControlCore`），用 `Map<string, string>` 跑真实的 provider、registry 与写算法，不复制 merge / serialization。簇 N 把它迁出生产 bundle——它不是公共入口，也不该占领域落点表的位置。
-- `test/control-*.test.ts` 覆盖本域：`control-compose`（fence 与逐字节往返）、`control-core`（内存适配器上的完整读写）、`control-frontmatter-edit`、`control-node-write`（临时文件 / rename）、`control-scope`（工作空间作用域与 registry 编辑）、`control-session`（链解析与 allowlist）、`control-failures`、`control-client`（两种适配器同一契约）、`control-assemblies`（snapshot 的装配投影）、`control-registry-view`（三空间两类别行 / 关系 / 组事实 / 查询 / 健康 / 只读与同代）。
+- `test/control-*.test.ts` 覆盖本域：`control-compose`（fence 与逐字节往返）、`control-core`（内存适配器上的完整读写）、`control-frontmatter-edit`、`control-node-write`（临时文件 / rename）、`control-scope`（工作空间作用域与 registry 编辑）、`control-session`（链解析与 allowlist）、`control-failures`、`control-client`（内存 / HTTP / RPC 三适配器同一契约，含失败与 abort）、`control-assemblies`（snapshot 的装配投影）、`control-registry-view`（三空间两类别行 / 关系 / 组事实 / 查询 / 健康 / 只读与同代）、`control-rpc-surface`（选面、跨面同值令牌、REST 条件请求、Client Remote 贡献与宿主 descriptor 对齐、挂载失败关闭）。
 - `test/health-observation.test.ts`：观测闭包注入 / 错误态 / warn 一次、真 Context 下 summon 行读面挂载 / 卸载 / HMR、`/chain` 顶层 `healthObservation` 与 `/state` 形状回归。
 - `test/host-wiring.test.ts`：wire 路由只做信封校验再调 control core，字段编辑与冲突 / 只读映射不另造规则。
 - `test/endpoint-seam.test.ts`：双兼容 handler 的令牌 / 修订 / 软边界语义、Typert strict descriptor 与手写 `typertRemote` binding、`RemoteError` 翻译、同一 handler 两个面同值 token 与 REST 304 / `If-None-Match` 回归。

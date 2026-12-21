@@ -12,6 +12,7 @@ import { abortError, CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientErr
 
 import type { ControlClientOptions } from './client.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
+import type { ReadTokenOptions, ReadTokenPort, ReadTokenResult } from './read-token-port.ts'
 import type { RegistryViewPort } from './registry-view-port.ts'
 import type { AgentChainReport } from './session.ts'
 import type { HealthObservation } from './health-observation.ts'
@@ -46,17 +47,23 @@ export interface HttpControlClientOptions {
 type JsonRecord = Record<string, unknown>
 
 /** The HTTP adapter: one `ControlClient` over the nine exact routes. */
-export function createHttpControlClient(options: HttpControlClientOptions = {}): PreviewCapableControlClient & RegistryViewPort {
+export function createHttpControlClient(options: HttpControlClientOptions = {}): PreviewCapableControlClient & RegistryViewPort & ReadTokenPort {
   const baseUrl = trimTrailingSlash(options.baseUrl ?? DEFAULT_BASE_URL)
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 
-  async function request(
+  interface RawResponse {
+    readonly response: Response
+    readonly parsed: JsonRecord
+  }
+
+  async function requestRaw(
     endpoint: string,
     method: 'GET' | 'POST',
     payload: JsonRecord | undefined,
     call: ControlClientOptions | undefined,
     query?: Readonly<Record<string, string | undefined>>,
-  ): Promise<JsonRecord> {
+    extraHeaders?: Readonly<Record<string, string>>,
+  ): Promise<RawResponse> {
     const signal = call?.signal
     if (isAborted(signal)) throw abortError()
     const cwd = call?.cwd ?? options.cwd
@@ -69,7 +76,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     }
     const serialized = search.toString()
     const url = `${baseUrl}/${endpoint}${serialized === '' ? '' : `?${serialized}`}`
-    const headers: Record<string, string> = { accept: 'application/json', ...options.headers }
+    const headers: Record<string, string> = { accept: 'application/json', ...options.headers, ...extraHeaders }
     if (method === 'POST') {
       headers['content-type'] = 'application/json'
       headers[CLIENT_MARKER_HEADER] = CLIENT_MARKER_VALUE
@@ -87,7 +94,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     const text = await response.text()
     if (isAborted(signal)) throw abortError()
     let parsed: unknown
-    if (text.length === 0) parsed = {}
+    if (response.status === 304 || text.length === 0) parsed = {}
     else {
       try {
         parsed = JSON.parse(text)
@@ -96,14 +103,58 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       }
     }
     if (!isRecord(parsed)) throw new ControlClientError(response.status, 'internal', 'control route returned a non-object body')
+    return { response, parsed }
+  }
+
+  async function request(
+    endpoint: string,
+    method: 'GET' | 'POST',
+    payload: JsonRecord | undefined,
+    call: ControlClientOptions | undefined,
+    query?: Readonly<Record<string, string | undefined>>,
+  ): Promise<JsonRecord> {
+    const { response, parsed } = await requestRaw(endpoint, method, payload, call, query)
     if (!response.ok) throw errorFromBody(response.status, parsed)
     return parsed
   }
 
+  async function requestRead<Value>(
+    endpoint: string,
+    parse: (body: JsonRecord) => Value,
+    call: ReadTokenOptions | undefined,
+    query?: Readonly<Record<string, string | undefined>>,
+  ): Promise<ReadTokenResult<Value>> {
+    const ifNoneMatch = call?.ifNoneMatch
+    const extra = ifNoneMatch === undefined ? undefined : { 'if-none-match': ifNoneMatch }
+    const { response, parsed } = await requestRaw(endpoint, 'GET', undefined, call, query, extra)
+    const token = etagOf(response) ?? (response.status === 304 ? ifNoneMatch : undefined)
+    if (response.status === 304) {
+      if (token === undefined || token.length === 0) {
+        throw new ControlClientError(500, 'internal', 'control route 304 response is missing an etag')
+      }
+      return { kind: 'not-modified', token }
+    }
+    if (!response.ok) throw errorFromBody(response.status, parsed)
+    if (token === undefined || token.length === 0) {
+      throw new ControlClientError(500, 'internal', 'control route read response is missing an etag')
+    }
+    return { kind: 'fresh', value: parse(parsed), token }
+  }
+
+  function snapshotValue(body: JsonRecord): ControlSnapshot {
+    return readField<ControlSnapshot>(body, 'snapshot')
+  }
+
+  function registryViewValue(body: JsonRecord): RegistryView {
+    return readRegistryView(body)
+  }
   return {
     async snapshot(call) {
-      const body = await request('state', 'GET', undefined, call)
-      return readField<ControlSnapshot>(body, 'snapshot')
+      return snapshotValue(await request('state', 'GET', undefined, call))
+    },
+
+    async readSnapshot(call) {
+      return await requestRead('state', snapshotValue, call)
     },
 
     async compose(agentName, call) {
@@ -153,6 +204,10 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       return readRegistryView(body)
     },
 
+    async readRegistryView(query, call) {
+      return await requestRead('registry-view', registryViewValue, call, registryViewQueryParams(query))
+    },
+
     async invalidate(call) {
       await request('invalidate', 'POST', {}, call)
     },
@@ -197,6 +252,12 @@ function readRegistryView(body: JsonRecord): RegistryView {
 /** Read the abort flag through a call, so TS does not narrow the object state. */
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true
+}
+
+function etagOf(response: Response): string | undefined {
+  const headers = response.headers as Headers | undefined
+  const value = typeof headers?.get === 'function' ? headers.get('etag') : undefined
+  return value === null ? undefined : value
 }
 
 function trimTrailingSlash(value: string): string {

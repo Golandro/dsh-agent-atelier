@@ -335,6 +335,16 @@ _Avoid_: t 座位透传（主 bundle 已无显式 `t` props 通道）、`T` 的�
 _Owner_: dsh
 _Avoid_: 统一通道（会误读成单一传输）、seam 层（已裁决零抽象）
 
+**客户端控制端口**:
+浏览器控制客户端的端口面：冻结的 `ControlClient` 加可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `ReadTokenPort`），内存、HTTP 与 RPC 三个适配器实现同一端口；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回 `ControlClientError` / `AbortError`，读面令牌跨面同值。
+_Owner_: control
+_Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）
+
+**客户端选面**:
+客户端连接器按能力探测（`ctx.get('remote')`）、调试口（URL 参数 / 连接器 config）与成本权重输入接缝在 RPC 主面与 REST 回退面之间选择；没有用户可见的「切到 REST」设置，调试口可强制一面，RPC 不可用落 REST，当前不读取浏览器网络信息 API。
+_Owner_: dsh
+_Avoid_: 用户设置（无可见切换项）、自动测速（权重输入只留接缝）
+
 **双兼容 handler**:
 宿主无关的服务端处理单元：连接器的 factory 把它装成宿主 RPC 形状并同时供 REST wrapper 调用，两个面共享它，域规则仍只有一份。
 _Owner_: control

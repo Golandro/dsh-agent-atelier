@@ -92,7 +92,7 @@ async function mountPanel(): Promise<{ readonly bench: Bench; readonly locale: L
   // 自动帧声明同样的槽形状，再渲染 main 并按键派发。
   await bench.declare({ main: { kind: 'keyed', scope: 'root' } })
 
-  const disposers: (() => void)[] = []
+  const disposers: (() => void | Promise<void>)[] = []
   onTestFinished(() => {
     for (const dispose of disposers.splice(0).reverse()) dispose()
   })
@@ -104,6 +104,7 @@ async function mountPanel(): Promise<{ readonly bench: Bench; readonly locale: L
         const dispose = register()
         if (typeof dispose === 'function') disposers.push(dispose)
       },
+      get: () => undefined,
     })
   })
 

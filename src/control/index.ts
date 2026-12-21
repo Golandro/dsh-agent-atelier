@@ -81,10 +81,45 @@ export type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, Compo
 export { createMemoryControlClient } from './client.ts'
 export type { ControlClient, ControlClientOptions, MemoryControlClientOptions } from './client.ts'
 export { createHttpControlClient } from './http-client.ts'
+export {
+  AGENT_ATELIER_RPC_NAMESPACE,
+  AGENT_ATELIER_RPC_PACKAGE,
+  AGENT_ATELIER_RPC_SERVICE,
+  createRpcControlClient,
+} from './rpc-client.ts'
+export {
+  CONTROL_SURFACE_QUERY_PARAM,
+  parseControlSurfaceDebug,
+  readControlSurfaceDebug,
+  resolveControlSurfaceDebug,
+  selectControlSurface,
+} from './surface.ts'
+export { isReadTokenCapable } from './read-token-port.ts'
 export { previewViewOf } from './preview.ts'
 export type { PreviewCapableControlClient, PromptPreviewPort } from './preview.ts'
 export type { RegistryViewCapableControlClient, RegistryViewPort } from './registry-view-port.ts'
 export type { HttpControlClientOptions } from './http-client.ts'
+export type {
+  AgentAtelierRpcNamespace,
+  AgentAtelierRpcRemote,
+  RpcControlClientOptions,
+  RpcControlFailure,
+  RpcControlResult,
+  RpcEndpointRead,
+} from './rpc-client.ts'
+export type {
+  ControlSurface,
+  ControlSurfaceDebug,
+  ControlSurfaceDebugConfig,
+  ControlSurfaceInput,
+  ControlSurfaceWeights,
+} from './surface.ts'
+export type {
+  ReadTokenCapableControlClient,
+  ReadTokenOptions,
+  ReadTokenPort,
+  ReadTokenResult,
+} from './read-token-port.ts'
 export {
   abortError,
   CLIENT_MARKER_HEADER,

@@ -25,6 +25,7 @@ import {
   registerAtelierLocales,
 } from '../../client/index.ts'
 import { createViewsSnapshotSource } from './views-source.ts'
+import { resolveClientControl } from './control-client.ts'
 import { ATELIER_VIEW_IDS } from './slot-contracts.ts'
 
 import type { AtelierMainInjected, AtelierViewId, AtelierViewsSnapshot } from './slot-contracts.ts'
@@ -33,9 +34,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { AtelierDict, AtelierKey, AtelierLocaleFace, AtelierT } from '../../client/index.ts'
 import type { ViewsSnapshotSource } from './views-source.ts'
+import type { ClientConfig } from './control-client.ts'
 
 export { AgentControlIcon, AgentControlPage }
 export type { AgentControlPageProps, AtelierMainInjected } from '../../client/index.ts'
+export type { ClientConfig } from './control-client.ts'
 
 /** 侧栏行 id 与对应 `main` 面板键：同一字符串，两个座。 */
 const PANEL_ID = 'agent-atelier'
@@ -55,7 +58,9 @@ export interface ClientContext {
   /** 宿主字典服务（#90 探针一：`inject` 等待服务，与到达顺序无关）。 */
   readonly locale: AtelierLocaleFace
   /** 注册随上下文销毁的资源（cordis 的 effect）。 */
-  effect(register: () => (() => void) | void, label?: string): void
+  effect(register: () => (() => void | Promise<void>) | void, label?: string): void
+  /** 窄可选服务读取面（#200）：只用于探测 `remote`，不写进 `inject`。 */
+  get(name: string): unknown
 }
 
 /** 本入口等待的 cordis 客户端服务。 */
@@ -74,7 +79,19 @@ function createUseViews(source: ViewsSnapshotSource): AtelierMainInjected['useVi
 }
 
 /** 注册「智能体工坊」面板：左栏一行 + 该行选中的中央 `main` 面板 + 四个视图条目。 */
-export function apply(ctx: ClientContext): void {
+export async function apply(ctx: ClientContext, config: ClientConfig = {}): Promise<void> {
+  const pendingResolution = resolveClientControl({
+    remote: ctx.get('remote'),
+    search: typeof globalThis.location === 'undefined' ? undefined : globalThis.location.search,
+    config,
+  })
+  const resolution = pendingResolution instanceof Promise
+    ? await pendingResolution
+    : pendingResolution
+  const mountDispose = resolution.mountDispose
+  if (mountDispose !== undefined) {
+    ctx.effect(() => mountDispose, 'agent-atelier: rpc endpoint mount')
+  }
   // 字典与全局译者运行时在首帧渲染前安装；effect 负责卸载（清理订阅，重挂载不泄漏）。
   ctx.effect(() => {
     const disposers = registerAtelierLocales(ctx.locale)
@@ -89,7 +106,10 @@ export function apply(ctx: ClientContext): void {
   // 页签来源：条目账本 + label thunk + slots / locale 订阅汇成一个快照源。
   const viewsSource = createViewsSnapshotSource(ctx.slots, ctx.locale)
   ctx.effect(() => () => { viewsSource.dispose() }, 'agent-atelier: views source')
-  const injected: AtelierMainInjected = { useViews: createUseViews(viewsSource) }
+  const injected: AtelierMainInjected = {
+    useViews: createUseViews(viewsSource),
+    controlClient: resolution.client,
+  }
 
   ctx.slots.inject('sidebar.panellist', () =>
     ctx.slots.register(

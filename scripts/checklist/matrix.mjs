@@ -32,6 +32,9 @@ export const PUBLIC_ENTRIES = [
   'src/control/model-entry.ts',
   'src/control/diagnostic-text.ts',
   'src/control/http-client.ts',
+  'src/control/read-token-port.ts',
+  'src/control/rpc-client.ts',
+  'src/control/surface.ts',
   'src/dsh/host/index.ts',
 ]
 
@@ -44,6 +47,9 @@ export const CLIENT_ENTRIES = [
   'src/control/model-entry.ts',
   'src/control/diagnostic-text.ts',
   'src/control/http-client.ts',
+  'src/control/read-token-port.ts',
+  'src/control/rpc-client.ts',
+  'src/control/surface.ts',
   'src/dsh/client/chunk-contracts.ts',
   'src/dsh/client/chunk-loader.ts',
   'src/dsh/client/slot-contracts.ts',
@@ -118,7 +124,7 @@ const IMPORT_MATRIX = [
   { name: 'client/chunk-list', dir: 'src/client/chunks/list/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
   { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
   { name: 'client', dir: 'src/client/', entries: CLIENT_ENTRIES, node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
-  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/client/index.ts'], node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true },
+  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/control/http-client.ts', 'src/control/read-token-port.ts', 'src/control/rpc-client.ts', 'src/control/surface.ts', 'src/client/index.ts'], node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true },
   { name: 'dsh/host', dir: 'src/dsh/host/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts', 'src/assembly/index.ts', 'src/control/index.ts'], node: true, cordis: true, hostRuntime: DSH_HOST_RUNTIME },
   { name: 'entry', dir: null, entries: PUBLIC_ENTRIES, node: [], cordis: false },
 ]

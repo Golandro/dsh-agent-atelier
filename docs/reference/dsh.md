@@ -371,19 +371,19 @@
 
 ### 1. 一句话职责
 
-`ClientContext` 是 `src/dsh/client/index.ts` 的客户端插件入口收到的宿主上下文切片：只列出连接器用到的 `slots` 面（注册、等待声明与页签来源需要的账本 / 订阅）、`locale` 可观测面与 `effect`；它不实现 slot 渲染或 locale 服务，也不复述宿主 slot 形状。票 #154 删除了数据注入与 `get(name)`，连接器不再读取宿主客户端服务；票 #155 增加页签来源所需的 `entriesOfSlot` / `subscribe` 两个 slots 面。
+`ClientContext` 是 `src/dsh/client/index.ts` 的客户端插件入口收到的宿主上下文切片：列出连接器用到的 `slots` 面（注册、等待声明与页签来源需要的账本 / 订阅）、`locale` 可观测面、`effect` 与窄只读 `get(name)`；它不实现 slot 渲染或 locale 服务，也不复述宿主 slot 形状。票 #154 曾移除数据注入与 `get(name)`，票 #200 恢复窄 `get` 仅用于探测可选 `remote` 服务（不写进 `inject`）；票 #155 增加页签来源所需的 `entriesOfSlot` / `subscribe` 两个 slots 面。
 
 ### 2. 定义 / 入口
 
-- **定义与出口**：`src/dsh/client/index.ts` 导出 `ClientContext`、`apply`、`inject`，并 re-export 页面实现 `AgentControlIcon` / `AgentControlPage` 与类型 `AgentControlPageProps` / `AtelierMainInjected`；页签来源快照源在 `src/dsh/client/views-source.ts`。
+- **定义与出口**：`src/dsh/client/index.ts` 导出 `ClientContext`、`apply(ctx, config?)`、`inject` 与 `ClientConfig`，并 re-export 页面实现 `AgentControlIcon` / `AgentControlPage` 与类型 `AgentControlPageProps` / `AtelierMainInjected`；页签来源快照源在 `src/dsh/client/views-source.ts`，客户端选面在 `src/dsh/client/control-client.ts`，Client Remote 挂载在 `src/dsh/client/endpoint-remote.ts`。
 - **字段来源**：`slots` 取宿主 `ui-renderer` 的 `SlotRegistry` 的 `inject` / `register` / `entriesOfSlot` / `subscribe` 四面；`locale` 是本仓 `AtelierLocaleFace` 结构镜像；`effect` 是 cordis 客户端上下文的最小面。
 - **类型声明来源**：`main` 的 `SlotMap` 条目取 `@deepseek-ai/dsh-client-ui-layout/client`，`sidebar.panellist` 取 `@deepseek-ai/dsh-client-ui-sidebar/client`（全部 type-only）；连接器不再声明 `ClientSlots` / `RegistrationOptions` / `SlotOwnerProps` 镜像。
 
 ### 3. 行为契约
 
-- **`apply(ctx)`**：在 `ctx.effect` 中注册 zh+en 字典（`registerAtelierLocales`）并调用 `installTranslatorRuntime(ctx.locale)` 安装全局译者运行时，卸载时向运行时释放订阅并回收字典 disposer；并在 `apply` 中创建页签来源快照源（`createViewsSnapshotSource`：`entriesOfSlot('agentAtelier.views')` + 本地 label 解析 + `slots.subscribe` / `locale.subscribe` 失效通知）、以另一 `ctx.effect` 登记卸载清理；随后注册：
+- **`apply(ctx, config?)`**：先经 `resolveClientControl` 探测可选 `remote`、需要时挂载手写 strict Client Remote contribution（并登记卸载 disposer），按调试口 / 能力选择 RPC 或 HTTP 客户端；无 `remote` 或强制 `rest` 时不挂载并同步落 REST。随后在 `ctx.effect` 中注册 zh+en 字典（`registerAtelierLocales`）并调用 `installTranslatorRuntime(ctx.locale)` 安装全局译者运行时，卸载时向运行时释放订阅并回收字典 disposer；并创建页签来源快照源（`createViewsSnapshotSource`：`entriesOfSlot('agentAtelier.views')` + 本地 label 解析 + `slots.subscribe` / `locale.subscribe` 失效通知）、以另一 `ctx.effect` 登记卸载清理；随后注册：
   - `sidebar.panellist`：`id: 'agent-atelier'`、`order: 5`、`label: () => t('panel.title')` thunk（宿主解析标签并在语言变化时重读），组件 `AgentControlIcon`，不声明 `locale` 座位；
-  - `main`：`key: 'agent-atelier'`，组件 `AgentControlPage`；声明 `children: { 'agentAtelier.views': { kind: 'list', scope: 'root' } }` 与 `inject: () => ({ useViews })`（注册面注入 `AtelierMainInjected`，不是范围数据注入），**不声明 `locale` 座位**、不合并 `LocaleNamespaceMap`；工作空间 / 会话数据由宿主标准 hooks（`useWorkspaces` / `useSessions`，经 `PropsRuntime<'main'>`）交付，`AgentControlPageProps` 显式组合 `PropsRuntime<'main'>` 的所需钩子 + `PropsRenderSlots<'agentAtelier.views'>` + `AtelierMainInjected`；
+  - `main`：`key: 'agent-atelier'`，组件 `AgentControlPage`；声明 `children: { 'agentAtelier.views': { kind: 'list', scope: 'root' } }` 与 `inject: () => ({ useViews, controlClient })`（注册面注入 `AtelierMainInjected`，不是范围数据注入），**不声明 `locale` 座位**、不合并 `LocaleNamespaceMap`；工作空间 / 会话数据由宿主标准 hooks（`useWorkspaces` / `useSessions`，经 `PropsRuntime<'main'>`）交付，`AgentControlPageProps` 显式组合 `PropsRuntime<'main'>` 的所需钩子 + `PropsRenderSlots<'agentAtelier.views'>` + `AtelierMainInjected`；
   - `agentAtelier.views`：经 `ctx.slots.inject('agentAtelier.views', ...)` 在子槽声明时按 `ATELIER_VIEW_IDS` 顺序同步注册四个内置视图条目（id 取常量、order 按位次派生，各带 `panel.tab.*` label thunk），组件来自 `ATELIER_VIEW_COMPONENTS`；第三方视图条目经同一槽按 id / order / label thunk 注册，自动进入页签（完整运行时契约见 [dsh README](../dsh/README.md#agentatelierviews-运行时契约)）。
 - **注册类型取宿主真实声明**：`slots.register` 直接使用宿主 `SlotRegistry['register']` 的签名与 `SlotMap` 合并后的两个座；组件所有者属性（owner props）与视图条目选项由宿主的 `PropsRuntime` / kind 选项推导，不再有本仓第二份形状。
 - **`inject(name, register)`**：向目标 slot 名注入注册函数，返回 disposer；`ctx.slots.register` 与 `inject` 的调度由宿主执行，连接器只消费注册结果。
@@ -396,7 +396,7 @@
 - **页签来源唯一**：视图条目的账本（`entriesOfSlot` + label thunk）是页签 id / 顺序 / 标签的唯一来源；内置四个视图条目与第三方视图条目遵守同一所有者属性 `{ activeViewId }` / `hidden` 契约，不在页面或页头硬编码页签清单。
 - **注册面 inject 显式写出**：`main` 的 `SlotMap` 条目归 `ui-layout`，本仓不能再合并一次；也没有给 `main` 追加 slot 级 `inject.hooks` 的位置，因此 `AtelierMainInjected` 由注册面 `inject` 返回并必须在组件 props 显式声明（宿主不从选项反推）。`children` 声明的 `RendersCheck` 要求组件 props 含 `renderSlot`。
 - **无第二条翻译通道**：`main` 组件不接收宿主 locale 座位合成的 `t`；主 bundle 文案统一经全局运行时取（详见 [`AtelierLocaleFace`](./client.md#atelierlocaleface) 与 `translator-runtime.tsx`）。
-- **服务等待由 `inject` 常量完成**：入口等待 `slots` 与 `locale`；连接器不读取任何宿主客户端服务（无 `ctx.get`），范围数据由宿主全局座位上的标准 hooks 提供。
+- **服务等待由 `inject` 常量完成**：入口等待 `slots` 与 `locale`；连接器只经窄 `get('remote')` 探测可选 Remote 服务，不写进 `inject`、不读取其他宿主客户端服务；无 `remote` 时正常激活并落 REST。范围数据由宿主全局座位上的标准 hooks 提供。
 
 ### 5. 错误与失败语义
 

@@ -1,0 +1,54 @@
+/**
+ * Optional read-token capability of the browser control client (#200 / ADR-0014).
+ *
+ * `ControlClient` is the frozen adapter port; read-face tokens are added as an
+ * optional capability, matching `PromptPreviewPort` and `RegistryViewPort`.
+ * The RPC face passes the server token through for local invalidation and
+ * cross-face switching; the REST face uses `ifNoneMatch` for a conditional
+ * request and returns `not-modified` without a body when the token matches.
+ */
+import type { ControlClient, ControlClientOptions } from './client.ts'
+import type { PreviewCapableControlClient } from './preview.ts'
+import type { RegistryViewPort } from './registry-view-port.ts'
+import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
+import type { ControlSnapshot } from './types.ts'
+
+/** Per-call options of a token-aware read. */
+export interface ReadTokenOptions extends ControlClientOptions {
+  /**
+   * Last seen server token. REST sends it as `If-None-Match`; the RPC face
+   * never makes a conditional request and returns a fresh answer with its token.
+   */
+  readonly ifNoneMatch?: string | undefined
+}
+
+/** One token-aware read answer: a fresh value, or the unchanged token. */
+export type ReadTokenResult<Value> =
+  | { readonly kind: 'fresh'; readonly value: Value; readonly token: string }
+  | { readonly kind: 'not-modified'; readonly token: string }
+
+/** Optional read-face capability on a `ControlClient`. */
+export interface ReadTokenPort {
+  /**
+   * Read the scope snapshot with its invalidation token.
+   * @param options - scope, cancellation and optional prior token.
+   * @returns a fresh snapshot or REST not-modified.
+   */
+  readSnapshot(options?: ReadTokenOptions): Promise<ReadTokenResult<ControlSnapshot>>
+  /**
+   * Read one relation projection with its invalidation token.
+   * @param query - the relation-projection query.
+   * @param options - scope, cancellation and optional prior token.
+   * @returns a fresh projection or REST not-modified.
+   */
+  readRegistryView(query: RegistryViewQuery, options?: ReadTokenOptions): Promise<ReadTokenResult<RegistryView>>
+}
+
+/** A control client carrying all optional browser-safe capabilities. */
+export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & ReadTokenPort
+
+/** Structural check for a token-aware control client. */
+export function isReadTokenCapable(client: ControlClient): client is ControlClient & ReadTokenPort {
+  const candidate = client as Partial<ReadTokenPort>
+  return typeof candidate.readSnapshot === 'function' && typeof candidate.readRegistryView === 'function'
+}

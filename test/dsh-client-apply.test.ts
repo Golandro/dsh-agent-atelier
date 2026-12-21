@@ -184,8 +184,8 @@ interface FakeContext extends ClientContext {
   dispose(): void
 }
 
-function createContext(locale: AtelierLocaleFace, slots: ClientContext['slots']): FakeContext {
-  const disposers: (() => void)[] = []
+function createContext(locale: AtelierLocaleFace, slots: ClientContext['slots'], remote?: unknown): FakeContext {
+  const disposers: (() => void | Promise<void>)[] = []
   return {
     slots,
     locale,
@@ -193,7 +193,8 @@ function createContext(locale: AtelierLocaleFace, slots: ClientContext['slots'])
       const dispose = register()
       if (typeof dispose === 'function') disposers.push(dispose)
     },
-    dispose: () => { for (const dispose of disposers.splice(0)) dispose() },
+    get: (name) => name === 'remote' ? remote : undefined,
+    dispose: () => { for (const dispose of disposers.splice(0)) void dispose() },
   }
 }
 
@@ -271,8 +272,73 @@ describe('注册面', () => {
       'agentAtelier.views': { kind: 'list', scope: 'root' },
     })
     const injected = injectedFace(slots)
-    expect(Object.keys(injected)).toEqual(['useViews'])
+    expect(Object.keys(injected)).toEqual(['useViews', 'controlClient'])
     expect(typeof injected.useViews).toBe('function')
+    expect(typeof injected.controlClient?.snapshot).toBe('function')
+  })
+
+  it('无 remote 服务时连接器正常激活，main 注入面拿到 REST 客户端', async () => {
+    const slots = createFakeSlots()
+    const context = createContext(createFakeLocale(), slots.slots)
+    const calls: string[] = []
+    const originalFetch = globalThis.fetch
+    const snapshot = {
+      agents: [], models: [], aliases: [], registryLayers: [], agentDiagnostics: [],
+      aliasDiagnostics: [], findings: [], assemblies: {}, scope: { cwd: null, projectRoot: null },
+    }
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+      return { ok: true, status: 200, text: async () => JSON.stringify({ snapshot }) } as unknown as Response
+    }) as typeof fetch
+    try {
+      await apply(context)
+      const client = injectedFace(slots).controlClient
+      expect(client).toBeDefined()
+      await expect(client!.snapshot()).resolves.toEqual(snapshot)
+      expect(calls).toEqual(['agent-atelier/state'])
+    } finally {
+      globalThis.fetch = originalFetch
+      context.dispose()
+    }
+  })
+
+  it('remote 在场时按调试口选择 RPC 并挂载贡献', async () => {
+    const slots = createFakeSlots()
+    let mounted: unknown
+    let disposed = false
+    const snapshot = {
+      agents: [], models: [], aliases: [], registryLayers: [], agentDiagnostics: [],
+      aliasDiagnostics: [], findings: [], assemblies: {}, scope: { cwd: null, projectRoot: null },
+    }
+    const namespace = {
+      snapshot: async () => ({ ok: true, value: { value: { cwd: null, scanId: 1, snapshot }, token: 'W/"1:state"' } }),
+      registryView: async () => ({ ok: true, value: { value: {}, token: 'W/"1:view"' } }),
+      compose: async () => ({ ok: true, value: { cwd: null, document: {} } }),
+      chain: async () => ({ ok: true, value: { cwd: null, report: {}, exhausted: false, healthObservation: { state: 'unavailable' } } }),
+      plan: async () => ({ ok: true, value: { cwd: null, plan: { entries: [], rejections: [] } } }),
+      commit: async () => ({ ok: true, value: { cwd: null, report: { results: [] } } }),
+      applyRegistryEdit: async () => ({ ok: true, value: { cwd: null, report: { results: [] } } }),
+      invalidate: async () => ({ ok: true, value: { ok: true, scanId: 1 } }),
+      promptPreview: async () => ({ ok: true, value: {} }),
+    }
+    const remote: Record<string, unknown> = {
+      $mount: async (contribution: unknown) => {
+        mounted = contribution
+        Object.defineProperty(remote, 'agent-atelier', { value: namespace, configurable: true, enumerable: true })
+        return async () => {
+          disposed = true
+          delete remote['agent-atelier']
+        }
+      },
+    }
+    const context = createContext(createFakeLocale(), slots.slots, remote)
+    await apply(context, { surface: 'rpc' })
+    expect(mounted).toBeDefined()
+    const client = injectedFace(slots).controlClient
+    await expect(client!.snapshot()).resolves.toEqual(snapshot)
+    context.dispose()
+    await Promise.resolve()
+    expect(disposed).toBe(true)
   })
 
   it('字典以三参形式分别注册 zh 与 en（两参重载在甲路线下不可用）', () => {
