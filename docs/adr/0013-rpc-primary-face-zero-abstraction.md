@@ -1,0 +1,52 @@
+# 0013 — Endpoint 接缝：RPC 主面与 Typert 之上的零抽象
+
+状态：**2026-12-21 落定**（来源：map [#197](https://github.com/Golandro/dsh-agent-atelier/issues/197)；研究记录 [2026-12-21-endpoint-seam-typert-rpc.md](../research/2026-12-21-endpoint-seam-typert-rpc.md)）。本文修订 [ADR-0004](0004-runtime-cordis-service-base.md) 的宿主翼运行期边界（见该 ADR 的 #197 修订）；只记决策摘要与指针，符号真相在 `src/`。
+
+## 背景
+
+- 本仓要把「写与同步」从 exact HTTP 路由迁到宿主托管的 RPC，必须先回答树外 bundle 能不能挂上 Typert。宿主侧事实已核对：浏览器翼必然有 `ctx.remote`；树外可以手写 strict contribution（zod 非必需，客户端只查 `mode` 与 `result.decode`）；`readBinding` 只比 `service` / `serviceKey` / `namespace` 三项，strict 路径不需要原型 marker。
+- 生成器绑死 DSH 式工作区（要求祖先目录同时有 `tsconfig.host.json` 与 `packages/`），树外单包用不了；树内四处先例全是生成产物，手写先例只在测试里。
+- 现有 REST 面是九条 exact 路由（`src/dsh/host/wire.ts`），只做信封校验再调 control core；`ControlClient`（`src/control/client.ts`）是冻结端口，内存与 HTTP 两适配器实现它。
+
+## 决策
+
+### 1. RPC 是主面，REST 是同一 handler 的薄包装
+
+服务端在 Typert 接口上实现**双兼容 handler**：一个 handler 对象既被 typert 注册为 RPC 方法，也被 REST wrapper 调用。**不在 Typert 之上新增自己的抽象层**——不建 seam 层，不建自己的描述符或错误类型。
+
+handler 本身**宿主无关**（落 control 域，不 import 宿主包）；**factory 在连接器**（`dsh` 域，宿主绑定）——它把 handler 装成 Typert 形状（strict descriptor、手写 binding、失败翻译成 `RemoteError`），并同时供 REST wrapper 复用。factory 只能在连接器实现，因此必须足够抽象：两个面共享同一份处理，域规则仍只有 control 一份。「零抽象」指不在 Typert 之上再叠一层自己的契约层，不是不要 factory。
+
+### 2. 两个面的入口形状不同，不互相派生
+
+RPC endpoint 恰好两段 `<namespace>/<method>`（过程入口）；REST 保留九条 exact 路由 `/agent-atelier/*`（资源入口）。两者不 1:1 映射，也不从 descriptor 派生路由，共享的只有 handler。
+
+### 3. 失败沿用 Typert 的形状
+
+失败在 **RPC 边界**（连接器）表达为 `RemoteError`；handler 自身保持宿主无关的域失败形状（拒绝与报告是数据，硬失败是 control 的域错误），由 factory 翻译。该类文档写明「Discrimination is always by `code`, never by instanceof」，宿主 gateway 只读 `code` / `message` / `details` 把它原样送上 wire（`.vendor/deepseek-harness/packages/typert/protocol/src/remote-error.ts`、`.vendor/deepseek-harness/packages/api/gateway/src/index.ts`）。REST wrapper 沿用既有状态映射，RPC 面不做二次包装。
+
+### 4. 锁包不锁服务
+
+可以静态 import `@deepseek-ai/dsh-typert-protocol`（只发生在连接器），但**服务一律按可选读取**——宿主侧 `ctx.get('typert')`、浏览器侧 `ctx.get('remote')`；宿主自己就有「用 `ctx.get` 读、不写进 `inject`」的先例（`.vendor/deepseek-harness/packages/client/ui-entry-customization/src/client/index.ts`）。服务缺席时 REST 面照常工作，RPC 面缺席并降级。
+
+### 5. 待遇由方法形参决定
+
+endpoint 在宿主那里享受什么待遇，取决于方法签名声明了哪些便于 C/S 决策的形参。第一刀只声明具名业务参数、`cwd`（软边界）与末位 `signal`；不声明流控与条件请求形参，因此不获得对应待遇。不支持流控就没有 REST 对价节点，记为实现缺陷。
+
+### 6. RPC 可移植性优先
+
+实现只管实现 RPC 方法，不假设承载（JSON-RPC over HTTP 或 WebSocket）；不为 REST 扭曲接缝形状。
+
+## Considered Options
+
+- **在 core 之上新增 seam 层**（两面的统一契约层）：能让「两面投影同一份契约」在代码里成立，但与「在 Typert 接口基础上零抽象」直接冲突；否决。
+- **RPC 注册复用 `dispatchControlRequest`**：会把 HTTP 专属语义（GET/POST、marker 头、状态码映射、只读路由集合）带进 RPC 面，而 RPC 的失败是返回值、取消走末位 signal，两套信封塞进一个函数会互相污染；否决。
+- **从 descriptor 派生 REST 路由**：会把冻结的九条 exact 路由变成派生结果，并要求额外维护一张 endpoint ↔ path 映射表；否决。
+- **手搓结构等价的远端错误**（不 import protocol）：机制上可行（判定是结构性的），但那是在本仓硬造宿主类的等价物；按「不造旁路」否决。
+- **「不得假设宿主有受管 RPC 通道」**：这个说法不准确——大家都是 JSON-RPC，承载在 HTTP 或 WebSocket；真正的约束是「只管实现 RPC 方法，待遇由形参决定」。
+
+## Consequences
+
+- handler 落 control（宿主无关，矩阵不变）；factory 与两个面的投影落 `src/dsh/host/`（宿主绑定）：protocol 根入口运行期 import cordis（`.vendor/deepseek-harness/packages/typert/protocol/src/index.ts`），而 control 的依赖矩阵禁 cordis 与宿主包。
+- `@deepseek-ai/dsh-typert-protocol` 从 `devDependencies` 升 `peerDependencies`；宿主翼因此需要 ADR-0004 的第二个运行期例外，矩阵与 self-test 先于代码改。
+- 客户端连接器恢复一个窄 `get` 面（#154 曾移除），用 `ctx.get('remote')` 探测，不写进 `inject`。
+- 写面 endpoint 清单归 #177，读面投影 DTO 归 #179；本接缝不定义它们。

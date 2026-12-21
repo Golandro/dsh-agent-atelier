@@ -162,6 +162,8 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 | [0010](adr/0010-diagnostic-wire-keys.md) | 诊断跨 wire 键化：并行字段，`message` 永久保留 |
 | [0011](adr/0011-document-organization-and-reader-split.md) | 文档组织与读者划分：能力域为模块单位、单一显式索引与同提交维护 |
 | [0012](adr/0012-browser-wing-host-type-access.md) | 浏览器翼的宿主类型接入与 `ui-primitives` 运行期例外
+| [0013](adr/0013-rpc-primary-face-zero-abstraction.md) | Endpoint 接缝：RPC 主面与 Typert 之上的零抽象
+| [0014](adr/0014-read-face-invalidation-token.md) | 读面失效令牌与同步留位
 
 ## 研究记录（`docs/research/`）
 
@@ -327,6 +329,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-20：服务端关系投影与健康观测接缝（#194）——control 新增 registry-view 纯投影 / 健康观测三态与 ControlCore.registryView；catalog 公开 modelGroupOf 单源 helper；/chain 顶层新增 healthObservation，summon 行提供内部只读观测服务键；文档、GLOSSARY 与控制概念地图及守卫基线同步。
 - 2026-12-20：registry-view 只读路由与 wire 契约收口（#195）——新增 GET /agent-atelier/registry-view，显式只读路由集合（state / registry-view）不要求 mutation marker / body；按 #191 严格校验 space / kind / sort / direction / onlyIssues / text / 重复与未知参数，坏 cwd 软回退；返回 200 的 RegistryView 并保持 /state 与 prompt-preview 围栏不变；文档与基线同步。
 - 2026-12-20：客户端模型关系列表迁移到服务端投影 DTO（#196）——新增可选 RegistryViewPort 与内存 / HTTP 适配器实现、RegistryViewHandler 注入；模型关联 chunk 改为消费 RegistryView 的行 / 计数 / 可用性 / 组事实 / healthObservation 与服务端查询结果（可中止、迟到丢弃、已见行缓存、写后重取），删除本地行构造 / 查询求值 / 池与组折叠规则 / 类型镜像及整组多笔计划；保留 snapshot 供提示词页与详情写表单过渡；文档、Reference 与基线同步。
+- 2026-12-21：Endpoint 统一接缝定稿（#197）——带日期研究记录 `docs/research/2026-12-21-endpoint-seam-typert-rpc.md` 就地定稿（两路宿主事实核完、§5 收为已定决策、更正「宿主有 online/offline 模式」的错误前提）；新增 [ADR-0013](adr/0013-rpc-primary-face-zero-abstraction.md)（RPC 主面、零抽象、两面入口形状不同、失败沿用 Typert 形状、锁包不锁服务）与 [ADR-0014](adr/0014-read-face-invalidation-token.md)（读面失效令牌、跨两面同值、不做内容哈希、同步留位），[ADR-0004](adr/0004-runtime-cordis-service-base.md) 追加 #197 修订（宿主翼开 `dsh-typert-protocol` 运行期例外）；GLOSSARY 新增 RPC 接缝、双兼容 handler、过程入口 / 资源入口与读面失效令牌四个词条；三张实施票 #198 / #199 / #200 串行。
 
 ## 本页不做的事
 

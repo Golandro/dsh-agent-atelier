@@ -192,6 +192,11 @@ _Avoid_: 伪造行数 / 占位文件名（原型的 bug 面，禁止回归）
 _Owner_: control
 _Avoid_: 快照（`ControlSnapshot` 是旧 `/state` 读面）、健康映射（客户端不得自行把路线健康与配置轴合并）
 
+**读面失效令牌**:
+服务端权威的代际令牌，标识一次读面结果是否仍然有效，覆盖作用域、操作与查询形状；读面用它做重验证，写面不设令牌。两个面投影同一个值，切面不失效缓存。
+_Owner_: control
+_Avoid_: ETag（HTTP 头的投影名，不是令牌本身）、内容哈希（要先把结果算出来）
+
 ### 组装与通道
 
 **组合会话（ComposedAgentSession）**:
@@ -324,6 +329,21 @@ _Avoid_: 全局 `t`（泛指键服务）、t 座位透传（主 bundle 不接收
 主 bundle 译文字段的三层分发：`t` 是当前 locale revision 的翻译函数（绑定 `agentAtelier` 命名空间，按调用时语言取译文；同一 revision 内引用稳定，切语言换新引用）；`TransText` 是平台无关实现，按 `t` 把键与参数渲染成带展示属性的语义元素；`T` 是全局运行时以 `createTransText(t)` 封装出的绑定组件，按 `t` 引用缓存，随 revision 换型触发重渲染。主 bundle 组件经 `useTranslator()` 取当前 `t` / `T`，不接收显式 `t` props；独立 chunk 仍经 `ChunkTranslator` 收当前 `t`。
 _Owner_: client
 _Avoid_: t 座位透传（主 bundle 已无显式 `t` props 通道）、`T` 的接口签名（签名真相在 `src/client/ui-react/trans-text.tsx`）
+
+**RPC 接缝**:
+本仓与宿主之间的 Endpoint 接缝：同一份**双兼容 handler** 被宿主 RPC 与本仓 REST 两个面投影，RPC 是主面、REST 是薄包装。
+_Owner_: dsh
+_Avoid_: 统一通道（会误读成单一传输）、seam 层（已裁决零抽象）
+
+**双兼容 handler**:
+宿主无关的服务端处理单元：连接器的 factory 把它装成宿主 RPC 形状并同时供 REST wrapper 调用，两个面共享它，域规则仍只有一份。
+_Owner_: control
+_Avoid_: seam 层、适配器（适配器是端口实现，不是处理单元）、连接器（连接器是宿主绑定的那一层，handler 不是）
+
+**过程入口 / 资源入口**:
+两个面各自的入口形状：RPC 的两段 endpoint（`<namespace>/<method>`）按过程命名，REST 的 exact 路由（`/agent-atelier/*`）按资源命名。两者不互相派生，也不维护映射表。
+_Owner_: dsh
+_Avoid_: 统一入口、路由映射表
 
 ### 文档守卫与基线
 
