@@ -12,13 +12,14 @@
 import { Buffer } from 'node:buffer'
 
 import { AGENT_CONTROL_SERVICE } from '../../contract/index.ts'
-import { errorMessage, isAbortError } from '../../control/index.ts'
+import { createControlHandler, errorMessage, isAbortError } from '../../control/index.ts'
+import { installHostEndpoint } from './endpoint.ts'
 import { createPromptPreview } from './prompt-preview.ts'
 import { CONTROL_ROUTE_PATHS, MAX_BODY_BYTES, dispatchControlRequest } from './wire.ts'
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
-import type { ControlCore } from '../../control/index.ts'
+import type { ControlCore, ControlHandler } from '../../control/index.ts'
 import type { PromptPreview } from './prompt-preview.ts'
 
 /** The host route-admission policies this row declares. */
@@ -46,8 +47,10 @@ interface HostWebServer {
 interface RouteDependencies {
   readonly control: ControlCore
   readonly nextScanId: () => number
+  /** The shared handler both wire faces call; built once per mounted row (#199). */
+  readonly handler?: ControlHandler | undefined
   /** Ticket 83's read face; built here because it needs this row's context. */
-  readonly preview: PromptPreview
+  readonly preview?: PromptPreview | undefined
 }
 
 /**
@@ -65,13 +68,18 @@ export function applyUiHost(ctx: Context): void {
   }
   const auth: HostAuthPolicy = ctx.get('connection') === undefined ? 'anonymous' : 'required'
   let scanId = 0
+  const nextScanId = (): number => {
+    scanId += 1
+    return scanId
+  }
+  const preview = createPromptPreview(ctx)
+  const handler = createControlHandler({ core: control, preview, nextScanId })
+  installHostEndpoint(ctx, handler)
   const dependencies: RouteDependencies = {
     control,
-    nextScanId: () => {
-      scanId += 1
-      return scanId
-    },
-    preview: createPromptPreview(ctx),
+    nextScanId,
+    handler,
+    preview,
   }
   for (const path of CONTROL_ROUTE_PATHS) {
     ctx.effect(() =>
@@ -109,6 +117,7 @@ export async function handleControlRequest(
     const url = new URL(req.url ?? '/', 'http://localhost')
     const result = await dispatchControlRequest({
       control: dependencies.control,
+      handler: dependencies.handler,
       method,
       pathname: url.pathname,
       search: url.searchParams,
@@ -116,9 +125,9 @@ export async function handleControlRequest(
       bodyText: body.text,
       signal: controller.signal,
       scanId: dependencies.nextScanId(),
-      preview: dependencies.preview,
+      ...(dependencies.preview === undefined ? {} : { preview: dependencies.preview }),
     })
-    sendJson(res, result.status, result.body)
+    sendResult(res, result)
   } catch (error) {
     if (isAbortError(error)) {
       if (!res.writableEnded) sendJson(res, 499, { error: { code: 'aborted', message: 'request cancelled' } })
@@ -174,6 +183,25 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.setHeader('content-type', 'application/json; charset=utf-8')
   res.setHeader('cache-control', 'no-store')
   res.end(JSON.stringify(body))
+}
+
+/** Write one dispatcher answer; a 304 or absent body ends without a JSON body. */
+function sendResult(res: ServerResponse, result: { readonly status: number; readonly body?: unknown; readonly headers?: Readonly<Record<string, string>> | undefined }): void {
+  if (res.headersSent) {
+    res.destroy()
+    return
+  }
+  res.statusCode = result.status
+  if (result.headers !== undefined) {
+    for (const [name, value] of Object.entries(result.headers)) res.setHeader(name, value)
+  }
+  if (result.status === 304 || result.body === undefined) {
+    res.end()
+    return
+  }
+  res.setHeader('content-type', 'application/json; charset=utf-8')
+  res.setHeader('cache-control', 'no-store')
+  res.end(JSON.stringify(result.body))
 }
 
 /** Exposed for the host-row test; the loader only needs {@link applyUiHost}. */

@@ -26,6 +26,7 @@
 | --- | --- |
 | `src/control/compose.ts` | `composeAgentDocument`、`assembleAgentDocument`。fence 内 frontmatter 与 body 都按原始字节成块；无 fence 的文档合成单 prose 块，字段编辑时才由 assemble 合成 fence（D14）。 |
 | `src/control/core.ts` | `createControlCore`、`ControlCore`、`ControlDependencies`、`planDirtyEdits`、`createAgentDocPort`、`AgentDocPort`。票 11 的六成员（snapshot / compose / plan / commit / applyRegistryEdit / invalidate）加 `composeSession` / `chainReport` / `registryView`；`readControlInputs` 与 `snapshot()` 共用同代读取（跳过 findings / assemblies 供 projection），`resolveObservations` 读时注入并在 chainReport / registryView 中共用一次解析；作用域解析与 registry 编辑都收在这里。 |
+| `src/control/endpoint.ts` | `createControlHandler`、`ControlHandler`、`EndpointUnavailableError`、`EndpointRead`、`EndpointCallOptions`、`ControlPreviewPort` / `ControlPreviewRequest`、`CommitEndpointResult`、`MAX_CWD_LENGTH`。双兼容 handler：宿主无关（只依赖 core 公共面、contract 类型与 `node:path`，不 import 宿主包）；`cwd` 软边界归一化；`state` / `registryView` 返回弱 ETag 风格读面失效令牌（revision + 规范化读键，不做内容哈希），`invalidate` 与任一成功写推进 revision，失败写与拒绝不推进；plan 拒绝与写报告保持数据，未知 agent 与缺失 preview 分别是 control 域错误 / `EndpointUnavailableError`；两个面共享同一实例与同一令牌计算。 |
 | `src/control/registry-view.ts` | 纯关系投影核心：`projectRegistryView` 与唯一 DTO 形状（`RegistryView`、`RegistryViewQuery` / 回显、`RegistryRow` / `AliasRow` / `ModelRow`、`GroupFacts` / 成员 / 触发者、层关系、池、fan-in、reach、计数、空间 / 层可用性）。只消费同代输入与解析后的观测；组键用 catalog `modelGroupOf`，健康用 resolve `withAvailability` / `routeKey`，只读谓词用 `isReadOnlyModelEntry`；不读 I/O、不调用 catalog 合并、不缓存、不重跑阈值。 |
 | `src/control/health-observation.ts` | `HealthObservation` 三态、`ObservationRead` / `ObservationResolution` / `ObservationResolver`、`resolveInjectedObservation` / `resolveExplicitObservation` 与观测形状校验；`observation-read-failed` / `observation-invalid-shape` 受控错误码，不含异常文本；显式 `observations` / `now` 优先。 |
 | `src/control/writes.ts` | `planDocumentEdits` 是纯函数（同输入同计划，逐编辑拒绝）；`commitPlan` / `commitEntry` / `atomicWriteFile` 走目录内临时文件、rename、写后重读，返回逐文件报告且不抛。 |
@@ -46,6 +47,7 @@
 - `test/control-*.test.ts` 覆盖本域：`control-compose`（fence 与逐字节往返）、`control-core`（内存适配器上的完整读写）、`control-frontmatter-edit`、`control-node-write`（临时文件 / rename）、`control-scope`（工作空间作用域与 registry 编辑）、`control-session`（链解析与 allowlist）、`control-failures`、`control-client`（两种适配器同一契约）、`control-assemblies`（snapshot 的装配投影）、`control-registry-view`（三空间两类别行 / 关系 / 组事实 / 查询 / 健康 / 只读与同代）。
 - `test/health-observation.test.ts`：观测闭包注入 / 错误态 / warn 一次、真 Context 下 summon 行读面挂载 / 卸载 / HMR、`/chain` 顶层 `healthObservation` 与 `/state` 形状回归。
 - `test/host-wiring.test.ts`：wire 路由只做信封校验再调 control core，字段编辑与冲突 / 只读映射不另造规则。
+- `test/endpoint-seam.test.ts`：双兼容 handler 的令牌 / 修订 / 软边界语义、Typert strict descriptor 与手写 `typertRemote` binding、`RemoteError` 翻译、同一 handler 两个面同值 token 与 REST 304 / `If-None-Match` 回归。
 - `test/failures-wiring.test.ts`：两条宿主腿「先 delegate 再记录」与 attempt-only 的语义。
 
 ## 不做的事

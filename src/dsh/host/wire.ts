@@ -2,12 +2,12 @@
  * The agent-atelier wire contract (ticket 12): request validation, the nine
  * exact routes (state / compose / chain / plan / commit / registry / invalidate /
  * prompt-preview / registry-view), per-edit rejection semantics, and the status mapping. The
- * handler only validates the envelope → calls the ticket-11 control core →
- * serializes the result; no domain rule is re-implemented here.
+ * handler only validates the envelope → calls the shared control endpoint
+ * handler → serializes the result; no domain rule is re-implemented here.
  *
  * Frozen shapes:
- *   GET  /agent-atelier/state?cwd=…        → { cwd, scanId, snapshot }
- *   GET  /agent-atelier/registry-view?space=…&kind=… → { cwd, scope, query, rows, counts, availability, groups?, healthObservation }
+ *   GET  /agent-atelier/state?cwd=…        → { cwd, scanId, snapshot } (+ ETag)
+ *   GET  /agent-atelier/registry-view?space=…&kind=… → { cwd, scope, query, rows, counts, availability, groups?, healthObservation } (+ ETag)
  *   POST /agent-atelier/compose {agentName}→ { cwd, document }
  *   POST /agent-atelier/chain {agentName}  → { cwd, report, exhausted } (exhaustion is data)
  *   POST /agent-atelier/plan {edits[]}     → { cwd, plan } (rejections are data)
@@ -28,7 +28,9 @@
  * `x-dsh-agent-atelier: 1` marker header; the two GET read routes (`state` /
  * `registry-view`) require neither marker, content-type, nor body. The read-only
  * fence is an explicit route set, never a coarse "non-mutation" check. The host
- * WebServer applies route admission (`auth`) before dispatch.
+ * WebServer applies route admission (`auth`) before dispatch. The two GET read
+ * routes carry the endpoint's weak invalidation token as `etag` and honour
+ * `if-none-match` with a bodyless 304 (#199).
  *
  * Unlike the two GET read routes, `/prompt-preview` (ticket 83) is a POST route
  * that changes no document, no registry entry and no session, but it is **not**
@@ -46,17 +48,37 @@ import { isAbsolute } from 'node:path'
 import {
   CLIENT_MARKER_HEADER,
   CLIENT_MARKER_VALUE,
+  EndpointUnavailableError,
+  UnknownAgentError,
   codeForReport,
+  createControlHandler,
   errorMessage,
   isAbortError,
-  planDirtyEdits,
   statusForWriteReport,
   throwIfAborted,
-  UnknownAgentError,
 } from '../../control/index.ts'
 import { FRONTMATTER_FIELD_KEYS, isFrontmatterField } from '../../yaml/index.ts'
+import {
+  MAX_AGENT_NAME_LENGTH,
+  MAX_BODY_BYTES,
+  MAX_CWD_LENGTH,
+  MAX_EDITS,
+  MAX_FIELD_ITEMS,
+  MAX_FIELD_VALUE_LENGTH,
+  MAX_QUERY_TEXT_LENGTH,
+  MAX_TEXT_LENGTH,
+} from './limits.ts'
 
-import type { ControlCore, DocumentEdit, RegistryEdit, RegistryViewQuery, WriteReport } from '../../control/index.ts'
+import type {
+  ControlCore,
+  ControlHandler,
+  DocumentEdit,
+  EndpointCallOptions,
+  EndpointRead,
+  RegistryEdit,
+  RegistryViewQuery,
+  WriteReport,
+} from '../../control/index.ts'
 import type { PromptPreview } from './prompt-preview.ts'
 
 /** Root of the plugin's exact route namespace. */
@@ -75,22 +97,18 @@ export const CONTROL_ROUTE_PATHS = [
   `${CONTROL_BASE_PATH}/registry-view`,
 ] as const
 
-/** Largest JSON request body accepted (bytes). */
-export const MAX_BODY_BYTES = 1024 * 1024
-/** Largest number of document edits accepted in one plan/commit request. */
-export const MAX_EDITS = 200
-/** Largest agent name accepted. */
-export const MAX_AGENT_NAME_LENGTH = 128
-/** Largest raw text value (block / system prompt) accepted. */
-export const MAX_TEXT_LENGTH = 512 * 1024
-/** Largest single field value accepted in a field edit. */
-export const MAX_FIELD_VALUE_LENGTH = 64 * 1024
-/** Largest number of entries accepted in one list-valued field edit. */
-export const MAX_FIELD_ITEMS = 64
-/** Largest cwd accepted. */
-export const MAX_CWD_LENGTH = 4096
-/** Largest registry-view search text accepted (after URL decoding, before trim). */
-export const MAX_QUERY_TEXT_LENGTH = 1024
+/** Transport-boundary limits live in ./limits.ts so the RPC codecs share them (#199). */
+export {
+  MAX_AGENT_NAME_LENGTH,
+  MAX_BODY_BYTES,
+  MAX_CWD_LENGTH,
+  MAX_EDITS,
+  MAX_FIELD_ITEMS,
+  MAX_FIELD_VALUE_LENGTH,
+  MAX_QUERY_TEXT_LENGTH,
+  MAX_TEXT_LENGTH,
+} from './limits.ts'
+
 /**
  * Mutation marker header and its only accepted value — the one shared
  * definition lives in `src/control/client-errors.ts` (browser-safe, so the
@@ -133,12 +151,41 @@ export interface ControlDispatchInput {
    * dispatcher without it answers 503 rather than pretending the route works.
    */
   readonly preview?: PromptPreview | undefined
+  /**
+   * The shared dual-compatible handler (#199). The ui-host row passes the same
+   * instance it registers with Typert so both faces share one revision token;
+   * direct dispatchers omit it and get one cached per core.
+   */
+  readonly handler?: ControlHandler | undefined
 }
 
-/** Status + JSON body the transport writes; the dispatcher never touches `res`. */
+/** Status + JSON body (and optional response headers) the transport writes. */
 export interface ControlDispatchResult {
   readonly status: number
+  /** The JSON body; `undefined` only on a bodyless 304 answer. */
   readonly body: unknown
+  readonly headers?: Readonly<Record<string, string>> | undefined
+}
+
+/** One handler per core for direct dispatcher callers that do not supply one. */
+const HANDLERS: WeakMap<ControlCore, ControlHandler> = new WeakMap()
+
+function handlerOf(input: ControlDispatchInput): ControlHandler {
+  if (input.handler !== undefined) return input.handler
+  let handler = HANDLERS.get(input.control)
+  if (handler === undefined) {
+    handler = createControlHandler({ core: input.control })
+    HANDLERS.set(input.control, handler)
+  }
+  return handler
+}
+
+function callOf(input: ControlDispatchInput): EndpointCallOptions {
+  return {
+    signal: input.signal,
+    scanId: input.scanId,
+    ...(input.preview === undefined ? {} : { preview: input.preview }),
+  }
 }
 
 /** Validate, dispatch, and serialize one request; never throws for request errors. */
@@ -181,9 +228,10 @@ export async function dispatchControlRequest(input: ControlDispatchInput): Promi
         return await handleCommit(input)
       case 'registry':
         return await handleRegistry(input)
-      case 'invalidate':
-        input.control.invalidate()
-        return { status: 200, body: { ok: true, scanId: input.scanId } }
+      case 'invalidate': {
+        const result = await handlerOf(input).invalidate(callOf(input))
+        return { status: 200, body: result }
+      }
       case 'prompt-preview':
         return await handlePromptPreview(input)
     }
@@ -208,38 +256,50 @@ async function handlePromptPreview(input: ControlDispatchInput): Promise<Control
   if (!agentName.ok) return fail(400, 'invalid-request', agentName.message)
   const cwd = readCwdValue(parsed.value.cwd)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
-  const preview = input.preview
-  if (preview === undefined) {
-    return fail(503, 'unavailable', 'the prompt preview read face is not mounted on this host row')
-  }
   try {
-    const body = await preview.preview({
-      agentName: agentName.value,
-      cwd: cwd.value,
-      scanId: input.scanId,
-      signal: input.signal,
-    })
+    const body = await handlerOf(input).promptPreview(agentName.value, cwd.value, callOf(input))
     return { status: 200, body }
   } catch (error) {
     if (isUnknownAgent(error)) return fail(404, 'not-found', errorMessage(error))
+    if (error instanceof EndpointUnavailableError) return fail(503, 'unavailable', errorMessage(error))
     throw error
   }
+}
+
+/** Project one read-face answer, honouring `if-none-match` with a bodyless 304. */
+function readResult<Value>(read: EndpointRead<Value>, headers: ControlDispatchInput['headers']): ControlDispatchResult {
+  const etag = read.token
+  const condition = header(headers, 'if-none-match')
+  if (condition !== undefined && ifNoneMatchMatches(condition, etag)) {
+    return { status: 304, body: undefined, headers: { etag } }
+  }
+  return { status: 200, body: read.value, headers: { etag } }
+}
+
+/** Weak comparison: an If-None-Match list matches the same opaque tag ignoring W/. */
+function ifNoneMatchMatches(value: string, token: string): boolean {
+  const weak = (tag: string): string => (tag.startsWith('W/') ? tag.slice(2) : tag)
+  return value.split(',').some((candidate) => {
+    const trimmed = candidate.trim()
+    if (trimmed === '*') return true
+    return trimmed.length > 0 && weak(trimmed) === weak(token)
+  })
 }
 
 /** `GET /state`: snapshot the scope, echo the requested cwd and scan token. */
 async function handleState(input: ControlDispatchInput): Promise<ControlDispatchResult> {
   const cwd = readCwdFromSearch(input.search)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
-  const snapshot = await input.control.snapshot({ cwd: cwd.value })
-  return { status: 200, body: { cwd: cwd.value, scanId: input.scanId, snapshot } }
+  const result = await handlerOf(input).state(cwd.value, callOf(input))
+  return readResult(result, input.headers)
 }
 
 /** `GET /registry-view`: strict search-query envelope over one relation projection read. */
 async function handleRegistryView(input: ControlDispatchInput): Promise<ControlDispatchResult> {
   const read = readRegistryViewQuery(input.search)
   if (!read.ok) return fail(400, 'invalid-request', read.error)
-  const view = await input.control.registryView(read.value.query, { cwd: read.value.cwd })
-  return { status: 200, body: view }
+  const result = await handlerOf(input).registryView(read.value.query, read.value.cwd, callOf(input))
+  return readResult(result, input.headers)
 }
 
 /** `POST /compose`: one agent document; unknown agent is 404. */
@@ -251,8 +311,8 @@ async function handleCompose(input: ControlDispatchInput): Promise<ControlDispat
   const cwd = readCwdValue(parsed.value.cwd)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
   try {
-    const document = await input.control.compose(agentName.value, { cwd: cwd.value })
-    return { status: 200, body: { cwd: cwd.value, document } }
+    const body = await handlerOf(input).compose(agentName.value, cwd.value, callOf(input))
+    return { status: 200, body }
   } catch (error) {
     if (isUnknownAgent(error)) return fail(404, 'not-found', errorMessage(error))
     throw error
@@ -268,8 +328,8 @@ async function handleChain(input: ControlDispatchInput): Promise<ControlDispatch
   const cwd = readCwdValue(parsed.value.cwd)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
   try {
-    const { report, exhausted, healthObservation } = await input.control.chainReport(agentName.value, { cwd: cwd.value })
-    return { status: 200, body: { cwd: cwd.value, report, exhausted, healthObservation } }
+    const body = await handlerOf(input).chain(agentName.value, cwd.value, callOf(input))
+    return { status: 200, body }
   } catch (error) {
     if (isUnknownAgent(error)) return fail(404, 'not-found', errorMessage(error))
     throw error
@@ -284,8 +344,8 @@ async function handlePlan(input: ControlDispatchInput): Promise<ControlDispatchR
   if (!edits.ok) return fail(400, 'invalid-request', edits.message)
   const cwd = readCwdValue(parsed.value.cwd)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
-  const plan = await planDirtyEdits(input.control, edits.value, { cwd: cwd.value })
-  return { status: 200, body: { cwd: cwd.value, plan } }
+  const body = await handlerOf(input).plan(edits.value, cwd.value, callOf(input))
+  return { status: 200, body }
 }
 
 /** `POST /commit`: a plan that refuses any edit is a 400 and writes nothing. */
@@ -296,16 +356,15 @@ async function handleCommit(input: ControlDispatchInput): Promise<ControlDispatc
   if (!edits.ok) return fail(400, 'invalid-request', edits.message)
   const cwd = readCwdValue(parsed.value.cwd)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
-  const plan = await planDirtyEdits(input.control, edits.value, { cwd: cwd.value })
-  if (plan.rejections.length > 0) {
-    const first = plan.rejections[0]
+  const outcome = await handlerOf(input).commit(edits.value, cwd.value, callOf(input))
+  if (outcome.kind === 'plan-rejected') {
+    const first = outcome.rejections[0]
     return {
       status: 400,
-      body: { cwd: cwd.value, error: { code: 'edit-rejected', message: first?.message ?? 'edit rejected' }, rejections: plan.rejections },
+      body: { cwd: outcome.cwd, error: { code: 'edit-rejected', message: first?.message ?? 'edit rejected' }, rejections: outcome.rejections },
     }
   }
-  const report = await input.control.commit(plan)
-  return reportResult(cwd.value, report)
+  return reportResult(outcome.cwd, outcome.report)
 }
 
 /** `POST /registry`: one registry edit; each kind lands in one layer file. */
@@ -316,8 +375,8 @@ async function handleRegistry(input: ControlDispatchInput): Promise<ControlDispa
   if (!edit.ok) return fail(400, 'invalid-request', edit.message)
   const cwd = readCwdValue(parsed.value.cwd)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
-  const report = await input.control.applyRegistryEdit(edit.value, { cwd: cwd.value })
-  return reportResult(cwd.value, report)
+  const result = await handlerOf(input).registry(edit.value, cwd.value, callOf(input))
+  return reportResult(result.cwd, result.report)
 }
 
 /** Map a write report onto the frozen status set, keeping the report in the body. */
@@ -348,8 +407,6 @@ function isUnknownAgent(error: unknown): boolean {
   return error instanceof UnknownAgentError
 }
 
-type ReadResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
-
 function parseJsonObject(text: string | null): ReadResult<Record<string, unknown>> {
   if (text === null || text.trim().length === 0) return { ok: false, message: 'request body is required' }
   let value: unknown
@@ -360,26 +417,6 @@ function parseJsonObject(text: string | null): ReadResult<Record<string, unknown
   }
   if (!isRecord(value)) return { ok: false, message: 'request body must be a JSON object' }
   return { ok: true, value }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function readString(value: unknown, field: string, max: number): ReadResult<string> {
-  if (typeof value !== 'string') return { ok: false, message: `${field} must be a string` }
-  if (value.length > max) return { ok: false, message: `${field} exceeds ${max} characters` }
-  if (value.includes('\0')) return { ok: false, message: `${field} must not contain NUL` }
-  return { ok: true, value }
-}
-
-function readAgentName(value: unknown): ReadResult<string> {
-  const read = readString(value, 'agentName', MAX_AGENT_NAME_LENGTH)
-  if (!read.ok) return read
-  if (read.value.length === 0) return { ok: false, message: 'agentName must not be empty' }
-  if (read.value === '.' || read.value === '..') return { ok: false, message: 'agentName is not a valid directory name' }
-  if (/[\\/]/u.test(read.value)) return { ok: false, message: 'agentName must not contain path separators' }
-  return read
 }
 
 function readCwdFromSearch(search: URLSearchParams): ReadResult<string | null> {
@@ -456,13 +493,36 @@ function readRegistryViewQuery(search: URLSearchParams): RegistryViewQueryRead {
   return { ok: true, value: { cwd: cwd.value, query } }
 }
 
+/** Either a parsed value or a human-readable validation failure. */
+export type ReadResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function readString(value: unknown, field: string, max: number): ReadResult<string> {
+  if (typeof value !== 'string') return { ok: false, message: `${field} must be a string` }
+  if (value.length > max) return { ok: false, message: `${field} exceeds ${max} characters` }
+  if (value.includes('\0')) return { ok: false, message: `${field} must not contain NUL` }
+  return { ok: true, value }
+}
+
+export function readAgentName(value: unknown): ReadResult<string> {
+  const read = readString(value, 'agentName', MAX_AGENT_NAME_LENGTH)
+  if (!read.ok) return read
+  if (read.value.length === 0) return { ok: false, message: 'agentName must not be empty' }
+  if (read.value === '.' || read.value === '..') return { ok: false, message: 'agentName is not a valid directory name' }
+  if (/[\\/]/u.test(read.value)) return { ok: false, message: 'agentName must not contain path separators' }
+  return read
+}
+
 /**
  * Read one requested cwd. Only a non-string value is a protocol error; every
  * unusable spelling degrades to `null` = user-global (ADR-0007) instead of
  * failing the request, because the panel must keep working when a workspace
  * directory disappears between clicks.
  */
-function readCwdValue(value: unknown): ReadResult<string | null> {
+export function readCwdValue(value: unknown): ReadResult<string | null> {
   if (value === undefined || value === null) return { ok: true, value: null }
   if (typeof value !== 'string') return { ok: false, message: 'cwd must be a string' }
   if (value.length === 0) return { ok: true, value: null }
@@ -472,7 +532,7 @@ function readCwdValue(value: unknown): ReadResult<string | null> {
   return { ok: true, value }
 }
 
-function readEdits(value: unknown): ReadResult<DocumentEdit[]> {
+export function readEdits(value: unknown): ReadResult<DocumentEdit[]> {
   if (!Array.isArray(value)) return { ok: false, message: 'edits must be an array' }
   if (value.length > MAX_EDITS) return { ok: false, message: `edits exceeds ${MAX_EDITS} entries` }
   const edits: DocumentEdit[] = []
@@ -623,18 +683,11 @@ const REGISTRY_EDIT_READERS: { readonly [K in RegistryEdit['kind']]: RegistryEdi
   addModel: readAddModel,
 }
 
-/**
- * Narrow an arbitrary wire string to a kind the table covers.
- *
- * The table *is* the set of accepted kinds, so asking it beats keeping a second
- * list in sync — and the predicate hands the compiler the narrowing, so the
- * dispatch below needs no cast of its own.
- */
 function isRegistryEditKind(kind: string): kind is RegistryEdit['kind'] {
   return Object.hasOwn(REGISTRY_EDIT_READERS, kind)
 }
 
-function readRegistryEdit(value: unknown): ReadResult<RegistryEdit> {
+export function readRegistryEdit(value: unknown): ReadResult<RegistryEdit> {
   if (!isRecord(value)) return { ok: false, message: 'edit must be an object' }
   const kind = value.kind
   if (typeof kind !== 'string' || !isRegistryEditKind(kind)) {

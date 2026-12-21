@@ -13,6 +13,7 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 - **文档与写面**：组合文档（ComposedAgentDocument）、块（Block）、写入计划（WritePlan）——把原始字节成块、计划编辑并原子落盘的写作词汇。
 - **会话启动**：组合会话（ComposedAgentSession）——一次会话启动的答案与链解析报告，是组装规划的唯一输入面。
 - **关系投影**：模型关系投影（model relation projection）——由同代读面纯计算出的三空间两类别行、关系与健康装饰 DTO；查询、组折叠事实与可写性只在服务端求值一次。
+- **Endpoint 接缝**：双兼容 handler、读面失效令牌——同一份宿主无关处理单元供 REST 与 Typert RPC 两个面调用，域规则仍只有一份；读面令牌是服务端权威 revision 加规范化读键的弱验证器（不做内容哈希），成功写或失效推进，两个面投影同一个值。
 
 ## 心智模型与不变量
 
@@ -33,6 +34,7 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 ## 公共入口与链接
 
 - `src/control/index.ts`：公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、两种 client 适配器、query 求值器与全部域类型（含 `RegistryView` 等 DTO、可选能力端口 `RegistryViewPort` / `RegistryViewCapableControlClient` 与 `ObservationResolver` 的 type-only 导出）。跨包读取可经此入口；浏览器主壳与发布 chunk 的运行期值只走下列浏览器安全窄子入口，避免构建图经 barrel 拉起服务端模块。
+- `src/control/endpoint.ts`（经公共入口导出）：双兼容 handler `createControlHandler` 与 `EndpointUnavailableError` / `ControlHandler` / `EndpointCallOptions` / `EndpointRead` / `ControlPreviewPort` 等类型；宿主无关，只依赖 core 公共面、contract 类型与 `node:path`，不 import 宿主包。宿主 RPC 与 REST wrapper 共享同一 handler 实例与同一次令牌计算。
 - `src/control/registry-view-port.ts`：可选关系投影读取端口的交叉类型定义（不单独作为包 exports 子入口，经公共入口 type-only 导出）；两个适配器都实现它，不扩冻结的 `ControlClient` 成员表。
 - `src/control/client-errors.ts`：窄子入口。wire 形状的错误类、写入报告到 HTTP 状态的映射、abort 判据与 mutation 标记头；浏览器安全。
 - `src/control/query.ts`：窄子入口。列表查询求值器 `evaluateAgentQuery` 与层序读取 `layerRankOf`；只依赖 contract，浏览器安全。
