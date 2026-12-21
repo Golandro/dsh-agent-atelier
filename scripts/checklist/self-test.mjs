@@ -329,6 +329,12 @@ function selfTest() {
       violation('matrix client 副作用 import 宿主包应报错', 'src/client/bad-host-side-effect.ts', 'import \'@deepseek-ai/dsh-client-ui-primitives/locales\'\n', 'bad-host-side-effect.ts:1 运行期引用宿主包')
       violation('matrix list chunk 运行期引用 ui-primitives 以外的宿主包应报错', 'src/client/chunks/list/bad-host-runtime.ts', 'import { Button } from \'@deepseek-ai/dsh-client-ui-primitives/client\'\nimport { SlotCore } from \'@deepseek-ai/dsh-client-ui-slots/client\'\n', 'bad-host-runtime.ts:2 运行期引用宿主包')
       violation('matrix dsh/host type-only 引用 cordis 以外的宿主包应报错', 'src/dsh/host/bad-host-type.ts', 'import type { SlotMap } from \'@deepseek-ai/dsh-client-ui-slots/client\'\n', 'bad-host-type.ts:1 引用外部包 "@deepseek-ai/dsh-client-ui-slots/client"')
+      // 宿主翼运行期例外（#197 / ADR-0004 修订）：只有 dsh/host 放行 protocol 运行期；
+      // 其余宿主包与其余层的 protocol 运行期仍禁（两面有牙）。
+      put('src/dsh/host/remote-error.ts', 'import { RemoteError } from \'@deepseek-ai/dsh-typert-protocol\'\nexport const remoteError = RemoteError\n')
+      check('matrix dsh/host 运行期放行 typert-protocol', !checkImportMatrix(mtmp).some((p) => p.includes('remote-error.ts')))
+      violation('matrix dsh/host 运行期引用 protocol 以外的宿主包应报错', 'src/dsh/host/bad-other-host-runtime.ts', 'import { SlotCore } from \'@deepseek-ai/dsh-client-ui-slots/client\'\n', 'bad-other-host-runtime.ts:1 引用外部包 "@deepseek-ai/dsh-client-ui-slots/client"')
+      violation('matrix client 运行期引用 typert-protocol 应报错', 'src/client/bad-protocol-runtime.ts', 'import { RemoteError } from \'@deepseek-ai/dsh-typert-protocol\'\n', 'bad-protocol-runtime.ts:1 运行期引用宿主包 "@deepseek-ai/dsh-typert-protocol"')
       put('src/client/chunks/list/type-query-host.ts', 'export type Ctx = import(\'@deepseek-ai/dsh-client-ui-slots/client\').SlotMap\n')
       check('matrix chunk 类型查询宿主包按 type-only 放行', !checkImportMatrix(mtmp).some((p) => p.includes('type-query-host.ts')))
       // contract 层对任何包一律报「引用外部包」（既有判定，非本票新增）。

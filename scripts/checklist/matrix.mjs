@@ -3,7 +3,8 @@
  *
  * 扫描根为 `src/`；泛 UI 与三个 chunk 源码统一归 client 层。
  * 跨层只准公共入口；`@deepseek-ai/*` 的边界按翼分（ADR-0012）：宿主翼（dsh/host）
- * 只认 cordis 且 type-only；浏览器翼（client / dsh/client / 三个 chunk）放开 type-only，
+ * 只认 cordis 且 type-only，另对 `dsh-typert-protocol` 开运行期例外（#197 / ADR-0004
+ * 修订，用途 RemoteError）；浏览器翼（client / dsh/client / 三个 chunk）放开 type-only，
  * 运行期只对宿主平台模块 `ui-primitives` 开例外；node:fs 只在 providers/dsh/host。
  */
 import { readFileSync } from 'node:fs'
@@ -67,6 +68,13 @@ export const PLATFORM_RUNTIME = PLATFORM_EXTERNALS
 export const HOST_RUNTIME = PRIMITIVES_EXTERNALS
 
 /**
+ * 宿主翼（dsh/host）运行期例外（#197 / ADR-0004 修订）：只有 Typert protocol，
+ * 用途是 `RemoteError`（失败沿用 Typert 形状，ADR-0013 §3）。服务仍按可选读取，
+ * 包进 `peerDependencies`；其余宿主包照旧拒绝，浏览器翼不获得此例外。
+ */
+export const DSH_HOST_RUNTIME = ['@deepseek-ai/dsh-typert-protocol']
+
+/**
  * 三个发布 chunk 源码层仍各自封口：类型可读 control 公共入口与 chunk-contracts，
  * 运行期值只走浏览器安全窄子入口（client-errors / diagnostic-text / query / model-entry），
  * 避免构建图经 control barrel 拉起服务端模块；产物层共享 chunk 由 Vite 自然拆分。
@@ -90,7 +98,8 @@ export const CHUNK_ENTRIES = [
  * `hostTypeOnly` = 浏览器翼（client / dsh/client / 三个 chunk）：`@deepseek-ai/*` 放开
  * type-only import（#151 Q6，编译期拿到宿主真实声明）；`hostRuntime` 列出该层允许运行期
  * import 的宿主包——只有宿主平台模块 `ui-primitives`，且只在主 bundle 源与 list / registry chunk；
- * 缺省即「只准 type-only」。宿主翼（dsh/host）仍只认 cordis 且 type-only。
+ * 缺省即「只准 type-only」。宿主翼（dsh/host）仍只认 cordis 且 type-only；
+ * 运行期上再开 `DSH_HOST_RUNTIME` 的 protocol 例外（#197 / ADR-0004 修订）。
  */
 const IMPORT_MATRIX = [
   { name: 'contract', dir: 'src/contract/', entries: [], node: [], cordis: false },
@@ -110,7 +119,7 @@ const IMPORT_MATRIX = [
   { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
   { name: 'client', dir: 'src/client/', entries: CLIENT_ENTRIES, node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
   { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/client/index.ts'], node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true },
-  { name: 'dsh/host', dir: 'src/dsh/host/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts', 'src/assembly/index.ts', 'src/control/index.ts'], node: true, cordis: true },
+  { name: 'dsh/host', dir: 'src/dsh/host/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts', 'src/assembly/index.ts', 'src/control/index.ts'], node: true, cordis: true, hostRuntime: DSH_HOST_RUNTIME },
   { name: 'entry', dir: null, entries: PUBLIC_ENTRIES, node: [], cordis: false },
 ]
 
@@ -221,6 +230,8 @@ export function analyzeImportMatrix(root = ROOT) {
         }
       } else if (layer.cordis && source === '@deepseek-ai/cordis') {
         if (imp.runtime) problems.push(`矩阵：${where} 运行期引用 "${source}"（dsh 层本票只准 type-only，Q5 的运行期例外在 P2）`)
+      } else if (layer.cordis && layer.hostRuntime?.includes(source) === true) {
+        // 宿主翼运行期例外（#197 / ADR-0004 修订）：仅 DSH_HOST_RUNTIME 列出的包。
       } else if (layer.hostTypeOnly === true && source.startsWith('@deepseek-ai/')) {
         // 浏览器翼：type-only 放开；运行期只对宿主平台模块开例外（#151 Q4 / Q9）。
         if (imp.runtime && layer.hostRuntime?.includes(source) !== true) {

@@ -47,7 +47,7 @@ editor / list / registry 三个懒加载的浏览器发布产物：源码层三�
 <details>
 <summary>为什么宿主服务走结构化镜像</summary>
 
-bundle 不在运行期 import 宿主包，而是在 `src/dsh/host/` 里用本地结构化镜像读取宿主服务与事件形状；缺少服务时给出警告并不挂对应能力，不伪造规划。控制路由按宿主 WebServer 的 `auth` 声明准入：有 `connection` 服务时 `required`、完全缺席时 `anonymous`，准入由宿主按 `webserver/authorize` 决策并返回对应拒绝状态；旧形状 `connection` 没有授权决策时宿主按 `required` 返回 503，仍保持 fail-closed; 浏览器翼的宿主类型接入与 `ui-primitives` 运行期例外按 [ADR-0012](../adr/0012-browser-wing-host-type-access.md) 的层界执行。
+除 `src/dsh/host/` 在 RPC 边界为 `RemoteError` 运行期 import `@deepseek-ai/dsh-typert-protocol`（[ADR-0004](../adr/0004-runtime-cordis-service-base.md) #197 修订）外，bundle 不在运行期 import 宿主包，而是在 `src/dsh/host/` 里用本地结构化镜像读取宿主服务与事件形状；缺少服务时给出警告并不挂对应能力，不伪造规划。控制路由按宿主 WebServer 的 `auth` 声明准入：有 `connection` 服务时 `required`、完全缺席时 `anonymous`，准入由宿主按 `webserver/authorize` 决策并返回对应拒绝状态；旧形状 `connection` 没有授权决策时宿主按 `required` 返回 503，仍保持 fail-closed; 浏览器翼的宿主类型接入与 `ui-primitives` 运行期例外按 [ADR-0012](../adr/0012-browser-wing-host-type-access.md) 的层界执行。
 
 </details>
 
