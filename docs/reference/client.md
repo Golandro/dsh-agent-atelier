@@ -173,7 +173,7 @@
 
 ### 6. 扩展点
 
-- 新增来源值时先改 contract 的 `ALIAS_REGISTRY_SOURCE_ORDER`（文件层同时改 `ALIAS_REGISTRY_LAYER_SOURCES` 与 catalog 路径表），再同步扩展 `registryLayerLabel`、`sourceTagClass` 与 zh/en 字典键；不要在组件里硬编码展示词。
+- 新增文件层来源值时先改 contract 的 `ALIAS_REGISTRY_LAYER_SOURCES`（`ALIAS_REGISTRY_SOURCE_ORDER` 由它加 `built-in` 派生）与 catalog 路径表；新增非文件来源时才调整 `registry-layers.ts` 的完整顺序推导。再同步扩展 `registryLayerLabel`、`sourceTagClass` 与 zh/en 字典键；不要在组件里硬编码展示词。
 - 层标签只负责展示，不能反过来修改 registry DTO 或 registry 数据。
 
 ### 7. 示例或测试指针

@@ -152,14 +152,19 @@ export interface WritePlan {
 /** Why one file write failed. */
 export type WriteFailureCode = 'conflict' | 'invalid-content' | 'io-error' | 'invalid-edit' | 'not-found' | 'read-only'
 
+/** Shared base of a per-file commit result: the success discriminant. */
+export interface WriteResultBase {
+  readonly ok: boolean
+}
+
 /** One file's successful commit result. */
-export interface WriteSuccess {
+export interface WriteSuccess extends WriteResultBase {
   readonly ok: true
   readonly file: string
 }
 
 /** One file's failed commit result, carrying the keyed wire fields when present. */
-export interface WriteFailure extends DiagnosticWire<WriteDiagnosticKey> {
+export interface WriteFailure extends WriteResultBase, DiagnosticWire<WriteDiagnosticKey> {
   readonly ok: false
   /** The file the failure is about, when one was determined. */
   readonly file: string | undefined

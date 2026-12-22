@@ -6,6 +6,7 @@
  * 路线展示用 `formatRoute`，路线身份比较用 `sameRoute`（结构化对比，不做拼接键）。
  */
 import type {
+  AliasRegistryLayerSource,
   AliasRegistrySource,
   ModelRow,
   RegistryKind,
@@ -17,6 +18,11 @@ import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 /** 稳定行身份；名称与空间一起决定 key（与服务端 DTO 的 key 同形）。 */
 export function rowKey(kind: RegistryKind, space: RegistrySpace, name: string): string {
   return `${kind}:${space}:${name}`
+}
+
+/** 空间对应的文件层来源：用户空间落 user-dsh，项目与合并写入面落工作区层（project-dsh）；merged 读取本身没有单一层。 */
+export function layerSourceOfSpace(space: RegistrySpace): AliasRegistryLayerSource {
+  return space === 'user' ? 'user-dsh' : 'project-dsh'
 }
 
 /**

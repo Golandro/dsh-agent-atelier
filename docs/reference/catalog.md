@@ -406,7 +406,7 @@
 ### 6. 扩展点
 
 - 宿主通过 `readDefaultPair` 注入默认 provider/model 对；通过 `dshHome` / `env` 控制全局层位置；不要把 `homedir` 或环境读取散落到服务内部。
-- `aliasRegistryLayers` 是层路径的唯一来源，control 的编辑路径也由它定位目标文件；新增层或修改优先级应先改这里并同步契约。
+- `aliasRegistryLayers` 把 contract 层来源绑定到文件路径并按表序返回，control 的编辑路径也由它定位目标文件；新增文件层先改 contract 的 `ALIAS_REGISTRY_LAYER_SOURCES`（`ALIAS_REGISTRY_SOURCE_ORDER` 由它加 `built-in` 派生），再同步这里的路径绑定。
 - 新增 registry.yaml 字段需要同时更新 `src/catalog/registry-file.ts` 的读取与合并/折叠消费；字段约束应在拥有 schema 的读取器中实现。
 - 消费方不得从 `layers()` 自行重算合并结果，也不得绕过服务直接拼装 built-in 指针。
 

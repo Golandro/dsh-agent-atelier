@@ -204,5 +204,6 @@ export type {
   WriteRejectionCode,
   WriteReport,
   WriteResult,
+  WriteResultBase,
   WriteSuccess,
 } from './types.ts'

@@ -175,6 +175,7 @@ describe('agent discovery roots', () => {
     const ranks = entries.map(([, rank]) => rank)
     expect([...ranks].sort((left, right) => left - right)).toEqual(ranks)
     expect(new Set(ranks).size).toBe(ranks.length)
+    expect(Object.isFrozen(AGENT_SOURCE_RANK)).toBe(true)
 
     // The table's doc reserves a 300 slot between project-agents (200) and
     // user-dsh (400) for v2 custom roots. 簇 M deleted the host's unused

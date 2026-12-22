@@ -21,6 +21,8 @@ import type {
 } from './diagnostics.ts'
 import type { AgentSource } from './layers.ts'
 import type { AliasRegistryLayerSource, AliasRegistrySource } from './registry-layers.ts'
+export type { AgentSource } from './layers.ts'
+export type { AliasRegistryLayerSource, AliasRegistrySource } from './registry-layers.ts'
 
 /** Whether the definition is ours (`bundled/`) or written by the user. */
 export type AgentOrigin = 'built-in' | 'user'

@@ -6,7 +6,7 @@
 import { diagnosticText } from '../../../control/diagnostic-text.ts'
 import type { AliasRegistryLayerSource, ControlSnapshot, ModelRow, RegistryEdit, RegistrySpace } from '../../../control/index.ts'
 import type { RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
-import { registryLayerLabel } from './registry-model.ts'
+import { layerSourceOfSpace, registryLayerLabel } from './registry-model.ts'
 
 /** 指向条目的生效别名（含内置指针）。 */
 export type ModelAliasRef = ModelRow['aliases'][number]
@@ -161,7 +161,7 @@ export function addModelTargetOf(
   if (space === 'project' && snapshot.scope.projectRoot === null) {
     return { problem: { field: 'space', message: t('registry.add.problem.noProjectRoot') } }
   }
-  const source: AliasRegistryLayerSource = space === 'user' ? 'user-dsh' : 'project-dsh'
+  const source: AliasRegistryLayerSource = layerSourceOfSpace(space)
   const layer = snapshot.registryLayers.find((candidate) => candidate.source === source)
   return {
     target: {

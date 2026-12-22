@@ -12,7 +12,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（`ControlSnapshot`、`ControlScope`、`ControlFinding`、`ControlFindingBase`、`AgentScanFinding`、`RegistryLayerFinding`、`CrossLayerFinding`）；经 `src/control/index.ts`（域公共入口）与 `src/index.ts`（bundle 兼容入口）导出。
+- **类型定义**：`src/control/types.ts`（`ControlSnapshot`、`ControlScope`、`ControlFinding`、`ControlFindingBase`、`AgentScanFinding`、`RegistryLayerFinding`、`CrossLayerFinding`）；经 `src/control/index.ts`（域公共入口）导出，`ControlSnapshot` 也经 `src/index.ts`（bundle 兼容入口）导出。
 - **宿主生产**：`ControlCore.snapshot()`（接口定义在 `src/control/core.ts`，实现由 `createControlCore` 返回）；`ControlDependencies` 在同一文件。
 - **客户端消费**：`ControlClient.snapshot()`（`src/control/client.ts`），三个适配器：内存版 `createMemoryControlClient`（`src/control/client.ts`）、HTTP 版 `createHttpControlClient`（`src/control/http-client.ts`）与 RPC 版 `createRpcControlClient`（`src/control/rpc-client.ts`）。调用选项是 `ControlClientOptions`（`cwd?`、`signal?`）。
 - **wire 入口**：`GET /agent-atelier/state?cwd=…`，由 `dispatchControlRequest`（`src/dsh/host/wire.ts`）处理，路由经 `src/dsh/host/ui-host.ts` 注册到 `ctx.webServer`；路径清单常量 `CONTROL_ROUTE_PATHS` 也在 `src/dsh/host/wire.ts`。
@@ -138,7 +138,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（`RegistryEdit`、`RegistryEditBase`、`ModelRegistryEditBase`、`AliasRegistryEditBase`、`RegistryAddEditBase` 与七个具名变体接口）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **类型定义**：`src/control/types.ts`（`RegistryEdit`、`RegistryEditBase`、`ModelRegistryEditBase`、`AliasRegistryEditBase`、`RegistryAddEditBase` 与七个具名变体接口）；经 `src/control/index.ts` 导出，`RegistryEdit` 也经 `src/index.ts`（bundle 兼容入口）导出。
 - **执行入口**：`ControlCore.applyRegistryEdit()`（`src/control/core.ts`）委托 `applyRegistryEdit()`（`src/control/registry-edit.ts`，内部实现）；客户端 `ControlClient.applyRegistryEdit()`；wire `POST /agent-atelier/registry`（`src/dsh/host/wire.ts`）。
 - **关联形状**：结果为单行 `WriteReport`；层解析依赖 `AliasRegistry` 与 `aliasRegistryLayers`（catalog 域）。
 
@@ -292,7 +292,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（`DocumentEdit`、`DocumentEditBase`、`SetBlockTextEdit`、`SetFrontmatterFieldEdit`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **类型定义**：`src/control/types.ts`（`DocumentEdit`、`DocumentEditBase`、`SetBlockTextEdit`、`SetFrontmatterFieldEdit`）；经 `src/control/index.ts` 导出，`DocumentEdit` 也经 `src/index.ts`（bundle 兼容入口）导出。
 - **消费路径**：`ControlCore.plan()` / `planDocumentEdits()`（`src/control/writes.ts`）、`planDirtyEdits()`（`src/control/core.ts`）、`ControlClient.plan()` / `commit()`、wire `POST /agent-atelier/plan` 与 `/commit`（`src/dsh/host/wire.ts` 的 `readEdit` 校验）。
 - **配套类型**：`BlockId`（`frontmatter` / `prose`）、`FrontmatterFieldValue`（字符串、字符串数组或 `undefined`）、`FrontmatterField` 来自 contract。
 
@@ -510,7 +510,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（含 `ComposedBlock`、`DocumentFraming`、`PlainDocumentFraming`、`FencedDocumentFraming`、`BlockId`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **类型定义**：`src/control/types.ts`（含 `ComposedBlock`、`DocumentFraming`、`PlainDocumentFraming`、`FencedDocumentFraming`、`BlockId`）；经 `src/control/index.ts` 导出，`ComposedAgentDocument` 也经 `src/index.ts`（bundle 兼容入口）导出。
 - **生产者**：`composeAgentDocument()`（`src/control/compose.ts`，内部实现）由 `ControlCore.compose()` 调用；对应出口 `ControlClient.compose()` 与 wire `POST /agent-atelier/compose`。
 - **消费方**：`planDocumentEdits()` 与 `assembleAgentDocument()`（`src/control/writes.ts`、`src/control/compose.ts`）、`src/client` 编辑器。
 
@@ -663,7 +663,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（含 `WriteFailureCode`、`WriteSuccess`、`WriteFailure`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **类型定义**：`src/control/types.ts`（含 `WriteFailureCode`、`WriteResultBase`、`WriteSuccess`、`WriteFailure`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
 - **生产者**：`commitEntry` / `atomicWriteFile`（`src/control/writes.ts`）、`applyRegistryEdit`（`src/control/registry-edit.ts`）；汇总进 `WriteReport`。
 - **消费方**：`statusForWriteReport` / `codeForReport`（`src/control/client-errors.ts`）、wire `reportResult`、客户端 `reportOrThrow`。
 

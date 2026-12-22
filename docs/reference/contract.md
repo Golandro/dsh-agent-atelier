@@ -93,7 +93,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/contract/types.ts`（`ModelDeclaration`、`ModelDefinition`、`AliasRegistrySourceRef`）、`src/contract/layers.ts`（`ModelRoute`）、`src/contract/registry-layers.ts`（`AliasRegistrySource`）；经 `src/contract/index.ts`（域公共入口）导出。
+- **类型定义**：`src/contract/types.ts`（`ModelDeclaration`、`ModelDefinition`、`ModelRoute`、`AliasRegistrySourceRef`）、`src/contract/registry-layers.ts`（`AliasRegistrySource`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/registry-file.ts`（解析/校验）、`src/catalog/alias-registry.ts`（合并、分组折叠、内置合成）。
 - **消费者**：`src/resolve/model-chain.ts`、`src/control/model-entry.ts`、`src/control/resolve.ts`、`src/control/session.ts`、`src/control/session-agent.ts`、客户端模型/别名详情。
 
@@ -138,7 +138,7 @@
 ### 6. 扩展点
 
 - 新字段：先改 `ModelDeclaration` / `ModelDefinition`，再同步 `src/catalog/registry-file.ts` 校验槽位、`src/catalog/alias-registry.ts` 合并/折叠与 `src/contract/diagnostics.ts` 的 `invalidRegistry` 槽位。
-- 新层：在 contract 的 `src/contract/registry-layers.ts` 扩展 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`（类型从表派生），并同步 `src/catalog/alias-registry.ts` 的路径表；消费方只按快照顺序读，不自行排序。
+- 新层：在 contract 的 `src/contract/registry-layers.ts` 扩展 `ALIAS_REGISTRY_LAYER_SOURCES`（`ALIAS_REGISTRY_SOURCE_ORDER` 由它加末尾 `built-in` 派生；类型从表派生），并同步 `src/catalog/alias-registry.ts` 的路径表；若新增的是非文件来源，再调整 `registry-layers.ts` 的完整来源顺序推导。消费方只按快照顺序读，不自行排序。
 
 ### 7. 示例或测试指针
 
@@ -409,7 +409,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 #### AliasRegistryLayerSource
 
-由 `ALIAS_REGISTRY_LAYER_SOURCES` 派生的文件层来源联合：`project-dsh`（工作区层）或 `user-dsh`（用户全局层）。它是所有可写文件层选择（`RegistryEdit` 的 `addAlias` / `addModel` `source`、`LayerRef`、`AliasRegistryLayerRef` 等）的类型。
+由 `ALIAS_REGISTRY_LAYER_SOURCES` 派生的文件层来源联合：`project-dsh`（工作区层）或 `user-dsh`（用户全局层）。它是所有文件层选择（`RegistryEdit` 的 `addAlias` / `addModel` `source`、`AliasRegistryLayerRef`、catalog `AliasLayer` 等）的类型。
 
 概念见 [模型与别名 · 层](../learn/models.md#层)。
 
@@ -443,7 +443,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 6. 扩展点
 
-- 新层类型必须扩展 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`（`AliasRegistryLayerSource` / `AliasRegistrySource` 由表派生）与 `aliasRegistryLayers` 的路径表；消费者只按快照顺序读，不自行给层排序。
+- 新层类型必须扩展 `ALIAS_REGISTRY_LAYER_SOURCES`（`ALIAS_REGISTRY_SOURCE_ORDER` 由它加 `built-in` 派生，`AliasRegistryLayerSource` / `AliasRegistrySource` 由表派生）与 `aliasRegistryLayers` 的路径表；新增非文件来源时才调整 `registry-layers.ts` 的完整顺序推导。消费者只按快照顺序读，不自行给层排序。
 - 实现落点：`src/catalog/alias-registry.ts`（load、合并、`withBuiltInAlias`、`foldModelGroups`）。
 
 ### 7. 示例或测试指针

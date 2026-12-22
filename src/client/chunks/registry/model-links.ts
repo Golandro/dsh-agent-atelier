@@ -7,7 +7,6 @@
  */
 import type { PanelFocus, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type {
-  AliasRegistryLayerSource,
   AliasRegistrySource,
   AliasRow,
   RegistryKind,
@@ -19,6 +18,7 @@ import type {
 } from '../../../control/index.ts'
 import {
   formatRoute,
+  layerSourceOfSpace,
   layerRelationLabel,
   registryLayerLabel,
   rowKey,
@@ -180,11 +180,6 @@ export type RegistryEmptyReason =
   | 'layer-empty'
   | 'registry-empty'
 
-/** 展示空间对应的文件层来源；`merged` 不对应单一层。 */
-function layerOfSpace(space: Exclude<RegistrySpace, 'merged'>): AliasRegistryLayerSource {
-  return space === 'project' ? 'project-dsh' : 'user-dsh'
-}
-
 function kindCountOf(counts: { readonly models: number; readonly aliases: number }, kind: RegistryKind): number {
   return kind === 'alias' ? counts.aliases : counts.models
 }
@@ -196,12 +191,12 @@ export function emptyReasonOf(view: RegistryView, visibleRows: readonly Registry
   const kind = view.query.kind
   if (space === 'project' && !view.availability.spaces.project) return 'space-unavailable'
   if (space !== 'merged') {
-    const layer = view.availability.layers[layerOfSpace(space)]
+    const layer = view.availability.layers[layerSourceOfSpace(space)]
     if (!layer.present) return 'layer-missing'
   }
   if (kindCountOf(view.counts.spaces.merged, kind) === 0) return 'registry-empty'
   if (space !== 'merged') {
-    const layer = view.availability.layers[layerOfSpace(space)]
+    const layer = view.availability.layers[layerSourceOfSpace(space)]
     if (kindCountOf(layer, kind) === 0) return 'layer-empty'
   }
   return 'registry-empty'

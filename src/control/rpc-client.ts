@@ -21,6 +21,7 @@ import { previewViewOf } from './preview.ts'
 
 import type { ControlClientOptions } from './client.ts'
 import type {
+  EndpointChainPayload,
   EndpointComposePayload,
   EndpointInvalidatePayload,
   EndpointPlanPayload,
@@ -31,7 +32,6 @@ import type { PreviewCapableControlClient } from './preview.ts'
 import type { ReadTokenOptions, ReadTokenPort, ReadTokenResult } from './read-token-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { RegistryViewPort } from './registry-view-port.ts'
-import type { AgentChainReport } from './session.ts'
 import type {
   ControlSnapshot,
   DocumentEdit,
@@ -75,13 +75,8 @@ export interface RpcControlFailureResult extends RpcControlResultBase {
 /** Structural Remote result returned by the Client Remote service. */
 export type RpcControlResult<Value> = RpcControlSuccess<Value> | RpcControlFailureResult
 
-/** Payload of an RPC chain call. */
-export interface RpcChainPayload {
-  readonly cwd: string | null
-  readonly report: AgentChainReport['report']
-  readonly exhausted: boolean
-  readonly healthObservation: AgentChainReport['healthObservation']
-}
+/** Payload of an RPC chain call: the same shape as the endpoint's chain answer. */
+export interface RpcChainPayload extends EndpointChainPayload {}
 
 /** One read-face RPC answer plus its server invalidation token. */
 export interface RpcEndpointRead<Value> {
