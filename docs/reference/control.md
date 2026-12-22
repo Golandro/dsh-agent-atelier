@@ -449,7 +449,7 @@
 
 ### 3. 行为契约
 
-接口当前有九个方法：
+接口当前有十个方法：
 
 | 方法 | 输入 / 输出与语义 |
 | --- | --- |
@@ -462,6 +462,7 @@
 | `composeSession` | 按 `ComposeSessionOptions` 解析链；成功返回 `ComposedAgentSession`，链耗尽抛 `ChainExhaustedError`，未知 agent 抛 `UnknownAgentError`。 |
 | `chainReport` | 与 `composeSession` 相同的读取与引擎调用，但链耗尽作为 `exhausted: true` 数据返回；未知 agent 仍抛。 |
 | `registryView` | 接收 `RegistryViewQuery` 与可选 `cwd`，经与 `snapshot` 共用的同代输入 helper 读取 agents / 合并快照 / 层投影 / 层诊断，委托纯投影 module 计算三空间 × 两类别行、层关系、池、fan-in / reach、组折叠事实、计数、可用性与查询结果，并读取一次注入观测得到顶层 `healthObservation`；不调用 assemblies、不缓存、不写回 `available`。 |
+| `promptLineage` | 可选 `cwd`，经同一 `readControlInputs` 读取同代 agents / 合并快照 / 层投影 / 层诊断后委托 `projectPromptLineage`，返回全部生效模型条目、层继承栈、写落点、层状态 / 诊断与关联事实；不读取注入观测、不调用 assemblies / 预览、不缓存、不写盘。 |
 
 范围解析（`resolveScope`）：`options.cwd === null` → `{ scanCwd: undefined, requestedCwd: null, projectRoot: null }`；`undefined` → 读 `resolveProjectRoot?.()`，仍无则 user-global；显式字符串 → `scanCwd` 为请求目录，`projectRoot` 由注入的 `resolveProjectRootFor` 向上查找，缺席则把请求目录本身报告为项目根，返回 `undefined` 时报告 `null` 但 `scanCwd` 仍保留请求值。
 
@@ -471,7 +472,7 @@
 - **唯一解析路径**：会话解析、链报告、`snapshot().assemblies` 都走同一个 `resolveModelChain` 调用；`planDirtyEdits` 是「edits → plan」的唯一分组实现，wire 不得另写分组。
 - **缓存失效**：没有文件 watcher；读取靠 registry 的按项目根 memoise，`invalidate()` 清两个 registry，下一次调用重扫。
 - **按需读依赖**：`resolveProjectRoot`、`resolveSelectionPolicy`、`resolveAssembly` 与 `resolveObservations` 都在调用时读取，不在 `createControlCore` 时捕获；观测闭包每次 projection / chainReport 调用最多求值一次。
-- **同代读面**：`snapshot` 与 `registryView` 共用 `readControlInputs`，一次并行读取同一 scope 的 agents / alias snapshot / layers / 两类诊断；`registryView` 跳过 findings 与 assemblies 投影。
+- **同代读面**：`snapshot`、`registryView` 与 `promptLineage` 共用 `readControlInputs`，一次并行读取同一 scope 的 agents / alias snapshot / layers / 两类诊断；`registryView` 跳过 findings 与 assemblies 投影，`promptLineage` 还跳过观测读取。
 - **健康观测三态**：`healthObservation` 取 `ready` / `unavailable` / `error`；只有 `ready`（含空台账）才把逐条目最终 `health` 装饰到行与池条目上，先按 `available:false` 判 `disabled` 再复用 resolve 阈值；`error` 带 `observation-read-failed` / `observation-invalid-shape`，不泄露原始异常、不使读面失败。`/chain` 与关系投影共用同一状态结构；显式传入 `observations` / `now` 时以显式值为准且不调用注入闭包，`composeSession` 不自动读观测。
 - `snapshot().assemblies` 只吞 `ChainExhaustedError`（转成省略该 key）；其它异常原样重抛。assembly 服务缺席返回 `{}`。
 
@@ -492,7 +493,7 @@
 ### 7. 示例或测试指针
 
 - 调用方：`src/control/client.ts`（内存适配器）、`src/dsh/host/wire.ts`、`src/dsh/host/ui-host.ts`。
-- 测试：`test/control-core.test.ts`、`test/control-scope.test.ts`、`test/control-session.test.ts`、`test/control-assemblies.test.ts`、`test/control-node-write.test.ts`、`test/control-registry-view.test.ts`、`test/health-observation.test.ts`。
+- 测试：`test/control-core.test.ts`、`test/control-scope.test.ts`、`test/control-session.test.ts`、`test/control-assemblies.test.ts`、`test/control-node-write.test.ts`、`test/control-registry-view.test.ts`、`test/control-prompt-lineage.test.ts`、`test/health-observation.test.ts`。
 
 ### 8. 相关链接
 
@@ -707,24 +708,24 @@
 
 ### 1. 一句话职责
 
-判断一个 model 条目是否没有可写的 registry 层文件（用户不可编辑）：`source === 'built-in'` 或 `path === undefined`。UI 的只读徽标与写路径的 `read-only` 拒绝共用这一条谓词。
+判断一个 model 条目是否没有可写的 registry 层文件（用户不可编辑）：`source === 'built-in'` 或 `path === undefined`。它是 `modelLandingOf` 的只读投影；UI 的只读徽标、写路径的 `read-only` 拒绝与提示词继承投影的 `readOnly` 共用同一判定。
 
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/model-entry.ts`；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
-- **调用方**：`src/control/registry-edit.ts`（`resolveEditFile` 决定拒绝为 `read-only`）、`src/client/chunks/registry/registry-model.ts`、`model-detail.ts`、`prompt-model.ts` 等注册表视图（判定只读徽标）。
+- **调用方**：`src/control/registry-edit.ts` 经 `modelLandingOf` 决定拒绝为 `read-only` 与落点、`src/control/registry-view.ts`、`src/control/prompt-lineage.ts`、`src/client/chunks/registry/registry-model.ts`、`model-detail.ts`、`prompt-model.ts` 等注册表视图（判定只读徽标）。
 - **输入**：只需 `ModelDefinition` 的 `source` 与 `path`（结构上 `Pick`）。
 
 ### 3. 行为契约
 
 - 返回 `true`：`source === 'built-in'`，或 `path === undefined`（包括内建条目与默认对匹配不到声明时合成的 `dsh-default` 条目）。
 - 返回 `false`：`project-dsh` / `user-dsh` 等层条目且 `path` 存在（有层文件可 splice）。
-- 判定以 `path === undefined` 为主条件，`source === 'built-in'` 是其子集；不只看 `source`，以免第二种无文件来源出现时漂移。
+- 判定以 `path === undefined` 为主条件，`source === 'built-in'` 是其子集；不只看 `source`，以免第二种无文件来源出现时漂移；内部直接由 `modelLandingOf(entry).kind === 'read-only'` 得出，不再复制条件。
 
 ### 4. 不变量与状态 / 生命周期
 
 - 纯函数，无 I/O、无 registry 查询、不解析层优先级。
-- 与 `registry-edit.ts` 的 `read-only` / `notUserEditable` 拒绝同源，UI 徽标与宿主拒绝不可能互相矛盾。
+- 与 `modelLandingOf`、`registry-edit.ts` 的 `read-only` / `notUserEditable` 拒绝同源，UI 徽标、继承投影与宿主拒绝不可能互相矛盾。
 - 结果只取决于传入条目的 `source` 与 `path` 快照；条目刷新后按新条目重新判定。
 
 ### 5. 错误与失败语义
@@ -738,13 +739,58 @@
 
 ### 7. 示例或测试指针
 
-- 测试：`test/model-entry.test.ts`（built-in、project / user 有 path、path 缺省均覆盖）。
+- 测试：`test/model-entry.test.ts`（`isReadOnlyModelEntry` 与 `modelLandingOf` 的 built-in、project / user 有 path、path 缺省均覆盖且一致）。
 
 ### 8. 相关链接
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
 - [catalog README](../catalog/README.md)、[contract README](../contract/README.md)
+- [GLOSSARY](../../GLOSSARY.md)
+
+## modelLandingOf
+
+### 1. 一句话职责
+
+解析既有模型条目的唯一写入落点：返回可写层文件 `{ source, path }` 或机器只读原因（`built-in` / `missing-path`）。写面 `resolveEditFile` 与提示词继承投影共用它，避免「可编辑徽标 / 写目标 / 宿主拒绝」三处各判一次。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/model-entry.ts`（浏览器安全窄子入口）；与 `isReadOnlyModelEntry` 同模块；类型为 `ModelLanding`、`ModelLandingBase`、`WritableModelLanding`、`ReadOnlyModelLanding`、`ModelLandingReadOnlyReason`。
+- **调用方**：`src/control/registry-edit.ts` 的 `resolveEditFile`（只读 → 既有 `read-only` 拒绝；可写 → `landing.path`）、`src/control/prompt-lineage.ts`（模型的 `readOnly` / `writeTarget` 与声明的 `editable` / `readOnlyReason`）、`src/control/model-entry.ts` 自身的 `isReadOnlyModelEntry`。
+- **输入**：只需 `ModelDefinition` 的 `source` 与 `path`（结构上 `Pick`）。
+
+### 3. 行为契约
+
+- `source === 'built-in'` → `{ kind: 'read-only', reason: 'built-in' }`，即使条目意外带 `path` 也不伪造落点。
+- `source` 为 `project-dsh` / `user-dsh` 且 `path === undefined` → `{ kind: 'read-only', reason: 'missing-path' }`。
+- 文件层条目带 `path` → `{ kind: 'writable', source, path }`；落点直接取生效条目自身的 `source` / `path`，不从 `scope` 或层表重新推导路径。
+- `isReadOnlyModelEntry(entry)` 返回 `modelLandingOf(entry).kind === 'read-only'`；`resolveEditFile` 的拒绝码与文案不变，仍为 `read-only` / `notUserEditable`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数，无 I/O、无 registry 查询、无时钟、不缓存、不解析层优先级；只依赖 contract 类型，保持浏览器安全（不 import catalog / `node:*`）。
+- 生效条目刷新后按新条目的 `source` / `path` 重新判定；被覆盖的低层声明没有按层编辑入口，不能经它得到落点。
+- 内置 / 合成 / 无 `path` 条目永不出现 `writeTarget`；坏层不改变此函数对其他有效条目的可写判定。
+
+### 5. 错误与失败语义
+
+- 永不抛错；只读原因是数据（`built-in` / `missing-path`），不携带文案或错误码；写面负责把它们映射成 `WriteReport` 的 `read-only` 行。
+
+### 6. 扩展点
+
+- 未来若出现新的无文件来源，在 `ModelLandingReadOnlyReason` 与分支中显式增加原因，并让 `isReadOnlyModelEntry` 自动沿用；不要在调用方另写条件。
+- 新增按层编辑入口属于新的写面 API，不在本函数里扩展；它需要新的编辑联合与拒绝规则。
+
+### 7. 示例或测试指针
+
+- 测试：`test/model-entry.test.ts`（四类输入与谓词一致性）、`test/control-core.test.ts`（项目 / 用户层可写、内置 / 合成只读）、`test/control-prompt-lineage.test.ts`（`writeTarget` 与实际 `setSysPrompt` 落点一致）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 生效声明](../learn/models.md#生效声明)
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [contract README](../contract/README.md)、[catalog README](../catalog/README.md)
 - [GLOSSARY](../../GLOSSARY.md)
 
 ## CLIENT_MARKER_HEADER
@@ -800,10 +846,10 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/registry-view.ts`（`RegistryView`、`RegistryViewQuery`、`RegistryViewQueryEcho`、`RegistryRow`、`AliasRow`、`ModelRow`、`GroupFacts`、`RegistryViewCounts`、`RegistryAvailability` 及关联行类型）；经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出。
+- **类型定义**：`src/control/registry-view.ts`（`RegistryView`、`RegistryViewQuery`、`RegistryViewQueryEcho`、`RegistryRow`、`AliasRow`、`ModelRow`、`RegistryViewCounts`、`RegistryAvailability` 及关联行类型）；`GroupFacts` / 成员 / 触发者与 `ReachAgent` 由内部共享模块 `src/control/registry-relation.ts` 定义，经本模块与 `src/control/index.ts` re-export；全部 DTO 经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出。
 - **计算入口**：`src/control/registry-view.ts` 的纯投影 `projectRegistryView`，消费同一代 `RegistryViewInput`、规范查询与解析后的观测；`ControlCore.registryView()`（`src/control/core.ts`）负责解析 scope、读取同代输入与调用注入观测，返回 `RegistryView`。
 - **wire 入口**：`GET /agent-atelier/registry-view`（`src/dsh/host/wire.ts` 的 `handleRegistryView`）是显式只读路由：不要求 mutation marker、`content-type` 或 body；严格校验查询参数后调用 `ControlCore.registryView` 并直接返回 `RegistryView`。
-- **数据来源**：`AgentRegistry` 的 agents、`AliasRegistry` 的合并快照 / 层投影 / 层诊断；组键用 catalog 公共 helper `modelGroupOf`，健康用 resolve 公共 `withAvailability` 与 `routeKey`，只读谓词用 `isReadOnlyModelEntry`。
+- **数据来源**：`AgentRegistry` 的 agents、`AliasRegistry` 的合并快照 / 层投影 / 层诊断；索引、组折叠 / 可用性事实、层可用性与诊断、`aliases` / `fanIn` / `reach` 由 `src/control/registry-relation.ts` 提供并与提示词继承投影共用；组键用 catalog 公共 helper `modelGroupOf`，健康用 resolve 公共 `withAvailability` 与 `routeKey`，只读谓词用 `isReadOnlyModelEntry`。
 
 ### 3. 行为契约
 
@@ -830,7 +876,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 6. 扩展点
 
-- 新增行事实或组事实只在 `src/control/registry-view.ts` 的 DTO 与纯投影中落地，复用 contract 既有类型（`ModelDefinition` / `AliasDefinition` / `ModelDeclaration` / `AliasDeclaration` / `RouteHealth` / `ModelRoute`），不另造镜像；需要共享静态关系时由 control 层内复用该 module。
+- 新增行事实或组事实只在 `src/control/registry-view.ts` 的 DTO 与纯投影中落地，复用 contract 既有类型（`ModelDefinition` / `AliasDefinition` / `ModelDeclaration` / `AliasDeclaration` / `RouteHealth` / `ModelRoute`），不另造镜像；需要共享静态关系（索引、组事实、层事实、`aliases` / `fanIn` / `reach`）时由 control 层内复用 `src/control/registry-relation.ts`。
 - 新增查询轴、空间或可写性规则时同步 `RegistryViewQuery`、wire 校验票、纯求值器与 Reference / Learn；不要在客户端复制求值或组折叠规则。
 - 观测来源只通过 `ControlDependencies.resolveObservations` 注入；宿主内部只读服务键在 `src/dsh/host/observation-reader.ts`，不进 `src/contract/service-keys.ts`。
 
@@ -844,6 +890,60 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[模型与别名 · 健康度](../learn/models.md#健康度)
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)、[catalog README](../catalog/README.md)、[resolve README](../resolve/README.md)
 - [Control 核心接口参考 · ControlCore](./control.md#controlcore)、[Control 核心接口参考 · AgentChainReport](./control.md#agentchainreport)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
+- [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
+## PromptLineageView
+
+### 1. 一句话职责
+
+`PromptLineageView` 是服务端提示词继承投影的只读 DTO：一次给出全部生效模型条目（含合成 `dsh-default`）、每个模型的层继承栈与原始 `sysPrompt`、写落点 / 只读原因、响应级 `scope` 与两层状态 / 计数 / 诊断，以及关联别名 / fan-in / 触达与可用性 / 组事实；它不跑装配、不读观测、不返回空态原因或译文。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/prompt-lineage.ts`（`PromptLineageView`、`PromptLineageModel`、`PromptLineageLayer`、`PromptLineageLayerState`、`PromptLineageLayerCounts`、`PromptLineageDeclaration`、`PromptLineageDeclarationReadOnlyReason`、`PromptLineageWriteTarget`）；经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出或造镜像。
+- **计算入口**：同文件纯投影 `projectPromptLineage(input)`；`ControlCore.promptLineage(options?)`（`src/control/core.ts`）解析 scope，经 `readControlInputs` 读取同代输入后调用。
+- **共享核心**：同代索引、组折叠 / 可用性事实、层可用性与原始诊断、`aliases` / `fanIn` / `reach` 来自 `src/control/registry-relation.ts`（与 `RegistryView` 共用）；写能力来自 `src/control/model-entry.ts` 的 `modelLandingOf`。
+- **当前接缝**：只经 control 核心公共面提供；HTTP / RPC 路由与客户端端口不在本期（由后续接线票落地）。
+
+### 3. 行为契约
+
+- **模型列表与顺序**：`models` 一次返回全部生效条目（`snapshot.models`，含合成 `dsh-default`），按名称 `zh-CN` 升序，并列按 `provider` 再 `model`；不带按模型查询、筛选或空间切换。
+- **模型事实**：每条给 `name`、结构化 `route`、`available`、生效 `source` / `path?` / `sysPrompt?`，`readOnly` / `synthesized` 显式给出，`writeTarget` 仅可写时出现（`{ source, path }`，由 `modelLandingOf` 解析，不伪造内置 / 合成 / 无 path 条目落点）。`sysPrompt` 只给配置原文（保留 `{{provider}}` / `{{model}}`），缺席即不注入、不补空串、不替换或实例化。
+- **层继承栈**：`declarations` 按固定层序 `project-dsh` → `user-dsh` → `built-in` 列出实际存在的声明，行键 `source:modelName`（不用下标或 `path`）；每条含原始 `declaration`、`source`、`path?`、`effective`（赢家以合并快照条目的 `source` 标定，不重新合并）、`editable`、`readOnlyReason?`（`shadowed` / `built-in` / `missing-path`）与 `synthesized`。被覆盖的更低层声明永久只读展示，不参与生效 `sysPrompt` 或可用性。仅当生效条目来自内置合成时补一条 `built-in` 声明；默认对匹配到已声明模型时只产生内置别名，不产生内置模型声明。
+- **层状态与诊断**：`layers` 固定序数组 `project-dsh` → `user-dsh`，每条给 `source`、扫描时的 `path?`（`not-scanned` 缺席）、`state`（`not-scanned` / `missing` / `empty` / `declared` / `dropped`）、`counts { models, aliases }` 与 `diagnostics`。`missing` / `empty` / `declared` / `dropped` 由同代层快照的 `fileExists`、声明计数与按 `path` 归属的诊断派生；`root-unresolvable` 不作层状态，由响应级 `scope`（`cwd` 非空且 `projectRoot: null`）表达；已知分叉按 `registryLayers` 与 `scope` 各自如实输出。层诊断直接复用 catalog `AliasDiagnostic`（保留 `message` 兜底），不重造键或文案。
+- **关联与组事实**：每模型带 `aliases` / `fanIn`（`AliasDefinition[]`）与 `reach`（`ReachAgent[]`），与 `RegistryView` 模型行同值同序；同时带 `declaredAvailable?`、`declaredGroup?`、`modelGroup?`、`group`、`folded`、`effectiveDisabledBy`、`effort?`，来自共享关系核心的既有语义。
+- **响应级与排除项**：响应只带 `cwd`、`scope`、`layers`、`models`；不带响应级合并计数、`emptyReason`、译文、卡片模型、`health` / `healthObservation` / `hasIssues`、`scanId`、`assemblies` 或 `findings`。空态（无模型 / 仅合成模型 / 仅内置别名 / 只有别名无模型）由上述事实自然表达。
+
+### 4. 不变量与状态 / 生命周期
+
+- **纯读、同代**：经 `readControlInputs` 与 `snapshot` / `registryView` 读同一代输入（agents / alias snapshot / layers / diagnostics）；不重跑合并或组折叠，不读文件、不读时钟、不缓存、不写盘、不调用装配 / 预览 / 观测。与快照同生共灭：`invalidate()` 后下一次读取才换代。
+- **坏层局部化**：`dropped` 层的声明不出现在继承栈，但其他正常层条目照常可写；DTO 不新增每模型坏层布尔或层 `writable`，写拒绝仍以写报告为准。
+- **写面同源**：`readOnly` / `writeTarget` 与 `setSysPrompt` 等既有条目的写面解析共用 `modelLandingOf`；被覆盖低层声明没有按层编辑入口，`editable: false` 与机器原因就是唯一呈现。
+- **类型归属**：DTO 仅在 control 定义一次并由 `src/control/index.ts` type-only 导出；客户端后续迁移只消费该 DTO，不再从 `snapshot.registryLayers` 推导层序、赢家、只读或排序。
+
+### 5. 错误与失败语义
+
+- **不制造领域拒绝**：投影本身不抛业务错误；层缺失 / 空 / 弃用都是数据（`state` 与 `diagnostics`），默认对缺席或仅合成模型也是正常数据。
+- **依赖失败冒泡**：registry / agents 读取 Promise reject 由调用方按统一错误映射处理；不做隐藏合并或回退。
+- **诊断不重写**：层诊断原样来自 catalog；`unparseable-registry` 没有 `messageKey` 时由保留的 `message` 兜底，不新开诊断码或文案键。
+
+### 6. 扩展点
+
+- 新增模型 / 层事实只在 `src/control/prompt-lineage.ts` 的 DTO 与纯投影落地，复用 contract 既有类型（`ModelDeclaration` / `AliasDefinition` / `AliasDiagnostic` / `ModelRoute` / `ReachAgent`）与 `src/control/registry-relation.ts`；不要另起别名回指、fan-in、触达或组折叠算法。
+- 写落点或只读语义变化先改 `modelLandingOf`，再由写面、`RegistryView` 与继承投影共用；不要在此 module 重写条件。
+- 若未来需要逐模型健康或渲染后的提示词，必须先处理读令牌输入域与读面归属（健康归 `/chain` / 关系投影，替换后的系统提示词归 `/prompt-preview` 或新增装配投影），不要悄悄塞进本 DTO。
+
+### 7. 示例或测试指针
+
+- 调用方：`ControlCore.promptLineage`（`src/control/core.ts`）。
+- 测试：`test/control-prompt-lineage.test.ts`（层状态与诊断 `message` 兜底、`fileExists` 驱动的 missing / empty、赢家 / 覆盖声明、原始与生效 `sysPrompt`、内置匹配与合成只读、写落点与实际 `setSysPrompt` 一致、坏层局部化、与 `RegistryView` 同值同序、不调用装配 / 观测且不写盘、同代与 `invalidate`）、`test/alias-registry.test.ts`（`fileExists`）、`test/model-entry.test.ts`（`modelLandingOf`）、`test/control-registry-view.test.ts`（共享核心回归）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[模型与别名 · 层](../learn/models.md#层)、[模型与别名 · 生效声明](../learn/models.md#生效声明)
+- [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)
+- [contract README](../contract/README.md)、[catalog README](../catalog/README.md)
+- [Control 核心接口参考 · ControlCore](./control.md#controlcore)、[Control 核心接口参考 · RegistryView](./control.md#registryview)、[Control 核心接口参考 · modelLandingOf](./control.md#modellandingof)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
 
 ## ObservationResolver

@@ -192,6 +192,21 @@ _Avoid_: 伪造行数 / 占位文件名（原型的 bug 面，禁止回归）
 _Owner_: control
 _Avoid_: 快照（`ControlSnapshot` 是旧 `/state` 读面）、健康映射（客户端不得自行把路线健康与配置轴合并）
 
+**提示词继承投影（prompt lineage projection）**:
+控制核心从同一代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断计算出的只读 DTO（`PromptLineageView`）：全部生效模型条目（含合成 `dsh-default`）、层继承栈、原始与生效 `sysPrompt`、写能力、响应级 `scope` 与层状态 / 计数 / 诊断、关联别名 / fan-in / 触达；`sysPrompt` 只给配置原文，不调用装配 / 预览 / 观测，不读时钟、不缓存、不写盘，不返回空态原因或译文。
+_Owner_: control
+_Avoid_: 提示词预览（按 Agent 运行真实宿主装配的独立读面）、模型关系投影（按空间 / 类别查询的关系 DTO）
+
+**被覆盖声明（shadowed declaration）**:
+同一模型名在较低优先层里的原始声明：跨层合并后它不是赢家，现有 `RegistryEdit` 没有按层编辑既有声明的入口，因此在提示词继承投影中永久只读展示（`effective: false`、`editable: false`、`readOnlyReason: 'shadowed'`），不进入生效 `sysPrompt` 或可用性，也不从赢家缺字段处回填。
+_Owner_: control
+_Avoid_: 生效声明（赢家那一条）、双读回退
+
+**可写落点（write landing）**:
+既有模型条目唯一的可写目标 `{ source, path }`，由 `modelLandingOf` 从生效条目解析并与写面 `resolveEditFile` 共用；仅当条目有 registry 层文件时存在（`writeTarget`），内置 / 合成 / 无 `path` 条目只读且不伪造落点，只读原因区分为 `built-in` 或 `missing-path`。
+_Owner_: control
+_Avoid_: 项目根 / 扫描 cwd（目录不是条目落点）、损坏层的写拒绝（由写报告给出，层本身不另给 writable）
+
 **读面失效令牌**:
 服务端权威的代际令牌，标识一次读面结果是否仍然有效，覆盖作用域、操作与查询形状；读面用它做重验证，写面不设令牌。两个面投影同一个值，切面不失效缓存。
 _Owner_: control

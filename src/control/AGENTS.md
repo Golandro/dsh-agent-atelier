@@ -4,7 +4,7 @@
 
 ## 本模块定位
 
-写作核心域：把一份 agent 文档的原始字节组成编辑器可读的块（compose），把编辑计划成逐文件写入并原子落盘（plan / commit），并承载 frontmatter 与 `registry.yaml` 的行级编辑、列表查询求值、会话启动的模型链投影、服务端关系投影与健康观测接缝、summon 启动决策与运行时失败台账折叠。
+写作核心域：把一份 agent 文档的原始字节组成编辑器可读的块（compose），把编辑计划成逐文件写入并原子落盘（plan / commit），并承载 frontmatter 与 `registry.yaml` 的行级编辑、列表查询求值、会话启动的模型链投影、服务端关系投影与提示词继承投影、健康观测接缝、summon 启动决策与运行时失败台账折叠。
 
 边界事实：原始文本是唯一真相源，任何字段编辑最终都编译成行拼接，不得在 control 里另建一份 frontmatter 数据模型；一次 commit 要么整文件成功、要么整文件拒绝，绝不半写。
 
@@ -25,17 +25,19 @@
 | 落点 | 关键符号 / 事实 |
 | --- | --- |
 | `src/control/compose.ts` | `composeAgentDocument`、`assembleAgentDocument`。fence 内 frontmatter 与 body 都按原始字节成块；无 fence 的文档合成单 prose 块，字段编辑时才由 assemble 合成 fence（D14）。 |
-| `src/control/core.ts` | `createControlCore`、`ControlCore`、`ControlDependencies`、`planDirtyEdits`、`createAgentDocPort`、`AgentDocPort`。票 11 的六成员（snapshot / compose / plan / commit / applyRegistryEdit / invalidate）加 `composeSession` / `chainReport` / `registryView`；`readControlInputs` 与 `snapshot()` 共用同代读取（跳过 findings / assemblies 供 projection），`resolveObservations` 读时注入并在 chainReport / registryView 中共用一次解析；作用域解析与 registry 编辑都收在这里。 |
+| `src/control/core.ts` | `createControlCore`、`ControlCore`、`ControlDependencies`、`planDirtyEdits`、`createAgentDocPort`、`AgentDocPort`。票 11 的六成员（snapshot / compose / plan / commit / applyRegistryEdit / invalidate）加 `composeSession` / `chainReport` / `registryView` / `promptLineage`；`readControlInputs` 与 `snapshot()` 共用同代读取（跳过 findings / assemblies 供 projection），`resolveObservations` 读时注入并在 chainReport / registryView 中共用一次解析（promptLineage 不读观测）；作用域解析与 registry 编辑都收在这里。 |
 | `src/control/endpoint.ts` | `createControlHandler`、`ControlHandler`、`EndpointUnavailableError`、`EndpointRead`、`EndpointCallOptions`、`ControlPreviewPort` / `ControlPreviewRequest`、`CommitEndpointResult`、`MAX_CWD_LENGTH`。双兼容 handler：宿主无关（只依赖 core 公共面、contract 类型与 `node:path`，不 import 宿主包）；`cwd` 软边界归一化；`state` / `registryView` 返回弱 ETag 风格读面失效令牌（revision + 规范化读键，不做内容哈希），`invalidate` 与任一成功写推进 revision，失败写与拒绝不推进；plan 拒绝与写报告保持数据，未知 agent 与缺失 preview 分别是 control 域错误 / `EndpointUnavailableError`；两个面共享同一实例与同一令牌计算。 |
-| `src/control/registry-view.ts` | 纯关系投影核心：`projectRegistryView` 与唯一 DTO 形状（`RegistryView`、`RegistryViewQuery` / 回显、`RegistryRow` / `AliasRow` / `ModelRow`、`GroupFacts` / 成员 / 触发者、层关系、池、fan-in、reach、计数、空间 / 层可用性）。层身份与行来源复用 contract 的 `AliasRegistrySourceRef` / `AliasRegistryLayerRef`，`layer` 排序按 `ALIAS_REGISTRY_SOURCE_ORDER` 索引（本域不维护 rank 表）；只消费同代输入与解析后的观测；组键用 catalog `modelGroupOf`，健康用 resolve `withAvailability` / `routeKey`，只读谓词用 `isReadOnlyModelEntry`；不读 I/O、不调用 catalog 合并、不缓存、不重跑阈值。 |
+| `src/control/registry-relation.ts` | 内部共享关系核心（不扩公共入口）：同代输入索引、`DeclaredEntry`、`effectiveDisabledByOf`、`modelGroupStateOf`、`modelRelationOf`（aliases / fanIn / reach）、`buildGroups` / 组事实、`layerFactsOf`（层可用性与原始诊断）与字符串比较器；由 `registry-view.ts` 与 `prompt-lineage.ts` 共用，不读 I/O、不缓存。 |
+| `src/control/registry-view.ts` | 纯关系投影核心：`projectRegistryView` 与唯一 DTO 形状（`RegistryView`、`RegistryViewQuery` / 回显、`RegistryRow` / `AliasRow` / `ModelRow`、`GroupFacts` / 成员 / 触发者、层关系、池、fan-in、reach、计数、空间 / 层可用性）；共享索引 / 组事实 / 层事实 / reach 来自 `registry-relation.ts`。层身份与行来源复用 contract 的 `AliasRegistrySourceRef` / `AliasRegistryLayerRef`，`layer` 排序按 `ALIAS_REGISTRY_SOURCE_ORDER` 索引（本域不维护 rank 表）；只消费同代输入与解析后的观测；组键用 catalog `modelGroupOf`，健康用 resolve `withAvailability` / `routeKey`，只读谓词用 `isReadOnlyModelEntry`；不读 I/O、不调用 catalog 合并、不缓存、不重跑阈值。 |
+| `src/control/prompt-lineage.ts` | 纯提示词继承投影：`projectPromptLineage` 与唯一 DTO 形状（`PromptLineageView` / 模型 / 层 / 声明 / 写落点 / 层状态）。模型按名称 zh-CN 升序（并列 provider / model）；声明栈固定 `project-dsh` → `user-dsh` → `built-in`，行键 `source:modelName`；生效 facts 取合并快照，逐层声明取原始层投影；`sysPrompt` 只给配置原文；层状态五态 `not-scanned` / `missing` / `empty` / `declared` / `dropped`，诊断内嵌保留 `message` 兜底；写能力经 `modelLandingOf`，关联事实经 `registry-relation.ts`；不调用装配 / 预览 / 观测、不读时钟、不缓存、不写盘。 |
 | `src/control/health-observation.ts` | `HealthObservation` 三态、`ObservationRead` / `ObservationResolution` / `ObservationResolver`、`resolveInjectedObservation` / `resolveExplicitObservation` 与观测形状校验；`observation-read-failed` / `observation-invalid-shape` 受控错误码，不含异常文本；显式 `observations` / `now` 优先。 |
 | `src/control/writes.ts` | `planDocumentEdits` 是纯函数（同输入同计划，逐编辑拒绝）；`commitPlan` / `commitEntry` / `atomicWriteFile` 走目录内临时文件、rename、写后重读，返回逐文件报告且不抛。 |
 | `src/control/frontmatter-edit.ts` | `applyFrontmatterField` 一次只替换 / 插入 / 删除一条顶层键行及其缩进块；`serializeFrontmatterScalar` / `serializeFrontmatterArray` 只生成读器可读回的形状，空数组即删除。 |
-| `src/control/registry-edit.ts` | `applyRegistryEdit` 先经 alias registry 解析生效模型定义再选层；built-in / synthesized 条目只读；写前用 `readRegistryLayer` 校验，坏层整体拒绝。 |
+| `src/control/registry-edit.ts` | `applyRegistryEdit` 先经 alias registry 解析生效模型定义再选层；既有条目经 `modelLandingOf` 判只读与落点（built-in / synthesized 条目只读）；写前用 `readRegistryLayer` 校验，坏层整体拒绝。 |
 | `src/control/session.ts`、`src/control/session-agent.ts` | 会话启动形状（`SessionStartParameters`、`ComposedAgentSession`、`AgentChainReport` 含顶层 `healthObservation`）与 `ChainExhaustedError`、`chainInputOf`、`composeSessionOf`。chain 跑空是硬错误，message / report 原样透传。 |
 | `src/control/summon.ts` | `planSummonStart`、`readSummonArguments`、`summonRestriction`、`isDefaultBridge`、`missingRequiredTools`。纯决策，不碰宿主；默认桥不加 persona、不覆盖父路由（D4）。缺 `agentOptions` 是降级（子 Agent 仍按父路由跑，附一条警告）；缺 `depthLimit` 而配了上限是**拒绝**——`planSummonStart` 抛错，不返回丢掉上限的计划（清单第 7 项）。 |
 | `src/control/query.ts` | `evaluateAgentQuery`：列表筛选与排序的唯一解释者；层轴 `layerRankOf` 读 contract 的 `AGENT_SOURCE_RANK`（唯一 rank 表，本地不再维护），问题权重与稳定并列由它决定，视图与测试不得各写一份；浏览器安全窄子入口。 |
-| `src/control/model-entry.ts` | `isReadOnlyModelEntry`：模型条目只读谓词；写面与视图共用，浏览器安全窄子入口。 |
+| `src/control/model-entry.ts` | `isReadOnlyModelEntry` 与 `modelLandingOf`：模型条目只读谓词与写落点解析（可写 `{ source, path }` 或 `read-only` 原因 `built-in` / `missing-path`）；写面、视图与提示词继承投影共用，浏览器安全窄子入口。 |
 | `src/control/failures.ts` | `classify`、`createFailureRecorder`。请求终态失败记 `failures`，attempt 级只更新展示字段；rate-limit 按 `(session, turn, step)` 去重；不读时钟，`observations(now)` 用注入时刻。 |
 | `src/control/resolve.ts` | `sessionChainContext`、`projectItemEffort`、`routeNotAllowed`。把文档与已读快照投影进纯链引擎，本身不重排、不改写失败。 |
 | `src/control/client.ts` | `ControlClient` / `createMemoryControlClient` 是适配器的共同端口。内存适配器本身是测试装配，簇 N 起在 `test/support/memory.ts`（见「测试 seam」）。可选能力用交叉类型补：`src/control/preview.ts` 的 `PreviewCapableControlClient`、`src/control/registry-view-port.ts` 的 `RegistryViewPort` / `RegistryViewCapableControlClient` 与 `src/control/read-token-port.ts` 的 `ReadTokenPort` / `ReadTokenCapableControlClient`；适配器都实现 `registryView`，不扩冻结成员表。 |
@@ -47,7 +49,7 @@
 ## 测试 seam
 
 - `test/support/memory.ts`：内存适配器（`createInMemoryControlCore`），用 `Map<string, string>` 跑真实的 provider、registry 与写算法，不复制 merge / serialization。簇 N 把它迁出生产 bundle——它不是公共入口，也不该占领域落点表的位置。
-- `test/control-*.test.ts` 覆盖本域：`control-compose`（fence 与逐字节往返）、`control-core`（内存适配器上的完整读写）、`control-frontmatter-edit`、`control-node-write`（临时文件 / rename）、`control-scope`（工作空间作用域与 registry 编辑）、`control-session`（链解析与 allowlist）、`control-failures`、`control-client`（内存 / HTTP / RPC 三适配器同一契约，含失败与 abort）、`control-assemblies`（snapshot 的装配投影）、`control-registry-view`（三空间两类别行 / 关系 / 组事实 / 查询 / 健康 / 只读与同代）、`control-rpc-surface`（选面、跨面同值令牌、REST 条件请求、Client Remote 贡献与宿主 descriptor 对齐、挂载失败关闭）。
+- `test/control-*.test.ts` 覆盖本域：`control-compose`（fence 与逐字节往返）、`control-core`（内存适配器上的完整读写）、`control-frontmatter-edit`、`control-node-write`（临时文件 / rename）、`control-scope`（工作空间作用域与 registry 编辑）、`control-session`（链解析与 allowlist）、`control-failures`、`control-client`（内存 / HTTP / RPC 三适配器同一契约，含失败与 abort）、`control-assemblies`（snapshot 的装配投影）、`control-registry-view`（三空间两类别行 / 关系 / 组事实 / 查询 / 健康 / 只读与同代）、`control-prompt-lineage`（层状态 / 声明栈 / 赢家与覆盖 / 写落点 / 关联事实与关系投影同值同序 / 隔离与同代）、`control-rpc-surface`（选面、跨面同值令牌、REST 条件请求、Client Remote 贡献与宿主 descriptor 对齐、挂载失败关闭）。
 - `test/health-observation.test.ts`：观测闭包注入 / 错误态 / warn 一次、真 Context 下 summon 行读面挂载 / 卸载 / HMR、`/chain` 顶层 `healthObservation` 与 `/state` 形状回归。
 - `test/host-wiring.test.ts`：wire 路由只做信封校验再调 control core，字段编辑与冲突 / 只读映射不另造规则。
 - `test/endpoint-seam.test.ts`：双兼容 handler 的令牌 / 修订 / 软边界语义、Typert strict descriptor 与手写 `typertRemote` binding、`RemoteError` 翻译、同一 handler 两个面同值 token 与 REST 304 / `If-None-Match` 回归。

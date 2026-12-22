@@ -46,6 +46,7 @@ function snapshot(): ControlSnapshot {
     registryLayers: [{
       source: 'project-dsh',
       path: PROJECT_PATH,
+      fileExists: true,
       models: [
         { modelName: 'fast', provider: 'acme', model: 'chat', available: true },
         { modelName: 'one', provider: 'acme', model: 'one', available: true },

@@ -38,6 +38,7 @@ import { composeAgentDocument } from './compose.ts'
 import { resolveExplicitObservation, resolveInjectedObservation } from './health-observation.ts'
 import { applyRegistryEdit, type RegistryEditContext } from './registry-edit.ts'
 import { projectRegistryView } from './registry-view.ts'
+import { projectPromptLineage } from './prompt-lineage.ts'
 import { sessionChainContext } from './resolve.ts'
 import type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, ComposedAgentSession } from './session.ts'
 import { ChainExhaustedError, chainInputOf, composeSessionOf } from './session-agent.ts'
@@ -55,6 +56,7 @@ import type {
 } from './types.ts'
 import type { ObservationResolver, ResolvedObservation } from './health-observation.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
+import type { PromptLineageView } from './prompt-lineage.ts'
 
 /** Host-side access injected into the control core. */
 export interface ControlDependencies {
@@ -157,6 +159,13 @@ export interface ControlCore {
    * nothing is cached and no assembly projection runs.
    */
   registryView(query: RegistryViewQuery, options?: { readonly cwd?: string | null | undefined }): Promise<RegistryView>
+  /**
+   * One prompt inheritance projection read (#208): every effective model entry
+   * with its layer declaration stack, layer states/diagnostics and relation
+   * facts, read once from one same-generation input. No assembly, preview,
+   * observation, clock or cache is touched.
+   */
+  promptLineage(options?: { readonly cwd?: string | null | undefined }): Promise<PromptLineageView>
 }
 
 /** One resolved call scope: what to scan, what was asked for, where it came from. */
@@ -315,6 +324,18 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         scope: scopeViewOf(inputs.scope),
         cwd: inputs.scope.requestedCwd,
       }, query, observation)
+    },
+
+    async promptLineage(options) {
+      const inputs = await readControlInputs(dependencies, options)
+      return projectPromptLineage({
+        agents: inputs.agents,
+        aliasSnapshot: inputs.aliasSnapshot,
+        registryLayers: inputs.aliasLayers,
+        aliasDiagnostics: inputs.aliasDiagnostics,
+        scope: scopeViewOf(inputs.scope),
+        cwd: inputs.scope.requestedCwd,
+      })
     },
   }
 }

@@ -80,6 +80,7 @@ function fixture(): ControlSnapshot {
       {
         source: 'project-dsh',
         path: PROJECT_PATH,
+        fileExists: true,
         models: [
           { modelName: 'fast', provider: 'acme', model: 'chat', available: true, modelGroup: 'gpu', sysPrompt: 'be fast' },
           { modelName: 'gpu-a', provider: 'acme', model: 'gpu', available: false, modelGroup: 'gpu' },
@@ -93,6 +94,7 @@ function fixture(): ControlSnapshot {
       {
         source: 'user-dsh',
         path: USER_PATH,
+        fileExists: true,
         models: [{ modelName: 'gpu-b', provider: 'acme', model: 'gpu2', available: true, modelGroup: 'gpu' }],
         aliases: [{ alias: 'smart', targets: ['gpu-b'] }],
       },

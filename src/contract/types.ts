@@ -226,6 +226,13 @@ export interface AliasDefinition extends AliasDeclaration, AliasRegistrySourceRe
  * {@link AliasRegistry.diagnostics}, one fact in one place.
  */
 export interface AliasRegistryLayerSnapshot extends AliasRegistryLayerRef {
+  /**
+   * Whether the layer file itself existed when the same memoised load read it.
+   * Additive fact (#208): a missing file and an existing but empty file both
+   * project empty declarations, while a dropped layer always has a file.
+   * `present` / `dropped` semantics and the merge are unchanged.
+   */
+  readonly fileExists: boolean
   /** Every model this layer declares, in file order (raw, before the merge). */
   readonly models: readonly ModelDeclaration[]
   /** Every alias this layer declares, in file order (raw, before the merge). */

@@ -389,8 +389,9 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 #### AliasRegistryLayerSnapshot
 
 - `source` 为 `AliasRegistryLayerSource`（`ALIAS_REGISTRY_LAYER_SOURCES` 派生：`project-dsh` 或 `user-dsh`）；`path` 是层文件绝对路径（无论存在与否）。
+- `fileExists` 是 additive 文件存在事实：同一次 memoised load 中文件缺失为 `false`，文件存在（含解析成功与整层弃用）为 `true`；不改变 `present` / `dropped` 旧语义与合并优先级。
 - `models` / `aliases` 是本层原始声明（文件顺序、未合并、未做分组折叠的 `available`）。
-- 缺失或被丢弃的层表现为空层（两数组皆空）；诊断留在 `AliasRegistry.diagnostics`，不在层快照里。
+- 缺失或被丢弃的层投影为空层（两数组皆空）；`fileExists` 区分缺失（`false`）与被丢弃（`true`），诊断留在 `AliasRegistry.diagnostics`，不在层快照里。
 - 不含每条的 `source` / `path`、折叠后的 `available`、内置指针或合成条目。
 
 概念见 [模型与别名 · 层](../learn/models.md#层)。

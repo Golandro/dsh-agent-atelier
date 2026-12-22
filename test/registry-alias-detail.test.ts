@@ -101,6 +101,7 @@ function layer(
   return {
     source,
     path: source === 'project-dsh' ? PROJECT_PATH : '/home/me/.dsh/agents/registry.yaml',
+    fileExists: true,
     models,
     aliases,
   }

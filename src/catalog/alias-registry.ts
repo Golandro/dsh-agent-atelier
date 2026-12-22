@@ -134,17 +134,16 @@ export function createAliasRegistryService(
     for (const layer of buildLayers(projectRoot)) {
       // A missing layer file is an empty layer for the projection and has
       // nothing to merge, not a problem either way.
-      const emptyLayer: AliasRegistryLayerSnapshot = { source: layer.source, path: layer.path, models: [], aliases: [] }
       const text = await port.readTextFile(layer.path)
       if (text === undefined) {
-        layers.push(emptyLayer)
+        layers.push({ source: layer.source, path: layer.path, fileExists: false, models: [], aliases: [] })
         continue
       }
       const read = readRegistryLayer(text)
       if (!read.ok) {
         // A dropped layer still names its space; the projection is empty and the
         // diagnostics keep the reason.
-        layers.push(emptyLayer)
+        layers.push({ source: layer.source, path: layer.path, fileExists: true, models: [], aliases: [] })
         for (const failure of read.failures) {
           // The key and its params travel with the message, never instead of it:
           // the reader already decided which parts are keyable, this layer only
@@ -163,7 +162,7 @@ export function createAliasRegistryService(
       }
       // The projection keeps the file's own declarations, before precedence is
       // applied; the merged lists below keep only the first layer to claim a name.
-      layers.push({ source: layer.source, path: layer.path, models: read.data.models, aliases: read.data.aliases })
+      layers.push({ source: layer.source, path: layer.path, fileExists: true, models: read.data.models, aliases: read.data.aliases })
       for (const entry of read.data.models) {
         if (claimedModels.has(entry.modelName)) continue
         claimedModels.add(entry.modelName)

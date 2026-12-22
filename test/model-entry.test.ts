@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { isReadOnlyModelEntry } from '../src/control/index.ts'
+import { modelLandingOf } from '../src/control/model-entry.ts'
 
 describe('isReadOnlyModelEntry', () => {
   it('内置条目只读（没有层文件）', () => {
@@ -24,5 +25,47 @@ describe('isReadOnlyModelEntry', () => {
     // 谓词的真正条件是「有没有层文件可写」；source 只是它的一个特例。
     expect(isReadOnlyModelEntry({ source: 'project-dsh', path: undefined })).toBe(true)
     expect(isReadOnlyModelEntry({ source: 'user-dsh', path: undefined })).toBe(true)
+  })
+})
+
+describe('modelLandingOf', () => {
+  it('returns the writable file layer and path for file declarations', () => {
+    expect(modelLandingOf({ source: 'project-dsh', path: '/p/.dsh/agents/registry.yaml' })).toEqual({
+      kind: 'writable',
+      source: 'project-dsh',
+      path: '/p/.dsh/agents/registry.yaml',
+    })
+    expect(modelLandingOf({ source: 'user-dsh', path: '/h/.dsh/agents/registry.yaml' })).toEqual({
+      kind: 'writable',
+      source: 'user-dsh',
+      path: '/h/.dsh/agents/registry.yaml',
+    })
+  })
+
+  it('is read-only for built-in entries, with or without a path', () => {
+    expect(modelLandingOf({ source: 'built-in', path: undefined })).toEqual({ kind: 'read-only', reason: 'built-in' })
+    expect(modelLandingOf({ source: 'built-in', path: '/p/.dsh/agents/registry.yaml' })).toEqual({
+      kind: 'read-only',
+      reason: 'built-in',
+    })
+  })
+
+  it('is read-only when a file layer entry has no path', () => {
+    expect(modelLandingOf({ source: 'project-dsh', path: undefined })).toEqual({ kind: 'read-only', reason: 'missing-path' })
+    expect(modelLandingOf({ source: 'user-dsh', path: undefined })).toEqual({ kind: 'read-only', reason: 'missing-path' })
+  })
+
+  it('agrees with isReadOnlyModelEntry on every input shape', () => {
+    const entries = [
+      { source: 'built-in' as const, path: undefined },
+      { source: 'built-in' as const, path: '/p/registry.yaml' },
+      { source: 'project-dsh' as const, path: '/p/registry.yaml' },
+      { source: 'user-dsh' as const, path: '/h/registry.yaml' },
+      { source: 'project-dsh' as const, path: undefined },
+      { source: 'user-dsh' as const, path: undefined },
+    ]
+    for (const entry of entries) {
+      expect(modelLandingOf(entry).kind === 'read-only').toBe(isReadOnlyModelEntry(entry))
+    }
   })
 })

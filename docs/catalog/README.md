@@ -16,7 +16,7 @@
 
 ## 心智模型与不变量
 
-- **缺席是数据**：根不存在、文件缺失、目录不是目录，都以 `undefined` / `false` 表达，不抛错；registry 缺层就是空层。
+- **缺席是数据**：根不存在、文件缺失、目录不是目录，都以 `undefined` / `false` 表达，不抛错；registry 缺层投影为空层，`AliasRegistryLayerSnapshot.fileExists` 在同一次 memoised load 里 additive 记录文件是否存在（缺失 `false`、存在或整层弃用 `true`），不改变 `present` / `dropped` 旧语义与合并优先级。
 - **一层全读或全丢**：registry.yaml 的语法错误汇总为 `unparseable-registry`，schema 错误各报一条 `invalid-registry`；坏层不半合并，诊断与层投影一起交给调用方。
 - **rank / trust 来自 provider 声明**：按 provider 的 `rank` 升序，第一个认领 agent 名的来源胜出；trusted 根上的硬错误抛 `AgentDocumentError`，非 trusted 的硬错误只是一条诊断，`unexpected-id` / `no-model-order` 是可见的软诊断。
 - **合并面即生效面**：两层按层序合并，首次出现的名字胜出，同名最多一条；`layers` 保存被遮蔽的声明只供 UI 展示层间阴影，任何消费方不得自己按层重算。

@@ -28,7 +28,7 @@
 | `src/catalog/registry.ts` | 同步的内存定义容器：`size` / `register` / `list` / `get` | 是（index） |
 | `src/catalog/frontmatter.ts` | agent 文档的 fence 切分与最小 YAML 子集读器 | 是（index） |
 | `src/catalog/registry-file.ts` | 单层 registry.yaml 的校验读器、`DEFAULT_ALIAS_NAME` | 是（index） |
-| `src/catalog/alias-registry.ts` | 两层加载与合并、built-in `dsh-default`、分层投影、纯检查 | 是（index） |
+| `src/catalog/alias-registry.ts` | 两层加载与合并、built-in `dsh-default`、分层投影（含 additive `fileExists` 文件存在事实，同次 load 产出）、纯检查 | 是（index） |
 | `src/catalog/roots.ts` | 项目根走查与两个 home 的解析 | 是（index） |
 | `src/catalog/ports.ts` | 读 / 写文件系统端口与依赖注入形状 | 是（ports 子入口） |
 | `src/catalog/lazy-load.ts` | 两个注册表共享的按项目根懒加载与失效 | 否 |
@@ -41,7 +41,7 @@
 | `splitAgentFence` | `src/catalog/frontmatter.ts` | 保留 opening / frontmatterText / closing / body 原始字节，供写面逐字节重组 |
 | `readRegistryLayer` | `src/catalog/registry-file.ts` | 单层 registry.yaml → `models` / `aliases`，或整层拒绝与全部失败原因 |
 | `DEFAULT_ALIAS_NAME` | `src/catalog/registry-file.ts` | `dsh-default`；在 models / aliases 两张表里都保留，用户声明它是校验错误 |
-| `createAliasRegistryService` | `src/catalog/alias-registry.ts` | 注册 `aliasRegistry`：`snapshot` / `layers` / `getAlias` / `getModel` / `diagnostics` / `invalidate` |
+| `createAliasRegistryService` | `src/catalog/alias-registry.ts` | 注册 `aliasRegistry`：`snapshot` / `layers`（每层带 `fileExists`）/ `getAlias` / `getModel` / `diagnostics` / `invalidate` |
 | `aliasRegistryLayers` | `src/catalog/alias-registry.ts` | 每项目根的层路径表（workspace 优先、global 其次），写面按 source 找落点 |
 | `inspectAliasRegistry` | `src/catalog/alias-registry.ts` | 纯检查：unknown alias / unknown model target / raw escape / fan-in / pool 混合；只产出 finding，不 throw |
 | `modelGroupOf` | `src/catalog/alias-registry.ts` | 组键单源 helper：`modelGroup ?? modelName`；装载期折叠与 control 关系投影共用，不在调用方复制缺省规则 |
@@ -56,7 +56,7 @@
 - `test/discovery.test.ts`：四根扫描、provider rank / trust、诊断分类、项目根走查、懒加载与失效；用真实临时目录与注入端口各测一遍。
 - `test/frontmatter.test.ts`：fence 切分、已知键形状、引号 / 注释 / literal block / flow / block 序列、未知键保留、不可表达构造的诊断。
 - `test/registry-file.test.ts`：模型与 alias 两张表的 schema、布尔、重复名、未知字段、整层拒绝与失败聚合。
-- `test/alias-registry.test.ts`：workspace 覆盖 global、built-in 与合成、分层投影、两个诊断码、findings 的纯判定。
+- `test/alias-registry.test.ts`：workspace 覆盖 global、built-in 与合成、分层投影与 `fileExists` 存在事实、两个诊断码、findings 的纯判定。
 - `test/source-provider.test.ts`：文件系统 provider 对着 `AgentFileSystem` 端口的行为；同一算法能换内存端口测试。
 
 ## 不做的事

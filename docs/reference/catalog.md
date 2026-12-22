@@ -382,7 +382,7 @@
 
 - 查询面：`snapshot` 返回合并后的模型/别名，`layers` 返回各层原始声明投影，`getAlias` / `getModel` 按名字查找，均接受 `cwd` 与 `signal`；`diagnostics` 只接受 `cwd`。
 - **层表**：带 `cwd` 时解析项目根，层序与成员来自 contract 的 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`：`<projectRoot>/.dsh/agents/registry.yaml`（`project-dsh`）在前、`<dshHome>/agents/registry.yaml`（`user-dsh`）在后；无 `cwd` 时只读全局层。`aliasRegistryLayers` 只把每个 contract 层来源绑定到路径并按表序返回。`dshHome` 经 `resolveDshHome(options.dshHome, env)` 得到。
-- **逐层读取**：缺文件视为空层且无诊断；读取成功保留文件声明顺序；任何 `readRegistryLayer` 失败使该层投影为空、按每个 failure 产生带 `path` 的 `AliasDiagnostic`，其他层继续；诊断同时交给 `warn`。坏层绝不半合并。
+- **逐层读取**：缺文件视为空层且无诊断，同次 load 把该层的 `fileExists` 记为 `false`；文件存在（解析成功或整层弃用）记为 `true`，不影响旧的 `present` / `dropped` 语义与合并优先级。读取成功保留文件声明顺序；任何 `readRegistryLayer` 失败使该层投影为空、按每个 failure 产生带 `path` 的 `AliasDiagnostic`，其他层继续；诊断同时交给 `warn`。坏层绝不半合并。
 - **合并**：层按高到低遍历，models 与 aliases 分别在第一次出现某名字时胜出，并补上 `source` 与 `path`；合并结果保持首次声明的顺序；`layers()` 不做合并、不折叠 `available`、不含 built-in，只显示原始层声明。
 - **built-in**：每次 load 调用一次 `readDefaultPair`。返回 `undefined` 时不产生 built-in；返回 provider/model 对时，先找合并后模型中首个 provider 与 model 均匹配的条目，命中则只在 aliases 末尾追加 `dsh-default` 指向该模型；未命中则在 models 末尾追加 `modelName: dsh-default` 的合成模型（`source: 'built-in'`、`synthesized: true`、`available: true`），再追加指向它的 alias。built-in 无 `path`。
 - **modelGroup 折叠**：合并并追加 built-in 后，若模型数大于 1 且某 group（`modelGroup ?? modelName`）内有任一条目 `available: false`，该 group 的所有条目的快照 `available` 读作 `false`；不改 `layers`，不删除条目。折叠基于合并后的生效集合，因此工作区覆盖会改变 group 成员与结果。
@@ -398,7 +398,7 @@
 
 ### 5. 错误与失败语义
 
-- 畸形或 schema 非法的 `registry.yaml` 不抛错：整层丢弃，转成诊断数据并继续合并其他层；缺文件是无诊断的空层。
+- 畸形或 schema 非法的 `registry.yaml` 不抛错：整层丢弃，转成诊断数据并继续合并其他层；缺文件是无诊断的空层。两种空层由 `AliasRegistryLayerSnapshot.fileExists`（`false` / `true`）在同代层投影里区分。
 - 文件系统 I/O、`readDefaultPair` 自身抛出的错误属于依赖失败，会使该次 load reject；失败不缓存，下一次查询重试。
 - 调用者 signal 在等待前后检查；load 本身不携带调用者 signal。`diagnostics` 无 signal。
 - 不存在的 alias/model 由 `getAlias` / `getModel` 返回 `undefined`；跨层语义问题由 `inspectAliasRegistry` 以 findings 表达，而不是本服务抛出。

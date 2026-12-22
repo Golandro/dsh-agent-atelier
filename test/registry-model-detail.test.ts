@@ -99,7 +99,7 @@ function layer(
   models: readonly ModelDeclaration[] = [],
   aliases: readonly AliasDeclaration[] = [],
 ): AliasRegistryLayerSnapshot {
-  return { source, path: source === 'project-dsh' ? PROJECT_PATH : USER_PATH, models, aliases }
+  return { source, path: source === 'project-dsh' ? PROJECT_PATH : USER_PATH, fileExists: true, models, aliases }
 }
 
 function agentDefinition(agentName: string, modelOrder: readonly string[]): AgentDefinition {

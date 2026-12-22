@@ -116,6 +116,7 @@ const BROKEN_ALIAS: AliasDefinition = {
 const PROJECT_LAYER: AliasRegistryLayerSnapshot = {
   source: 'project-dsh',
   path: REGISTRY_PATH,
+  fileExists: true,
   models: [
     { modelName: 'fast', provider: 'acme', model: 'chat', available: true },
     { modelName: 'idle', provider: 'acme', model: 'idle', available: false },

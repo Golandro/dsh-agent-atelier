@@ -20,7 +20,7 @@ import { blockEnd, indentOf, KEY_NAME_RE, splitKeyLine } from '../yaml/index.ts'
 import type { AliasRegistry, DiagnosticParams, WriteDiagnosticKey } from '../contract/index.ts'
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import { errorMessage } from './client-errors.ts'
-import { isReadOnlyModelEntry } from './model-entry.ts'
+import { modelLandingOf } from './model-entry.ts'
 import { serializeFrontmatterScalar } from './frontmatter-edit.ts'
 import { atomicWriteFile } from './writes.ts'
 import type { RegistryEdit, WriteReport, WriteResult } from './types.ts'
@@ -161,10 +161,9 @@ async function resolveEditFile(
     const name = isAliasEdit ? edit.alias : edit.modelName
     return refusalResult('not-found', 'diagnostic.write.notFound.entryMissing', { name }, `registry has no entry named "${name}"`)
   }
-  // 只读判定与 UI 同源（isReadOnlyModelEntry）；path 的收窄在这里显式补一次，
-  // 因为谓词是函数调用，TS 不再从它的返回值推出 lookup.path 存在。
-  const file = lookup.path
-  if (isReadOnlyModelEntry(lookup) || file === undefined) {
+  // 只读判定与落点与 UI 同源（modelLandingOf）；path 的收窄由落点结果直接给出。
+  const landing = modelLandingOf(lookup)
+  if (landing.kind === 'read-only') {
     return refusalResult(
       'read-only',
       'diagnostic.write.readOnly.notUserEditable',
@@ -172,7 +171,7 @@ async function resolveEditFile(
       `"${lookup.source}" entries are not user-editable`,
     )
   }
-  return { ok: true, file }
+  return { ok: true, file: landing.path }
 }
 
 function refusalResult(

@@ -66,6 +66,16 @@ export type {
   RegistryViewQueryEcho,
   RegistryViewSort,
 } from './registry-view.ts'
+export type {
+  PromptLineageDeclaration,
+  PromptLineageDeclarationReadOnlyReason,
+  PromptLineageLayer,
+  PromptLineageLayerCounts,
+  PromptLineageLayerState,
+  PromptLineageModel,
+  PromptLineageView,
+  PromptLineageWriteTarget,
+} from './prompt-lineage.ts'
 export { ChainExhaustedError } from './session-agent.ts'
 export { classify, createFailureRecorder } from './failures.ts'
 export type { FailureClass, FailureRecorder, FailureRequest, FailureSignal, FailureSource } from './failures.ts'

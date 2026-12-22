@@ -195,6 +195,25 @@ describe('the per-layer projection', () => {
     expect(layers[1]?.models).toHaveLength(2)
   })
 
+  it('records file existence for every layer in the same load', async () => {
+    const workspace = workspaceDir('')
+
+    const emptyFile = await service(homeDir()).layers({ cwd: workspace })
+    expect(emptyFile.map((layer) => [layer.source, layer.fileExists])).toEqual([
+      ['project-dsh', true],
+      ['user-dsh', false],
+    ])
+
+    const missingProject = await service(homeDir(USER_LAYER)).layers({ cwd: workspaceDir() })
+    expect(missingProject.map((layer) => [layer.source, layer.fileExists])).toEqual([
+      ['project-dsh', false],
+      ['user-dsh', true],
+    ])
+
+    const dropped = await service(homeDir(USER_LAYER)).layers({ cwd: workspaceDir('aliases:\n  broken: [ds-chat\n') })
+    expect(dropped[0]?.fileExists).toBe(true)
+  })
+
   it('has no workspace layer in a user-global query', async () => {
     const layers = await service(homeDir(USER_LAYER)).layers()
 

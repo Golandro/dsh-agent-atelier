@@ -86,8 +86,8 @@ describe('agent-atelier plugin', () => {
   it('provides the agentControl write face, session-start, chain-report and projection members', async () => {
     const { control } = await mounted()
 
-    // Ticket 11's six keep their exact names and shapes; 19 added composeSession
-    // and 58 added the on-demand chainReport read.
+    // Ticket 11's six keep their exact names and shapes; 19 added composeSession,
+    // 58 added the on-demand chainReport read, #194 registryView and #208 promptLineage.
     expect(Object.keys(control).sort()).toEqual([
       'applyRegistryEdit',
       'chainReport',
@@ -96,6 +96,7 @@ describe('agent-atelier plugin', () => {
       'composeSession',
       'invalidate',
       'plan',
+      'promptLineage',
       'registryView',
       'snapshot',
     ])
