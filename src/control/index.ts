@@ -9,21 +9,34 @@ export { createAgentDocPort, createControlCore, planDirtyEdits } from './core.ts
 export { createControlHandler, EndpointUnavailableError, MAX_CWD_LENGTH } from './endpoint.ts'
 export type {
   CommitEndpointResult,
+  CommitEndpointResultBase,
   ControlHandler,
   ControlHandlerDependencies,
   ControlPreviewPort,
   ControlPreviewRequest,
+  EndpointChainPayload,
   EndpointCallOptions,
+  EndpointComposePayload,
+  EndpointInvalidatePayload,
+  EndpointPlanPayload,
   EndpointRead,
+  EndpointRegistryPayload,
+  EndpointStatePayload,
+  PlanRejectedEndpointResult,
+  ReportEndpointResult,
 } from './endpoint.ts'
 export { isReadOnlyModelEntry } from './model-entry.ts'
 export type { AgentDocPort, ControlCore, ControlDependencies } from './core.ts'
 export type {
   HealthObservation,
   HealthObservationCode,
+  ErrorObservationResolution,
   ObservationRead,
   ObservationResolution,
+  ObservationResolutionBase,
+  ObservationResolutionState,
   ObservationResolver,
+  ReadyObservationResolution,
 } from './health-observation.ts'
 export type {
   AliasPoolEntry,
@@ -48,8 +61,10 @@ export type {
   RegistrySpaceCount,
   RegistryView,
   RegistryViewCounts,
+  RegistryViewDirection,
   RegistryViewQuery,
   RegistryViewQueryEcho,
+  RegistryViewSort,
 } from './registry-view.ts'
 export { ChainExhaustedError } from './session-agent.ts'
 export { classify, createFailureRecorder } from './failures.ts'
@@ -104,7 +119,11 @@ export type {
   AgentAtelierRpcRemote,
   RpcControlClientOptions,
   RpcControlFailure,
+  RpcControlFailureResult,
   RpcControlResult,
+  RpcControlResultBase,
+  RpcControlSuccess,
+  RpcChainPayload,
   RpcEndpointRead,
 } from './rpc-client.ts'
 export type {
@@ -115,10 +134,13 @@ export type {
   ControlSurfaceWeights,
 } from './surface.ts'
 export type {
+  FreshReadTokenResult,
+  NotModifiedReadTokenResult,
   ReadTokenCapableControlClient,
   ReadTokenOptions,
   ReadTokenPort,
   ReadTokenResult,
+  ReadTokenResultBase,
 } from './read-token-port.ts'
 export {
   abortError,
@@ -134,25 +156,53 @@ export {
 } from './client-errors.ts'
 export { diagnosticText } from './diagnostic-text.ts'
 export { evaluateAgentQuery, layerRankOf } from './query.ts'
+export type { AliasRegistryLayerSource, AliasRegistrySource } from '../contract/index.ts'
 export type {
   AgentListQuery,
   AgentRow,
+  AgentScanFinding,
+  AliasRegistryEditBase,
   BlockId,
   ComposedAgentDocument,
   ComposedBlock,
   ControlFinding,
+  ControlFindingBase,
+  ControlFindingOrigin,
   ControlScope,
   ControlSnapshot,
+  CrossLayerFinding,
+  DeleteAliasRegistryEdit,
+  DeleteModelRegistryEdit,
   DocumentEdit,
+  DocumentEditBase,
+  DocumentEditKind,
   DocumentFraming,
+  DocumentFramingBase,
+  DocumentFramingKind,
+  FencedDocumentFraming,
   FrontmatterField,
   FrontmatterFieldValue,
+  ModelRegistryEditBase,
+  PlainDocumentFraming,
   RegistryEdit,
+  RegistryEditBase,
+  RegistryEditKind,
+  RegistryLayerFinding,
+  RegistryAddEditBase,
+  SetAvailableRegistryEdit,
+  SetBlockTextEdit,
+  SetFrontmatterFieldEdit,
+  SetSysPromptRegistryEdit,
+  AddAliasRegistryEdit,
+  AddModelRegistryEdit,
+  RemapAliasRegistryEdit,
   WriteFailureCode,
+  WriteFailure,
   WritePlan,
   WritePlanEntry,
   WriteRejection,
   WriteRejectionCode,
   WriteReport,
   WriteResult,
+  WriteSuccess,
 } from './types.ts'

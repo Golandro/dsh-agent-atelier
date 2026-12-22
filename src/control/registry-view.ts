@@ -7,16 +7,19 @@
  */
 import { modelGroupOf } from '../catalog/index.ts'
 import { routeKey, withAvailability } from '../resolve/index.ts'
+import { ALIAS_REGISTRY_SOURCE_ORDER } from '../contract/index.ts'
 
 import type {
   AgentDefinition,
   AliasDeclaration,
   AliasDefinition,
   AliasDiagnostic,
+  AliasRegistryLayerRef,
   AliasRegistryLayerSnapshot,
   AliasRegistryLayerSource,
   AliasRegistrySnapshot,
   AliasRegistrySource,
+  AliasRegistrySourceRef,
   ModelDeclaration,
   ModelDefinition,
   ModelRoute,
@@ -34,10 +37,7 @@ export type RegistrySpace = 'merged' | 'project' | 'user'
 export type RegistryKind = 'alias' | 'model'
 
 /** One raw layer declaration's stable identity. */
-export interface LayerRef {
-  readonly source: AliasRegistrySource
-  readonly path?: string | undefined
-}
+export interface LayerRef extends AliasRegistrySourceRef {}
 
 /** How one row relates to other declarations of the same name across layers. */
 export type LayerRelationKind = 'none' | 'shadows' | 'covers' | 'covered'
@@ -74,14 +74,12 @@ export interface ReachAgent {
 }
 
 /** Stable identity and layer facts shared by both row kinds. */
-export interface RegistryRowBase {
+export interface RegistryRowBase extends AliasRegistrySourceRef {
   /** Stable key: `kind:space:name`, so changing space cannot collide. */
   readonly key: string
   readonly kind: RegistryKind
   readonly space: RegistrySpace
   readonly name: string
-  readonly source: AliasRegistrySource
-  readonly path?: string | undefined
   readonly layer: LayerRelation
   readonly readOnly: boolean
   readonly hasIssues: boolean
@@ -106,11 +104,9 @@ export interface AliasRow extends RegistryRowBase {
 }
 
 /** One model row; declaration face and effective face stay explicitly separate. */
-export interface ModelRow extends RegistryRowBase {
+export interface ModelRow extends RegistryRowBase, ModelRoute {
   readonly kind: 'model'
   readonly declaration: ModelDeclaration
-  readonly provider: string
-  readonly model: string
   /** The declaration face's structured route. */
   readonly route: ModelRoute
   /** The merged effective entry's structured route. */
@@ -155,10 +151,8 @@ export interface GroupMemberFacts {
 }
 
 /** One effective winner declaration that disables its whole model group. */
-export interface GroupTriggerFacts {
+export interface GroupTriggerFacts extends AliasRegistrySourceRef {
   readonly name: string
-  readonly source: AliasRegistrySource
-  readonly path?: string | undefined
   readonly route: ModelRoute
 }
 
@@ -213,14 +207,20 @@ export interface RegistryViewCounts {
   readonly spaces: Readonly<Record<RegistrySpace, RegistrySpaceCount>>
 }
 
+/** Sort axis of a relation projection query. */
+export type RegistryViewSort = 'name' | 'refs' | 'layer'
+
+/** Sort direction of a relation projection query. */
+export type RegistryViewDirection = 'asc' | 'desc'
+
 /** Request query of one relation projection read. */
 export interface RegistryViewQuery {
   readonly space: RegistrySpace
   readonly kind: RegistryKind
   readonly text?: string | undefined
   readonly onlyIssues?: boolean | undefined
-  readonly sort?: 'name' | 'refs' | 'layer' | undefined
-  readonly direction?: 'asc' | 'desc' | undefined
+  readonly sort?: RegistryViewSort | undefined
+  readonly direction?: RegistryViewDirection | undefined
 }
 
 /** Normalized effective query echoed in the response, defaults included. */
@@ -229,8 +229,8 @@ export interface RegistryViewQueryEcho {
   readonly kind: RegistryKind
   readonly text: string
   readonly onlyIssues: boolean
-  readonly sort: 'name' | 'refs' | 'layer'
-  readonly direction: 'asc' | 'desc'
+  readonly sort: RegistryViewSort
+  readonly direction: RegistryViewDirection
 }
 
 /** One complete relation projection read. */
@@ -255,12 +255,7 @@ export interface RegistryViewInput {
   readonly cwd: string | null
 }
 
-interface DeclaredRef {
-  readonly source: AliasRegistryLayerSource
-  readonly path: string
-}
-
-interface DeclaredEntry<T> extends DeclaredRef {
+interface DeclaredEntry<T> extends AliasRegistryLayerRef {
   readonly declaration: T
 }
 
@@ -713,7 +708,7 @@ function rowKey(kind: RegistryKind, space: RegistrySpace, name: string): string 
   return `${kind}:${space}:${name}`
 }
 
-function layerRefOf(ref: DeclaredRef): LayerRef {
+function layerRefOf(ref: AliasRegistryLayerRef): LayerRef {
   return { source: ref.source, path: ref.path }
 }
 
@@ -739,7 +734,7 @@ function relation(
   }
 }
 
-function mergedRelation(refs: readonly DeclaredRef[], winnerSource: AliasRegistrySource): LayerRelation {
+function mergedRelation(refs: readonly AliasRegistryLayerRef[], winnerSource: AliasRegistrySource): LayerRelation {
   if (winnerSource === 'built-in') return noLayer()
   const winnerIndex = refs.findIndex((ref) => ref.source === winnerSource)
   if (winnerIndex < 0) return noLayer()
@@ -749,7 +744,7 @@ function mergedRelation(refs: readonly DeclaredRef[], winnerSource: AliasRegistr
   return relation('shadows', lower.length, { takeover: layerRefOf(takeover) })
 }
 
-function layerRelation(refs: readonly DeclaredRef[], source: AliasRegistrySource): LayerRelation {
+function layerRelation(refs: readonly AliasRegistryLayerRef[], source: AliasRegistrySource): LayerRelation {
   const index = refs.findIndex((ref) => ref.source === source)
   if (index < 0) return noLayer()
   if (source === 'project-dsh') {
@@ -867,14 +862,12 @@ function compareRows(
     case 'refs':
       return refCount(left) - refCount(right)
     case 'layer':
-      return SOURCE_RANK[left.source] - SOURCE_RANK[right.source]
+      return sourceRankOf(left.source) - sourceRankOf(right.source)
   }
 }
 
-const SOURCE_RANK: Readonly<Record<AliasRegistrySource, number>> = {
-  'project-dsh': 0,
-  'user-dsh': 1,
-  'built-in': 2,
+function sourceRankOf(source: AliasRegistrySource): number {
+  return ALIAS_REGISTRY_SOURCE_ORDER.indexOf(source)
 }
 
 function compareName(left: string, right: string): number {

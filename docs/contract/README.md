@@ -10,12 +10,13 @@
 
 ## 概念地图
 
-- **来源与身份**：Rank、Agent 来源（AgentSource）、Origin——发现根排序、来源标签与 Agent 出身在跨域契约里的冻结词汇。
+- **来源与身份**：Rank、Agent 来源（AgentSource）、Origin——发现根排序、来源标签、registry 层来源（`AliasRegistrySource` / `AliasRegistryLayerSource`）与 Agent 出身在跨域契约里的冻结词汇。
 
 ## 心智模型与不变量
 
 - **形状而非逻辑**：contract 只描述已经成立的跨域形状与字面量常量；空值、枚举、必填组合由认识自己 schema 的读器 / 编译器负责。
 - **单一来源**：跨域 DTO 只在 contract 定义一次，实现域不得为同一协议保留第二份副本；实现细节、写面、端口与宿主结构镜像留在各自域。
+- **数据表权威**：层来源的成员与顺序由 contract 的有序 `as const` 数据表给出（`AGENT_SOURCE_RANK`、`ALIAS_REGISTRY_LAYER_SOURCES`、`ALIAS_REGISTRY_SOURCE_ORDER`）；类型从表派生，实现域只读表与派生类型，不复制字面量联合、本地 rank 表或 TS `enum`。
 - **服务 key 即安装面**：服务 key 与既有读面形状冻结；`agentRegistry` 刻意不叫 `agents`，避免遮蔽宿主原生服务。两个读面（`AgentRegistry` / `AliasRegistry`）以形状本身为契约；当前只有 `agentProviders` 与 provider 对象带 `SERVICE_API_VERSION`，版本不匹配按能力缺失处理。
 - **单向依赖**：实现域依赖 contract，contract 永不反向依赖实现域；跨域读取只准落在 `src/contract/index.ts`。
 - **环境中立**：没有 `node:*`、`@deepseek-ai/*` 或 React / DOM，浏览器翼可以安全引用契约类型。
@@ -27,7 +28,7 @@
 
 ## 公共入口与链接
 
-- `src/contract/index.ts`：唯一跨域公共入口，按文件 re-export 目录读面、alias / model 读面、组装面、预览分段视图与路由、provider 面、locale 泛型形状与诊断键形状；完整清单以该入口的 export 为准。
+- `src/contract/index.ts`：唯一跨域公共入口，按文件 re-export 目录读面、发现根与 registry 层来源表、alias / model 读面、组装面、预览分段视图与路由、provider 面、locale 泛型形状与诊断键形状；完整清单以该入口的 export 为准。
 - `src/index.ts`：也 re-export 这些名字，作为 bundle 兼容安装面的一部分；实现域不得从 `src/index.ts` 反向取形状。
 - 链接：[contract 开发说明](../../src/contract/AGENTS.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。
 

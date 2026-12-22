@@ -7,11 +7,14 @@
  */
 import type { PanelFocus, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type {
+  AliasRegistryLayerSource,
+  AliasRegistrySource,
   AliasRow,
   RegistryKind,
   RegistryRow,
   RegistrySpace,
   RegistryView,
+  RegistryViewDirection,
   RegistryViewQuery,
 } from '../../../control/index.ts'
 import {
@@ -177,6 +180,11 @@ export type RegistryEmptyReason =
   | 'layer-empty'
   | 'registry-empty'
 
+/** 展示空间对应的文件层来源；`merged` 不对应单一层。 */
+function layerOfSpace(space: Exclude<RegistrySpace, 'merged'>): AliasRegistryLayerSource {
+  return space === 'project' ? 'project-dsh' : 'user-dsh'
+}
+
 function kindCountOf(counts: { readonly models: number; readonly aliases: number }, kind: RegistryKind): number {
   return kind === 'alias' ? counts.aliases : counts.models
 }
@@ -188,12 +196,12 @@ export function emptyReasonOf(view: RegistryView, visibleRows: readonly Registry
   const kind = view.query.kind
   if (space === 'project' && !view.availability.spaces.project) return 'space-unavailable'
   if (space !== 'merged') {
-    const layer = view.availability.layers[space === 'project' ? 'project-dsh' : 'user-dsh']
+    const layer = view.availability.layers[layerOfSpace(space)]
     if (!layer.present) return 'layer-missing'
   }
   if (kindCountOf(view.counts.spaces.merged, kind) === 0) return 'registry-empty'
   if (space !== 'merged') {
-    const layer = view.availability.layers[space === 'project' ? 'project-dsh' : 'user-dsh']
+    const layer = view.availability.layers[layerOfSpace(space)]
     if (kindCountOf(layer, kind) === 0) return 'layer-empty'
   }
   return 'registry-empty'
@@ -228,7 +236,7 @@ export function registryQueryOf(input: {
   readonly kind: RegistryKind
   readonly text: string
   readonly sort: NonNullable<RegistryViewQuery['sort']>
-  readonly direction: 'asc' | 'desc'
+  readonly direction: RegistryViewDirection
   readonly onlyIssues: boolean
 }): RegistryViewQuery {
   return {
@@ -244,7 +252,7 @@ export function registryQueryOf(input: {
 /* ── 行展示词 ───────────────────────────────────────────────────── */
 
 /** 层标签的 CSS 类（样式表里的 .tag-workspace / .tag-user / .tag-bundled）。 */
-export function sourceTagClass(source: RegistryRow['source']): string {
+export function sourceTagClass(source: AliasRegistrySource): string {
   if (source === 'project-dsh') return 'tag-workspace'
   if (source === 'user-dsh') return 'tag-user'
   return 'tag-bundled'

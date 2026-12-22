@@ -21,8 +21,8 @@ import {
   USER_AGENTS_RANK,
   USER_DSH_RANK,
 } from '../src/dsh/host/providers.ts'
-import type { AgentDefinition, AgentDiagnostic, AgentOrigin, AgentSource } from '../src/contract/types.ts'
-import type { ProviderControl } from '../src/contract/index.ts'
+import type { AgentDefinition, AgentDiagnostic, AgentOrigin } from '../src/contract/types.ts'
+import type { AgentSource, ProviderControl } from '../src/contract/index.ts'
 
 let tmp = ''
 

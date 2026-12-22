@@ -6,6 +6,7 @@
  * 路线展示用 `formatRoute`，路线身份比较用 `sameRoute`（结构化对比，不做拼接键）。
  */
 import type {
+  AliasRegistrySource,
   ModelRow,
   RegistryKind,
   RegistryRow,
@@ -24,7 +25,7 @@ export function rowKey(kind: RegistryKind, space: RegistrySpace, name: string): 
  * 票 #100：助手收译者座位、返回**译文**，键字面量留在助手内部。返回键再由调用方
  * `t(helper(x))` 是动态键（提取器看不到值，#87 Q8 明令禁止），所以译者座位走参数。
  */
-export function registryLayerLabel(t: RegistryTranslator, source: RegistryRow['source']): string {
+export function registryLayerLabel(t: RegistryTranslator, source: AliasRegistrySource): string {
   if (source === 'project-dsh') return t('registry.layer.projectDsh')
   if (source === 'user-dsh') return t('registry.layer.userDsh')
   return t('registry.layer.builtIn')

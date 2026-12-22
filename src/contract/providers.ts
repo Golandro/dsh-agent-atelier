@@ -9,7 +9,8 @@
  * know heterogeneous providers.
  */
 
-import type { AgentOrigin, AgentSource } from './types.ts'
+import type { AgentSource } from './layers.ts'
+import type { AgentOrigin } from './types.ts'
 
 /** Service key the core row provides and provider rows `inject`. */
 export const AGENT_PROVIDERS_SERVICE = 'agentProviders'
@@ -53,14 +54,32 @@ export interface SourceDocument {
 }
 
 /** Result of {@link AgentSourceProvider.readDocument}. */
-export type SourceRead =
-  | { readonly kind: 'text'; readonly document: SourceDocument }
-  | {
-      readonly kind: 'missing'
-      /** Precise path of the document the provider looked for. */
-      readonly path: string
-      readonly reason: 'absent' | 'not-text' | 'unavailable'
-    }
+export type SourceReadKind = 'text' | 'missing'
+
+/** Why a provider could not read a document. */
+export type SourceMissingReason = 'absent' | 'not-text' | 'unavailable'
+
+/** Shared base of the two document-read outcomes. */
+export interface SourceReadBase {
+  readonly kind: SourceReadKind
+}
+
+/** The provider read the document text. */
+export interface SourceTextRead extends SourceReadBase {
+  readonly kind: 'text'
+  readonly document: SourceDocument
+}
+
+/** The provider could not read the document. */
+export interface SourceMissingRead extends SourceReadBase {
+  readonly kind: 'missing'
+  /** Precise path of the document the provider looked for. */
+  readonly path: string
+  readonly reason: SourceMissingReason
+}
+
+/** Result of {@link AgentSourceProvider.readDocument}. */
+export type SourceRead = SourceTextRead | SourceMissingRead
 
 /** Control handle the providers registry hands to a provider factory. */
 export interface ProviderControl {

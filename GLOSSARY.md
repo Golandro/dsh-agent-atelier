@@ -124,7 +124,7 @@ _Avoid_: 模型（别名不是模型，是意图名）
 _Owner_: catalog
 
 **层（layer）**:
-`registry.yaml` 的一个来源文件：工作区层（`<project>/.dsh/agents/registry.yaml`）压过全局层（`$DSH_HOME/agents/registry.yaml`），同名条目工作区胜。一层读坏即整层弃用并记诊断，绝不半合并。
+`registry.yaml` 的一个来源文件：工作区层（`<project>/.dsh/agents/registry.yaml`）压过全局层（`$DSH_HOME/agents/registry.yaml`），同名条目工作区胜。一层读坏即整层弃用并记诊断，绝不半合并。层来源的成员与顺序由 contract 的 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER` 数据表定义，类型由表派生。
 _Owner_: catalog
 _层 ≠ 来源_：层是 registry 的文件来源，来源是提示词预览的注册者角色，两者不可互换。「层」不派生「生效层」——跨层合并后的赢家叫**生效声明**（附所在层），不是一种新的层。
 

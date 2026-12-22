@@ -20,17 +20,22 @@ import {
 import { previewViewOf } from './preview.ts'
 
 import type { ControlClientOptions } from './client.ts'
+import type {
+  EndpointComposePayload,
+  EndpointInvalidatePayload,
+  EndpointPlanPayload,
+  EndpointRegistryPayload,
+  EndpointStatePayload,
+} from './endpoint.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
 import type { ReadTokenOptions, ReadTokenPort, ReadTokenResult } from './read-token-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { RegistryViewPort } from './registry-view-port.ts'
 import type { AgentChainReport } from './session.ts'
 import type {
-  ComposedAgentDocument,
   ControlSnapshot,
   DocumentEdit,
   RegistryEdit,
-  WritePlan,
   WriteRejection,
   WriteReport,
 } from './types.ts'
@@ -51,9 +56,32 @@ export interface RpcControlFailure {
 }
 
 /** Structural Remote result returned by the Client Remote service. */
-export type RpcControlResult<Value> =
-  | { readonly ok: true; readonly value: Value }
-  | { readonly ok: false; readonly error: RpcControlFailure }
+export interface RpcControlResultBase {
+  readonly ok: boolean
+}
+
+/** Successful Remote answer carrying the value. */
+export interface RpcControlSuccess<Value> extends RpcControlResultBase {
+  readonly ok: true
+  readonly value: Value
+}
+
+/** Failed Remote answer carrying the structural failure. */
+export interface RpcControlFailureResult extends RpcControlResultBase {
+  readonly ok: false
+  readonly error: RpcControlFailure
+}
+
+/** Structural Remote result returned by the Client Remote service. */
+export type RpcControlResult<Value> = RpcControlSuccess<Value> | RpcControlFailureResult
+
+/** Payload of an RPC chain call. */
+export interface RpcChainPayload {
+  readonly cwd: string | null
+  readonly report: AgentChainReport['report']
+  readonly exhausted: boolean
+  readonly healthObservation: AgentChainReport['healthObservation']
+}
 
 /** One read-face RPC answer plus its server invalidation token. */
 export interface RpcEndpointRead<Value> {
@@ -66,11 +94,7 @@ export interface AgentAtelierRpcNamespace {
   snapshot(
     cwd?: string | null,
     signal?: AbortSignal,
-  ): Promise<RpcControlResult<RpcEndpointRead<{
-    readonly cwd: string | null
-    readonly scanId: number
-    readonly snapshot: ControlSnapshot
-  }>>>
+  ): Promise<RpcControlResult<RpcEndpointRead<EndpointStatePayload>>>
   registryView(
     space: RegistryViewQuery['space'],
     kind: RegistryViewQuery['kind'],
@@ -85,33 +109,28 @@ export interface AgentAtelierRpcNamespace {
     agentName: string,
     cwd?: string | null,
     signal?: AbortSignal,
-  ): Promise<RpcControlResult<{ readonly cwd: string | null; readonly document: ComposedAgentDocument }>>
+  ): Promise<RpcControlResult<EndpointComposePayload>>
   chain(
     agentName: string,
     cwd?: string | null,
     signal?: AbortSignal,
-  ): Promise<RpcControlResult<{
-    readonly cwd: string | null
-    readonly report: AgentChainReport['report']
-    readonly exhausted: boolean
-    readonly healthObservation: AgentChainReport['healthObservation']
-  }>>
+  ): Promise<RpcControlResult<RpcChainPayload>>
   plan(
     edits: readonly DocumentEdit[],
     cwd?: string | null,
     signal?: AbortSignal,
-  ): Promise<RpcControlResult<{ readonly cwd: string | null; readonly plan: WritePlan }>>
+  ): Promise<RpcControlResult<EndpointPlanPayload>>
   commit(
     edits: readonly DocumentEdit[],
     cwd?: string | null,
     signal?: AbortSignal,
-  ): Promise<RpcControlResult<{ readonly cwd: string | null; readonly report: WriteReport }>>
+  ): Promise<RpcControlResult<EndpointRegistryPayload>>
   applyRegistryEdit(
     edit: RegistryEdit,
     cwd?: string | null,
     signal?: AbortSignal,
-  ): Promise<RpcControlResult<{ readonly cwd: string | null; readonly report: WriteReport }>>
-  invalidate(signal?: AbortSignal): Promise<RpcControlResult<{ readonly ok: true; readonly scanId: number }>>
+  ): Promise<RpcControlResult<EndpointRegistryPayload>>
+  invalidate(signal?: AbortSignal): Promise<RpcControlResult<EndpointInvalidatePayload>>
   promptPreview(
     agentName: string,
     cwd?: string | null,

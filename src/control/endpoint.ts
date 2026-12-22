@@ -66,16 +66,68 @@ export interface EndpointCallOptions {
 }
 
 /** Commit's domain answer: planning rejections stay data; only planned commits return a report. */
-export type CommitEndpointResult =
-  | { readonly kind: 'plan-rejected'; readonly cwd: string | null; readonly rejections: readonly WriteRejection[] }
-  | { readonly kind: 'report'; readonly cwd: string | null; readonly report: WriteReport }
+export interface CommitEndpointResultBase {
+  readonly kind: 'plan-rejected' | 'report'
+  readonly cwd: string | null
+}
+
+/** Planning refused at least one edit; nothing was written. */
+export interface PlanRejectedEndpointResult extends CommitEndpointResultBase {
+  readonly kind: 'plan-rejected'
+  readonly rejections: readonly WriteRejection[]
+}
+
+/** The commit ran and produced a per-file write report. */
+export interface ReportEndpointResult extends CommitEndpointResultBase {
+  readonly kind: 'report'
+  readonly report: WriteReport
+}
+
+/** Commit's domain answer: planning rejections stay data; only planned commits return a report. */
+export type CommitEndpointResult = PlanRejectedEndpointResult | ReportEndpointResult
+
+/** Payload of the `/state` read. */
+export interface EndpointStatePayload {
+  readonly cwd: string | null
+  readonly scanId: number
+  readonly snapshot: ControlSnapshot
+}
+
+/** Payload of a compose / document read. */
+export interface EndpointComposePayload {
+  readonly cwd: string | null
+  readonly document: ComposedAgentDocument
+}
+
+/** Payload of a chain resolution answer. */
+export interface EndpointChainPayload extends AgentChainReport {
+  readonly cwd: string | null
+}
+
+/** Payload of a write-plan preview. */
+export interface EndpointPlanPayload {
+  readonly cwd: string | null
+  readonly plan: WritePlan
+}
+
+/** Payload of a registry edit or commit report. */
+export interface EndpointRegistryPayload {
+  readonly cwd: string | null
+  readonly report: WriteReport
+}
+
+/** Payload of an invalidation call. */
+export interface EndpointInvalidatePayload {
+  readonly ok: true
+  readonly scanId: number
+}
 
 /** The one handler both wire faces call; every member mirrors a control operation. */
 export interface ControlHandler {
   state(
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
-  ): Promise<EndpointRead<{ readonly cwd: string | null; readonly scanId: number; readonly snapshot: ControlSnapshot }>>
+  ): Promise<EndpointRead<EndpointStatePayload>>
   registryView(
     query: RegistryViewQuery,
     cwd: string | null | undefined,
@@ -85,17 +137,17 @@ export interface ControlHandler {
     agentName: string,
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
-  ): Promise<{ readonly cwd: string | null; readonly document: ComposedAgentDocument }>
+  ): Promise<EndpointComposePayload>
   chain(
     agentName: string,
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
-  ): Promise<AgentChainReport & { readonly cwd: string | null }>
+  ): Promise<EndpointChainPayload>
   plan(
     edits: readonly DocumentEdit[],
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
-  ): Promise<{ readonly cwd: string | null; readonly plan: WritePlan }>
+  ): Promise<EndpointPlanPayload>
   commit(
     edits: readonly DocumentEdit[],
     cwd: string | null | undefined,
@@ -105,8 +157,8 @@ export interface ControlHandler {
     edit: RegistryEdit,
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
-  ): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
-  invalidate(call?: EndpointCallOptions): Promise<{ readonly ok: true; readonly scanId: number }>
+  ): Promise<EndpointRegistryPayload>
+  invalidate(call?: EndpointCallOptions): Promise<EndpointInvalidatePayload>
   promptPreview(
     agentName: string,
     cwd: string | null | undefined,

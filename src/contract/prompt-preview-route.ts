@@ -27,19 +27,18 @@ import type { ChainResolutionReport } from './types.ts'
 import type { AssemblyPlan } from './assembly.ts'
 import type { PromptPart, PromptSegmentsView, PromptShadow, PromptSourceId } from './prompt-preview.ts'
 
-/** 线上装配产物里的一节：宿主 `AssembledSection` 的 JSON 形状。 */
-export interface PromptPreviewSection {
+/** 线上装配文本条目的共享基面：节与 runtime context 都是 name / text / interpolate。 */
+export interface PromptPreviewTextEntry {
   readonly name: string
   readonly text: string
   readonly interpolate?: boolean | undefined
 }
 
+/** 线上装配产物里的一节：宿主 `AssembledSection` 的 JSON 形状。 */
+export interface PromptPreviewSection extends PromptPreviewTextEntry {}
+
 /** 线上装配产物里的一条运行时 context：宿主 `AssembledContext` 的 JSON 形状。 */
-export interface PromptPreviewContext {
-  readonly name: string
-  readonly text: string
-  readonly interpolate?: boolean | undefined
-}
+export interface PromptPreviewContext extends PromptPreviewTextEntry {}
 
 /** 线上装配产物里的一条工具声明：宿主 `ToolSchema` 的 JSON 形状。 */
 export interface PromptPreviewToolDeclaration {

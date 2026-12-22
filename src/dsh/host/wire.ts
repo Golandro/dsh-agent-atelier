@@ -58,6 +58,7 @@ import {
   throwIfAborted,
 } from '../../control/index.ts'
 import { FRONTMATTER_FIELD_KEYS, isFrontmatterField } from '../../yaml/index.ts'
+import { ALIAS_REGISTRY_LAYER_SOURCES } from '../../contract/index.ts'
 import {
   MAX_AGENT_NAME_LENGTH,
   MAX_BODY_BYTES,
@@ -79,6 +80,7 @@ import type {
   RegistryViewQuery,
   WriteReport,
 } from '../../control/index.ts'
+import type { AliasRegistryLayerSource } from '../../contract/index.ts'
 import type { PromptPreview } from './prompt-preview.ts'
 
 /** Root of the plugin's exact route namespace. */
@@ -494,7 +496,19 @@ function readRegistryViewQuery(search: URLSearchParams): RegistryViewQueryRead {
 }
 
 /** Either a parsed value or a human-readable validation failure. */
-export type ReadResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
+export interface ReadSuccess<T> {
+  readonly ok: true
+  readonly value: T
+}
+
+/** A human-readable validation failure. */
+export interface ReadFailure {
+  readonly ok: false
+  readonly message: string
+}
+
+/** Either a parsed value or a human-readable validation failure. */
+export type ReadResult<T> = ReadSuccess<T> | ReadFailure
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -712,7 +726,9 @@ function readOptionalText(value: unknown, field: string): ReadResult<string | un
   return { ok: true, value: read.value }
 }
 
-function readLayerSource(value: unknown): ReadResult<'project-dsh' | 'user-dsh'> {
-  if (value === 'project-dsh' || value === 'user-dsh') return { ok: true, value }
-  return { ok: false, message: 'source must be "project-dsh" or "user-dsh"' }
+function readLayerSource(value: unknown): ReadResult<AliasRegistryLayerSource> {
+  const source = ALIAS_REGISTRY_LAYER_SOURCES.find((candidate) => candidate === value)
+  if (source !== undefined) return { ok: true, value: source }
+  const allowed = ALIAS_REGISTRY_LAYER_SOURCES.map((candidate) => `"${candidate}"`).join(' or ')
+  return { ok: false, message: `source must be ${allowed}` }
 }

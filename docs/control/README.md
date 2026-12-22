@@ -20,10 +20,11 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 
 - **原始文本是唯一真相源**：任何字段编辑最终都编译成行拼接，不得在 control 里另建一份 frontmatter 数据模型。
 - **整文件原子提交**：一次 commit 要么整文件成功、要么整文件拒绝，绝不半写；失败是 `WriteReport` 的行，不是抛出的异常。
-- **纯计划与确定性**：`plan` 同输入同计划、逐编辑数据化拒绝；列表查询、链解析投影和失败记录不各写一份规则，层轴统一读 contract 的 `AGENT_SOURCE_RANK`。
+- **纯计划与确定性**：`plan` 同输入同计划、逐编辑数据化拒绝；列表查询、链解析投影和失败记录不各写一份规则，列表层轴统一读 contract 的 `AGENT_SOURCE_RANK`，registry 层序统一读 `ALIAS_REGISTRY_SOURCE_ORDER` / `ALIAS_REGISTRY_LAYER_SOURCES`（不维护本地 rank 表）。
 - **链耗尽与 summon 失败必须响**：链跑空是硬错误，message / report 原样透传；默认桥不加 persona、不覆盖父路由；缺 `depthLimit` 而配了上限是拒绝而非静默丢上限。
 - **失败台账语义固定**：请求终态失败记 `failures`，attempt 级只更新展示字段；rate-limit 按 `(session, turn, step)` 去重；不读时钟，`observations(now)` 用注入时刻。
 - **关系投影只在服务端算一次**：`registryView` 与 `snapshot` 共用同代输入读取 helper（避开 assemblies 投影），每请求现算不缓存、不重跑 catalog 合并；模型与别名的声明面 / 生效面、组折叠事实、池、fan-in / reach、层关系、计数与可用性全部来自同一代输入；浏览器只 type-only 消费 DTO，不在生产路径双读。
+- **类型命名与层权威**：层来源类型由 contract 的 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER` 数据表派生；本域公共联合（`RegistryEdit`、`DocumentEdit`、`WriteResult`、`ControlFinding`、`DocumentFraming`、端点结果与读令牌结果）均为显式命名基面 + 字面量判别字段的判别联合，不再用匿名内联对象 / 联合充当公共类型，也不使用 TS `enum`。
 - **健康观测三态门控**：`healthObservation` 与 `/chain` 共用 `ready` / `unavailable` / `error`；只有 `ready`（含空台账）才输出逐条目最终 `health`（先判 `available:false`→`disabled`，再复用 resolve 阈值），未就绪全部缺席且配置轴照常；失败带受控错误码、warn 一次、不变 503；不写回 `available`，summon 内部路径保持空台账 pre-R2 形状。
 - **不自造 HTTP 与 UI**：control 不注册路由、不做 CSRF / origin 校验，也不持有 UI 状态；这些分别归 dsh/host 与 client。
 

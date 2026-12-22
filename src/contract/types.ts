@@ -19,9 +19,8 @@ import type {
   AliasFindingKey,
   DiagnosticWire,
 } from './diagnostics.ts'
-
-/** Discovery root an agent document was read from, lowest rank first. */
-export type AgentSource = 'project-dsh' | 'project-agents' | 'user-dsh' | 'user-agents' | 'bundled'
+import type { AgentSource } from './layers.ts'
+import type { AliasRegistryLayerSource, AliasRegistrySource } from './registry-layers.ts'
 
 /** Whether the definition is ours (`bundled/`) or written by the user. */
 export type AgentOrigin = 'built-in' | 'user'
@@ -54,10 +53,7 @@ export interface AgentDiagnostic extends DiagnosticWire<AgentDiagnosticKey> {
 }
 
 /** One legacy `model:` chain entry: a direct provider/model pair (D5 escape hatch). */
-export interface AgentModelTarget {
-  readonly provider: string
-  readonly model: string
-}
+export interface AgentModelTarget extends ModelRoute {}
 
 /** One discovered agent document, as the registry hands it to consumers. */
 export interface AgentDefinition {
@@ -140,11 +136,25 @@ export interface AgentRegistry {
  * own half above.
  */
 
-/** Registry layer a model entry or alias was declared in, highest precedence first. */
-export type AliasRegistrySource = 'project-dsh' | 'user-dsh' | 'built-in'
+/**
+ * Where a registry declaration came from: its layer source, plus the layer
+ * file when the source is a file layer (absent for the built-in pointer).
+ */
+export interface AliasRegistrySourceRef {
+  readonly source: AliasRegistrySource
+  /** Layer file this entry was declared in; absent for the built-in pointer. */
+  readonly path?: string | undefined
+}
 
-/** Registry file layer that can declare entries: the workspace and the global layer. */
-export type AliasRegistryLayerSource = Exclude<AliasRegistrySource, 'built-in'>
+/**
+ * Stable identity of one registry.yaml layer file: which layer it is and where
+ * its file lives. The source is always a file layer, never the built-in pointer.
+ */
+export interface AliasRegistryLayerRef extends AliasRegistrySourceRef {
+  readonly source: AliasRegistryLayerSource
+  /** Absolute path of the layer file, whether or not it exists. */
+  readonly path: string
+}
 
 /**
  * One real model entry as a layer declares it (spec §5.2).
@@ -153,11 +163,9 @@ export type AliasRegistryLayerSource = Exclude<AliasRegistrySource, 'built-in'>
  * `AgentModelTarget` escape hatch write them, so consumers never walk a nested
  * pair the spec does not have.
  */
-export interface ModelDeclaration {
+export interface ModelDeclaration extends ModelRoute {
   /** Key under `models:`; what an alias points at. */
   readonly modelName: string
-  readonly provider: string
-  readonly model: string
   /** Per-model system prompt (D12 channel ①); absent means the entry adds none. */
   readonly sysPrompt?: string | undefined
   /**
@@ -184,12 +192,9 @@ export interface ModelDeclaration {
 }
 
 /** One real model entry, as the alias registry hands it to consumers. */
-export interface ModelDefinition extends ModelDeclaration {
-  readonly source: AliasRegistrySource
+export interface ModelDefinition extends ModelDeclaration, AliasRegistrySourceRef {
   /** True only for the implicit entry synthesised for an unmatched default pair (triage Q2). */
   readonly synthesized?: boolean | undefined
-  /** Layer file this entry was declared in; absent for the built-in entry. */
-  readonly path?: string | undefined
 }
 
 /** One alias pointer as a layer declares it (spec §5.2). */
@@ -205,11 +210,7 @@ export interface AliasDeclaration {
 }
 
 /** One alias pointer: the name an agent's `modelOrder` uses (D5/D18). */
-export interface AliasDefinition extends AliasDeclaration {
-  readonly source: AliasRegistrySource
-  /** Layer file this alias was declared in; absent for the built-in pointer. */
-  readonly path?: string | undefined
-}
+export interface AliasDefinition extends AliasDeclaration, AliasRegistrySourceRef {}
 
 /**
  * One registry.yaml layer as its file declares it (ticket 57): the layered
@@ -222,10 +223,7 @@ export interface AliasDefinition extends AliasDeclaration {
  * dropped layer is an empty layer; its diagnostics stay in
  * {@link AliasRegistry.diagnostics}, one fact in one place.
  */
-export interface AliasRegistryLayerSnapshot {
-  readonly source: AliasRegistryLayerSource
-  /** Absolute path of the layer file, whether or not it exists. */
-  readonly path: string
+export interface AliasRegistryLayerSnapshot extends AliasRegistryLayerRef {
   /** Every model this layer declares, in file order (raw, before the merge). */
   readonly models: readonly ModelDeclaration[]
   /** Every alias this layer declares, in file order (raw, before the merge). */
@@ -588,4 +586,3 @@ export type FrontmatterField =
   | 'modelOrder'
   | 'requiredTools'
   | 'skills'
-

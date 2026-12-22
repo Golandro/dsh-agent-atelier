@@ -108,9 +108,13 @@ export interface AssemblyPlan {
 }
 
 /** A bare section name, or a name carrying its lint exemption. */
-export type AssemblyOrderEntry =
-  | string
-  | { readonly name: string; readonly cacheIsolated?: boolean | undefined }
+export interface AssemblyOrderNamedEntry {
+  readonly name: string
+  readonly cacheIsolated?: boolean | undefined
+}
+
+/** A bare section name, or a named pair carrying its lint exemption. */
+export type AssemblyOrderEntry = string | AssemblyOrderNamedEntry
 
 /**
  * Global placement overrides from the assembly row's config.

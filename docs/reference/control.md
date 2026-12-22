@@ -12,7 +12,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（`ControlSnapshot`、`ControlScope`、`ControlFinding`）；经 `src/control/index.ts`（域公共入口）与 `src/index.ts`（bundle 兼容入口）导出。
+- **类型定义**：`src/control/types.ts`（`ControlSnapshot`、`ControlScope`、`ControlFinding`、`ControlFindingBase`、`AgentScanFinding`、`RegistryLayerFinding`、`CrossLayerFinding`）；经 `src/control/index.ts`（域公共入口）与 `src/index.ts`（bundle 兼容入口）导出。
 - **宿主生产**：`ControlCore.snapshot()`（接口定义在 `src/control/core.ts`，实现由 `createControlCore` 返回）；`ControlDependencies` 在同一文件。
 - **客户端消费**：`ControlClient.snapshot()`（`src/control/client.ts`），三个适配器：内存版 `createMemoryControlClient`（`src/control/client.ts`）、HTTP 版 `createHttpControlClient`（`src/control/http-client.ts`）与 RPC 版 `createRpcControlClient`（`src/control/rpc-client.ts`）。调用选项是 `ControlClientOptions`（`cwd?`、`signal?`）。
 - **wire 入口**：`GET /agent-atelier/state?cwd=…`，由 `dispatchControlRequest`（`src/dsh/host/wire.ts`）处理，路由经 `src/dsh/host/ui-host.ts` 注册到 `ctx.webServer`；路径清单常量 `CONTROL_ROUTE_PATHS` 也在 `src/dsh/host/wire.ts`。
@@ -138,7 +138,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **类型定义**：`src/control/types.ts`（`RegistryEdit`、`RegistryEditBase`、`ModelRegistryEditBase`、`AliasRegistryEditBase`、`RegistryAddEditBase` 与七个具名变体接口）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
 - **执行入口**：`ControlCore.applyRegistryEdit()`（`src/control/core.ts`）委托 `applyRegistryEdit()`（`src/control/registry-edit.ts`，内部实现）；客户端 `ControlClient.applyRegistryEdit()`；wire `POST /agent-atelier/registry`（`src/dsh/host/wire.ts`）。
 - **关联形状**：结果为单行 `WriteReport`；层解析依赖 `AliasRegistry` 与 `aliasRegistryLayers`（catalog 域）。
 
@@ -153,9 +153,10 @@
 | `remapAlias` | `alias`、`target` | 在生效 alias 所在文件把该条目整块替换为单元素列表 `[target]`（含块序列旧值一并替换）。 |
 | `deleteAlias` | `alias` | 在生效 alias 所在文件删除整个条目块。 |
 | `deleteModel` | `modelName` | 在生效 model 所在文件删除整个条目块。 |
-| `addAlias` | `alias`、`target`、`source: 'project-dsh' \| 'user-dsh'` | 按 `source` 从 `aliasRegistryLayers(projectRoot, dshHome)` 取层文件；要求 `target` 非空且是 registry 已知 model，别名不重名。 |
-| `addModel` | `modelName`、`provider`、`model`、`sysPrompt?`、`available?`、`source: 'project-dsh' \| 'user-dsh'` | 同上取显式层；`provider` / `model` 非空；`sysPrompt` 非空才写行；`available` 缺省表示可用，只有显式 `false` 才写 `available: false` 行。 |
+| `addAlias` | `alias`、`target`、`source: AliasRegistryLayerSource` | 按 `source` 从 `aliasRegistryLayers(projectRoot, dshHome)` 取层文件；要求 `target` 非空且是 registry 已知 model，别名不重名。 |
+| `addModel` | `modelName`、`provider`、`model`、`sysPrompt?`、`available?`、`source: AliasRegistryLayerSource` | 同上取显式层；`provider` / `model` 非空；`sysPrompt` 非空才写行；`available` 缺省表示可用，只有显式 `false` 才写 `available: false` 行。 |
 
+- `RegistryEdit` 是命名判别联合：共享基面 `RegistryEditBase`（`kind`）加字面量判别字段；`ModelRegistryEditBase` / `AliasRegistryEditBase` / `RegistryAddEditBase` 分别收拢公共字段，七个变体接口（`SetAvailableRegistryEdit`、`SetSysPromptRegistryEdit`、`RemapAliasRegistryEdit`、`DeleteAliasRegistryEdit`、`DeleteModelRegistryEdit`、`AddAliasRegistryEdit`、`AddModelRegistryEdit`）不重复形状；`add*` 的 `source` 是 contract 派生的 `AliasRegistryLayerSource`（唯一权威 `ALIAS_REGISTRY_LAYER_SOURCES`）。
 - 非 `add*` 编辑先经 `AliasRegistry.getModel` / `getAlias` 找到**生效条目**再写其 `path`；`add*` 条目名受保留名（`dsh-default`）与 `KEY_NAME_RE` 约束。
 - `add*` 目标层缺失（例如 `cwd: null` 没有项目根却选 `project-dsh`）被拒为 `invalid-edit`（`layerUnavailable`）；`setAvailable` 等落层与 `ControlCore.applyRegistryEdit` 的调用 scope 一致（`cwd`、`null` = user-global）。
 
@@ -291,13 +292,13 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **类型定义**：`src/control/types.ts`（`DocumentEdit`、`DocumentEditBase`、`SetBlockTextEdit`、`SetFrontmatterFieldEdit`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
 - **消费路径**：`ControlCore.plan()` / `planDocumentEdits()`（`src/control/writes.ts`）、`planDirtyEdits()`（`src/control/core.ts`）、`ControlClient.plan()` / `commit()`、wire `POST /agent-atelier/plan` 与 `/commit`（`src/dsh/host/wire.ts` 的 `readEdit` 校验）。
 - **配套类型**：`BlockId`（`frontmatter` / `prose`）、`FrontmatterFieldValue`（字符串、字符串数组或 `undefined`）、`FrontmatterField` 来自 contract。
 
 ### 3. 行为契约
 
-两种 `kind`：
+两种 `kind`（共享 `DocumentEditBase` 的 `kind` + `agentName`，各自带字面量判别字段）：
 
 | kind | 字段 | 语义 |
 | --- | --- | --- |
@@ -509,7 +510,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（含 `ComposedBlock`、`DocumentFraming`、`BlockId`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **类型定义**：`src/control/types.ts`（含 `ComposedBlock`、`DocumentFraming`、`PlainDocumentFraming`、`FencedDocumentFraming`、`BlockId`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
 - **生产者**：`composeAgentDocument()`（`src/control/compose.ts`，内部实现）由 `ControlCore.compose()` 调用；对应出口 `ControlClient.compose()` 与 wire `POST /agent-atelier/compose`。
 - **消费方**：`planDocumentEdits()` 与 `assembleAgentDocument()`（`src/control/writes.ts`、`src/control/compose.ts`）、`src/client` 编辑器。
 
@@ -521,7 +522,7 @@
 | `frontmatterText` | 两道围栏之间的原始文本；`plain` 文档或空块为 `''`。 |
 | `bodyText` | 闭合围栏后的原始正文；`plain` 文档即整份文本。 |
 | `baseText` | compose 当时读到的文件原文；commit 用它拒绝覆盖磁盘上已变化的文件。 |
-| `framing` | `{ kind: 'plain' }` 或 `{ kind: 'fenced', opening, closing }`；围栏原字节保留（含 CRLF），保证重新拼装字节精确。 |
+| `framing` | 判别联合 `PlainDocumentFraming`（`kind: 'plain'`）或 `FencedDocumentFraming`（`kind: 'fenced'`、`opening`、`closing`）；围栏原字节保留（含 CRLF），保证重新拼装字节精确。 |
 | `blocks` | `plain` 只有 `prose`；`fenced` 依次为 `frontmatter`、`prose`。每块 `id` / `kind`、`file`（v1 单文件，即文档 `path`）、`text`（原始块文本，frontmatter 保留闭合围栏前的换行）。 |
 
 - 无围栏文档没有 `frontmatter` 块；之后若字段编辑需要 frontmatter，`assembleAgentDocument` 会合成标准 `---\n…---\n` 围栏。
@@ -662,14 +663,14 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（含 `WriteFailureCode`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **类型定义**：`src/control/types.ts`（含 `WriteFailureCode`、`WriteSuccess`、`WriteFailure`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
 - **生产者**：`commitEntry` / `atomicWriteFile`（`src/control/writes.ts`）、`applyRegistryEdit`（`src/control/registry-edit.ts`）；汇总进 `WriteReport`。
 - **消费方**：`statusForWriteReport` / `codeForReport`（`src/control/client-errors.ts`）、wire `reportResult`、客户端 `reportOrThrow`。
 
 ### 3. 行为契约
 
-- 成功行：`ok: true`，带 `file`。
-- 失败行：`ok: false`，`file: string | undefined`（在确定目标文件前被拒的 registry 编辑为 `undefined`），`code` 为 `WriteFailureCode` 六选一：`conflict`、`invalid-content`、`invalid-edit`、`io-error`、`not-found`、`read-only`；`message` 为一行可读文案；可选 `messageKey` / `params`（`DiagnosticWire<WriteDiagnosticKey>`）。
+- 成功行 `WriteSuccess`：`ok: true`，带 `file`。
+- 失败行 `WriteFailure`（继承 `DiagnosticWire<WriteDiagnosticKey>`）：`ok: false`，`file: string | undefined`（在确定目标文件前被拒的 registry 编辑为 `undefined`），`code` 为 `WriteFailureCode` 六选一：`conflict`、`invalid-content`、`invalid-edit`、`io-error`、`not-found`、`read-only`；`message` 为一行可读文案；可选 `messageKey` / `params`（`DiagnosticWire<WriteDiagnosticKey>`）。
 - 各失败码的触发：`conflict` 磁盘文本既不等于 `baseText` 也不等于待写内容；`invalid-content` 计划内容解析失败、registry 现有层损坏或 splice 后层非法；`invalid-edit` registry 编辑落在层上时的名称 / 目标 / section / 重名 / 层不可用问题；`io-error` 读写异常或写后校验 `post-write verification failed: <file>`；`not-found` 文件消失（`file disappeared since it was composed: <file>`）或 registry 条目缺失；`read-only` 条目无用户可写文件（与 `isReadOnlyModelEntry` 同源）。
 - 失败行按 `statusForWriteReport` 映射 404 / 409 / 500（见 `WriteReport`）。
 
@@ -1569,7 +1570,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 3. 行为契约
 
-- 必填 `space`（`RegistrySpace`）与 `kind`（`alias` / `model`）；可选 `text`、`onlyIssues`、`sort`（`name` / `refs` / `layer`）、`direction`（`asc` / `desc`）。
+- 必填 `space`（`RegistrySpace`）与 `kind`（`RegistryKind`）；可选 `text`、`onlyIssues`、`sort`（`RegistryViewSort`：`name` / `refs` / `layer`）、`direction`（`RegistryViewDirection`：`asc` / `desc`）；`layer` 排序按 contract 的 `ALIAS_REGISTRY_SOURCE_ORDER` 索引比较，不维护本地 rank 表。
 - 服务端把输入规范化为 `RegistryViewQueryEcho`（缺省 `sort=name` / `direction=asc` / `onlyIssues=false`、`text` trim）并执行过滤后排序；客户端只序列化请求并消费回显查询结果。
 
 ### 4. 不变量与状态 / 生命周期

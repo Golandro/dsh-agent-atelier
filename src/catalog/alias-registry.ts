@@ -24,6 +24,7 @@ import type { AgentFileSystem, FileSystemDependencies } from './ports.ts'
 import { createLazyLoad } from './lazy-load.ts'
 import { DEFAULT_ALIAS_NAME, readRegistryLayer } from './registry-file.ts'
 import { findProjectRoot, resolveDshHome } from './roots.ts'
+import { ALIAS_REGISTRY_LAYER_SOURCES } from '../contract/index.ts'
 
 import type {
   AgentChainInput,
@@ -32,6 +33,7 @@ import type {
   AliasDiagnostic,
   AliasFinding,
   AliasRegistry,
+  AliasRegistryLayerRef,
   AliasRegistryLayerSnapshot,
   AliasRegistryLayerSource,
   AliasRegistrySnapshot,
@@ -69,10 +71,7 @@ interface AliasLoad {
 }
 
 /** One layer file, in precedence order. */
-export interface AliasLayer {
-  readonly path: string
-  readonly source: AliasRegistryLayerSource
-}
+export interface AliasLayer extends AliasRegistryLayerRef {}
 
 /**
  * The registry layer table for one project root, highest precedence first: the
@@ -84,12 +83,16 @@ export interface AliasLayer {
  * here so the precedence rule lives in exactly one place.
  */
 export function aliasRegistryLayers(projectRoot: string | undefined, dshHome: string): readonly AliasLayer[] {
-  const layers: AliasLayer[] = []
-  if (projectRoot !== undefined) {
-    layers.push({ path: join(projectRoot, '.dsh', 'agents', REGISTRY_FILE_NAME), source: 'project-dsh' })
+  // Order and membership come from the contract table; this map only binds
+  // each contract layer source to where its file lives.
+  const paths: Readonly<Record<AliasRegistryLayerSource, string | undefined>> = {
+    'project-dsh': projectRoot === undefined ? undefined : join(projectRoot, '.dsh', 'agents', REGISTRY_FILE_NAME),
+    'user-dsh': join(dshHome, 'agents', REGISTRY_FILE_NAME),
   }
-  layers.push({ path: join(dshHome, 'agents', REGISTRY_FILE_NAME), source: 'user-dsh' })
-  return layers
+  return ALIAS_REGISTRY_LAYER_SOURCES.flatMap((source) => {
+    const path = paths[source]
+    return path === undefined ? [] : [{ path, source }]
+  })
 }
 
 /**

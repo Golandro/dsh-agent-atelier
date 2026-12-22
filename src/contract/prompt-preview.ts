@@ -75,9 +75,25 @@ export interface PromptPart {
  * The field name `shadowedBy` is the ticket's wording; the payload owns the
  * direction, because the product only has the winner.
  */
-export type PromptShadow =
-  | { readonly visibility: 'visible'; readonly displaced: string }
-  | { readonly visibility: 'opaque' }
+export type PromptShadowVisibility = 'visible' | 'opaque'
+
+/** Shared base of a shadowing record: whether the displaced side is visible. */
+export interface PromptShadowBase {
+  readonly visibility: PromptShadowVisibility
+}
+
+/** The ledger names where the displaced registration came from. */
+export interface VisiblePromptShadow extends PromptShadowBase {
+  readonly visibility: 'visible'
+  readonly displaced: string
+}
+
+/** The key was shadowed, but the displaced registration is invisible. */
+export interface OpaquePromptShadow extends PromptShadowBase {
+  readonly visibility: 'opaque'
+}
+
+export type PromptShadow = VisiblePromptShadow | OpaquePromptShadow
 
 /** Fields shared by a segment with and without an attributed source. */
 export interface PromptSegmentBase {

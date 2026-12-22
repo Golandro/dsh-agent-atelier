@@ -23,9 +23,25 @@ export interface ReadTokenOptions extends ControlClientOptions {
 }
 
 /** One token-aware read answer: a fresh value, or the unchanged token. */
-export type ReadTokenResult<Value> =
-  | { readonly kind: 'fresh'; readonly value: Value; readonly token: string }
-  | { readonly kind: 'not-modified'; readonly token: string }
+export interface ReadTokenResultBase {
+  readonly kind: 'fresh' | 'not-modified'
+}
+
+/** Fresh value plus its token. */
+export interface FreshReadTokenResult<Value> extends ReadTokenResultBase {
+  readonly kind: 'fresh'
+  readonly value: Value
+  readonly token: string
+}
+
+/** REST 304 answer: the token matched and no value is carried. */
+export interface NotModifiedReadTokenResult extends ReadTokenResultBase {
+  readonly kind: 'not-modified'
+  readonly token: string
+}
+
+/** One token-aware read answer: a fresh value, or the unchanged token. */
+export type ReadTokenResult<Value> = FreshReadTokenResult<Value> | NotModifiedReadTokenResult
 
 /** Optional read-face capability on a `ControlClient`. */
 export interface ReadTokenPort {

@@ -4,7 +4,7 @@
  * DTO；删除 / 新增只产出 RegistryEdit，真正落盘仍走页面的单一写通道（票 62）。
  */
 import { diagnosticText } from '../../../control/diagnostic-text.ts'
-import type { ControlSnapshot, ModelRow, RegistryEdit, RegistrySpace } from '../../../control/index.ts'
+import type { AliasRegistryLayerSource, ControlSnapshot, ModelRow, RegistryEdit, RegistrySpace } from '../../../control/index.ts'
 import type { RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
 import { registryLayerLabel } from './registry-model.ts'
 
@@ -103,7 +103,7 @@ export function setAvailableEditOf(row: ModelRow, available: boolean): RegistryE
 /* ── 新增模型条目 ────────────────────────────────────────────────── */
 
 /** addModel 的层来源；合并视图落工作区（无项目根时禁写）。 */
-export type AddModelLayerSource = Extract<RegistryEdit, { kind: 'addModel' }>['source']
+export type AddModelLayerSource = AliasRegistryLayerSource
 
 /** 表单草稿；空表单的默认值。 */
 export interface AddModelDraft {
@@ -161,7 +161,7 @@ export function addModelTargetOf(
   if (space === 'project' && snapshot.scope.projectRoot === null) {
     return { problem: { field: 'space', message: t('registry.add.problem.noProjectRoot') } }
   }
-  const source: AddModelLayerSource = space === 'user' ? 'user-dsh' : 'project-dsh'
+  const source: AliasRegistryLayerSource = space === 'user' ? 'user-dsh' : 'project-dsh'
   const layer = snapshot.registryLayers.find((candidate) => candidate.source === source)
   return {
     target: {

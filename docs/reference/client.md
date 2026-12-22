@@ -146,7 +146,7 @@
 
 ### 1. 一句话职责
 
-`registryLayerLabel` 把 registry 行 DTO 的机器来源（`RegistryRow['source']`）翻成当前语言的层标签；不计算层关系，也不用于搜索 haystack。
+`registryLayerLabel` 把 registry 行 DTO 的机器来源（`AliasRegistrySource`，由 `RegistryRow['source']` 与 contract 层来源表派生）翻成当前语言的层标签；不计算层关系，也不用于搜索 haystack。
 
 ### 2. 定义 / 入口
 
@@ -156,7 +156,7 @@
 
 ### 3. 行为契约
 
-- 接收译者座位作为第一个参数与 `RegistryRow['source']`，返回**译文**，不是键名。
+- 接收译者座位作为第一个参数与 `AliasRegistrySource`，返回**译文**，不是键名。
 - 三种来源映射固定：`project-dsh` → `registry.layer.projectDsh`、`user-dsh` → `registry.layer.userDsh`、其余（built-in）→ `registry.layer.builtIn`；中文示例为 `project · .dsh` / `user · ~/.dsh` / `built-in`，英文为 `Project · .dsh` / `User · ~/.dsh` / `Built-in`。
 - 必须用 `switch` + 字面量键（或等价可提取形状），不能返回键名再让调用方写 `t(helper(x))`，否则键提取器看不到值。
 - 服务端搜索 haystack 用机器值 `source` 原值，不随语言变化；层标签只用于展示。
@@ -173,7 +173,7 @@
 
 ### 6. 扩展点
 
-- 新增 `AliasRegistrySource`（`RegistryRow['source']`）成员时，同步扩展 `registryLayerLabel`、`sourceTagClass` 与 zh/en 字典键；不要在组件里硬编码展示词。
+- 新增来源值时先改 contract 的 `ALIAS_REGISTRY_SOURCE_ORDER`（文件层同时改 `ALIAS_REGISTRY_LAYER_SOURCES` 与 catalog 路径表），再同步扩展 `registryLayerLabel`、`sourceTagClass` 与 zh/en 字典键；不要在组件里硬编码展示词。
 - 层标签只负责展示，不能反过来修改 registry DTO 或 registry 数据。
 
 ### 7. 示例或测试指针
@@ -615,7 +615,7 @@
 
 ### 1. 一句话职责
 
-`sourceTagClass` 把 registry 行的来源 `source` 映射到旧 `tag-*` token（工作区 / 用户 / 内置）；视图层经 chunk 私有 `toneOf` 把 token 映射成宿主 `Tag` 的 tone，不产出展示文本。
+`sourceTagClass` 把 registry 行的来源 `source`（`AliasRegistrySource`，contract 层来源表派生）映射到旧 `tag-*` token（工作区 / 用户 / 内置）；视图层经 chunk 私有 `toneOf` 把 token 映射成宿主 `Tag` 的 tone，不产出展示文本。
 
 ### 2. 定义 / 入口
 
@@ -638,12 +638,12 @@
 
 ### 5. 错误与失败语义
 
-- 类型层来源为行模型的联合；实现上未知来源落到 `tag-bundled` 分支，不抛错。
+- 类型层来源为 `AliasRegistrySource`（contract `ALIAS_REGISTRY_SOURCE_ORDER` 派生的闭集）；实现上未知来源落到 `tag-bundled` 分支，不抛错。
 - 无错误 Union、无 abort。
 
 ### 6. 扩展点
 
-- 新增来源时同步扩展 `sourceTagClass`、`toneOf`、`registryLayerLabel` 与 `model-links.ts` 的行展示。
+- 新增来源时先改 contract 层来源表，再同步扩展 `sourceTagClass`、`toneOf`、`registryLayerLabel` 与 `model-links.ts` 的行展示。
 - 不要在本函数里加入展示文本；文本由译者座位助手负责。
 
 ### 7. 示例或测试指针

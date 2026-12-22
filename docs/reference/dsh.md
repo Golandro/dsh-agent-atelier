@@ -264,7 +264,7 @@
 - `GET /agent-atelier/registry-view` 的查询串：`space`（`merged` / `project` / `user`）与 `kind`（`alias` / `model`）必填且为枚举；`sort`（`name` / `refs` / `layer`）与 `direction`（`asc` / `desc`）非法值 400；`onlyIssues` 只接受小写 `true` / `false`；`text` 上限 1024 字符，trim 后为空不过滤；任意未知参数或任意重复已知参数（含 `cwd`）400；缺必填、非法值与超长都返回 400 `invalid-request`；坏 `cwd` 仍按上面的软边界回退 `null`，响应 `query` 回显含默认值与 trim 后 `text` 的规范查询。
 - `agentName` 必须是非空字符串、不超过 128 字符、不含 NUL、不是 `.` / `..`、不含路径分隔符；`edits` 必须为数组且不超过 `MAX_EDITS`（200）。
 - `DocumentEdit` 只有 `setBlockText` 与 `setFrontmatterField`：前者 `blockId` 仅 `frontmatter` / `prose`，`text` 不超过 `MAX_TEXT_LENGTH`（512 KiB）；后者 `field` 必须属于 `FRONTMATTER_FIELD_KEYS`，值可为字符串、字符串数组或 `undefined`（`null` 归一为 `undefined`），单值不超过 `MAX_FIELD_VALUE_LENGTH`（64 KiB），数组不超过 `MAX_FIELD_ITEMS`（64）。
-- `RegistryEdit` 接受 7 种 kind：`setAvailable`、`setSysPrompt`、`remapAlias`、`deleteAlias`、`deleteModel`、`addAlias`、`addModel`。名字字段必须匹配 `[A-Za-z0-9_.-]+`；只有 `addAlias` / `addModel` 的 `source` 接受 `project-dsh` 或 `user-dsh`。`REGISTRY_EDIT_READERS` 以 `RegistryEdit['kind']` 为键类型，新增 kind 未补 reader 会在编译期失败。
+- `RegistryEdit` 接受 7 种 kind：`setAvailable`、`setSysPrompt`、`remapAlias`、`deleteAlias`、`deleteModel`、`addAlias`、`addModel`（control 侧的命名判别联合，`RegistryEditBase` 共享判别字段）。名字字段必须匹配 `[A-Za-z0-9_.-]+`；只有 `addAlias` / `addModel` 的 `source` 接受 `AliasRegistryLayerSource`（contract `ALIAS_REGISTRY_LAYER_SOURCES` 中的 `project-dsh` / `user-dsh`），`readLayerSource` 直接查同一张表并按表生成错误文案。`REGISTRY_EDIT_READERS` 以 `RegistryEdit['kind']` 为键类型，新增 kind 未补 reader 会在编译期失败。
 
 **各路由的响应**
 

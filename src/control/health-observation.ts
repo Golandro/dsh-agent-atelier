@@ -30,9 +30,28 @@ export interface ObservationRead {
 }
 
 /** What a resolver returns: the raw successful read or an explicit error state. */
-export type ObservationResolution =
-  | { readonly state: 'ready'; readonly observations: ChainObservations; readonly observedAt: number }
-  | { readonly state: 'error'; readonly code: HealthObservationCode }
+export type ObservationResolutionState = 'ready' | 'error'
+
+/** Shared base of an explicit observation resolution: the discriminant. */
+export interface ObservationResolutionBase {
+  readonly state: ObservationResolutionState
+}
+
+/** Explicit ready answer; carries the observations and injected time. */
+export interface ReadyObservationResolution extends ObservationResolutionBase {
+  readonly state: 'ready'
+  readonly observations: ChainObservations
+  readonly observedAt: number
+}
+
+/** Explicit error answer; only the machine code, never raw exception text. */
+export interface ErrorObservationResolution extends ObservationResolutionBase {
+  readonly state: 'error'
+  readonly code: HealthObservationCode
+}
+
+/** What a resolver returns: the raw successful read or an explicit error state. */
+export type ObservationResolution = ReadyObservationResolution | ErrorObservationResolution
 
 /** Read-time observation source injected into the control core; `undefined` = unavailable. */
 export type ObservationResolver = () => ObservationRead | ObservationResolution | undefined

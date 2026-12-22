@@ -2,7 +2,7 @@
 
 状态：**现行专题（2026-12-17）**。本页覆盖 `src/contract/` 的 30 个主条目：**Tier A 详写、Tier B 紧凑**，其余 Tier B 符号以四级标题收进所属主条目；条目写法见 [docs/README.md](../README.md) 的「reference 条目模板」。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
 
-> 权威顺序：类型与字段形状以 `src/contract/index.ts` re-export 的九个模块为准（定义集中在 `src/contract/types.ts`、`src/contract/assembly.ts`、`src/contract/prompt-preview.ts`、`src/contract/prompt-preview-route.ts`、`src/contract/providers.ts`、`src/contract/diagnostics.ts`、`src/contract/locale.ts`、`src/contract/service-keys.ts`、`src/contract/layers.ts`）；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；预览数据来源以 [ADR-0009](../adr/0009-prompt-preview-data-source.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；领域布局与文档组织见 [ADR-0008](../adr/0008-domain-package-layout.md) 与 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)；逐文件映射与开发落点见 [src/contract/AGENTS.md](../../src/contract/AGENTS.md)。
+> 权威顺序：类型与字段形状以 `src/contract/index.ts` re-export 的十个模块为准（定义集中在 `src/contract/types.ts`、`src/contract/layers.ts`、`src/contract/registry-layers.ts`、`src/contract/assembly.ts`、`src/contract/prompt-preview.ts`、`src/contract/prompt-preview-route.ts`、`src/contract/providers.ts`、`src/contract/diagnostics.ts`、`src/contract/locale.ts`、`src/contract/service-keys.ts`）；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；预览数据来源以 [ADR-0009](../adr/0009-prompt-preview-data-source.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；领域布局与文档组织见 [ADR-0008](../adr/0008-domain-package-layout.md) 与 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)；逐文件映射与开发落点见 [src/contract/AGENTS.md](../../src/contract/AGENTS.md)。
 
 ## 条目模板
 
@@ -25,7 +25,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/contract/types.ts`（`AgentDefinition`、`AgentSource`、`AgentOrigin`）；经 `src/contract/index.ts`（域公共入口）与 `src/index.ts`（bundle 兼容入口）导出。
+- **类型定义**：`src/contract/types.ts`（`AgentDefinition`、`AgentOrigin`）、`src/contract/layers.ts`（`AgentSource`、`AGENT_SOURCE_RANK`）；经 `src/contract/index.ts`（域公共入口）与 `src/index.ts`（bundle 兼容入口）导出。
 - **实现构造**：`src/catalog/discovery.ts` 的 `buildDefinition` / `discoverDirectory`；frontmatter 解析在 `src/catalog/frontmatter.ts` 的 `parseAgentDocument`；内部容器在 `src/catalog/registry.ts`。
 - **消费者**：`src/resolve/model-chain.ts`（经 `ChainResolutionInput`）、`src/control/compose.ts` / `src/control/session.ts` / `src/control/session-agent.ts`、`src/assembly/planner.ts`（经 `AssemblySession.agent`）、`src/client/chunks/list/rows.ts`。
 - **可编辑字段类型**：`FrontmatterField` 同文件导出，运行时字段表在 `src/yaml/frontmatter-fields.ts`。
@@ -71,7 +71,7 @@
 ### 6. 扩展点
 
 - 新增字段：先在 `src/contract/types.ts` 加字段，再同步 `src/catalog/frontmatter.ts` 解析、`src/yaml/frontmatter-fields.ts` 表与 control 写面；`FrontmatterField` 变化必须同改字段表与 wire。
-- 新增来源：扩展 `AgentSource` + `AGENT_SOURCE_RANK` + provider 注册（契约变更），不修改 discovery 的读取流程。
+- 新增来源：在 `src/contract/layers.ts` 的 `AGENT_SOURCE_RANK` 加键与 rank（`AgentSource` 从表键派生），并注册 provider（契约变更）；不修改 discovery 的读取流程。
 - 不允许旁路：consumer 不得绕过 registry 直接读磁盘构造 `AgentDefinition`。
 
 ### 7. 示例或测试指针
@@ -93,7 +93,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/contract/types.ts`（`ModelDeclaration`、`ModelDefinition`、`AliasRegistrySource`）；经 `src/contract/index.ts`（域公共入口）导出。
+- **类型定义**：`src/contract/types.ts`（`ModelDeclaration`、`ModelDefinition`、`AliasRegistrySourceRef`）、`src/contract/layers.ts`（`ModelRoute`）、`src/contract/registry-layers.ts`（`AliasRegistrySource`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/registry-file.ts`（解析/校验）、`src/catalog/alias-registry.ts`（合并、分组折叠、内置合成）。
 - **消费者**：`src/resolve/model-chain.ts`、`src/control/model-entry.ts`、`src/control/resolve.ts`、`src/control/session.ts`、`src/control/session-agent.ts`、客户端模型/别名详情。
 
@@ -107,11 +107,11 @@
 | `available` | 行级可用开关，默认 `true`；`false` 在链解析中被跳过（skip reason `unavailable`）。 |
 | `modelGroup?` | 模型级开关与账本聚合键；缺省等于自身 `modelName`。 |
 | `effort?` | 该 `provider`+`model` 行的 reasoning effort；由解析引擎按 `modelName` 注入链项，调用方 override 仍优先。 |
-| `source` | `'project-dsh' \| 'user-dsh' \| 'built-in'`。 |
+| `source` | `AliasRegistrySource`（由 `ALIAS_REGISTRY_SOURCE_ORDER` 派生：`project-dsh` / `user-dsh` / `built-in`）；`path?` 与 `source` 共同继承 `AliasRegistrySourceRef`。 |
 | `synthesized?` | 仅内置默认对合成的隐式条目为 `true`。 |
 | `path?` | 声明所在层文件绝对路径；内置（含合成）条目缺席。 |
 
-- **层序**：`project-dsh`（`<projectRoot>/.dsh/agents/registry.yaml`）先于 `user-dsh`（`$DSH_HOME/agents/registry.yaml`，默认 `~/.dsh`）；无 `cwd` / 无项目根时只有用户层。同名**先出现层**胜出，列表保持层序。
+- **层序**：`project-dsh`（`<projectRoot>/.dsh/agents/registry.yaml`）先于 `user-dsh`（`$DSH_HOME/agents/registry.yaml`，默认 `~/.dsh`），顺序唯一来自 contract 的 `ALIAS_REGISTRY_SOURCE_ORDER` / `ALIAS_REGISTRY_LAYER_SOURCES`；无 `cwd` / 无项目根时只有用户层。同名**先出现层**胜出，列表保持层序。
 - **布尔严格**：`available` 只接受 YAML 字面量 `true` / `false`；写 `yes` / `no` 或带引号字符串触发 slot `modelAvailableMustBeBoolean` 并丢弃整层。
 - **分组折叠**：同一 `modelGroup` 内任一条目 `available: false` 时，组内其他条目被读成 `false`；条目不删除、不重排、其余字段不变，引擎仍逐条目判定。
 - **保留名 `dsh-default`**：用户/项目层声明该名触发 `modelNameReserved` / `aliasNameReserved`，整层丢弃。
@@ -119,7 +119,7 @@
 
 #### ModelDeclaration
 
-单层文件里未合并的原始模型声明：`modelName`、`provider`、`model`、`sysPrompt?`、`available`、`modelGroup?`、`effort?`。没有 `source` / `path` / `synthesized`（层快照在层级携带 `source` 与 `path`），也不含分组折叠后的结果；`available` 缺省为 `true`，非法非布尔值使整层被拒。
+单层文件里未合并的原始模型声明：`ModelDeclaration extends ModelRoute`，保留 `modelName`、`sysPrompt?`、`available`、`modelGroup?`、`effort?` 与继承的 `provider` / `model`。没有 `source` / `path` / `synthesized`（层快照在层级携带 `source` 与 `path`），也不含分组折叠后的结果；`available` 缺省为 `true`，非法非布尔值使整层被拒。
 
 概念见 [模型与别名 · 模型条目](../learn/models.md#模型条目)。
 
@@ -138,7 +138,7 @@
 ### 6. 扩展点
 
 - 新字段：先改 `ModelDeclaration` / `ModelDefinition`，再同步 `src/catalog/registry-file.ts` 校验槽位、`src/catalog/alias-registry.ts` 合并/折叠与 `src/contract/diagnostics.ts` 的 `invalidRegistry` 槽位。
-- 新层：扩展 `AliasRegistryLayerSource` 与 `src/catalog/alias-registry.ts` 的层表；消费方只按快照顺序读，不自行排序。
+- 新层：在 contract 的 `src/contract/registry-layers.ts` 扩展 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`（类型从表派生），并同步 `src/catalog/alias-registry.ts` 的路径表；消费方只按快照顺序读，不自行排序。
 
 ### 7. 示例或测试指针
 
@@ -169,7 +169,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 | --- | --- |
 | `alias` | 别名名（agent `modelOrder` 中的键）。 |
 | `targets` | 一个或多个 `modelName`，按优先级；v1 单目标数组等价于长度 1 的池；必须非空且不得重复 target。 |
-| `source` | `'project-dsh' \| 'user-dsh' \| 'built-in'`。 |
+| `source` | `AliasRegistrySource`（由 `ALIAS_REGISTRY_SOURCE_ORDER` 派生：`project-dsh` / `user-dsh` / `built-in`）；`path?` 与 `source` 共同继承 `AliasRegistrySourceRef`。 |
 | `path?` | 声明所在层文件绝对路径；内置 `dsh-default` 指针无 `path`。 |
 
 - 合并与层序同 `ModelDefinition`：同名别名先到先得，内置 `dsh-default` 追加末尾，仅在宿主默认对可读时存在。
@@ -217,7 +217,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/contract/types.ts`（`AgentSource`、`AgentOrigin`）；rank 表在 `src/contract/layers.ts`（`AGENT_SOURCE_RANK`）；经 `src/contract/index.ts`（域公共入口）导出。
+- **类型定义**：`src/contract/layers.ts`（`AgentSource`、`AGENT_SOURCE_RANK`）、`src/contract/types.ts`（`AgentOrigin`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/dsh/host/providers.ts`（默认 provider 注册与根解析）、`src/providers/fs/source.ts`、`src/catalog/discovery.ts`、`src/control/query.ts`。
 
 ### 3. 行为契约
@@ -230,13 +230,13 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 | `user-agents` | 500 | untrusted、`user`，根 `$DSH_AGENTS_HOME/agents`（默认 `~/.agents/agents`） |
 | `bundled` | 600 | trusted、`built-in`，包内 `bundled/`，固定读 Node 文件系统 |
 
-- 数值越低优先级越高（lower wins），5 个 rank 互不相同；`project-agents`（200）与 `user-dsh`（400）之间保留 300 作为 v2 自定义根槽位，当前无人占用。
+- `AgentSource` 是 `AGENT_SOURCE_RANK` 的键联合（成员与声明顺序从表派生，不再另写来源字面量联合）；表运行时冻结。数值越低优先级越高（lower wins），5 个 rank 互不相同；`project-agents`（200）与 `user-dsh`（400）之间保留 300 作为 v2 自定义根槽位，当前无人占用。
 - `AgentOrigin` 只有 `'built-in' | 'user'`，仅 `bundled` 根对应 `'built-in'`。
 - 同 rank 按注册顺序稳定；同 provider 内条目按 `name.localeCompare` 排序。
 
 ### 4. 不变量与状态 / 生命周期
 
-- rank 是唯一真相：宿主 provider 注册、registry 扫描顺序、control 列表排序、客户端层列都读同一张表；消费方不得复制数值。
+- rank 是唯一真相：宿主 provider 注册、registry 扫描顺序、control 列表排序、客户端层列都读同一张表，`AgentSource` 也从表键派生；消费方不得复制数值或另写来源联合。
 - 纯枚举与常量，无生命周期；由 provider 声明并被 registry 抄进 `AgentDefinition` 与诊断。
 
 ### 5. 错误与失败语义
@@ -377,21 +377,57 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/contract/types.ts`（`AliasRegistrySnapshot`、`AliasRegistryLayerSnapshot`、`AliasRegistrySource`、`AliasRegistryLayerSource`）；经 `src/contract/index.ts`（域公共入口）导出。
+- **类型定义**：`src/contract/types.ts`（`AliasRegistrySnapshot`、`AliasRegistryLayerSnapshot`、`AliasRegistrySourceRef`、`AliasRegistryLayerRef`）、`src/contract/registry-layers.ts`（`ALIAS_REGISTRY_LAYER_SOURCES`、`ALIAS_REGISTRY_SOURCE_ORDER`、`AliasRegistryLayerSource`、`AliasRegistrySource`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/alias-registry.ts`。
 - **消费者**：`src/resolve/model-chain.ts`（`ChainResolutionContext.snapshot`）、`src/control/session-agent.ts`、`src/control/resolve.ts`、`src/control/core.ts`、`inspectAliasRegistry`。
 
 ### 3. 行为契约
 
 - **`AliasRegistrySnapshot`**：`models` 是合并后的模型条目（层序、首层声明者胜，末尾可能追加内置合成的 `dsh-default`）；`aliases` 是合并后的别名（同序，内置指针在最后）；无文件系统、无宿主上下文、无惰性。
-- **层序**：`project-dsh` 先于 `user-dsh`；用户全局查询只有 `user-dsh` 一层。
+- **层序**：`project-dsh` 先于 `user-dsh`（顺序由 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER` 冻结）；用户全局查询只有 `user-dsh` 一层。
 
 #### AliasRegistryLayerSnapshot
 
-- `source` 为 `'project-dsh' | 'user-dsh'`；`path` 是层文件绝对路径（无论存在与否）。
+- `source` 为 `AliasRegistryLayerSource`（`ALIAS_REGISTRY_LAYER_SOURCES` 派生：`project-dsh` 或 `user-dsh`）；`path` 是层文件绝对路径（无论存在与否）。
 - `models` / `aliases` 是本层原始声明（文件顺序、未合并、未做分组折叠的 `available`）。
 - 缺失或被丢弃的层表现为空层（两数组皆空）；诊断留在 `AliasRegistry.diagnostics`，不在层快照里。
 - 不含每条的 `source` / `path`、折叠后的 `available`、内置指针或合成条目。
+
+概念见 [模型与别名 · 层](../learn/models.md#层)。
+
+#### AliasRegistrySourceRef
+
+所有带层来源的 registry 形状的共享基面：`source`（`AliasRegistrySource`，由 `ALIAS_REGISTRY_SOURCE_ORDER` 派生）与可选 `path`（内置指针无 `path`）。`ModelDefinition`、`AliasDefinition` 以 `extends` 继承它；control 的 `LayerRef` / `RegistryRowBase` / `GroupTriggerFacts` 复用同一基面。
+
+概念见 [模型与别名 · 层](../learn/models.md#层)。
+
+#### AliasRegistryLayerRef
+
+文件层的身份基面：在 `AliasRegistrySourceRef` 上把 `source` 收窄为 `AliasRegistryLayerSource`、把 `path` 收成必填绝对路径。`AliasRegistryLayerSnapshot` 与 catalog 的 `AliasLayer` 以 `extends` 继承它。
+
+概念见 [模型与别名 · 层](../learn/models.md#层)。
+
+#### AliasRegistryLayerSource
+
+由 `ALIAS_REGISTRY_LAYER_SOURCES` 派生的文件层来源联合：`project-dsh`（工作区层）或 `user-dsh`（用户全局层）。它是所有可写文件层选择（`RegistryEdit` 的 `addAlias` / `addModel` `source`、`LayerRef`、`AliasRegistryLayerRef` 等）的类型。
+
+概念见 [模型与别名 · 层](../learn/models.md#层)。
+
+#### AliasRegistrySource
+
+由 `ALIAS_REGISTRY_SOURCE_ORDER` 派生的 registry 来源联合：`project-dsh` / `user-dsh` / `built-in`（内置指针）。模型与别名定义、行模型、`LayerRef` 与 `GroupTriggerFacts` 共用该来源类型。
+
+概念见 [模型与别名 · 层](../learn/models.md#层)。
+
+#### ALIAS_REGISTRY_LAYER_SOURCES
+
+冻结的有序二元数组 `['project-dsh', 'user-dsh']`（工作区层 → 用户全局层），是文件层来源的唯一权威；`AliasRegistryLayerSource` 由该表派生，catalog 的 `aliasRegistryLayers` 按该表顺序建层，wire 的 `readLayerSource` 按该表校验并按同源层名生成错误文案。
+
+概念见 [模型与别名 · 层](../learn/models.md#层)。
+
+#### ALIAS_REGISTRY_SOURCE_ORDER
+
+冻结的有序三元数组 `['project-dsh', 'user-dsh', 'built-in']`（文件层在前、内置指针最后），是 registry 来源顺序 / 秩的唯一权威；`AliasRegistrySource` 由该表派生，control 关系投影的层排序直接按该表索引比较，不再维护本地 rank 表。
 
 概念见 [模型与别名 · 层](../learn/models.md#层)。
 
@@ -407,7 +443,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 6. 扩展点
 
-- 新层类型必须扩展 `AliasRegistryLayerSource` 与层表；消费者只按快照顺序读，不自行给层排序。
+- 新层类型必须扩展 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`（`AliasRegistryLayerSource` / `AliasRegistrySource` 由表派生）与 `aliasRegistryLayers` 的路径表；消费者只按快照顺序读，不自行给层排序。
 - 实现落点：`src/catalog/alias-registry.ts`（load、合并、`withBuiltInAlias`、`foldModelGroups`）。
 
 ### 7. 示例或测试指针
@@ -828,7 +864,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/contract/assembly.ts`（`AssemblyPlan`、`AssemblySection`、`AssemblyChannel`、`AssemblyVariesWith`、`AssemblyBreakpoint`、`AssemblyLintCode`、`AssemblyLint`、`AssemblyOrderEntry`、`AssemblyConfig`）；经 `src/contract/index.ts`（域公共入口）导出。
+- **类型定义**：`src/contract/assembly.ts`（`AssemblyPlan`、`AssemblySection`、`AssemblyChannel`、`AssemblyVariesWith`、`AssemblyBreakpoint`、`AssemblyLintCode`、`AssemblyLint`、`AssemblyOrderEntry`、`AssemblyOrderNamedEntry`、`AssemblyConfig`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/assembly/planner.ts` 的 `planAssembly`。
 - **消费者**：`src/assembly/sink.ts`、`src/control/core.ts`、`src/dsh/host/prompt-preview.ts`、客户端 advisor 面板。
 
@@ -1032,7 +1068,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 #### PromptShadow
 
-`{visibility: 'visible', displaced: string}` 表示被顶替注册来自哪里；`{visibility: 'opaque'}` 表示只知道发生了遮蔽、被顶替者不可见（UI 必须说「遮蔽关系不可见」，不得猜测）。
+`PromptShadow` 是命名判别联合：共享基面 `PromptShadowBase`（`visibility`）加字面量判别字段，两个变体 `VisiblePromptShadow`（`visibility: 'visible'`、`displaced`：被顶替注册来自哪里）与 `OpaquePromptShadow`（`visibility: 'opaque'`：只知道发生了遮蔽、被顶替者不可见，UI 必须说「遮蔽关系不可见」，不得猜测）。
 
 概念见 [组装与提示词 · 段内块](../learn/composition.md#段内块)。
 
@@ -1363,7 +1399,7 @@ agent 来源 provider 的注册中心接口——插件在宿主行注册/注销
 
 - `AgentSourceProvider` 字段：`id`、`source`（`AgentSource`，同一 `source` 只允许一个 provider）、`rank`（小在前）、`trust`（`'trusted' | 'untrusted'`）、`origin`（`AgentOrigin`）、`format`（`'agent-md'`）、`apiVersion`（`typeof SERVICE_API_VERSION`）、`listEntries(options)`、`readDocument(entry, options)`。
 - `listEntries` 返回 `readonly SourceEntry[] | undefined`：`undefined` 表示根缺失/不可解析 → 发现流程跳过该来源，不报错；`SourceEntry {name, kind, path, providerId, sourceRef?}`，`path` 为绝对路径。
-- `readDocument` 返回 `SourceRead`：`{kind:'text', document:{path, text}}`（`text` 原样未解析）或 `{kind:'missing', path, reason:'absent' | 'not-text' | 'unavailable'}`。
+- `readDocument` 返回 `SourceRead`（共享基面 `SourceReadBase` + 字面量 `kind` 判别）：`SourceTextRead`（`kind:'text'`、`document:{path, text}`，`text` 原样未解析）或 `SourceMissingRead`（`kind:'missing'`、`path`、`reason: SourceMissingReason = 'absent' | 'not-text' | 'unavailable'`）。
 - `ProviderLookupOptions {cwd?, projectRoot?, signal?}`：`projectRoot` 由注册中心按查询解析后传入（provider 不自行解析项目根）；`undefined` 表示仅用户级来源。
 - `ProviderControl {signal, invalidate}`：`signal` 在 provider 注销时 abort；`invalidate()` 触发 `AgentProviders.onChange`。
 - FS provider 行为：先 `resolveRoot(projectRoot)` 再 `listDirectory(root, signal)`，任一返回 `undefined` 则 `listEntries` 返回 `undefined`；`readDocument` 路径为 `<entry.path>/<entry.name>.agent.md`，`readTextFile` 返回 `undefined` → `missing/absent`。缺失错误码（`ENOENT`、`ENOTDIR`、`EISDIR`、`FS_NOT_FOUND`、`FS_NOT_DIRECTORY`；host fs 另把 `FS_NOT_TEXT` 视作缺文本）折成 `undefined`。

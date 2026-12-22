@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
 import { modelGroupOf } from '../src/catalog/index.ts'
+import { ALIAS_REGISTRY_SOURCE_ORDER } from '../src/contract/index.ts'
 import { createInMemoryControlCore } from './support/memory.ts'
 
 import type { AgentAssembly } from '../src/contract/index.ts'
@@ -439,12 +440,12 @@ describe('control registryView relation core', () => {
     }
 
     const byLayer = await core.registryView({ space: 'merged', kind: 'model', sort: 'layer', direction: 'asc' })
-    const rank = { 'project-dsh': 0, 'user-dsh': 1, 'built-in': 2 } as const
+    const rank = (source: (typeof ALIAS_REGISTRY_SOURCE_ORDER)[number]) => ALIAS_REGISTRY_SOURCE_ORDER.indexOf(source)
     for (let index = 1; index < byLayer.rows.length; index += 1) {
       const previous = byLayer.rows[index - 1]
       const current = byLayer.rows[index]
       if (previous === undefined || current === undefined) continue
-      expect(rank[previous.source]).toBeLessThanOrEqual(rank[current.source])
+      expect(rank(previous.source)).toBeLessThanOrEqual(rank(current.source))
       if (previous.source === current.source) {
         expect(previous.name.localeCompare(current.name, 'zh-CN')).toBeLessThanOrEqual(0)
       }

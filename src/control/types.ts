@@ -18,6 +18,7 @@ import type {
   AliasDiagnostic,
   AliasFinding,
   AliasRegistryLayerSnapshot,
+  AliasRegistryLayerSource,
   AssemblyPlan,
   DiagnosticWire,
   ModelDefinition,
@@ -47,10 +48,27 @@ export interface ComposedBlock {
 }
 
 /** How the frontmatter block is framed in the file's raw bytes. */
-export type DocumentFraming =
-  | { readonly kind: 'plain' }
-  /** The raw fence bytes, kept so reassembly is byte-exact (CRLF included). */
-  | { readonly kind: 'fenced'; readonly opening: string; readonly closing: string }
+export type DocumentFramingKind = 'plain' | 'fenced'
+
+/** Shared base of the two framings: the discriminant. */
+export interface DocumentFramingBase {
+  readonly kind: DocumentFramingKind
+}
+
+/** A plain document with no fences. */
+export interface PlainDocumentFraming extends DocumentFramingBase {
+  readonly kind: 'plain'
+}
+
+/** A fenced document; the raw fence bytes are kept so reassembly is byte-exact (CRLF included). */
+export interface FencedDocumentFraming extends DocumentFramingBase {
+  readonly kind: 'fenced'
+  readonly opening: string
+  readonly closing: string
+}
+
+/** How the frontmatter block is framed in the file's raw bytes. */
+export type DocumentFraming = PlainDocumentFraming | FencedDocumentFraming
 
 /** One agent document as the editor reads it. */
 export interface ComposedAgentDocument {
@@ -73,15 +91,31 @@ export interface ComposedAgentDocument {
 /** Value of one field edit: a scalar, a list, or a removal. */
 export type FrontmatterFieldValue = string | readonly string[] | undefined
 
+/** Discriminant of every document edit. */
+export type DocumentEditKind = 'setBlockText' | 'setFrontmatterField'
+
+/** Shared base of every document edit: the target agent and the discriminant. */
+export interface DocumentEditBase {
+  readonly kind: DocumentEditKind
+  readonly agentName: string
+}
+
+/** Replace one block's raw text. */
+export interface SetBlockTextEdit extends DocumentEditBase {
+  readonly kind: 'setBlockText'
+  readonly blockId: BlockId
+  readonly text: string
+}
+
+/** Set or remove one frontmatter field. */
+export interface SetFrontmatterFieldEdit extends DocumentEditBase {
+  readonly kind: 'setFrontmatterField'
+  readonly field: FrontmatterField
+  readonly value: FrontmatterFieldValue
+}
+
 /** One edit to a composed document. */
-export type DocumentEdit =
-  | { readonly kind: 'setBlockText'; readonly agentName: string; readonly blockId: BlockId; readonly text: string }
-  | {
-      readonly kind: 'setFrontmatterField'
-      readonly agentName: string
-      readonly field: FrontmatterField
-      readonly value: FrontmatterFieldValue
-    }
+export type DocumentEdit = SetBlockTextEdit | SetFrontmatterFieldEdit
 
 /** One per-file write: what to write, which blocks it covers, and what it was based on. */
 export interface WritePlanEntry {
@@ -118,56 +152,148 @@ export interface WritePlan {
 /** Why one file write failed. */
 export type WriteFailureCode = 'conflict' | 'invalid-content' | 'io-error' | 'invalid-edit' | 'not-found' | 'read-only'
 
+/** One file's successful commit result. */
+export interface WriteSuccess {
+  readonly ok: true
+  readonly file: string
+}
+
+/** One file's failed commit result, carrying the keyed wire fields when present. */
+export interface WriteFailure extends DiagnosticWire<WriteDiagnosticKey> {
+  readonly ok: false
+  /** The file the failure is about, when one was determined. */
+  readonly file: string | undefined
+  readonly code: WriteFailureCode
+  /** Human-readable, one line, safe to show in the UI. */
+  readonly message: string
+}
+
 /** One file's commit result. */
-export type WriteResult =
-  | { readonly ok: true; readonly file: string }
-  | ({
-      readonly ok: false
-      /** The file the failure is about, when one was determined. */
-      readonly file: string | undefined
-      readonly code: WriteFailureCode
-      /** Human-readable, one line, safe to show in the UI. */
-      readonly message: string
-    } & DiagnosticWire<WriteDiagnosticKey>)
+export type WriteResult = WriteSuccess | WriteFailure
 
 /** Commit never throws: every failure is one result row. */
 export interface WriteReport {
   readonly results: readonly WriteResult[]
 }
 
+/** Discriminant of every registry tuning edit. */
+export type RegistryEditKind =
+  | 'setAvailable'
+  | 'setSysPrompt'
+  | 'remapAlias'
+  | 'deleteAlias'
+  | 'deleteModel'
+  | 'addAlias'
+  | 'addModel'
+
+/** Shared base of every registry edit: the discriminant. */
+export interface RegistryEditBase {
+  readonly kind: RegistryEditKind
+}
+
+/** Shared base of edits that address an existing model entry by name. */
+export interface ModelRegistryEditBase extends RegistryEditBase {
+  readonly modelName: string
+}
+
+/** Shared base of edits that address an existing alias by name. */
+export interface AliasRegistryEditBase extends RegistryEditBase {
+  readonly alias: string
+}
+
+/** Shared base of the two add edits: each lands in a named layer file. */
+export interface RegistryAddEditBase extends RegistryEditBase {
+  /** Which layer file to write; the `built-in` pointer is not user-editable. */
+  readonly source: AliasRegistryLayerSource
+}
+
+/** Flip one model entry's `available` switch. */
+export interface SetAvailableRegistryEdit extends ModelRegistryEditBase {
+  readonly kind: 'setAvailable'
+  readonly available: boolean
+}
+
+/** Set or clear one model entry's system prompt. */
+export interface SetSysPromptRegistryEdit extends ModelRegistryEditBase {
+  readonly kind: 'setSysPrompt'
+  readonly sysPrompt: string | undefined
+}
+
+/** Point one alias at another model entry. */
+export interface RemapAliasRegistryEdit extends AliasRegistryEditBase {
+  readonly kind: 'remapAlias'
+  readonly target: string
+}
+
+/** Delete one alias declaration. */
+export interface DeleteAliasRegistryEdit extends AliasRegistryEditBase {
+  readonly kind: 'deleteAlias'
+}
+
+/** Delete one model entry declaration. */
+export interface DeleteModelRegistryEdit extends ModelRegistryEditBase {
+  readonly kind: 'deleteModel'
+}
+
+/** Add one alias declaration to a named layer. */
+export interface AddAliasRegistryEdit extends RegistryAddEditBase {
+  readonly kind: 'addAlias'
+  readonly alias: string
+  readonly target: string
+}
+
+/** Add one model entry declaration to a named layer. */
+export interface AddModelRegistryEdit extends RegistryAddEditBase {
+  readonly kind: 'addModel'
+  readonly modelName: string
+  readonly provider: string
+  readonly model: string
+  readonly sysPrompt?: string | undefined
+  /** Absent means available, exactly as the reader defaults it. */
+  readonly available?: boolean | undefined
+}
+
 /** A registry.yaml tuning edit; each kind lands in exactly one layer file. */
 export type RegistryEdit =
-  | { readonly kind: 'setAvailable'; readonly modelName: string; readonly available: boolean }
-  | { readonly kind: 'setSysPrompt'; readonly modelName: string; readonly sysPrompt: string | undefined }
-  | { readonly kind: 'remapAlias'; readonly alias: string; readonly target: string }
-  | { readonly kind: 'deleteAlias'; readonly alias: string }
-  | { readonly kind: 'deleteModel'; readonly modelName: string }
-  | {
-      readonly kind: 'addAlias'
-      readonly alias: string
-      readonly target: string
-      /** Which layer file to write; the `built-in` pointer is not user-editable. */
-      readonly source: 'project-dsh' | 'user-dsh'
-    }
-  | {
-      readonly kind: 'addModel'
-      readonly modelName: string
-      readonly provider: string
-      readonly model: string
-      readonly sysPrompt?: string | undefined
-      /** Absent means available, exactly as the reader defaults it. */
-      readonly available?: boolean | undefined
-      readonly source: 'project-dsh' | 'user-dsh'
-    }
+  | SetAvailableRegistryEdit
+  | SetSysPromptRegistryEdit
+  | RemapAliasRegistryEdit
+  | DeleteAliasRegistryEdit
+  | DeleteModelRegistryEdit
+  | AddAliasRegistryEdit
+  | AddModelRegistryEdit
+
+/** Which scan produced a normalized finding. */
+export type ControlFindingOrigin = 'agent-scan' | 'registry-layer' | 'cross-layer'
+
+/** Shared base of normalized findings: the origin discriminant. */
+export interface ControlFindingBase {
+  readonly origin: ControlFindingOrigin
+}
+
+/** A finding from the agent scan. */
+export interface AgentScanFinding extends ControlFindingBase {
+  readonly origin: 'agent-scan'
+  readonly diagnostic: AgentDiagnostic
+}
+
+/** A finding from a dropped registry layer. */
+export interface RegistryLayerFinding extends ControlFindingBase {
+  readonly origin: 'registry-layer'
+  readonly diagnostic: AliasDiagnostic
+}
+
+/** A finding from the cross-layer inspection. */
+export interface CrossLayerFinding extends ControlFindingBase {
+  readonly origin: 'cross-layer'
+  readonly finding: AliasFinding
+}
 
 /**
  * One normalized finding: which scan produced it decides its shape. The UI
  * renders this one list and must not re-merge the three families itself.
  */
-export type ControlFinding =
-  | { readonly origin: 'agent-scan'; readonly diagnostic: AgentDiagnostic }
-  | { readonly origin: 'registry-layer'; readonly diagnostic: AliasDiagnostic }
-  | { readonly origin: 'cross-layer'; readonly finding: AliasFinding }
+export type ControlFinding = AgentScanFinding | RegistryLayerFinding | CrossLayerFinding
 
 /** Everything a settings view's first render needs, in one read. */
 /**
