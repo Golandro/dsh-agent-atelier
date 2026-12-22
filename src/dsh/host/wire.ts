@@ -454,6 +454,21 @@ type RegistryViewQueryRead =
   | { readonly ok: true; readonly value: { readonly cwd: string | null; readonly query: RegistryViewQuery } }
   | { readonly ok: false; readonly error: string }
 
+type KnownQueryKeysRead =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: string }
+
+/** Reject unknown and repeated query keys before any value reader runs. */
+function readKnownQueryKeys(search: URLSearchParams, allowed: ReadonlySet<string>): KnownQueryKeysRead {
+  const seen = new Set<string>()
+  for (const key of search.keys()) {
+    if (!allowed.has(key)) return { ok: false, error: `unknown query parameter: ${key}` }
+    if (seen.has(key)) return { ok: false, error: `${key} must be given at most once` }
+    seen.add(key)
+  }
+  return { ok: true }
+}
+
 /**
  * Strict wire reader for `GET /registry-view` (decision #191): every query key
  * is known and appears at most once, `space` / `kind` are required enums,
@@ -461,12 +476,8 @@ type RegistryViewQueryRead =
  * characters; a malformed cwd still degrades softly through its own reader.
  */
 function readRegistryViewQuery(search: URLSearchParams): RegistryViewQueryRead {
-  const seen = new Set<string>()
-  for (const key of search.keys()) {
-    if (!REGISTRY_VIEW_QUERY_KEYS.has(key)) return { ok: false, error: `unknown query parameter: ${key}` }
-    if (seen.has(key)) return { ok: false, error: `${key} must be given at most once` }
-    seen.add(key)
-  }
+  const keys = readKnownQueryKeys(search, REGISTRY_VIEW_QUERY_KEYS)
+  if (!keys.ok) return { ok: false, error: keys.error }
 
   const space = search.get('space')
   if (space === null) return { ok: false, error: 'space is required' }
@@ -519,12 +530,8 @@ type PromptLineageQueryRead =
  * key and may appear at most once; a malformed cwd still degrades softly.
  */
 function readPromptLineageQuery(search: URLSearchParams): PromptLineageQueryRead {
-  const seen = new Set<string>()
-  for (const key of search.keys()) {
-    if (!PROMPT_LINEAGE_QUERY_KEYS.has(key)) return { ok: false, error: `unknown query parameter: ${key}` }
-    if (seen.has(key)) return { ok: false, error: `${key} must be given at most once` }
-    seen.add(key)
-  }
+  const keys = readKnownQueryKeys(search, PROMPT_LINEAGE_QUERY_KEYS)
+  if (!keys.ok) return { ok: false, error: keys.error }
   const cwd = readCwdFromSearch(search)
   if (!cwd.ok) return { ok: false, error: cwd.message }
   return { ok: true, value: cwd.value }

@@ -171,6 +171,15 @@ describe('control client adapters', () => {
     expect(memory.cwd).toBe(PROJECT)
     expect(memory.models.map((model) => model.name)).toEqual(['gpt5'])
     expect(memory.layers.map((layer) => layer.source)).toEqual(['project-dsh', 'user-dsh'])
+
+    const controller = new AbortController()
+    controller.abort()
+    const errors = await Promise.all([
+      pair.memory.promptLineage({ signal: controller.signal }).catch((error: unknown) => error),
+      pair.http.promptLineage({ signal: controller.signal }).catch((error: unknown) => error),
+      pair.rpc.promptLineage({ signal: controller.signal }).catch((error: unknown) => error),
+    ])
+    for (const error of errors) expect(isAbortError(error)).toBe(true)
   })
 
   it('readPromptLineage returns fresh tokens through all adapters and honours abort', async () => {
@@ -201,6 +210,27 @@ describe('control client adapters', () => {
       pair.rpc.readPromptLineage({ signal: controller.signal }).catch((error: unknown) => error),
     ])
     for (const error of errors) expect(isAbortError(error)).toBe(true)
+  })
+
+  it('bumps the in-memory prompt-lineage token on successful writes and invalidate', async () => {
+    const pair = adapters()
+    const tokenOf = async (): Promise<string> => {
+      const read = await pair.memory.readPromptLineage()
+      if (read.kind !== 'fresh') throw new Error('expected a fresh memory lineage read')
+      return read.token
+    }
+    const before = await tokenOf()
+
+    await expect(pair.memory.applyRegistryEdit({ kind: 'setAvailable', modelName: 'ghost', available: false }))
+      .rejects.toMatchObject({ status: 404, code: 'not-found' })
+    expect(await tokenOf()).toBe(before)
+
+    await pair.memory.applyRegistryEdit({ kind: 'setAvailable', modelName: 'gpt5', available: false })
+    const afterWrite = await tokenOf()
+    expect(afterWrite).not.toBe(before)
+
+    await pair.memory.invalidate()
+    expect(await tokenOf()).not.toBe(afterWrite)
   })
 
   it('plan previews identical entries and rejections without writing', async () => {

@@ -15,7 +15,7 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 - **关系投影**：模型关系投影（model relation projection）——由同代读面纯计算出的三空间两类别行、关系与健康装饰 DTO；查询、组折叠事实与可写性只在服务端求值一次。
 - **提示词继承投影**：提示词继承投影（prompt lineage projection）、被覆盖声明（shadowed declaration）、可写落点（write landing）——按模型条目给出生效 facts、层继承栈（行键 `source:modelName`）、写落点与层状态 / 诊断的只读 DTO；`sysPrompt` 只给配置原文，不调用装配 / 预览 / 观测。与关系投影共享 `registry-relation.ts` 的索引、组事实、层事实与 aliases / fanIn / reach 推导。
 - **Endpoint 接缝**：双兼容 handler、读面失效令牌——同一份宿主无关处理单元（当前十个操作，含只读 `promptLineage`）供 REST 与 Typert RPC 两个面调用，域规则仍只有一份；读面令牌是服务端权威 revision 加规范化读键的弱验证器（不做内容哈希），成功写或失效推进，两个面投影同一个值。
-- **控制客户端**：客户端控制端口——冻结的 `ControlClient` 加上可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort`）；内存、HTTP 与 RPC 三个适配器实现同一端口，RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，把结果折回 `ControlClientError` / `AbortError`；读面令牌跨面同值，RPC 透传令牌、REST 走条件请求，内存经共享 handler 委托 core。
+- **控制客户端**：客户端控制端口——冻结的 `ControlClient` 加上可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort`）；内存、HTTP 与 RPC 三个适配器实现同一端口，RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，把结果折回 `ControlClientError` / `AbortError`；读面令牌跨面同值，RPC 透传令牌、REST 走条件请求，内存经共享 `read-token.ts` 令牌源委托 core。
 
 ## 心智模型与不变量
 

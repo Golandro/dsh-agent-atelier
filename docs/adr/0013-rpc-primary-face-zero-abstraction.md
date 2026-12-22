@@ -8,7 +8,7 @@
 
 - 本仓要把「写与同步」从 exact HTTP 路由迁到宿主托管的 RPC，必须先回答树外 bundle 能不能挂上 Typert。宿主侧事实已核对：浏览器翼必然有 `ctx.remote`；树外可以手写 strict contribution（zod 非必需，客户端只查 `mode` 与 `result.decode`）；`readBinding` 只比 `service` / `serviceKey` / `namespace` 三项，strict 路径不需要原型 marker。
 - 生成器绑死 DSH 式工作区（要求祖先目录同时有 `tsconfig.host.json` 与 `packages/`），树外单包用不了；树内四处先例全是生成产物，手写先例只在测试里。
-- 现有 REST 面是十条 exact 路由（`src/dsh/host/wire.ts`），只做信封校验再调 control core；`ControlClient`（`src/control/client.ts`）是冻结端口，内存与 HTTP 两适配器实现它。
+- 现有 REST 面是九条 exact 路由（`src/dsh/host/wire.ts`），只做信封校验再调 control core；`ControlClient`（`src/control/client.ts`）是冻结端口，内存与 HTTP 两适配器实现它。
 
 ## 决策
 
@@ -20,7 +20,7 @@ handler 本身**宿主无关**（落 control 域，不 import 宿主包）；**f
 
 ### 2. 两个面的入口形状不同，不互相派生
 
-RPC endpoint 恰好两段 `<namespace>/<method>`（过程入口）；REST 保留十条 exact 路由 `/agent-atelier/*`（资源入口）。两者不 1:1 映射，也不从 descriptor 派生路由，共享的只有 handler。
+RPC endpoint 恰好两段 `<namespace>/<method>`（过程入口）；REST 保留九条 exact 路由 `/agent-atelier/*`（资源入口）。两者不 1:1 映射，也不从 descriptor 派生路由，共享的只有 handler。
 
 ### 3. 失败沿用 Typert 的形状
 
@@ -42,7 +42,7 @@ endpoint 在宿主那里享受什么待遇，取决于方法签名声明了哪�
 
 - **在 core 之上新增 seam 层**（两面的统一契约层）：能让「两面投影同一份契约」在代码里成立，但与「在 Typert 接口基础上零抽象」直接冲突；否决。
 - **RPC 注册复用 `dispatchControlRequest`**：会把 HTTP 专属语义（GET/POST、marker 头、状态码映射、只读路由集合）带进 RPC 面，而 RPC 的失败是返回值、取消走末位 signal，两套信封塞进一个函数会互相污染；否决。
-- **从 descriptor 派生 REST 路由**：会把冻结的十条 exact 路由变成派生结果，并要求额外维护一张 endpoint ↔ path 映射表；否决。
+- **从 descriptor 派生 REST 路由**：会把冻结的九条 exact 路由变成派生结果，并要求额外维护一张 endpoint ↔ path 映射表；否决。
 - **手搓结构等价的远端错误**（不 import protocol）：机制上可行（判定是结构性的），但那是在本仓硬造宿主类的等价物；按「不造旁路」否决。
 - **「不得假设宿主有受管 RPC 通道」**：这个说法不准确——大家都是 JSON-RPC，承载在 HTTP 或 WebSocket；真正的约束是「只管实现 RPC 方法，待遇由形参决定」。
 

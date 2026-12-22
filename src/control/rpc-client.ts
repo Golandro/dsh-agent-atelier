@@ -28,12 +28,9 @@ import type {
   EndpointRegistryPayload,
   EndpointStatePayload,
 } from './endpoint.ts'
-import type { PreviewCapableControlClient } from './preview.ts'
-import type { PromptLineagePort } from './prompt-lineage-port.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
-import type { ReadTokenOptions, ReadTokenPort, ReadTokenResult } from './read-token-port.ts'
+import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
-import type { RegistryViewPort } from './registry-view-port.ts'
 import type {
   ControlSnapshot,
   DocumentEdit,
@@ -155,8 +152,7 @@ export interface RpcControlClientOptions {
 type JsonRecord = Record<string, unknown>
 
 /** The RPC adapter: one `ControlClient` over the shared endpoint handler. */
-export function createRpcControlClient(options: RpcControlClientOptions):
-  PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort {
+export function createRpcControlClient(options: RpcControlClientOptions): ReadTokenCapableControlClient {
   const scopeOf = (call: ControlClientOptions | undefined): string | undefined => call?.cwd ?? options.cwd
 
   async function invoke<Value>(

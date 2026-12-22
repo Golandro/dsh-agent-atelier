@@ -11,11 +11,8 @@
 import { abortError, CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientError } from './client-errors.ts'
 
 import type { ControlClientOptions } from './client.ts'
-import type { PreviewCapableControlClient } from './preview.ts'
-import type { PromptLineagePort } from './prompt-lineage-port.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
-import type { ReadTokenOptions, ReadTokenPort, ReadTokenResult } from './read-token-port.ts'
-import type { RegistryViewPort } from './registry-view-port.ts'
+import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
 import type { AgentChainReport } from './session.ts'
 import type { HealthObservation } from './health-observation.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
@@ -49,7 +46,7 @@ export interface HttpControlClientOptions {
 type JsonRecord = Record<string, unknown>
 
 /** The HTTP adapter: one `ControlClient` over the ten exact routes. */
-export function createHttpControlClient(options: HttpControlClientOptions = {}): PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort {
+export function createHttpControlClient(options: HttpControlClientOptions = {}): ReadTokenCapableControlClient {
   const baseUrl = trimTrailingSlash(options.baseUrl ?? DEFAULT_BASE_URL)
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 

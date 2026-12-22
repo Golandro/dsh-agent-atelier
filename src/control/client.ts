@@ -10,16 +10,20 @@
  * {@link ControlClientError} carrying the wire status and the per-file report,
  * and an aborted call rejects with an `AbortError`.
  */
-import type { ControlCore } from './core.ts'
+import { planDirtyEdits, type ControlCore } from './core.ts'
 import { composeError, ControlClientError, reportOrThrow, throwIfAborted } from './client-errors.ts'
-import { createControlHandler } from './endpoint.ts'
+import { normalizeEndpointCwd } from './endpoint.ts'
+import {
+  createReadTokenSource,
+  promptLineageTokenKey,
+  registryViewTokenKey,
+  stateTokenKey,
+} from './read-token.ts'
 
 import type { AgentChainReport } from './session.ts'
 import type { PromptPreviewView } from '../contract/index.ts'
-import type { PreviewCapableControlClient, PromptPreviewPort } from './preview.ts'
-import type { PromptLineagePort } from './prompt-lineage-port.ts'
-import type { ReadTokenPort } from './read-token-port.ts'
-import type { RegistryViewPort } from './registry-view-port.ts'
+import type { PromptPreviewPort } from './preview.ts'
+import type { ReadTokenCapableControlClient } from './read-token-port.ts'
 import type {
   ComposedAgentDocument,
   ControlSnapshot,
@@ -68,16 +72,15 @@ export interface MemoryControlClientOptions {
 }
 
 /** The in-memory adapter: the control core behind the client port. */
-export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort {
+export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): ReadTokenCapableControlClient {
   // The port's absent `cwd` means user-global (ticket 37) — the same thing the
   // HTTP adapter gets by omitting the field, so both adapters agree.
-  const scopeOf = (call: ControlClientOptions | undefined) => ({ cwd: call?.cwd ?? options.cwd ?? null })
+  const scopeOf = (call: ControlClientOptions | undefined) => ({ cwd: normalizeEndpointCwd(call?.cwd ?? options.cwd ?? null) })
   // Injected host read face (ticket 85); absent is honest, see MemoryControlClientOptions.
   const injectedPreview = options.preview
-  // The shared handler owns the read-token revision for this in-memory adapter,
-  // so token reads and successful writes move together without duplicating the
-  // token rule here (#209).
-  const handler = createControlHandler({ core })
+  // Token reads and successful writes share one revision source and key
+  // builders with the endpoint handler (#209).
+  const tokens = createReadTokenSource()
 
   return {
     async snapshot(options) {
@@ -117,23 +120,28 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
 
     async commit(edits, options) {
       throwIfAborted(options?.signal)
-      const outcome = await handler.commit(edits, scopeOf(options).cwd, { signal: options?.signal })
-      if (outcome.kind === 'plan-rejected') {
-        const first = outcome.rejections[0]
-        throw new ControlClientError(400, 'edit-rejected', first?.message ?? 'edit rejected', { rejections: outcome.rejections })
+      const plan = await planDirtyEdits(core, edits, scopeOf(options))
+      throwIfAborted(options?.signal)
+      if (plan.rejections.length > 0) {
+        const first = plan.rejections[0]
+        throw new ControlClientError(400, 'edit-rejected', first?.message ?? 'edit rejected', { rejections: plan.rejections })
       }
-      return reportOrThrow(outcome.report)
+      const report = await core.commit(plan)
+      if (report.results.some((result) => result.ok)) tokens.bump()
+      return reportOrThrow(report)
     },
 
     async applyRegistryEdit(edit, options) {
       throwIfAborted(options?.signal)
-      const result = await handler.registry(edit, scopeOf(options).cwd, { signal: options?.signal })
-      return reportOrThrow(result.report)
+      const report = await core.applyRegistryEdit(edit, scopeOf(options))
+      if (report.results.some((result) => result.ok)) tokens.bump()
+      return reportOrThrow(report)
     },
 
     async invalidate(options) {
       throwIfAborted(options?.signal)
-      await handler.invalidate({ signal: options?.signal })
+      core.invalidate()
+      tokens.bump()
     },
 
     async promptPreview(agentName, options) {
@@ -148,25 +156,28 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
 
     async promptLineage(options) {
       throwIfAborted(options?.signal)
-      return (await handler.promptLineage(scopeOf(options).cwd, { signal: options?.signal })).value
+      return await core.promptLineage(scopeOf(options))
     },
 
     async readSnapshot(options) {
       throwIfAborted(options?.signal)
-      const read = await handler.state(scopeOf(options).cwd, { signal: options?.signal })
-      return { kind: 'fresh', value: read.value.snapshot, token: read.token }
+      const scope = scopeOf(options)
+      const snapshot = await core.snapshot(scope)
+      return { kind: 'fresh', value: snapshot, token: tokens.tokenOf(...stateTokenKey(scope.cwd)) }
     },
 
     async readRegistryView(query, options) {
       throwIfAborted(options?.signal)
-      const read = await handler.registryView(query, scopeOf(options).cwd, { signal: options?.signal })
-      return { kind: 'fresh', value: read.value, token: read.token }
+      const scope = scopeOf(options)
+      const view = await core.registryView(query, scope)
+      return { kind: 'fresh', value: view, token: tokens.tokenOf(...registryViewTokenKey(scope.cwd, view.query)) }
     },
 
     async readPromptLineage(options) {
       throwIfAborted(options?.signal)
-      const read = await handler.promptLineage(scopeOf(options).cwd, { signal: options?.signal })
-      return { kind: 'fresh', value: read.value, token: read.token }
+      const scope = scopeOf(options)
+      const view = await core.promptLineage(scope)
+      return { kind: 'fresh', value: view, token: tokens.tokenOf(...promptLineageTokenKey(scope.cwd)) }
     },
   }
 

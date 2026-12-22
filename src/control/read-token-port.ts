@@ -5,7 +5,8 @@
  * optional capability, matching `PromptPreviewPort` and `RegistryViewPort`.
  * The RPC face passes the server token through for local invalidation and
  * cross-face switching; the REST face uses `ifNoneMatch` for a conditional
- * request and returns `not-modified` without a body when the token matches.
+ * request and returns `not-modified` without a body when the token matches;
+ * the in-memory adapter returns a fresh token from the shared token source.
  */
 import type { ControlClient, ControlClientOptions } from './client.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
@@ -19,7 +20,8 @@ import type { ControlSnapshot } from './types.ts'
 export interface ReadTokenOptions extends ControlClientOptions {
   /**
    * Last seen server token. REST sends it as `If-None-Match`; the RPC face
-   * never makes a conditional request and returns a fresh answer with its token.
+   * never makes a conditional request and returns a fresh answer with its token;
+   * the in-memory adapter also returns a fresh answer with its token.
    */
   readonly ifNoneMatch?: string | undefined
 }

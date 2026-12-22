@@ -961,7 +961,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 3. 行为契约
 
 - 不修改冻结的 `ControlClient` 成员表；调用语义与 `ControlClientOptions` 一致（预取消检查、`cwd` 覆盖、错误映射）。
-- HTTP 走 `GET /agent-atelier/prompt-lineage`（只发送 `cwd`，不带 mutation 头）；RPC 调命名空间 `promptLineage(cwd, signal)`；内存适配器经内部共享 handler 委托 core；三者共享同一 DTO 与契约测试。
+- HTTP 走 `GET /agent-atelier/prompt-lineage`（只发送 `cwd`，不带 mutation 头）；RPC 调命名空间 `promptLineage(cwd, signal)`；内存适配器直接委托 core 并共享 `read-token.ts` 的令牌源；三者共享同一 DTO 与契约测试。
 - 令牌读走 `ReadTokenPort.readPromptLineage(options?)`：HTTP 用 `ifNoneMatch` 发条件请求，RPC 透传 token，内存返回 fresh + token。
 
 ### 4. 不变量与状态 / 生命周期
@@ -1089,7 +1089,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - **可选预览能力**：`PreviewCapableControlClient = ControlClient & PromptPreviewPort`（`src/control/preview.ts`），以交叉类型补充，不改冻结的 `ControlClient` 成员表。
 - **可选关系投影能力**：`RegistryViewPort`（`registryView(query, options?)`）与交叉类型 `RegistryViewCapableControlClient = ControlClient & RegistryViewPort`（`src/control/registry-view-port.ts`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
 - **可选提示词继承能力**：`PromptLineagePort`（`promptLineage(options?)`，`src/control/prompt-lineage-port.ts`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
-- **可选读面令牌能力**：`ReadTokenPort`（`src/control/read-token-port.ts`）提供 `readSnapshot` / `readRegistryView` / `readPromptLineage`；HTTP 按 `ifNoneMatch` 发条件请求，RPC 透传服务端令牌，内存经共享 handler 返回 fresh + token，跨面同值。
+- **可选读面令牌能力**：`ReadTokenPort`（`src/control/read-token-port.ts`）提供 `readSnapshot` / `readRegistryView` / `readPromptLineage`；HTTP 按 `ifNoneMatch` 发条件请求，RPC 透传服务端令牌，内存经共享 `read-token.ts` 令牌源返回 fresh + token，跨面同值。
 - **wire 对端**：`src/dsh/host/wire.ts` 的精确路由；路径清单以 `CONTROL_ROUTE_PATHS` 为准。
 
 ### 3. 行为契约
@@ -1110,7 +1110,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - HTTP 适配器：POST 带 `content-type: application/json` 与 marker 头；响应体空串按 `{}`；非法 JSON / 非对象 / 缺必需字段都抛 `ControlClientError`；非 2xx 由 `errorFromBody` 还原 `status` / `code` / `message` / `rejections` / `report`。
 - 预览：内存适配器仅当注入 `preview` 回调时提供 `promptPreview()`，否则抛 503 `unavailable`；HTTP 适配器走 `POST prompt-preview` 并用 `previewViewOf` 搬入渲染信封。
 - 关系投影：内存适配器调用 `ControlCore.registryView(query, scopeOf(options))`（已预取消检查）；HTTP 适配器走 `GET registry-view`，严格序列化 `cwd` / `space` / `kind` / 可选 `text` / `onlyIssues` / `sort` / `direction` 查询串，不带 mutation marker / content-type / body，回答直接作为 `RegistryView` 返回。
-- 提示词继承投影：三个适配器都实现 `promptLineage(options?)`；内存适配器经内部共享 handler 委托 core，HTTP 适配器走 `GET prompt-lineage`（只附 `cwd`，不带 mutation marker / content-type / body），RPC 适配器调命名空间 `promptLineage(cwd, signal)`；令牌读统一走 `readPromptLineage`。
+- 提示词继承投影：三个适配器都实现 `promptLineage(options?)`；内存适配器直接委托 core，HTTP 适配器走 `GET prompt-lineage`（只附 `cwd`，不带 mutation marker / content-type / body），RPC 适配器调命名空间 `promptLineage(cwd, signal)`；令牌读统一走 `readPromptLineage`。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -1975,7 +1975,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - 实现冻结的 `ControlClient` 七个成员与 `registryView` / `promptPreview` / `promptLineage` / 三读面令牌可选能力；每个方法按调用 `cwd` 覆盖构造默认并遵守 `signal`（预中止与 await 后检查）。
 - `commit` 任一编辑被拒抛 `ControlClientError(400, 'edit-rejected', …, { rejections })`，写报告失败经 `reportOrThrow` 映射 404 / 409 / 500；缺 preview 端口时 `promptPreview` 抛 `503 unavailable`。
-- 内存适配器经内部共享 `createControlHandler` 委托 core：成功写与 `invalidate` 推进 handler 的 revision，`readSnapshot` / `readRegistryView` / `readPromptLineage` 返回 fresh + token。
+- 内存适配器经共享 `read-token.ts` 令牌源委托 core：成功写与 `invalidate` 推进同一 revision，`readSnapshot` / `readRegistryView` / `readPromptLineage` 返回 fresh + token；既有写方法的 await 后取消检查保持原样。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -2086,12 +2086,12 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 3. 行为契约
 
-- `readSnapshot(options?)`、`readRegistryView(query, options?)` 与 `readPromptLineage(options?)` 返回 `{ kind: 'fresh', value, token }` 或 `{ kind: 'not-modified', token }`；`options.ifNoneMatch` 交给 REST 发 `If-None-Match`，RPC 不用条件请求只返回 fresh + token，内存经共享 handler 返回 fresh + token。
+- `readSnapshot(options?)`、`readRegistryView(query, options?)` 与 `readPromptLineage(options?)` 返回 `{ kind: 'fresh', value, token }` 或 `{ kind: 'not-modified', token }`；`options.ifNoneMatch` 交给 REST 发 `If-None-Match`，RPC 不用条件请求只返回 fresh + token，内存经共享 `read-token.ts` 令牌源返回 fresh + token。
 - 同一逻辑状态在 REST 与 RPC 两面返回同一 token；写成功或失效后两面同时得到新 token；不修改 `ControlClient` 成员表。
 
 ### 4. 不变量与状态 / 生命周期
 
-- 令牌由服务端 handler 计算（revision + 规范化读键，非内容哈希）；客户端不自行生成令牌，不跨面重新解释。
+- 令牌由服务端 handler 计算（revision + 规范化读键，非内容哈希）；内存适配器使用同一 `read-token.ts` 源；客户端不自行生成令牌，不跨面重新解释。
 
 ### 5. 错误与失败语义
 
@@ -2109,6 +2109,44 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [control README](../control/README.md)、[ADR-0014 读面令牌](../adr/0014-read-face-invalidation-token.md)
+
+## ReadTokenCapableControlClient
+
+### 1. 一句话职责
+
+`ReadTokenCapableControlClient` 是控制客户端全部可选能力的组合类型：冻结的 `ControlClient` 加上预览、关系投影、提示词继承投影与读面令牌能力；它不新增运行时行为。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/read-token-port.ts`；经 `src/control/index.ts` type-only 导出。
+- **组成**：`PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort`。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回该类型。
+
+### 3. 行为契约
+
+- 不修改冻结的 `ControlClient` 成员表；组合成员各自保持对应端口的调用语义、错误映射与取消语义。
+- 结构判定 `isReadTokenCapable` 只检查三个令牌读方法；调用方仍需按结构判定确认可选能力，而不是仅凭静态类型假定运行期一定提供。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯类型组合，无运行时状态；三个适配器共享同一组 DTO、错误类与 `read-token.ts` 令牌源。
+
+### 5. 错误与失败语义
+
+- 沿用各成员端口的 `ControlClientError` / `AbortError` 语义；本类型不引入新的错误码。
+
+### 6. 扩展点
+
+- 新增可选能力时先扩展对应端口与各适配器，再更新此组合别名；不要直接扩冻结的 `ControlClient`。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（三适配器契约与 abort）、`test/control-rpc-surface.test.ts`（令牌能力判定与跨面令牌）、`test/registry-view-port.test.ts`、`test/prompt-lineage-route.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [control README](../control/README.md)、[ControlClient 参考](./control.md#controlclient)、[ReadTokenPort 参考](./control.md#readtokenport)
 
 ## selectControlSurface
 

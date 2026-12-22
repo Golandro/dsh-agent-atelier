@@ -11,6 +11,12 @@ import { isAbsolute } from 'node:path'
 
 import { throwIfAborted } from './client-errors.ts'
 import { planDirtyEdits } from './core.ts'
+import {
+  createReadTokenSource,
+  promptLineageTokenKey,
+  registryViewTokenKey,
+  stateTokenKey,
+} from './read-token.ts'
 
 import type { PromptPreviewResponse } from '../contract/index.ts'
 import type { ControlCore } from './core.ts'
@@ -182,7 +188,7 @@ export interface ControlHandlerDependencies {
  * The soft workspace boundary (#37 / ADR-0007): any missing, malformed or
  * non-absolute cwd degrades to user-global (`null`) instead of failing.
  */
-function endpointCwd(value: unknown): string | null {
+export function normalizeEndpointCwd(value: unknown): string | null {
   if (typeof value !== 'string') return null
   if (value.length === 0 || value.length > MAX_CWD_LENGTH) return null
   if (value.includes('\0')) return null
@@ -192,104 +198,89 @@ function endpointCwd(value: unknown): string | null {
 
 /** Create the host-agnostic control handler over one core and optional ports. */
 export function createControlHandler(deps: ControlHandlerDependencies): ControlHandler {
-  let revision = 0
   let localScanId = 0
   const nextScanId = deps.nextScanId ?? ((): number => {
     localScanId += 1
     return localScanId
   })
+  const tokens = createReadTokenSource()
 
   const scanIdOf = (call: EndpointCallOptions | undefined): number => call?.scanId ?? nextScanId()
   const guard = (call: EndpointCallOptions | undefined): void => {
     throwIfAborted(call?.signal)
-  }
-  // Weak validator style: revision plus the read key, no content hash.
-  const tokenOf = (...parts: readonly unknown[]): string =>
-    `W/"${revision}:${encodeURIComponent(JSON.stringify(parts))}"`
-  const bump = (): void => {
-    revision += 1
   }
   const reportChanged = (report: WriteReport): boolean => report.results.some((result) => result.ok)
 
   return {
     async state(cwd, call) {
       guard(call)
-      const scope = endpointCwd(cwd)
+      const scope = normalizeEndpointCwd(cwd)
       const snapshot = await deps.core.snapshot({ cwd: scope })
       return {
         value: { cwd: scope, scanId: scanIdOf(call), snapshot },
-        token: tokenOf('state', scope),
+        token: tokens.tokenOf(...stateTokenKey(scope)),
       }
     },
 
     async registryView(query, cwd, call) {
       guard(call)
-      const scope = endpointCwd(cwd)
+      const scope = normalizeEndpointCwd(cwd)
       const view = await deps.core.registryView(query, { cwd: scope })
       return {
         value: view,
-        token: tokenOf(
-          'registryView',
-          scope,
-          view.query.space,
-          view.query.kind,
-          view.query.text,
-          view.query.onlyIssues,
-          view.query.sort,
-          view.query.direction,
-        ),
+        token: tokens.tokenOf(...registryViewTokenKey(scope, view.query)),
       }
     },
 
     async compose(agentName, cwd, call) {
       guard(call)
-      const scope = endpointCwd(cwd)
+      const scope = normalizeEndpointCwd(cwd)
       const document = await deps.core.compose(agentName, { cwd: scope })
       return { cwd: scope, document }
     },
 
     async chain(agentName, cwd, call) {
       guard(call)
-      const scope = endpointCwd(cwd)
+      const scope = normalizeEndpointCwd(cwd)
       const { report, exhausted, healthObservation } = await deps.core.chainReport(agentName, { cwd: scope })
       return { cwd: scope, report, exhausted, healthObservation }
     },
 
     async plan(edits, cwd, call) {
       guard(call)
-      const scope = endpointCwd(cwd)
+      const scope = normalizeEndpointCwd(cwd)
       const plan = await planDirtyEdits(deps.core, edits, { cwd: scope })
       return { cwd: scope, plan }
     },
 
     async commit(edits, cwd, call) {
       guard(call)
-      const scope = endpointCwd(cwd)
+      const scope = normalizeEndpointCwd(cwd)
       const plan = await planDirtyEdits(deps.core, edits, { cwd: scope })
       if (plan.rejections.length > 0) return { kind: 'plan-rejected', cwd: scope, rejections: plan.rejections }
       const report = await deps.core.commit(plan)
-      if (reportChanged(report)) bump()
+      if (reportChanged(report)) tokens.bump()
       return { kind: 'report', cwd: scope, report }
     },
 
     async registry(edit, cwd, call) {
       guard(call)
-      const scope = endpointCwd(cwd)
+      const scope = normalizeEndpointCwd(cwd)
       const report = await deps.core.applyRegistryEdit(edit, { cwd: scope })
-      if (reportChanged(report)) bump()
+      if (reportChanged(report)) tokens.bump()
       return { cwd: scope, report }
     },
 
     async invalidate(call) {
       guard(call)
       deps.core.invalidate()
-      bump()
+      tokens.bump()
       return { ok: true, scanId: scanIdOf(call) }
     },
 
     async promptPreview(agentName, cwd, call) {
       guard(call)
-      const scope = endpointCwd(cwd)
+      const scope = normalizeEndpointCwd(cwd)
       const preview = call?.preview ?? deps.preview
       if (preview === undefined) throw new EndpointUnavailableError()
       return await preview.preview({
@@ -302,11 +293,11 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
 
     async promptLineage(cwd, call) {
       guard(call)
-      const scope = endpointCwd(cwd)
+      const scope = normalizeEndpointCwd(cwd)
       const view = await deps.core.promptLineage({ cwd: scope })
       return {
         value: view,
-        token: tokenOf('promptLineage', scope),
+        token: tokens.tokenOf(...promptLineageTokenKey(scope)),
       }
     },
   }
