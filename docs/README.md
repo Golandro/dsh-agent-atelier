@@ -120,7 +120,7 @@
 | [prompt-preview.md](reference/prompt-preview.md) | 现行专题（2026-12-17 升现行） | 系统提示词预览：概念索引、契约符号、不变量 |
 | [i18n.md](reference/i18n.md) | 现行专题 | i18n：翻译键、字典与守卫 |
 | [tsx.md](reference/tsx.md) | 现行专题 | TSX 写法规范 |
-| [control.md](reference/control.md) | 现行专题（2026-12-20） | Control 核心接口参考：`ControlSnapshot` 样板与 30 个主条目（Tier A 详写、Tier B 紧凑） |
+| [control.md](reference/control.md) | 现行专题（2026-12-20） | Control 核心接口参考：`ControlSnapshot` 样板与全部 Tier A/B 条目（Tier A 详写、Tier B 紧凑；条目数与清单以 `docs/reference/control.md` 及文档覆盖守卫为准） |
 | [contract.md](reference/contract.md) | 现行专题（2026-12-17） | Contract 核心接口参考：30 个主条目与 Tier B 子条目（八项模板） |
 | [assembly.md](reference/assembly.md) | 现行专题（2026-12-17） | Assembly 核心接口参考：Tier A/B 主条目与分段投影常用符号 |
 | [resolve.md](reference/resolve.md) | 现行专题（2026-12-17） | Resolve 核心接口参考：Tier A/B 主条目、模型链上下文与观测投影 |

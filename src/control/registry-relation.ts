@@ -222,7 +222,7 @@ export function modelGroupStateOf(context: RegistryRelationContext, model: Model
 }
 
 /** Agents whose `modelOrder` reaches any of the given aliases. */
-export function reachFor(context: RegistryRelationContext, aliases: readonly AliasDefinition[]): readonly ReachAgent[] {
+function reachFor(context: RegistryRelationContext, aliases: readonly AliasDefinition[]): readonly ReachAgent[] {
   const names = new Set<string>()
   for (const alias of aliases) names.add(alias.alias)
   if (names.size === 0) return []
@@ -334,6 +334,6 @@ export function compareName(left: string, right: string): number {
 }
 
 /** Stable codepoint order for group keys, trigger order and `via` lists. */
-export function compareCodepoint(left: string, right: string): number {
+function compareCodepoint(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0
 }

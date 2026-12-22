@@ -900,7 +900,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/prompt-lineage.ts`（`PromptLineageView`、`PromptLineageModel`、`PromptLineageLayer`、`PromptLineageLayerState`、`PromptLineageLayerCounts`、`PromptLineageDeclaration`、`PromptLineageDeclarationReadOnlyReason`、`PromptLineageWriteTarget`）；经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出或造镜像。
+- **类型定义**：`src/control/prompt-lineage.ts`（`PromptLineageView`、`PromptLineageModel`、`PromptLineageLayer`、`PromptLineageLayerState`、`PromptLineageLayerCounts`、`PromptLineageDeclaration`、`PromptLineageDeclarationKey`、`PromptLineageDeclarationReadOnlyReason`、`PromptLineageWriteTarget`）；经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出或造镜像。
 - **计算入口**：同文件纯投影 `projectPromptLineage(input)`；`ControlCore.promptLineage(options?)`（`src/control/core.ts`）解析 scope，经 `readControlInputs` 读取同代输入后调用。
 - **共享核心**：同代索引、组折叠 / 可用性事实、层可用性与原始诊断、`aliases` / `fanIn` / `reach` 来自 `src/control/registry-relation.ts`（与 `RegistryView` 共用）；写能力来自 `src/control/model-entry.ts` 的 `modelLandingOf`。
 - **当前接缝**：只经 control 核心公共面提供；HTTP / RPC 路由与客户端端口不在本期（由后续接线票落地）。

@@ -61,10 +61,13 @@ export interface PromptLineageLayer {
 /** Why one declaration row cannot be edited in place: shadowed, built-in, or no file path. */
 export type PromptLineageDeclarationReadOnlyReason = ModelLandingReadOnlyReason | 'shadowed'
 
+/** Stable declaration-row identity: `source:modelName` (never an array index or path). */
+export type PromptLineageDeclarationKey = `${AliasRegistrySource}:${string}`
+
 /** One model declaration in the inheritance stack, keyed `source:modelName`. */
 export interface PromptLineageDeclaration {
   /** Stable identity `source:modelName`; never an array index or path. */
-  readonly key: string
+  readonly key: PromptLineageDeclarationKey
   readonly source: AliasRegistrySource
   /** Layer file path; absent for the built-in synthesized declaration. */
   readonly path?: string | undefined
@@ -84,8 +87,11 @@ export interface PromptLineageWriteTarget extends AliasRegistryLayerRef {}
 export interface PromptLineageModel {
   readonly name: string
   readonly route: ModelRoute
+  /** Merged effective availability (after group folding). */
   readonly available: boolean
+  /** Effective winning source (file layer, or `built-in` for the synthesized entry). */
   readonly source: AliasRegistrySource
+  /** Effective layer file path; absent for the built-in synthesized entry. */
   readonly path?: string | undefined
   /** Configured raw `sysPrompt`; absent means no prompt, never defaulted to ''. */
   readonly sysPrompt?: string | undefined
@@ -94,12 +100,19 @@ export interface PromptLineageModel {
   readonly writeTarget?: PromptLineageWriteTarget | undefined
   /** Declarations in fixed layer order: project-dsh → user-dsh → built-in. */
   readonly declarations: readonly PromptLineageDeclaration[]
+  /** Winner declaration's raw `available`; absent for built-in / synthesized entries. */
   readonly declaredAvailable?: boolean | undefined
+  /** Winner declaration's group key via `modelGroupOf` (falls back to its modelName); absent for built-in / synthesized entries. */
   readonly declaredGroup?: string | undefined
+  /** Effective entry's raw `modelGroup` field; absent when the entry declares none. */
   readonly modelGroup?: string | undefined
+  /** Effective group key via `modelGroupOf` (`modelGroup ?? modelName`). */
   readonly group: string
+  /** True when `effectiveDisabledBy === 'group'` (group fold, not the entry's own switch). */
   readonly folded: boolean
+  /** Which axis disabled the entry: its own declaration, its group fold, or nothing. */
   readonly effectiveDisabledBy: ModelEffectiveDisabledBy
+  /** Effective entry's raw `effort` field; absent when the entry declares none. */
   readonly effort?: string | undefined
   readonly aliases: readonly AliasDefinition[]
   readonly fanIn: readonly AliasDefinition[]
@@ -229,19 +242,17 @@ function declarationsOf(context: RegistryRelationContext, model: ModelDefinition
   return declarations
 }
 
-function declarationKeyOf(source: AliasRegistrySource, name: string): string {
+function declarationKeyOf(source: AliasRegistrySource, name: string): PromptLineageDeclarationKey {
   return `${source}:${name}`
 }
 
-/** The synthesized built-in entry's raw declaration: available true before any group fold. */
+/**
+ * The synthesized built-in entry's raw declaration: copy every declaration
+ * field (future additions included) and reset `available` to true before any
+ * group fold; `source` / `path` / `synthesized` are effective-entry metadata,
+ * not declaration fields.
+ */
 function builtInDeclarationOf(model: ModelDefinition): ModelDeclaration {
-  return {
-    modelName: model.modelName,
-    provider: model.provider,
-    model: model.model,
-    available: true,
-    ...(model.sysPrompt === undefined ? {} : { sysPrompt: model.sysPrompt }),
-    ...(model.modelGroup === undefined ? {} : { modelGroup: model.modelGroup }),
-    ...(model.effort === undefined ? {} : { effort: model.effort }),
-  }
+  const { source: _source, path: _path, synthesized: _synthesized, ...declaration } = model
+  return { ...declaration, available: true }
 }

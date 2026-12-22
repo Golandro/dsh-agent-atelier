@@ -68,6 +68,7 @@ export type {
 } from './registry-view.ts'
 export type {
   PromptLineageDeclaration,
+  PromptLineageDeclarationKey,
   PromptLineageDeclarationReadOnlyReason,
   PromptLineageLayer,
   PromptLineageLayerCounts,

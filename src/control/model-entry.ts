@@ -1,17 +1,20 @@
 /**
- * One read-only predicate for model entries, shared by the write path and the
- * settings views (票 79 第 4 条).
+ * Shared model-entry write-landing rule (票 79 第 4 条, #208): one read-only
+ * predicate and one landing resolver shared by the write path, the settings
+ * views and the prompt inheritance projection.
  *
  * A model entry is user-editable exactly when a registry layer file declares
  * it: `setSysPrompt` / `setAvailable` / `deleteModel` resolve the *effective*
  * declaration and splice that one file, so an entry with no file — the target
- * of the built-in pointer, and the implicit `dsh-default` entry synthesised
+ * of the built-in pointer and the implicit `dsh-default` entry synthesised
  * when the default pair matches no declaration — has nowhere to land.
- * `path === undefined` is that condition; `source === 'built-in'` is a subset
- * of it (the built-in entry carries no path), so keying on the source alone
- * drifts the moment a second no-file source appears. The views call this
- * rather than re-deriving the rule, so a card's 只读 badge and the host's
- * `read-only` refusal can never disagree.
+ * `modelLandingOf` returns the writable `{ source, path }` landing for a
+ * file-layer entry with a path, or the machine read-only reason: `built-in`
+ * for `source === 'built-in'` (checked first, even if a path is present),
+ * `missing-path` for a file-layer entry without a path. `isReadOnlyModelEntry`
+ * is its read-only projection. Callers use these rather than re-deriving the
+ * rule, so a card's 只读 badge, the host's `read-only` refusal and the
+ * projection's `writeTarget` can never disagree.
  */
 import type { AliasRegistryLayerSource, ModelDefinition } from '../contract/index.ts'
 

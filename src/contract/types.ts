@@ -221,8 +221,10 @@ export interface AliasDefinition extends AliasDeclaration, AliasRegistrySourceRe
  *
  * Entries are declarations, not merged definitions: no per-entry `source` or
  * `path` (the layer carries them once), no folded `available`, and never the
- * built-in pointer or the implicit entry the merge synthesises. A missing or
- * dropped layer is an empty layer; its diagnostics stay in
+ * built-in pointer or the implicit entry the merge synthesises. A missing file
+ * and an existing-but-empty file both project empty declarations; `fileExists`
+ * distinguishes them (`false` for a missing file, `true` for any existing file,
+ * including a dropped layer). A dropped layer's diagnostics stay in
  * {@link AliasRegistry.diagnostics}, one fact in one place.
  */
 export interface AliasRegistryLayerSnapshot extends AliasRegistryLayerRef {
