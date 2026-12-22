@@ -29,6 +29,8 @@ import type {
   EndpointStatePayload,
 } from './endpoint.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
+import type { PromptLineagePort } from './prompt-lineage-port.ts'
+import type { PromptLineageView } from './prompt-lineage.ts'
 import type { ReadTokenOptions, ReadTokenPort, ReadTokenResult } from './read-token-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { RegistryViewPort } from './registry-view-port.ts'
@@ -131,6 +133,10 @@ export interface AgentAtelierRpcNamespace {
     cwd?: string | null,
     signal?: AbortSignal,
   ): Promise<RpcControlResult<PromptPreviewResponse>>
+  promptLineage(
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<RpcEndpointRead<PromptLineageView>>>
 }
 
 /** Structural slice of the Client Remote service the connector passes in. */
@@ -150,7 +156,7 @@ type JsonRecord = Record<string, unknown>
 
 /** The RPC adapter: one `ControlClient` over the shared endpoint handler. */
 export function createRpcControlClient(options: RpcControlClientOptions):
-  PreviewCapableControlClient & RegistryViewPort & ReadTokenPort {
+  PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort {
   const scopeOf = (call: ControlClientOptions | undefined): string | undefined => call?.cwd ?? options.cwd
 
   async function invoke<Value>(
@@ -199,6 +205,11 @@ export function createRpcControlClient(options: RpcControlClientOptions):
       cwd,
       signal,
     ), call)
+    return { kind: 'fresh', value: read.value, token: read.token }
+  }
+
+  async function freshPromptLineage(call: ReadTokenOptions | undefined): Promise<Extract<ReadTokenResult<PromptLineageView>, { kind: 'fresh' }>> {
+    const read = await invoke((namespace, cwd, signal) => namespace.promptLineage(cwd, signal), call)
     return { kind: 'fresh', value: read.value, token: read.token }
   }
 
@@ -255,6 +266,14 @@ export function createRpcControlClient(options: RpcControlClientOptions):
 
     async readRegistryView(query, call) {
       return await freshRegistryView(query, call)
+    },
+
+    async promptLineage(call) {
+      return (await freshPromptLineage(call)).value
+    },
+
+    async readPromptLineage(call) {
+      return await freshPromptLineage(call)
     },
   }
 }

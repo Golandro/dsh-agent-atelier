@@ -13,7 +13,7 @@ import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 
-import type { AgentAtelierRpcNamespace, ControlClient, ControlCore, RpcControlResult } from '../src/control/index.ts'
+import type { AgentAtelierRpcNamespace, ControlCore, ReadTokenCapableControlClient, RpcControlResult } from '../src/control/index.ts'
 import type { InMemoryControlCore } from './support/memory.ts'
 
 const fixture = createControlFixture({ projectRoot: '/client-proj', dshHome: '/client-home' })
@@ -47,17 +47,17 @@ function bridge(core: InMemoryControlCore): typeof fetch {
       signal: init?.signal ?? undefined,
       scanId: 1,
     })
-    return new Response(JSON.stringify(result.body), {
+    return new Response(result.body === undefined ? null : JSON.stringify(result.body), {
       status: result.status,
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(result.headers ?? {}) },
     })
   }
 }
 
 interface AdapterPair {
-  readonly memory: ControlClient
-  readonly http: ControlClient
-  readonly rpc: ControlClient
+  readonly memory: ReadTokenCapableControlClient
+  readonly http: ReadTokenCapableControlClient
+  readonly rpc: ReadTokenCapableControlClient
   readonly memoryCore: InMemoryControlCore
   readonly httpCore: InMemoryControlCore
   readonly rpcCore: InMemoryControlCore
@@ -100,6 +100,7 @@ function rpcRemoteOf(core: InMemoryControlCore): { readonly 'agent-atelier': Age
       applyRegistryEdit: (edit, cwd, signal) => wrap(() => service.applyRegistryEdit(edit, cwd, signal)),
       invalidate: signal => wrap(() => service.invalidate(signal)),
       promptPreview: (agentName, cwd, signal) => wrap(() => service.promptPreview(agentName, cwd, signal)),
+      promptLineage: (cwd, signal) => wrap(() => service.promptLineage(cwd, signal)),
     },
   }
 }
@@ -155,6 +156,51 @@ describe('control client adapters', () => {
     expect(rpc).toEqual(memory)
     expect(memory.exhausted).toBe(true)
     expect(memory.report.selectedBy).toBe('none')
+  })
+
+  it('promptLineage returns the same projected view through all three adapters', async () => {
+    const pair = adapters()
+    const [memory, http, rpc] = await Promise.all([
+      pair.memory.promptLineage(),
+      pair.http.promptLineage(),
+      pair.rpc.promptLineage(),
+    ])
+
+    expect(http).toEqual(memory)
+    expect(rpc).toEqual(memory)
+    expect(memory.cwd).toBe(PROJECT)
+    expect(memory.models.map((model) => model.name)).toEqual(['gpt5'])
+    expect(memory.layers.map((layer) => layer.source)).toEqual(['project-dsh', 'user-dsh'])
+  })
+
+  it('readPromptLineage returns fresh tokens through all adapters and honours abort', async () => {
+    const pair = adapters()
+    const [memory, http, rpc] = await Promise.all([
+      pair.memory.readPromptLineage(),
+      pair.http.readPromptLineage(),
+      pair.rpc.readPromptLineage(),
+    ])
+
+    expect(memory.kind).toBe('fresh')
+    expect(http.kind).toBe('fresh')
+    expect(rpc.kind).toBe('fresh')
+    if (memory.kind !== 'fresh' || http.kind !== 'fresh' || rpc.kind !== 'fresh') throw new Error('expected fresh lineage reads')
+    expect(memory.token).toBe(http.token)
+    expect(rpc.token).toBe(http.token)
+    expect(memory.value).toEqual(http.value)
+    expect(rpc.value).toEqual(http.value)
+
+    const cached = await pair.http.readPromptLineage({ ifNoneMatch: http.token })
+    expect(cached).toEqual({ kind: 'not-modified', token: http.token })
+
+    const controller = new AbortController()
+    controller.abort()
+    const errors = await Promise.all([
+      pair.memory.readPromptLineage({ signal: controller.signal }).catch((error: unknown) => error),
+      pair.http.readPromptLineage({ signal: controller.signal }).catch((error: unknown) => error),
+      pair.rpc.readPromptLineage({ signal: controller.signal }).catch((error: unknown) => error),
+    ])
+    for (const error of errors) expect(isAbortError(error)).toBe(true)
   })
 
   it('plan previews identical entries and rejections without writing', async () => {

@@ -14,8 +14,8 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 - **会话启动**：组合会话（ComposedAgentSession）——一次会话启动的答案与链解析报告，是组装规划的唯一输入面。
 - **关系投影**：模型关系投影（model relation projection）——由同代读面纯计算出的三空间两类别行、关系与健康装饰 DTO；查询、组折叠事实与可写性只在服务端求值一次。
 - **提示词继承投影**：提示词继承投影（prompt lineage projection）、被覆盖声明（shadowed declaration）、可写落点（write landing）——按模型条目给出生效 facts、层继承栈（行键 `source:modelName`）、写落点与层状态 / 诊断的只读 DTO；`sysPrompt` 只给配置原文，不调用装配 / 预览 / 观测。与关系投影共享 `registry-relation.ts` 的索引、组事实、层事实与 aliases / fanIn / reach 推导。
-- **Endpoint 接缝**：双兼容 handler、读面失效令牌——同一份宿主无关处理单元供 REST 与 Typert RPC 两个面调用，域规则仍只有一份；读面令牌是服务端权威 revision 加规范化读键的弱验证器（不做内容哈希），成功写或失效推进，两个面投影同一个值。
-- **控制客户端**：客户端控制端口——冻结的 `ControlClient` 加上可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `ReadTokenPort`）；内存、HTTP 与 RPC 三个适配器实现同一端口，RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，把结果折回 `ControlClientError` / `AbortError`；读面令牌跨面同值，RPC 透传令牌、REST 走条件请求。
+- **Endpoint 接缝**：双兼容 handler、读面失效令牌——同一份宿主无关处理单元（当前十个操作，含只读 `promptLineage`）供 REST 与 Typert RPC 两个面调用，域规则仍只有一份；读面令牌是服务端权威 revision 加规范化读键的弱验证器（不做内容哈希），成功写或失效推进，两个面投影同一个值。
+- **控制客户端**：客户端控制端口——冻结的 `ControlClient` 加上可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort`）；内存、HTTP 与 RPC 三个适配器实现同一端口，RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，把结果折回 `ControlClientError` / `AbortError`；读面令牌跨面同值，RPC 透传令牌、REST 走条件请求，内存经共享 handler 委托 core。
 
 ## 心智模型与不变量
 
@@ -25,7 +25,7 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 - **链耗尽与 summon 失败必须响**：链跑空是硬错误，message / report 原样透传；默认桥不加 persona、不覆盖父路由；缺 `depthLimit` 而配了上限是拒绝而非静默丢上限。
 - **失败台账语义固定**：请求终态失败记 `failures`，attempt 级只更新展示字段；rate-limit 按 `(session, turn, step)` 去重；不读时钟，`observations(now)` 用注入时刻。
 - **关系投影只在服务端算一次**：`registryView` 与 `snapshot` 共用同代输入读取 helper（避开 assemblies 投影），每请求现算不缓存、不重跑 catalog 合并；模型与别名的声明面 / 生效面、组折叠事实、池、fan-in / reach、层关系、计数与可用性全部来自同一代输入；浏览器只 type-only 消费 DTO，不在生产路径双读。
-- **提示词继承只读配置事实**：`promptLineage` 经同一 `readControlInputs` 同代读取，不触发 assemblies / 观测、不读时钟、不缓存、不写盘；模型排序名称 zh-CN 升序、并列 provider / model，声明按 `project-dsh` → `user-dsh` → `built-in`；层状态为 `not-scanned` / `missing` / `empty` / `declared` / `dropped`（`root-unresolvable` 由 `scope` 表达），坏层不使其他层不可写；写落点与写面共用 `modelLandingOf`，被覆盖的更低层声明只读展示。
+- **提示词继承只读配置事实**：`promptLineage` 经同一 `readControlInputs` 同代读取，不触发 assemblies / 观测、不读时钟、不缓存、不写盘；模型排序名称 zh-CN 升序、并列 provider / model，声明按 `project-dsh` → `user-dsh` → `built-in`；层状态为 `not-scanned` / `missing` / `empty` / `declared` / `dropped`（`root-unresolvable` 由 `scope` 表达），坏层不使其他层不可写；写落点与写面共用 `modelLandingOf`，被覆盖的更低层声明只读展示。读面经 `ControlHandler.promptLineage` 双面接线（REST GET `/agent-atelier/prompt-lineage` 只接受 `cwd`、RPC strict descriptor / service），客户端经 `PromptLineagePort` 与 `ReadTokenPort.readPromptLineage` 消费，不扩冻结 `ControlClient`。
 - **类型命名与层权威**：层来源类型由 contract 的 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER` 数据表派生；本域公共联合（`RegistryEdit`、`DocumentEdit`、`WriteResult`、`ControlFinding`、`DocumentFraming`、端点结果与读令牌结果）均为显式命名基面 + 字面量判别字段的判别联合，不再用匿名内联对象 / 联合充当公共类型，也不使用 TS `enum`。
 - **健康观测三态门控**：`healthObservation` 与 `/chain` 共用 `ready` / `unavailable` / `error`；只有 `ready`（含空台账）才输出逐条目最终 `health`（先判 `available:false`→`disabled`，再复用 resolve 阈值），未就绪全部缺席且配置轴照常；失败带受控错误码、warn 一次、不变 503；不写回 `available`，summon 内部路径保持空台账 pre-R2 形状。
 - **不自造 HTTP 与 UI**：control 不注册路由、不做 CSRF / origin 校验，也不持有 UI 状态；这些分别归 dsh/host 与 client。
@@ -37,15 +37,16 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 
 ## 公共入口与链接
 
-- `src/control/index.ts`：公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、两种 client 适配器、query 求值器与全部域类型（含 `RegistryView`、`PromptLineageView` 等 DTO、可选能力端口 `RegistryViewPort` / `RegistryViewCapableControlClient` 与 `ObservationResolver` 的 type-only 导出）。跨包读取可经此入口；浏览器主壳与发布 chunk 的运行期值只走下列浏览器安全窄子入口，避免构建图经 barrel 拉起服务端模块。
-- `src/control/endpoint.ts`（经公共入口导出）：双兼容 handler `createControlHandler` 与 `EndpointUnavailableError` / `ControlHandler` / `EndpointCallOptions` / `EndpointRead` / `ControlPreviewPort` 等类型；宿主无关，只依赖 core 公共面、contract 类型与 `node:path`，不 import 宿主包。宿主 RPC 与 REST wrapper 共享同一 handler 实例与同一次令牌计算。
+- `src/control/index.ts`：公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、两种 client 适配器、query 求值器与全部域类型（含 `RegistryView`、`PromptLineageView` 等 DTO、可选能力端口 `RegistryViewPort` / `RegistryViewCapableControlClient` / `PromptLineagePort` 与 `ObservationResolver` 的 type-only 导出）。跨包读取可经此入口；浏览器主壳与发布 chunk 的运行期值只走下列浏览器安全窄子入口，避免构建图经 barrel 拉起服务端模块。
+- `src/control/endpoint.ts`（经公共入口导出）：双兼容 handler `createControlHandler` 与 `EndpointUnavailableError` / `ControlHandler` / `EndpointCallOptions` / `EndpointRead` / `ControlPreviewPort` 等类型；宿主无关，只依赖 core 公共面、contract 类型与 `node:path`，不 import 宿主包。宿主 RPC 与 REST wrapper 共享同一 handler 实例与同一次令牌计算；当前十个操作，含只读 `promptLineage`。
 - `src/control/registry-view-port.ts`：可选关系投影读取端口的交叉类型定义（不单独作为包 exports 子入口，经公共入口 type-only 导出）；三个适配器都实现它，不扩冻结的 `ControlClient` 成员表。
+- `src/control/prompt-lineage-port.ts`：可选提示词继承读取端口 `PromptLineagePort` 的交叉类型定义（不单独作为包 exports 子入口，经公共入口 type-only 导出）；三个适配器都实现它，不扩冻结的 `ControlClient` 成员表。
 - `src/control/client-errors.ts`：窄子入口。wire 形状的错误类、写入报告到 HTTP 状态的映射、abort 判据与 mutation 标记头；浏览器安全。
 - `src/control/query.ts`：窄子入口。列表查询求值器 `evaluateAgentQuery` 与层序读取 `layerRankOf`；只依赖 contract，浏览器安全。
 - `src/control/model-entry.ts`：窄子入口。模型条目只读谓词 `isReadOnlyModelEntry` 与共享写落点解析 `modelLandingOf`（可写层文件 / 只读原因，写面与继承投影共用）；只依赖 contract 类型，浏览器安全。
-- `src/control/http-client.ts`：窄子入口。`ControlClient` 的 HTTP 适配器，面向 `src/dsh/host/wire.ts` 的 `CONTROL_ROUTE_PATHS` 固定路由，把非 2xx body 映射成同一个 `ControlClientError`；实现 `ReadTokenPort`，有 `ifNoneMatch` 时发 `If-None-Match` 并把 304 折成 `not-modified`。
-- `src/control/rpc-client.ts`：窄子入口。`ControlClient` 的 RPC 适配器（浏览器安全，运行期零宿主包），按 `ctx.get('remote')` 传入的 Remote 实例读取 `agent-atelier` 命名空间，结果 / 失败 / 取消折回与 HTTP 相同的语义，读面令牌随结果透传。
-- `src/control/read-token-port.ts`：可选读面令牌端口 `ReadTokenPort` / `ReadTokenResult` / `ReadTokenOptions` 与 `ReadTokenCapableControlClient`。
+- `src/control/http-client.ts`：窄子入口。`ControlClient` 的 HTTP 适配器，面向 `src/dsh/host/wire.ts` 的 `CONTROL_ROUTE_PATHS` 固定路由（含 GET `prompt-lineage`），把非 2xx body 映射成同一个 `ControlClientError`；实现 `PromptLineagePort` 与 `ReadTokenPort`，有 `ifNoneMatch` 时发 `If-None-Match` 并把 304 折成 `not-modified`。
+- `src/control/rpc-client.ts`：窄子入口。`ControlClient` 的 RPC 适配器（浏览器安全，运行期零宿主包），按 `ctx.get('remote')` 传入的 Remote 实例读取 `agent-atelier` 命名空间（十个方法，含 `promptLineage`），结果 / 失败 / 取消折回与 HTTP 相同的语义，读面令牌随结果透传。
+- `src/control/read-token-port.ts`：可选读面令牌端口 `ReadTokenPort` / `ReadTokenResult` / `ReadTokenOptions` 与 `ReadTokenCapableControlClient`；三读面含 `readSnapshot` / `readRegistryView` / `readPromptLineage`，三适配器都实现。
 - `src/control/surface.ts`：纯选面函数 `selectControlSurface`、调试口解析 `parseControlSurfaceDebug` / `readControlSurfaceDebug` / `resolveControlSurfaceDebug` 与 `CONTROL_SURFACE_QUERY_PARAM`；无用户可见切换设置，权重输入留作后续信号源接缝。
 - `src/control/diagnostic-text.ts`：窄子入口。渲染侧诊断文案翻译（`diagnosticText` / `scopeNoticeText`），两翼共用；只依赖 contract 形状。
 - 链接：[control 开发说明](../../src/control/AGENTS.md)、[ADR-0005 文本手术](../adr/0005-text-surgery-serialization.md)、[ADR-0007 工作空间软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0010 诊断 wire 键化](../adr/0010-diagnostic-wire-keys.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。

@@ -170,18 +170,30 @@ describe('control handler (host-agnostic seam)', () => {
     const otherView = await handler.registryView({ ...view, kind: 'alias' }, PROJECT, { scanId: 6 })
     expect(otherView.token).not.toBe(firstView.token)
 
+    const firstLineage = await handler.promptLineage(PROJECT, { scanId: 10 })
+    const secondLineage = await handler.promptLineage(PROJECT, { scanId: 11 })
+    expect(firstLineage.token).toMatch(/^W\/"/)
+    expect(firstLineage.token).toBe(secondLineage.token)
+    expect(firstLineage.value.cwd).toBe(PROJECT)
+    expect(firstLineage.value.models.map((model) => model.name)).toContain('chat')
+    expect(firstLineage.token).not.toBe(first.token)
+    expect(firstLineage.token).not.toBe(firstView.token)
+
     const invalidated = await handler.invalidate({ scanId: 7 })
     expect(invalidated).toEqual({ ok: true, scanId: 7 })
     const afterState = await handler.state(PROJECT, { scanId: 8 })
     const afterView = await handler.registryView(view, PROJECT, { scanId: 9 })
+    const afterLineage = await handler.promptLineage(PROJECT, { scanId: 12 })
     expect(afterState.token).not.toBe(first.token)
     expect(afterView.token).not.toBe(firstView.token)
+    expect(afterLineage.token).not.toBe(firstLineage.token)
   })
 
   it('bumps the revision on a successful write, not on rejected or failed writes', async () => {
     const core = createCore()
     const handler = createControlHandler({ core })
     const before = (await handler.state(PROJECT)).token
+    const beforeLineage = (await handler.promptLineage(PROJECT)).token
 
     const committed = await handler.commit([DESCRIPTION_EDIT], PROJECT)
     expect(committed.kind).toBe('report')
@@ -189,16 +201,21 @@ describe('control handler (host-agnostic seam)', () => {
     expect(committed.report.results).toEqual([{ ok: true, file: DOC }])
     const afterCommit = (await handler.state(PROJECT)).token
     expect(afterCommit).not.toBe(before)
+    const afterCommitLineage = (await handler.promptLineage(PROJECT)).token
+    expect(afterCommitLineage).not.toBe(beforeLineage)
 
     const rejected = await handler.commit([{ ...DESCRIPTION_EDIT, agentName: 'ghost' }], PROJECT)
     expect(rejected.kind).toBe('plan-rejected')
     expect((await handler.state(PROJECT)).token).toBe(afterCommit)
+    expect((await handler.promptLineage(PROJECT)).token).toBe(afterCommitLineage)
 
     const registry = await handler.registry(AVAILABLE_EDIT, PROJECT)
     expect(registry.cwd).toBe(PROJECT)
     expect(registry.report.results[0]).toMatchObject({ ok: true })
     const afterRegistry = (await handler.state(PROJECT)).token
     expect(afterRegistry).not.toBe(afterCommit)
+    const afterRegistryLineage = (await handler.promptLineage(PROJECT)).token
+    expect(afterRegistryLineage).not.toBe(afterCommitLineage)
 
     const failingCore: ControlCore = {
       ...createCore(),
@@ -211,11 +228,13 @@ describe('control handler (host-agnostic seam)', () => {
     }
     const failing = createControlHandler({ core: failingCore })
     const stable = (await failing.state(PROJECT)).token
+    const stableLineage = (await failing.promptLineage(PROJECT)).token
     const failedCommit = await failing.commit([DESCRIPTION_EDIT], PROJECT)
     expect(failedCommit.kind).toBe('report')
     const failedRegistry = await failing.registry(AVAILABLE_EDIT, PROJECT)
     expect(failedRegistry.report.results[0]).toMatchObject({ ok: false })
     expect((await failing.state(PROJECT)).token).toBe(stable)
+    expect((await failing.promptLineage(PROJECT)).token).toBe(stableLineage)
   })
 
   it('keeps soft cwd normalization, domain errors and commit rejections as data', async () => {
@@ -299,6 +318,7 @@ describe('host endpoint factory', () => {
       'applyRegistryEdit',
       'invalidate',
       'promptPreview',
+      'promptLineage',
     ])
     const expectedParameters: Readonly<Record<string, readonly string[]>> = {
       snapshot: ['cwd'],
@@ -310,6 +330,7 @@ describe('host endpoint factory', () => {
       applyRegistryEdit: ['edit', 'cwd'],
       invalidate: [],
       promptPreview: ['agentName', 'cwd'],
+      promptLineage: ['cwd'],
     }
     for (const descriptor of invocations) {
       expect(descriptor.id).toBe(`${ENDPOINT_PACKAGE}#${ENDPOINT_NAMESPACE}/${descriptor.method}`)
@@ -395,6 +416,21 @@ describe('host endpoint factory', () => {
     expect(() => snapshotResult({ value: {}, token: 7 })).toThrow(TypeError)
     const registryViewResult = parserOf(registryView.result)
     expect(() => registryViewResult({ value: 7, token: 'W/"0:x"' })).toThrow(TypeError)
+    const promptLineage = descriptorOf(endpoint.contribution, 'promptLineage')
+    const parseLineageCwd = parserOf(parameterCodec(promptLineage, 'cwd'))
+    expect(parseLineageCwd('/work/alpha')).toBe('/work/alpha')
+    expect(parseLineageCwd('relative/path')).toBeNull()
+    expect(() => parseLineageCwd(42)).toThrow(TypeError)
+    const parseLineageResult = parserOf(promptLineage.result)
+    const validLineage = {
+      value: { cwd: null, scope: { cwd: null, projectRoot: null }, layers: [], models: [] },
+      token: 'W/"0:x"',
+    }
+    expect(parseLineageResult(validLineage)).toBe(validLineage)
+    expect(() => parseLineageResult({
+      value: { cwd: null, scope: {}, layers: 'no', models: [] },
+      token: 'W/"0:x"',
+    })).toThrow(TypeError)
     const commitResult = parserOf(descriptorOf(endpoint.contribution, 'commit').result)
     expect(() => commitResult({ cwd: null, report: {} })).toThrow(TypeError)
   })
@@ -616,9 +652,9 @@ describe('host row: one handler, two faces', () => {
     expect(withTypert.registrations).toHaveLength(1)
     expect(withTypert.registrations[0]?.package).toBe(ENDPOINT_PACKAGE)
     expect(withTypert.registrations[0]?.face).toBe('host')
-    expect(withTypert.registrations[0]?.invocations).toHaveLength(9)
+    expect(withTypert.registrations[0]?.invocations).toHaveLength(10)
     expect(withTypert.ctx.get(AGENT_ENDPOINT_SERVICE)).toBeDefined()
-    expect(withTypert.routes.size).toBe(9)
+    expect(withTypert.routes.size).toBe(10)
 
     await withTypert.dispose()
     expect(withTypert.unregistered).toEqual([ENDPOINT_PACKAGE])
@@ -627,7 +663,7 @@ describe('host row: one handler, two faces', () => {
 
     const withoutTypert = await mountHost()
     expect(withoutTypert.registrations).toEqual([])
-    expect(withoutTypert.routes.size).toBe(9)
+    expect(withoutTypert.routes.size).toBe(10)
     const route = withoutTypert.routes.get('/agent-atelier/state')
     if (route === undefined) throw new Error('state route missing')
     const state = await callRoute(route, 'GET', `/agent-atelier/state?cwd=${encodeURIComponent(PROJECT)}`)
@@ -642,11 +678,13 @@ describe('host row: one handler, two faces', () => {
     if (contribution === undefined) throw new Error('no typert contribution registered')
     const stateRoute = mounted.routes.get('/agent-atelier/state')
     const viewRoute = mounted.routes.get('/agent-atelier/registry-view')
+    const lineageRoute = mounted.routes.get('/agent-atelier/prompt-lineage')
     const composeRoute = mounted.routes.get('/agent-atelier/compose')
-    if (stateRoute === undefined || viewRoute === undefined || composeRoute === undefined) throw new Error('routes missing')
+    if (stateRoute === undefined || viewRoute === undefined || lineageRoute === undefined || composeRoute === undefined) throw new Error('routes missing')
     const service = mounted.ctx.get(AGENT_ENDPOINT_SERVICE) as HostEndpointService
     const snapshotDescriptor = descriptorOf(contribution, 'snapshot')
     const viewDescriptor = descriptorOf(contribution, 'registryView')
+    const lineageDescriptor = descriptorOf(contribution, 'promptLineage')
 
     const stateUrl = `/agent-atelier/state?cwd=${encodeURIComponent(PROJECT)}`
     const restState = await callRoute(stateRoute, 'GET', stateUrl)
@@ -674,6 +712,16 @@ describe('host row: one handler, two faces', () => {
     expect(rpcView.token).toBe(viewEtag)
     expect(rpcView.value).toEqual(restView.body())
 
+    const lineageUrl = `/agent-atelier/prompt-lineage?cwd=${encodeURIComponent(PROJECT)}`
+    const restLineage = await callRoute(lineageRoute, 'GET', lineageUrl)
+    expect(restLineage.status()).toBe(200)
+    const lineageEtag = restLineage.headers.get('etag')
+    expect(lineageEtag).toMatch(/^W\/"/)
+    expect(lineageEtag).not.toBe(etag)
+    const rpcLineage = await invoke(service, lineageDescriptor, { cwd: PROJECT }) as { readonly value: unknown; readonly token: string }
+    expect(rpcLineage.token).toBe(lineageEtag)
+    expect(rpcLineage.value).toEqual(restLineage.body())
+
     const restCompose = await callRoute(composeRoute, 'POST', '/agent-atelier/compose', {
       body: JSON.stringify({ agentName: 'alpha', cwd: PROJECT }),
     })
@@ -696,6 +744,11 @@ describe('host row: one handler, two faces', () => {
     const stale = await callRoute(stateRoute, 'GET', stateUrl, { headers: { 'if-none-match': 'W/"other"' } })
     expect(stale.status()).toBe(200)
     expect(stale.body()).toMatchObject({ cwd: restStateBody.cwd, snapshot: restStateBody.snapshot })
+
+    const cachedLineage = await callRoute(lineageRoute, 'GET', lineageUrl, { headers: { 'if-none-match': lineageEtag as string } })
+    expect(cachedLineage.status()).toBe(304)
+    expect(cachedLineage.text()).toBeUndefined()
+    expect(cachedLineage.headers.get('etag')).toBe(lineageEtag)
     await mounted.dispose()
   })
 
@@ -704,13 +757,18 @@ describe('host row: one handler, two faces', () => {
     const contribution = mounted.registrations[0]
     if (contribution === undefined) throw new Error('no typert contribution registered')
     const stateRoute = mounted.routes.get('/agent-atelier/state')
-    if (stateRoute === undefined) throw new Error('state route missing')
+    const lineageRoute = mounted.routes.get('/agent-atelier/prompt-lineage')
+    if (stateRoute === undefined || lineageRoute === undefined) throw new Error('routes missing')
     const service = mounted.ctx.get(AGENT_ENDPOINT_SERVICE) as HostEndpointService
     const stateUrl = `/agent-atelier/state?cwd=${encodeURIComponent(PROJECT)}`
+    const lineageUrl = `/agent-atelier/prompt-lineage?cwd=${encodeURIComponent(PROJECT)}`
 
     const before = await callRoute(stateRoute, 'GET', stateUrl)
     const beforeEtag = before.headers.get('etag')
     expect(before.status()).toBe(200)
+    const beforeLineage = await callRoute(lineageRoute, 'GET', lineageUrl)
+    const beforeLineageEtag = beforeLineage.headers.get('etag')
+    expect(beforeLineage.status()).toBe(200)
 
     const written = await invoke(service, descriptorOf(contribution, 'applyRegistryEdit'), {
       edit: AVAILABLE_EDIT,
@@ -723,12 +781,21 @@ describe('host row: one handler, two faces', () => {
     expect(after.status()).toBe(200)
     const afterEtag = after.headers.get('etag')
     expect(afterEtag).not.toBe(beforeEtag)
+    const afterLineage = await callRoute(lineageRoute, 'GET', lineageUrl)
+    expect(afterLineage.status()).toBe(200)
+    const afterLineageEtag = afterLineage.headers.get('etag')
+    expect(afterLineageEtag).not.toBe(beforeLineageEtag)
     const rpcAfter = await invoke(service, descriptorOf(contribution, 'snapshot'), { cwd: PROJECT }) as { readonly token: string }
     expect(rpcAfter.token).toBe(afterEtag)
+    const rpcLineageAfter = await invoke(service, descriptorOf(contribution, 'promptLineage'), { cwd: PROJECT }) as { readonly token: string }
+    expect(rpcLineageAfter.token).toBe(afterLineageEtag)
 
     const stale = await callRoute(stateRoute, 'GET', stateUrl, { headers: { 'if-none-match': beforeEtag as string } })
     expect(stale.status()).toBe(200)
     expect(stale.headers.get('etag')).toBe(afterEtag)
+    const staleLineage = await callRoute(lineageRoute, 'GET', lineageUrl, { headers: { 'if-none-match': beforeLineageEtag as string } })
+    expect(staleLineage.status()).toBe(200)
+    expect(staleLineage.headers.get('etag')).toBe(afterLineageEtag)
     expect(mounted.core.files.get(REGISTRY)).toContain('available: false')
     await mounted.dispose()
   })

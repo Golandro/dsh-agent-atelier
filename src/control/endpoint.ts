@@ -14,6 +14,7 @@ import { planDirtyEdits } from './core.ts'
 
 import type { PromptPreviewResponse } from '../contract/index.ts'
 import type { ControlCore } from './core.ts'
+import type { PromptLineageView } from './prompt-lineage.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { AgentChainReport } from './session.ts'
 import type {
@@ -164,6 +165,10 @@ export interface ControlHandler {
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
   ): Promise<PromptPreviewResponse>
+  promptLineage(
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<EndpointRead<PromptLineageView>>
 }
 
 /** Everything the handler is built over. */
@@ -293,6 +298,16 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
         scanId: scanIdOf(call),
         signal: call?.signal,
       })
+    },
+
+    async promptLineage(cwd, call) {
+      guard(call)
+      const scope = endpointCwd(cwd)
+      const view = await deps.core.promptLineage({ cwd: scope })
+      return {
+        value: view,
+        token: tokenOf('promptLineage', scope),
+      }
     },
   }
 }

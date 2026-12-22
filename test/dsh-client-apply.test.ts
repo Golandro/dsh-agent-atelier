@@ -320,6 +320,7 @@ describe('注册面', () => {
       applyRegistryEdit: async () => ({ ok: true, value: { cwd: null, report: { results: [] } } }),
       invalidate: async () => ({ ok: true, value: { ok: true, scanId: 1 } }),
       promptPreview: async () => ({ ok: true, value: {} }),
+      promptLineage: async () => ({ ok: true, value: { value: { cwd: null, scope: { cwd: null, projectRoot: null }, layers: [], models: [] }, token: 'W/"1:lineage"' } }),
     }
     const remote: Record<string, unknown> = {
       $mount: async (contribution: unknown) => {

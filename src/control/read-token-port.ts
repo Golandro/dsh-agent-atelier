@@ -9,6 +9,8 @@
  */
 import type { ControlClient, ControlClientOptions } from './client.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
+import type { PromptLineagePort } from './prompt-lineage-port.ts'
+import type { PromptLineageView } from './prompt-lineage.ts'
 import type { RegistryViewPort } from './registry-view-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { ControlSnapshot } from './types.ts'
@@ -58,13 +60,21 @@ export interface ReadTokenPort {
    * @returns a fresh projection or REST not-modified.
    */
   readRegistryView(query: RegistryViewQuery, options?: ReadTokenOptions): Promise<ReadTokenResult<RegistryView>>
+  /**
+   * Read the prompt inheritance projection with its invalidation token.
+   * @param options - scope, cancellation and optional prior token.
+   * @returns a fresh projection or REST not-modified.
+   */
+  readPromptLineage(options?: ReadTokenOptions): Promise<ReadTokenResult<PromptLineageView>>
 }
 
 /** A control client carrying all optional browser-safe capabilities. */
-export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & ReadTokenPort
+export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort
 
 /** Structural check for a token-aware control client. */
 export function isReadTokenCapable(client: ControlClient): client is ControlClient & ReadTokenPort {
   const candidate = client as Partial<ReadTokenPort>
-  return typeof candidate.readSnapshot === 'function' && typeof candidate.readRegistryView === 'function'
+  return typeof candidate.readSnapshot === 'function'
+    && typeof candidate.readRegistryView === 'function'
+    && typeof candidate.readPromptLineage === 'function'
 }

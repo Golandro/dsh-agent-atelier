@@ -16,8 +16,8 @@ import {
 
 import type { InvocationDescriptor, InvocationParameterDescriptor, TypertCodec, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 
-/** Names of the nine Remote methods in descriptor order. */
-export const ENDPOINT_REMOTE_METHODS = ['snapshot', 'registryView', 'compose', 'chain', 'plan', 'commit', 'applyRegistryEdit', 'invalidate', 'promptPreview'] as const
+/** Names of the ten Remote methods in descriptor order. */
+export const ENDPOINT_REMOTE_METHODS = ['snapshot', 'registryView', 'compose', 'chain', 'plan', 'commit', 'applyRegistryEdit', 'invalidate', 'promptPreview', 'promptLineage'] as const
 
 function strictCodec(typeSymbol: string): TypertCodec {
   return {
@@ -70,6 +70,7 @@ const DESCRIPTORS: readonly InvocationDescriptor[] = [
   descriptor('applyRegistryEdit', [parameter('edit'), cwd]),
   descriptor('invalidate', []),
   descriptor('promptPreview', [parameter('agentName'), cwd]),
+  descriptor('promptLineage', [cwd]),
 ]
 
 /** The one Client Remote contribution mounted by the connector. */

@@ -189,6 +189,17 @@ const registryViewResultCodec = strictCodec('dsh-agent-atelier#registry-view-rea
   return value
 })
 
+const promptLineageResultCodec = strictCodec('dsh-agent-atelier#prompt-lineage-read', (value) => {
+  expectReadResult(value, 'promptLineage')
+  const read = value as Record<string, unknown>
+  const inner = read.value as Record<string, unknown>
+  expectCwd(inner, 'promptLineage.value')
+  expectRecord(inner.scope, 'promptLineage.value.scope')
+  if (!Array.isArray(inner.layers)) throw new TypeError('promptLineage.value.layers must be an array')
+  if (!Array.isArray(inner.models)) throw new TypeError('promptLineage.value.models must be an array')
+  return value
+})
+
 const composeResultCodec = strictCodec('dsh-agent-atelier#compose-result', (value) => {
   const result = expectRecord(value, 'compose')
   expectCwd(result, 'compose')
@@ -273,6 +284,7 @@ export interface HostEndpointService {
   applyRegistryEdit(edit: RegistryEdit, cwd?: string | null, signal?: AbortSignal): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
   invalidate(signal?: AbortSignal): ReturnType<ControlHandler['invalidate']>
   promptPreview(agentName: string, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptPreview']>
+  promptLineage(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptLineage']>
 }
 
 /** Structural mirror of the host `typert` service contribution contract. */
@@ -407,6 +419,13 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
       cancellation: true,
       result: promptPreviewResultCodec,
     }),
+    buildInvocationDescriptor({
+      ...identity,
+      method: 'promptLineage',
+      parameters: [cwdParameter],
+      cancellation: true,
+      result: promptLineageResultCodec,
+    }),
   ]
 
   const methods = {
@@ -473,6 +492,10 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
 
     async promptPreview(agentName: string, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptPreview']> {
       return await capture(cwd ?? null, () => handler.promptPreview(agentName, cwd, { signal }))
+    },
+
+    async promptLineage(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptLineage']> {
+      return await capture(cwd ?? null, () => handler.promptLineage(cwd, { signal }))
     },
   }
 

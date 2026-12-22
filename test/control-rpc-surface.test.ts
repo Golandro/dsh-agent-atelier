@@ -62,6 +62,7 @@ function rpcRemoteOf(service: HostEndpointService): AgentAtelierRpcRemote {
     applyRegistryEdit: (edit, cwd, signal) => wrap(() => service.applyRegistryEdit(edit, cwd, signal)),
     invalidate: signal => wrap(() => service.invalidate(signal)),
     promptPreview: (agentName, cwd, signal) => wrap(() => service.promptPreview(agentName, cwd, signal)),
+    promptLineage: (cwd, signal) => wrap(() => service.promptLineage(cwd, signal)),
   }
   return { 'agent-atelier': namespace }
 }
@@ -154,10 +155,27 @@ describe('RPC and REST read tokens', () => {
     if (rpcView.kind !== 'fresh' || httpView.kind !== 'fresh') throw new Error('expected fresh views')
     expect(rpcView.value).toEqual(httpView.value)
 
+    const [rpcLineage, httpLineage] = await Promise.all([
+      pair.rpc.readPromptLineage(),
+      pair.http.readPromptLineage(),
+    ])
+    expect(rpcLineage.kind).toBe('fresh')
+    expect(httpLineage.kind).toBe('fresh')
+    expect(rpcLineage.token).toBe(httpLineage.token)
+    if (rpcLineage.kind !== 'fresh' || httpLineage.kind !== 'fresh') throw new Error('expected fresh lineage reads')
+    expect(rpcLineage.value).toEqual(httpLineage.value)
+
     await pair.rpc.applyRegistryEdit({ kind: 'setAvailable', modelName: 'gpt5', available: false })
-    const [rpcAfter, httpAfter] = await Promise.all([pair.rpc.readSnapshot(), pair.http.readSnapshot()])
+    const [rpcAfter, httpAfter, rpcLineageAfter, httpLineageAfter] = await Promise.all([
+      pair.rpc.readSnapshot(),
+      pair.http.readSnapshot(),
+      pair.rpc.readPromptLineage(),
+      pair.http.readPromptLineage(),
+    ])
     expect(rpcAfter.token).toBe(httpAfter.token)
     expect(rpcAfter.token).not.toBe(rpcSnapshot.token)
+    expect(rpcLineageAfter.token).toBe(httpLineageAfter.token)
+    expect(rpcLineageAfter.token).not.toBe(rpcLineage.token)
   })
 
   it('uses conditional requests on REST and never on RPC', async () => {
@@ -179,17 +197,36 @@ describe('RPC and REST read tokens', () => {
     const cachedView = await pair.http.readRegistryView(viewQuery, { ifNoneMatch: view.token })
     expect(cachedView).toEqual({ kind: 'not-modified', token: view.token })
     expect(pair.headers[viewCount]?.['if-none-match']).toBe(view.token)
+
+    const lineage = await pair.http.readPromptLineage()
+    if (lineage.kind !== 'fresh') throw new Error('expected fresh lineage')
+    const lineageCount = pair.headers.length
+    const cachedLineage = await pair.http.readPromptLineage({ ifNoneMatch: lineage.token })
+    expect(cachedLineage).toEqual({ kind: 'not-modified', token: lineage.token })
+    expect(pair.headers[lineageCount]?.['if-none-match']).toBe(lineage.token)
+
+    const rpcLineage = await pair.rpc.readPromptLineage({ ifNoneMatch: lineage.token })
+    expect(rpcLineage.kind).toBe('fresh')
+    expect(rpcLineage.token).toBe(lineage.token)
   })
 
   it('reports the token capability and rejects pre-aborted reads', async () => {
     const pair = sharedPair()
     expect(isReadTokenCapable(pair.rpc)).toBe(true)
     expect(isReadTokenCapable(pair.http)).toBe(true)
-    expect(isReadTokenCapable(createMemoryControlClient(createCore()))).toBe(false)
+    const memory = createMemoryControlClient(createCore(), { cwd: PROJECT })
+    expect(isReadTokenCapable(memory)).toBe(true)
+    const memoryLineage = await memory.readPromptLineage()
+    expect(memoryLineage.kind).toBe('fresh')
+    if (memoryLineage.kind !== 'fresh') throw new Error('expected fresh memory lineage')
+    expect(memoryLineage.value.models.map(model => model.name)).toContain('gpt5')
     const controller = new AbortController()
     controller.abort()
     await expect(pair.http.readSnapshot({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
     await expect(pair.rpc.readSnapshot({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(pair.http.readPromptLineage({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(pair.rpc.readPromptLineage({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(memory.readPromptLineage({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
   })
 
   it('maps RPC unavailable and write-report failures to shared client errors', async () => {

@@ -1,13 +1,14 @@
 /**
- * The agent-atelier wire contract (ticket 12): request validation, the nine
+ * The agent-atelier wire contract (ticket 12): request validation, the ten
  * exact routes (state / compose / chain / plan / commit / registry / invalidate /
- * prompt-preview / registry-view), per-edit rejection semantics, and the status mapping. The
+ * prompt-preview / registry-view / prompt-lineage), per-edit rejection semantics, and the status mapping. The
  * handler only validates the envelope → calls the shared control endpoint
  * handler → serializes the result; no domain rule is re-implemented here.
  *
  * Frozen shapes:
  *   GET  /agent-atelier/state?cwd=…        → { cwd, scanId, snapshot } (+ ETag)
  *   GET  /agent-atelier/registry-view?space=…&kind=… → { cwd, scope, query, rows, counts, availability, groups?, healthObservation } (+ ETag)
+ *   GET  /agent-atelier/prompt-lineage?cwd=… → PromptLineageView (+ ETag)
  *   POST /agent-atelier/compose {agentName}→ { cwd, document }
  *   POST /agent-atelier/chain {agentName}  → { cwd, report, exhausted } (exhaustion is data)
  *   POST /agent-atelier/plan {edits[]}     → { cwd, plan } (rejections are data)
@@ -25,14 +26,14 @@
  * workspace on the caller's behalf.
  *
  * Every mutation requires `content-type: application/json` and the
- * `x-dsh-agent-atelier: 1` marker header; the two GET read routes (`state` /
- * `registry-view`) require neither marker, content-type, nor body. The read-only
+ * `x-dsh-agent-atelier: 1` marker header; the three GET read routes (`state` /
+ * `registry-view` / `prompt-lineage`) require neither marker, content-type, nor body. The read-only
  * fence is an explicit route set, never a coarse "non-mutation" check. The host
- * WebServer applies route admission (`auth`) before dispatch. The two GET read
+ * WebServer applies route admission (`auth`) before dispatch. The three GET read
  * routes carry the endpoint's weak invalidation token as `etag` and honour
  * `if-none-match` with a bodyless 304 (#199).
  *
- * Unlike the two GET read routes, `/prompt-preview` (ticket 83) is a POST route
+ * Unlike the three GET read routes, `/prompt-preview` (ticket 83) is a POST route
  * that changes no document, no registry entry and no session, but it is **not**
  * side-effect free: it runs the real
  * `system-prompt/assemble` waterfall, so every handler any plugin registered is
@@ -97,6 +98,7 @@ export const CONTROL_ROUTE_PATHS = [
   `${CONTROL_BASE_PATH}/invalidate`,
   `${CONTROL_BASE_PATH}/prompt-preview`,
   `${CONTROL_BASE_PATH}/registry-view`,
+  `${CONTROL_BASE_PATH}/prompt-lineage`,
 ] as const
 
 /** Transport-boundary limits live in ./limits.ts so the RPC codecs share them (#199). */
@@ -119,7 +121,7 @@ export {
  */
 export { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE }
 
-type RouteName = 'state' | 'compose' | 'chain' | 'plan' | 'commit' | 'registry' | 'invalidate' | 'prompt-preview' | 'registry-view'
+type RouteName = 'state' | 'compose' | 'chain' | 'plan' | 'commit' | 'registry' | 'invalidate' | 'prompt-preview' | 'registry-view' | 'prompt-lineage'
 
 const ROUTES: Readonly<Record<string, { readonly name: RouteName; readonly methods: readonly string[] }>> = {
   [`${CONTROL_BASE_PATH}/state`]: { name: 'state', methods: ['GET'] },
@@ -131,10 +133,11 @@ const ROUTES: Readonly<Record<string, { readonly name: RouteName; readonly metho
   [`${CONTROL_BASE_PATH}/invalidate`]: { name: 'invalidate', methods: ['POST'] },
   [`${CONTROL_BASE_PATH}/prompt-preview`]: { name: 'prompt-preview', methods: ['POST'] },
   [`${CONTROL_BASE_PATH}/registry-view`]: { name: 'registry-view', methods: ['GET'] },
+  [`${CONTROL_BASE_PATH}/prompt-lineage`]: { name: 'prompt-lineage', methods: ['GET'] },
 }
 
 /** Explicit GET read-only routes: no mutation marker, content-type, or body. */
-const READ_ONLY_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['state', 'registry-view'])
+const READ_ONLY_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['state', 'registry-view', 'prompt-lineage'])
 
 /** Everything the route handler hands the pure dispatcher. */
 export interface ControlDispatchInput {
@@ -220,6 +223,8 @@ export async function dispatchControlRequest(input: ControlDispatchInput): Promi
         return await handleState(input)
       case 'registry-view':
         return await handleRegistryView(input)
+      case 'prompt-lineage':
+        return await handlePromptLineage(input)
       case 'compose':
         return await handleCompose(input)
       case 'chain':
@@ -301,6 +306,14 @@ async function handleRegistryView(input: ControlDispatchInput): Promise<ControlD
   const read = readRegistryViewQuery(input.search)
   if (!read.ok) return fail(400, 'invalid-request', read.error)
   const result = await handlerOf(input).registryView(read.value.query, read.value.cwd, callOf(input))
+  return readResult(result, input.headers)
+}
+
+/** `GET /prompt-lineage`: strict search-query envelope over one prompt inheritance read. */
+async function handlePromptLineage(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  const read = readPromptLineageQuery(input.search)
+  if (!read.ok) return fail(400, 'invalid-request', read.error)
+  const result = await handlerOf(input).promptLineage(read.value, callOf(input))
   return readResult(result, input.headers)
 }
 
@@ -493,6 +506,28 @@ function readRegistryViewQuery(search: URLSearchParams): RegistryViewQueryRead {
     ...(directionRaw === null ? {} : { direction: directionRaw }),
   }
   return { ok: true, value: { cwd: cwd.value, query } }
+}
+
+const PROMPT_LINEAGE_QUERY_KEYS: ReadonlySet<string> = new Set(['cwd'])
+
+type PromptLineageQueryRead =
+  | { readonly ok: true; readonly value: string | null }
+  | { readonly ok: false; readonly error: string }
+
+/**
+ * Strict wire reader for `GET /prompt-lineage` (#209): `cwd` is the only known
+ * key and may appear at most once; a malformed cwd still degrades softly.
+ */
+function readPromptLineageQuery(search: URLSearchParams): PromptLineageQueryRead {
+  const seen = new Set<string>()
+  for (const key of search.keys()) {
+    if (!PROMPT_LINEAGE_QUERY_KEYS.has(key)) return { ok: false, error: `unknown query parameter: ${key}` }
+    if (seen.has(key)) return { ok: false, error: `${key} must be given at most once` }
+    seen.add(key)
+  }
+  const cwd = readCwdFromSearch(search)
+  if (!cwd.ok) return { ok: false, error: cwd.message }
+  return { ok: true, value: cwd.value }
 }
 
 /** Either a parsed value or a human-readable validation failure. */

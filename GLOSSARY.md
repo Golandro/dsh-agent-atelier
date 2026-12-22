@@ -193,7 +193,7 @@ _Owner_: control
 _Avoid_: 快照（`ControlSnapshot` 是旧 `/state` 读面）、健康映射（客户端不得自行把路线健康与配置轴合并）
 
 **提示词继承投影（prompt lineage projection）**:
-控制核心从同一代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断计算出的只读 DTO（`PromptLineageView`）：全部生效模型条目（含合成 `dsh-default`）、层继承栈、原始与生效 `sysPrompt`、写能力、响应级 `scope` 与层状态 / 计数 / 诊断、关联别名 / fan-in / 触达；`sysPrompt` 只给配置原文，不调用装配 / 预览 / 观测，不读时钟、不缓存、不写盘，不返回空态原因或译文。
+控制核心从同一代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断计算出的只读 DTO（`PromptLineageView`）：全部生效模型条目（含合成 `dsh-default`）、层继承栈、原始与生效 `sysPrompt`、写能力、响应级 `scope` 与层状态 / 计数 / 诊断、关联别名 / fan-in / 触达；`sysPrompt` 只给配置原文，不调用装配 / 预览 / 观测，不读时钟、不缓存、不写盘，不返回空态原因或译文。经 `ControlHandler.promptLineage` 双面接线（REST GET `/agent-atelier/prompt-lineage` 只接受 `cwd`，RPC strict descriptor / service），客户端经 `PromptLineagePort` 与 `ReadTokenPort.readPromptLineage` 读取。
 _Owner_: control
 _Avoid_: 提示词预览（按 Agent 运行真实宿主装配的独立读面）、模型关系投影（按空间 / 类别查询的关系 DTO）
 
@@ -351,7 +351,7 @@ _Owner_: dsh
 _Avoid_: 统一通道（会误读成单一传输）、seam 层（已裁决零抽象）
 
 **客户端控制端口**:
-浏览器控制客户端的端口面：冻结的 `ControlClient` 加可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `ReadTokenPort`），内存、HTTP 与 RPC 三个适配器实现同一端口；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回 `ControlClientError` / `AbortError`，读面令牌跨面同值。
+浏览器控制客户端的端口面：冻结的 `ControlClient` 加可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort`），内存、HTTP 与 RPC 三个适配器实现同一端口（含 `promptLineage` 与 `readPromptLineage`）；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回 `ControlClientError` / `AbortError`，读面令牌跨面同值。
 _Owner_: control
 _Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）
 

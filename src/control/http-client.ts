@@ -12,6 +12,8 @@ import { abortError, CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientErr
 
 import type { ControlClientOptions } from './client.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
+import type { PromptLineagePort } from './prompt-lineage-port.ts'
+import type { PromptLineageView } from './prompt-lineage.ts'
 import type { ReadTokenOptions, ReadTokenPort, ReadTokenResult } from './read-token-port.ts'
 import type { RegistryViewPort } from './registry-view-port.ts'
 import type { AgentChainReport } from './session.ts'
@@ -46,8 +48,8 @@ export interface HttpControlClientOptions {
 
 type JsonRecord = Record<string, unknown>
 
-/** The HTTP adapter: one `ControlClient` over the nine exact routes. */
-export function createHttpControlClient(options: HttpControlClientOptions = {}): PreviewCapableControlClient & RegistryViewPort & ReadTokenPort {
+/** The HTTP adapter: one `ControlClient` over the ten exact routes. */
+export function createHttpControlClient(options: HttpControlClientOptions = {}): PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort {
   const baseUrl = trimTrailingSlash(options.baseUrl ?? DEFAULT_BASE_URL)
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 
@@ -208,6 +210,15 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       return await requestRead('registry-view', registryViewValue, call, registryViewQueryParams(query))
     },
 
+    async promptLineage(call) {
+      const body = await request('prompt-lineage', 'GET', undefined, call)
+      return readPromptLineage(body)
+    },
+
+    async readPromptLineage(call) {
+      return await requestRead('prompt-lineage', readPromptLineage, call)
+    },
+
     async invalidate(call) {
       await request('invalidate', 'POST', {}, call)
     },
@@ -247,6 +258,26 @@ function readRegistryView(body: JsonRecord): RegistryView {
     throw new ControlClientError(500, 'internal', 'control route registry-view has an invalid "groups"')
   }
   return body as unknown as RegistryView
+}
+
+/**
+ * Read the top-level prompt-lineage response shape. A 2xx body missing a
+ * required member is a protocol error (500 internal), never a half-shaped view.
+ */
+function readPromptLineage(body: JsonRecord): PromptLineageView {
+  if (body.cwd !== null && typeof body.cwd !== 'string') {
+    throw new ControlClientError(500, 'internal', 'control route prompt-lineage has an invalid "cwd"')
+  }
+  if (!isRecord(body.scope)) {
+    throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "scope"')
+  }
+  if (!Array.isArray(body.layers)) {
+    throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "layers"')
+  }
+  if (!Array.isArray(body.models)) {
+    throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "models"')
+  }
+  return body as unknown as PromptLineageView
 }
 
 /** Read the abort flag through a call, so TS does not narrow the object state. */

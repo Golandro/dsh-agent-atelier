@@ -124,6 +124,7 @@ export { isReadTokenCapable } from './read-token-port.ts'
 export { previewViewOf } from './preview.ts'
 export type { PreviewCapableControlClient, PromptPreviewPort } from './preview.ts'
 export type { RegistryViewCapableControlClient, RegistryViewPort } from './registry-view-port.ts'
+export type { PromptLineagePort } from './prompt-lineage-port.ts'
 export type { HttpControlClientOptions } from './http-client.ts'
 export type {
   AgentAtelierRpcNamespace,
