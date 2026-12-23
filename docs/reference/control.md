@@ -2082,7 +2082,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/read-token-port.ts`；`ReadTokenPort` / `ReadTokenOptions` / `ReadTokenResult` / `ReadTokenCapableControlClient` 经 `src/control/index.ts` type-only 导出，`isReadTokenCapable` 为值导出。
-- **实现**：HTTP、RPC 与内存适配器；结构守卫 `isReadTokenCapable(client: unknown): client is ReadTokenPort` 只判定 `ReadTokenPort` 能力，仅在 `readSnapshot` / `readRegistryView` / `readPromptLineage` 三个方法均为函数时返回真（非对象 / `null` / `undefined` 为假）；它不表示全可选能力交集，也不接入页面壳。
+- **实现**：HTTP、RPC 与内存适配器；结构守卫 `isReadTokenCapable` 只判定 `ReadTokenPort` 能力：入参放宽为 `unknown`、谓词收窄为 `ReadTokenPort`，仅在 `readSnapshot` / `readRegistryView` / `readPromptLineage` 三个方法均为函数时返回真（非对象 / `null` / `undefined` 为假）；它不表示全可选能力交集，也不接入页面壳。
 
 ### 3. 行为契约
 

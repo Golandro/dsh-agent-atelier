@@ -53,13 +53,16 @@ export function resolveClientControl(input: ClientControlInput): ClientControlRe
   let rpcAvailable = isEndpointRemoteService(input.remote)
   let mountDispose: (() => Promise<void>) | undefined
   if (rpcAvailable && debug !== 'rest' && !hasEndpointRemoteNamespace(input.remote)) {
-    return mountEndpointRemote(input.remote)
-      .then((mounted) => {
+    return mountEndpointRemote(input.remote).then(
+      (mounted) => {
         if (mounted !== undefined) mountDispose = mounted.dispose
         rpcAvailable = hasEndpointRemoteNamespace(input.remote)
         return buildResolution(input, rpcAvailable, debug, mountDispose)
-      })
-      .catch(() => buildResolution(input, false, debug, undefined))
+      },
+      // Only a rejected local mount falls back to REST; failures after a
+      // successful mount must surface instead of silently leaking the mount.
+      () => buildResolution(input, false, debug, undefined),
+    )
   }
   return buildResolution(input, rpcAvailable, debug, mountDispose)
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 面板壳的数据链（票 #154）：范围输入来自宿主标准 hooks
+ * 面板壳的数据链（票 #154 / #211）：范围输入来自宿主标准 hooks
  * （`PropsRuntime<'main'>` 的 `useWorkspaces` / `useSessions`），首帧与
  * sessionStorage 同步推导后直接带 cwd 发第一次快照请求。
  *
@@ -8,12 +8,13 @@
  * 时的降级——不锁内部 hook 调用次数或订阅实现。
  */
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AgentControlPage } from '../src/client/features/agent-control-page.tsx'
 import { useViewRuntime } from '../src/client/features/view-runtime.tsx'
 import { installTranslatorRuntime } from '../src/client/ui-react/translator-runtime.tsx'
 import { SCOPE_STORAGE_KEY } from '../src/client/ui-core/workspace-scope.ts'
+import { createHttpControlClient } from '../src/control/http-client.ts'
 import { testT } from './support/i18n.ts'
 import { testViews } from './support/views.tsx'
 
@@ -23,6 +24,14 @@ import type { AgentChainReport, ComposedAgentDocument, ControlClient, ControlSna
 import type { PromptPreviewView } from '../src/contract/index.ts'
 import type { SessionListLike, WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
 import type { ReactNode } from 'react'
+
+vi.mock('../src/control/http-client.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/control/http-client.ts')>()
+  return {
+    ...actual,
+    createHttpControlClient: vi.fn(actual.createHttpControlClient),
+  }
+})
 
 const EMPTY_SESSIONS: SessionListLike = { byId: {} }
 
@@ -56,6 +65,31 @@ function snapshot(scope: ControlSnapshot['scope']): ControlSnapshot {
   }
 }
 
+const SEAT_STATE: ControlSnapshot = {
+  ...snapshot({ cwd: '/work/alpha', projectRoot: '/work/alpha' }),
+  agents: [AGENT],
+}
+
+const SEAT_DOC: ComposedAgentDocument = {
+  agentName: 'alpha',
+  path: '/work/alpha/alpha.agent.md',
+  source: 'user-dsh',
+  origin: 'user',
+  providerId: 'fs',
+  frontmatterText: '',
+  bodyText: 'original',
+  baseText: 'original',
+  framing: { kind: 'plain' },
+  blocks: [{ id: 'prose', kind: 'prose', file: '/work/alpha/alpha.agent.md', text: 'original' }],
+}
+
+const SEAT_PLAN: WritePlan = {
+  entries: [{ file: '/work/alpha/alpha.agent.md', content: 'changed', blockIds: ['prose'], baseText: 'original' }],
+  rejections: [],
+}
+
+const SEAT_REPORT: WriteReport = { results: [{ ok: true, file: '/work/alpha/alpha.agent.md' }] }
+
 function hookOver<T>(value: T | undefined): SnapshotSelectorHook<T> {
   return <S,>(selector: (snapshot: T) => S): S => selector(value as T)
 }
@@ -76,44 +110,23 @@ type SeatClient = ControlClient & {
 }
 
 interface Call {
-  readonly method: string
+  readonly method: keyof SeatClient
   readonly args: readonly unknown[]
 }
 
 function createSeatClient(): { readonly client: SeatClient; readonly calls: Call[] } {
   const calls: Call[] = []
-  const record = (method: string, ...args: unknown[]): void => { calls.push({ method, args }) }
-  const state: ControlSnapshot = {
-    ...snapshot({ cwd: '/work/alpha', projectRoot: '/work/alpha' }),
-    agents: [AGENT],
-  }
-  const doc: ComposedAgentDocument = {
-    agentName: 'alpha',
-    path: '/work/alpha/alpha.agent.md',
-    source: 'user-dsh',
-    origin: 'user',
-    providerId: 'fs',
-    frontmatterText: '',
-    bodyText: 'original',
-    baseText: 'original',
-    framing: { kind: 'plain' },
-    blocks: [{ id: 'prose', kind: 'prose', file: '/work/alpha/alpha.agent.md', text: 'original' }],
-  }
-  const plan: WritePlan = {
-    entries: [{ file: '/work/alpha/alpha.agent.md', content: 'changed', blockIds: ['prose'], baseText: 'original' }],
-    rejections: [],
-  }
-  const report: WriteReport = { results: [{ ok: true, file: '/work/alpha/alpha.agent.md' }] }
+  const record = (method: keyof SeatClient, ...args: unknown[]): void => { calls.push({ method, args }) }
   const client: SeatClient = {
-    async snapshot(options) { record('snapshot', options); return state },
-    async compose(agentName, options) { record('compose', agentName, options); return doc },
+    async snapshot(options) { record('snapshot', options); return SEAT_STATE },
+    async compose(agentName, options) { record('compose', agentName, options); return SEAT_DOC },
     async chainReport(agentName, options) {
       record('chainReport', agentName, options)
       return { report: {}, exhausted: false, healthObservation: { state: 'unavailable' } } as unknown as AgentChainReport
     },
-    async plan(agentName, edits, options) { record('plan', agentName, edits, options); return plan },
-    async commit(edits, options) { record('commit', edits, options); return report },
-    async applyRegistryEdit(edit, options) { record('applyRegistryEdit', edit, options); return report },
+    async plan(agentName, edits, options) { record('plan', agentName, edits, options); return SEAT_PLAN },
+    async commit(edits, options) { record('commit', edits, options); return SEAT_REPORT },
+    async applyRegistryEdit(edit, options) { record('applyRegistryEdit', edit, options); return SEAT_REPORT },
     async invalidate(options) { record('invalidate', options) },
     async promptPreview(agentName, options) {
       record('promptPreview', agentName, options)
@@ -143,7 +156,12 @@ function RuntimeProbe(): ReactNode {
       <button onClick={() => void runtime.models.onChainReport?.('alpha')}>chain</button>
       <button onClick={() => void runtime.prompts.onPreviewRequest?.('alpha')}>preview</button>
       <button onClick={() => void runtime.models.onRegistryView?.({ space: 'merged', kind: 'model' })}>registry-view</button>
-      <button onClick={() => void runtime.models.onRegistryWrite?.([{ kind: 'setAvailable', modelName: 'gpt5', available: false }])}>registry-write</button>
+      <button
+        onClick={() => {
+          const pending = runtime.models.onRegistryWrite?.([{ kind: 'setAvailable', modelName: 'gpt5', available: false }])
+          if (pending !== undefined) void pending.catch(() => {})
+        }}
+      >registry-write</button>
     </div>
   )
 }
@@ -163,6 +181,7 @@ const originalFetch = globalThis.fetch
 
 beforeEach(() => {
   fetchCalls = []
+  vi.mocked(createHttpControlClient).mockClear()
   reply = snapshot({ cwd: '/work/alpha', projectRoot: '/work/alpha' })
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     fetchCalls.push(String(input))
@@ -303,7 +322,7 @@ describe('面板壳：宿主 hook 数据链', () => {
     await waitFor(() => expect(calls.some((call) => call.method === 'invalidate')).toBe(true))
     await waitFor(() => expect(calls.filter((call) => call.method === 'snapshot').length).toBeGreaterThan(snapshotsBeforeRefresh))
 
-    for (const method of ['snapshot', 'compose', 'chainReport', 'plan', 'commit', 'applyRegistryEdit', 'invalidate', 'promptPreview', 'registryView']) {
+    for (const method of Object.keys(client) as (keyof SeatClient)[]) {
       expect(calls.some((call) => call.method === method), `${method} 应走注入的 client`).toBe(true)
     }
     for (const call of calls) {
@@ -313,6 +332,7 @@ describe('面板壳：宿主 hook 数据链', () => {
     expect(calls.filter((call) => call.method === 'invalidate')).toHaveLength(1)
     expect(calls.some((call) => call.method === 'commit' && (call.args[0] as unknown[]).length === 1)).toBe(true)
     expect(fetchCalls).toEqual([])
+    expect(vi.mocked(createHttpControlClient)).not.toHaveBeenCalled()
   })
 
   it('座位缺席时页面回退到 HTTP 客户端：首帧快照带 cwd 打到 REST 路由', async () => {
@@ -321,6 +341,84 @@ describe('面板壳：宿主 hook 数据链', () => {
     const url = new URL(fetchCalls[0]!, 'http://atelier.test/')
     expect(url.pathname).toBe('/agent-atelier/state')
     expect(url.searchParams.get('cwd')).toBe('/work/alpha')
+    expect(vi.mocked(createHttpControlClient)).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(view.container.textContent).toContain('智能体工坊'))
+  })
+
+  it('HTTP 回退的后续控制调用：compose / plan / commit / invalidate / 预览 / 关系投影都带 cwd', async () => {
+    interface RequestRecord {
+      readonly url: URL
+      readonly method: string
+      readonly body: Record<string, unknown> | undefined
+    }
+    const requests: RequestRecord[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const url = new URL(raw, 'http://atelier.test/')
+      const bodyText = typeof init?.body === 'string' ? init.body : undefined
+      const body = bodyText === undefined ? undefined : JSON.parse(bodyText) as Record<string, unknown>
+      requests.push({ url, method: init?.method ?? 'GET', body })
+      let payload: unknown = {}
+      switch (url.pathname) {
+        case '/agent-atelier/state': payload = { snapshot: SEAT_STATE }; break
+        case '/agent-atelier/compose': payload = { document: SEAT_DOC }; break
+        case '/agent-atelier/plan': payload = { plan: SEAT_PLAN }; break
+        case '/agent-atelier/commit': payload = { report: SEAT_REPORT }; break
+        case '/agent-atelier/registry': payload = { report: SEAT_REPORT }; break
+        case '/agent-atelier/chain': payload = { report: {}, exhausted: false, healthObservation: { state: 'unavailable' } }; break
+        case '/agent-atelier/prompt-preview':
+          payload = { cwd: '/work/alpha', assembledAt: '', scanId: 1, segments: {}, sideEffects: [], notes: [] }
+          break
+        case '/agent-atelier/registry-view':
+          payload = {
+            cwd: '/work/alpha', scope: {}, query: {}, counts: {}, availability: {},
+            rows: [], healthObservation: { state: 'unavailable' },
+          }
+          break
+        default: payload = {}
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify(payload) } as unknown as Response
+    }) as typeof fetch
+
+    const hasPath = (pathname: string): boolean => requests.some((request) => request.url.pathname === pathname)
+    const view = render(<AgentControlPage {...seatPageProps(undefined)} />)
+    await waitFor(() => expect(hasPath('/agent-atelier/state')).toBe(true))
+
+    fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
+    await waitFor(() => expect(hasPath('/agent-atelier/compose')).toBe(true))
+    await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-doc-ready')).toBe('yes'))
+    fireEvent.click(view.getByRole('button', { name: 'draft' }))
+    await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-dirty')).toBe('1'))
+    fireEvent.click(view.getByRole('button', { name: 'save-all' }))
+    await waitFor(() => expect(hasPath('/agent-atelier/plan')).toBe(true))
+    await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-save')).toBe('planned'))
+    fireEvent.click(view.getByRole('button', { name: 'commit' }))
+    await waitFor(() => expect(hasPath('/agent-atelier/commit')).toBe(true))
+
+    fireEvent.click(view.getByRole('button', { name: 'chain' }))
+    fireEvent.click(view.getByRole('button', { name: 'preview' }))
+    fireEvent.click(view.getByRole('button', { name: 'registry-view' }))
+    const stateCallsBeforeWrite = requests.filter((request) => request.url.pathname === '/agent-atelier/state').length
+    fireEvent.click(view.getByRole('button', { name: 'registry-write' }))
+    await waitFor(() => expect(hasPath('/agent-atelier/registry')).toBe(true))
+    await waitFor(() => expect(
+      requests.filter((request) => request.url.pathname === '/agent-atelier/state').length,
+    ).toBeGreaterThan(stateCallsBeforeWrite))
+    fireEvent.click(view.getByRole('button', { name: '刷新目录' }))
+    for (const pathname of [
+      '/agent-atelier/chain',
+      '/agent-atelier/prompt-preview',
+      '/agent-atelier/registry-view',
+      '/agent-atelier/registry',
+      '/agent-atelier/invalidate',
+    ]) {
+      await waitFor(() => expect(hasPath(pathname), `${pathname} 应发出 HTTP 请求`).toBe(true))
+    }
+
+    for (const request of requests) {
+      if (request.method === 'GET') expect(request.url.searchParams.get('cwd')).toBe('/work/alpha')
+      else expect(request.body).toMatchObject({ cwd: '/work/alpha' })
+    }
+    expect(vi.mocked(createHttpControlClient)).toHaveBeenCalledTimes(1)
   })
 })

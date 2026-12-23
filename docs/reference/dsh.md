@@ -417,7 +417,7 @@
 ### 7. 示例或测试指针
 
 - 运行时接线：`src/dsh/client/index.ts` 的 `apply` / `inject`、slot 契约 `src/dsh/client/slot-contracts.ts`（`AtelierViewsOwner`、`ATELIER_VIEW_IDS`、`AtelierMainInjected` 与 `GlobalStandardProps` 的两个数据钩子）、页签来源快照源 `src/dsh/client/views-source.ts`；页面实现来自 `src/client/index.ts`，范围数据链见 [slot 契约](client.md#c6-srcdshclientslot-contractstsslot-契约) 与 `test/agent-control-page.test.tsx`、`test/workspace-scope.test.ts`。
-- 测试：`test/dsh-client-apply.test.ts`（假 slots / locale 验证两座注册与 `main` 子槽 / `useViews` 注入面、四个内置条目与 label thunk、三参 zh/en 注册、不声明 locale 座位、运行时与视图源随 apply 安装 / 随卸载清理 / 重挂载不泄漏、第三方条目与未知 id）；`test/host-client-views.test.tsx`（真实 SlotRegistry / renderer / locale 下条目常驻、`hidden` 切换与 locale 文案更新）；`test/i18n-types.test.ts` 的 `seat-ok.ts`、`seat-without-locale.ts`、`seat-component-needs-t.ts`、`seat-wrong-namespace.ts`、`seat-key-domain.ts`、`panel-props-no-t.ts` 验证宿主真实声明的正反向例；`test/translator-runtime.test.tsx` 覆盖运行时按 revision 换引用与卸载。
+- 测试：`test/dsh-client-apply.test.ts`（假 slots / locale 验证两座注册与 `main` 子槽 / `useViews` / `controlClient` 注入面、四个内置条目与 label thunk、三参 zh/en 注册、不声明 locale 座位、运行时与视图源随 apply 安装 / 随卸载清理 / 重挂载不泄漏、第三方条目与未知 id；并渲染 `main` 页面组件端到端覆盖默认 RPC、调试口 `rest`、无 `remote` 与本地 `$mount` 抛错落 REST）；`test/host-client-views.test.tsx`（真实 SlotRegistry / renderer / locale 下条目常驻、`hidden` 切换与 locale 文案更新）；`test/i18n-types.test.ts` 的 `seat-ok.ts`、`seat-without-locale.ts`、`seat-component-needs-t.ts`、`seat-wrong-namespace.ts`、`seat-key-domain.ts`、`panel-props-no-t.ts` 验证宿主真实声明的正反向例；`test/translator-runtime.test.tsx` 覆盖运行时按 revision 换引用与卸载。
 
 ### 8. 相关链接
 

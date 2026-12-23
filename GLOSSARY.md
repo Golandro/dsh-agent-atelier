@@ -356,7 +356,7 @@ _Owner_: control
 _Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）
 
 **客户端选面**:
-客户端连接器按能力探测（`ctx.get('remote')`）、调试口（URL 参数 / 连接器 config）与成本权重输入接缝在 RPC 主面与 REST 回退面之间选择；没有用户可见的「切到 REST」设置，调试口可强制一面，RPC 不可用落 REST，当前不读取浏览器网络信息 API。
+客户端连接器按能力探测（`ctx.get('remote')`）、调试口（URL 参数 / 连接器 config）与成本权重输入接缝在 RPC 主面与 REST 回退面之间选择；没有用户可见的「切到 REST」设置，调试口可强制一面，无 `remote` 或本地 `$mount` 失败落 REST；本地 `$mount` 只证明浏览器本地 namespace 就绪，不承诺宿主跨进程 RPC 可用性必落 REST，当前不读取浏览器网络信息 API。
 _Owner_: dsh
 _Avoid_: 用户设置（无可见切换项）、自动测速（权重输入只留接缝）
 

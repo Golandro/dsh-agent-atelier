@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 注册面、视图条目与页签来源快照的行为锚点（票 #95 / #153 / #155）。
+ * 注册面、视图条目与页签来源快照的行为锚点（票 #95 / #153 / #155 / #211）。
  *
  * 用一个**照宿主语义写的假 locale 服务**（三参 register + bind + getSnapshot /
  * subscribe + 活动语言切换）和一个假 slots 注册面驱动真的 `apply`：断言——
@@ -8,7 +8,9 @@
  * 重挂载不泄漏；两座注册都不再声明 locale 座位；侧栏标签与内置视图标签 thunk 切语言后
  * 重读就换语言；`main` 声明 `agentAtelier.views` 子槽并经注册面 inject 暴露 useViews；
  * 四个内置条目在 apply 时同步注册；快照源把条目账本 + locale 汇入，条目增删与语言变化
- * 都驱动新快照，第三方条目按元数据出现且未知 id 不崩。
+ * 都驱动新快照，第三方条目按元数据出现且未知 id 不崩；#211 起复用注入面渲染
+ * `main` 页面组件，端到端验证默认 RPC、调试口 `rest`、无 `remote` 与本地
+ * `$mount` 抛错落 REST 四组选面。
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'

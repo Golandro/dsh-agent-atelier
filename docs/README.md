@@ -331,6 +331,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-20：客户端模型关系列表迁移到服务端投影 DTO（#196）——新增可选 RegistryViewPort 与内存 / HTTP 适配器实现、RegistryViewHandler 注入；模型关联 chunk 改为消费 RegistryView 的行 / 计数 / 可用性 / 组事实 / healthObservation 与服务端查询结果（可中止、迟到丢弃、已见行缓存、写后重取），删除本地行构造 / 查询求值 / 池与组折叠规则 / 类型镜像及整组多笔计划；保留 snapshot 供提示词页与详情写表单过渡；文档、Reference 与基线同步。
 - 2026-12-21：Endpoint 统一接缝定稿（#197）——带日期研究记录 `docs/research/2026-12-21-endpoint-seam-typert-rpc.md` 就地定稿（两路宿主事实核完、§5 收为已定决策、更正「宿主有 online/offline 模式」的错误前提）；新增 [ADR-0013](adr/0013-rpc-primary-face-zero-abstraction.md)（RPC 主面、零抽象、两面入口形状不同、失败沿用 Typert 形状、锁包不锁服务）与 [ADR-0014](adr/0014-read-face-invalidation-token.md)（读面失效令牌、跨两面同值、不做内容哈希、同步留位），[ADR-0004](adr/0004-runtime-cordis-service-base.md) 追加 #197 修订（宿主翼开 `dsh-typert-protocol` 运行期例外）；GLOSSARY 新增 RPC 接缝、双兼容 handler、过程入口 / 资源入口与读面失效令牌四个词条；三张实施票 #198 / #199 / #200 串行。
 - 2026-12-22：prompt-lineage 双面接线与客户端端口适配器（#209）——新增 ControlHandler 第十操作 `promptLineage`、宿主 RPC strict descriptor / service 与手写 Client contribution、REST `GET /agent-atelier/prompt-lineage`（仅 `cwd`、ETag / 304、显式只读集合）；新增 `PromptLineagePort` 与 `ReadTokenPort.readPromptLineage`，内存 / HTTP / RPC 三适配器实现并共享读面令牌源；文档、Reference、GLOSSARY、ADR-0013 修订与基线同步。
+- 2026-12-23：客户端 controlClient 座位接线与读令牌守卫收窄（#211）——`AgentControlPage` 直接消费 `main` 注入面的 `controlClient` 座位（类型收窄为冻结端口 `ControlClient`，仅座位缺席时回退 HTTP 客户端）；`resolveClientControl` 在本地 `$mount` 失败时折回 REST（`mountEndpointRemote` 原语保持 fail-closed 并清理半挂载），页面仍可挂载自救；`isReadTokenCapable` 改为 `ReadTokenPort` 结构守卫（入参 `unknown`）；文档、Reference 与 GLOSSARY 同步。
 
 ## 本页不做的事
 
