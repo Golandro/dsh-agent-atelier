@@ -56,6 +56,9 @@
 | [atelier-docs-reference](../.agents/skills/atelier-docs-reference/SKILL.md) | Reference 条目：八项模板、覆盖绑定、交叉链接 | `SKILL.md` |
 | [lsp-autopilot](../.agents/skills/lsp-autopilot/SKILL.md) | agent-lsp 高层工具选型与升级判定 | `SKILL.md` |
 | [lsp-surgical](../.agents/skills/lsp-surgical/SKILL.md) | agent-lsp 原子工具、编辑与诊断微操 | `SKILL.md` |
+| [benchmark-checklist](../.agents/skills/benchmark-checklist/SKILL.md) | 性能数字核查：限制因素、基线、重复与误差判定 | `SKILL.md` |
+| [blast-radius](../.agents/skills/blast-radius/SKILL.md) | 合并或交付前 diff 外破坏排查与关键安全事实实证 | `SKILL.md` |
+| [correction-guide](../.agents/skills/correction-guide/SKILL.md) | 纠错与复盘候选落地为结构性防错与层级消错 | `SKILL.md` |
 
 ## 能力域
 
