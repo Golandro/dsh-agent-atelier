@@ -13,7 +13,11 @@ import {
   codeForReport,
   statusForWriteReport,
 } from '../../control/index.ts'
-import { ENDPOINT_OPERATIONS } from '../../control/endpoint-operations.ts'
+import {
+  ENDPOINT_OPERATION_METHODS,
+  ENDPOINT_OPERATIONS,
+  ENDPOINT_PARAMETER_TYPE_SYMBOLS,
+} from '../../control/endpoint-operations.ts'
 import {
   REGISTRY_KINDS,
   REGISTRY_SPACES,
@@ -35,7 +39,6 @@ import type {
   RegistryViewQuery,
 } from '../../control/index.ts'
 import type {
-  EndpointOperationMethod,
   EndpointOperationParameter,
   EndpointParameterKind,
   EndpointResultCodecKey,
@@ -146,22 +149,22 @@ function strictEnum<const Value extends string>(typeSymbol: string, field: strin
   })
 }
 
-const cwdCodec = strictCodec('dsh-agent-atelier#cwd', (value) => {
+const cwdCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.cwd, (value) => {
   if (value === undefined) return null
   return parsed('cwd', readCwdValue(value))
 })
-const agentNameCodec = strictCodec('dsh-agent-atelier#agent-name', (value) => parsed('agentName', readAgentName(value)))
-const editsCodec = strictCodec('dsh-agent-atelier#document-edits', (value) => parsed('edits', readEdits(value)))
-const registryEditCodec = strictCodec('dsh-agent-atelier#registry-edit', (value) => parsed('edit', readRegistryEdit(value)))
-const spaceCodec = strictEnum('dsh-agent-atelier#registry-space', 'space', REGISTRY_SPACES)
-const kindCodec = strictEnum('dsh-agent-atelier#registry-kind', 'kind', REGISTRY_KINDS)
-const textCodec = strictCodec('dsh-agent-atelier#registry-query-text', (value) => parseText(value))
-const onlyIssuesCodec = strictCodec('dsh-agent-atelier#only-issues', (value) => {
+const agentNameCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.agentName, (value) => parsed('agentName', readAgentName(value)))
+const editsCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.edits, (value) => parsed('edits', readEdits(value)))
+const registryEditCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.edit, (value) => parsed('edit', readRegistryEdit(value)))
+const spaceCodec = strictEnum(ENDPOINT_PARAMETER_TYPE_SYMBOLS.space, 'space', REGISTRY_SPACES)
+const kindCodec = strictEnum(ENDPOINT_PARAMETER_TYPE_SYMBOLS.kind, 'kind', REGISTRY_KINDS)
+const textCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.registryQueryText, (value) => parseText(value))
+const onlyIssuesCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.onlyIssues, (value) => {
   if (typeof value !== 'boolean') throw new TypeError('onlyIssues must be a boolean')
   return value
 })
-const sortCodec = strictEnum('dsh-agent-atelier#registry-sort', 'sort', REGISTRY_VIEW_SORTS)
-const directionCodec = strictEnum('dsh-agent-atelier#registry-direction', 'direction', REGISTRY_VIEW_DIRECTIONS)
+const sortCodec = strictEnum(ENDPOINT_PARAMETER_TYPE_SYMBOLS.sort, 'sort', REGISTRY_VIEW_SORTS)
+const directionCodec = strictEnum(ENDPOINT_PARAMETER_TYPE_SYMBOLS.direction, 'direction', REGISTRY_VIEW_DIRECTIONS)
 
 function expectRecord(value: unknown, subject: string): Record<string, unknown> {
   if (!isRecord(value)) throw new TypeError(`${subject} must be an object`)
@@ -384,7 +387,7 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
   const serviceKey = options.serviceKey ?? AGENT_ENDPOINT_SERVICE
   const identity = { packageName, namespace, service: serviceKey }
 
-  const invocations: InvocationDescriptor[] = (Object.keys(ENDPOINT_OPERATIONS) as EndpointOperationMethod[]).map((method) => {
+  const invocations: InvocationDescriptor[] = ENDPOINT_OPERATION_METHODS.map((method) => {
     const operation = ENDPOINT_OPERATIONS[method]
     const parameters = operation.parameters as readonly EndpointOperationParameter[]
     return buildInvocationDescriptor({

@@ -68,22 +68,21 @@ function queryCwd(value: unknown): string | undefined {
 
 async function call(
   core: ReturnType<typeof createCore>,
+  method: 'GET' | 'POST',
   pathname: string,
   options: {
-    readonly method?: string | undefined
     readonly search?: URLSearchParams | undefined
     readonly body?: unknown
     readonly headers?: Readonly<Record<string, string>> | undefined
   } = {},
 ): Promise<ControlDispatchResult> {
-  const isGet = options.method === 'GET' || pathname.endsWith('/state') || pathname.endsWith('/registry-view')
   return await dispatchControlRequest({
     control: core,
-    method: isGet ? 'GET' : 'POST',
+    method,
     pathname,
     search: options.search ?? new URLSearchParams(),
-    headers: options.headers ?? (isGet ? {} : JSON_HEADERS),
-    bodyText: isGet || options.body === undefined ? null : JSON.stringify(options.body),
+    headers: options.headers ?? (method === 'GET' ? {} : JSON_HEADERS),
+    bodyText: method === 'GET' || options.body === undefined ? null : JSON.stringify(options.body),
     scanId: 1,
   })
 }
@@ -158,17 +157,17 @@ describe('cwd soft-boundary contract across faces (#212)', () => {
 
     const stateSearch = new URLSearchParams()
     if (queryValue !== undefined) stateSearch.set('cwd', queryValue)
-    const state = await call(createCore(), '/agent-atelier/state', { search: stateSearch })
+    const state = await call(createCore(), 'GET', '/agent-atelier/state', { search: stateSearch })
     expect(state.status).toBe(200)
     expect(bodyOf(state).cwd).toBe(expected)
 
     const viewSearch = new URLSearchParams({ space: 'merged', kind: 'model' })
     if (queryValue !== undefined) viewSearch.set('cwd', queryValue)
-    const view = await call(createCore(), '/agent-atelier/registry-view', { search: viewSearch })
+    const view = await call(createCore(), 'GET', '/agent-atelier/registry-view', { search: viewSearch })
     expect(view.status).toBe(200)
     expect(bodyOf(view).cwd).toBe(expected)
 
-    const compose = await call(createCore(), '/agent-atelier/compose', {
+    const compose = await call(createCore(), 'POST', '/agent-atelier/compose', {
       body: { agentName: 'alpha', cwd: value },
     })
     expect(compose.status).toBe(postStatus)
@@ -180,13 +179,13 @@ describe('cwd soft-boundary contract across faces (#212)', () => {
   })
 
   it('REST GET rejects duplicate cwd query keys as 400', async () => {
-    const state = await call(createCore(), '/agent-atelier/state', {
+    const state = await call(createCore(), 'GET', '/agent-atelier/state', {
       search: new URLSearchParams([['cwd', '/a'], ['cwd', '/b']]),
     })
     expect(state.status).toBe(400)
     expect(bodyOf(state).error?.code).toBe('invalid-request')
 
-    const view = await call(createCore(), '/agent-atelier/registry-view', {
+    const view = await call(createCore(), 'GET', '/agent-atelier/registry-view', {
       search: new URLSearchParams([['space', 'merged'], ['kind', 'model'], ['cwd', '/a'], ['cwd', '/b']]),
     })
     expect(view.status).toBe(400)

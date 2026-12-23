@@ -473,6 +473,26 @@ function readKnownQueryKeys(search: URLSearchParams, allowed: ReadonlySet<string
   return { ok: true }
 }
 
+type EnumValueRead<Value extends string> =
+  | { readonly ok: true; readonly value: Value }
+  | { readonly ok: false; readonly error: string }
+
+/** Validate one enum query field against its contract table and build the error text from the same table. */
+function readEnumValue<Value extends string>(allowed: readonly Value[], raw: string, field: string): EnumValueRead<Value> {
+  const value = allowed.find((candidate) => candidate === raw)
+  if (value !== undefined) return { ok: true, value }
+  return { ok: false, error: `${field} must be one of ${allowed.join(', ')}` }
+}
+
+function readOptionalEnumValue<Value extends string>(
+  allowed: readonly Value[],
+  raw: string | null,
+  field: string,
+): { readonly ok: true; readonly value: Value | undefined } | { readonly ok: false; readonly error: string } {
+  if (raw === null) return { ok: true, value: undefined }
+  return readEnumValue(allowed, raw, field)
+}
+
 /**
  * Strict wire reader for `GET /registry-view` (decision #191): every query key
  * is known and appears at most once, `space` / `kind` are required enums,
@@ -485,25 +505,17 @@ function readRegistryViewQuery(search: URLSearchParams): RegistryViewQueryRead {
 
   const space = search.get('space')
   if (space === null) return { ok: false, error: 'space is required' }
-  const spaceValue = REGISTRY_SPACES.find((candidate) => candidate === space)
-  if (spaceValue === undefined) {
-    return { ok: false, error: `space must be one of ${REGISTRY_SPACES.join(', ')}` }
-  }
+  const spaceRead = readEnumValue(REGISTRY_SPACES, space, 'space')
+  if (!spaceRead.ok) return spaceRead
   const kind = search.get('kind')
   if (kind === null) return { ok: false, error: 'kind is required' }
-  const kindValue = REGISTRY_KINDS.find((candidate) => candidate === kind)
-  if (kindValue === undefined) return { ok: false, error: `kind must be one of ${REGISTRY_KINDS.join(', ')}` }
+  const kindRead = readEnumValue(REGISTRY_KINDS, kind, 'kind')
+  if (!kindRead.ok) return kindRead
 
-  const sortRaw = search.get('sort')
-  const sortValue = sortRaw === null ? undefined : REGISTRY_VIEW_SORTS.find((candidate) => candidate === sortRaw)
-  if (sortRaw !== null && sortValue === undefined) {
-    return { ok: false, error: `sort must be one of ${REGISTRY_VIEW_SORTS.join(', ')}` }
-  }
-  const directionRaw = search.get('direction')
-  const directionValue = directionRaw === null ? undefined : REGISTRY_VIEW_DIRECTIONS.find((candidate) => candidate === directionRaw)
-  if (directionRaw !== null && directionValue === undefined) {
-    return { ok: false, error: `direction must be one of ${REGISTRY_VIEW_DIRECTIONS.join(', ')}` }
-  }
+  const sortRead = readOptionalEnumValue(REGISTRY_VIEW_SORTS, search.get('sort'), 'sort')
+  if (!sortRead.ok) return sortRead
+  const directionRead = readOptionalEnumValue(REGISTRY_VIEW_DIRECTIONS, search.get('direction'), 'direction')
+  if (!directionRead.ok) return directionRead
   const onlyIssuesRaw = search.get('onlyIssues')
   if (onlyIssuesRaw !== null && onlyIssuesRaw !== 'true' && onlyIssuesRaw !== 'false') {
     return { ok: false, error: 'onlyIssues must be "true" or "false"' }
@@ -517,12 +529,12 @@ function readRegistryViewQuery(search: URLSearchParams): RegistryViewQueryRead {
   if (!cwd.ok) return { ok: false, error: cwd.message }
 
   const query: RegistryViewQuery = {
-    space: spaceValue,
-    kind: kindValue,
+    space: spaceRead.value,
+    kind: kindRead.value,
     ...(textRaw === null ? {} : { text: textRaw }),
     ...(onlyIssuesRaw === null ? {} : { onlyIssues: onlyIssuesRaw === 'true' }),
-    ...(sortValue === undefined ? {} : { sort: sortValue }),
-    ...(directionValue === undefined ? {} : { direction: directionValue }),
+    ...(sortRead.value === undefined ? {} : { sort: sortRead.value }),
+    ...(directionRead.value === undefined ? {} : { direction: directionRead.value }),
   }
   return { ok: true, value: { cwd: cwd.value, query } }
 }

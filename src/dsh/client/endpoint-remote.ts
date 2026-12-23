@@ -13,7 +13,7 @@ import {
   AGENT_ATELIER_RPC_PACKAGE,
   AGENT_ATELIER_RPC_SERVICE,
 } from '../../control/rpc-client.ts'
-import { ENDPOINT_OPERATIONS } from '../../control/endpoint-operations.ts'
+import { ENDPOINT_OPERATION_METHODS, ENDPOINT_OPERATIONS } from '../../control/endpoint-operations.ts'
 
 import type { InvocationDescriptor, InvocationParameterDescriptor, TypertCodec, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {
@@ -22,7 +22,7 @@ import type {
 } from '../../control/endpoint-operations.ts'
 
 /** Names of the ten Remote methods in descriptor order. */
-export const ENDPOINT_REMOTE_METHODS = Object.freeze(Object.keys(ENDPOINT_OPERATIONS)) as readonly EndpointOperationMethod[]
+export const ENDPOINT_REMOTE_METHODS = ENDPOINT_OPERATION_METHODS
 
 function strictCodec(typeSymbol: string): TypertCodec {
   return {
@@ -53,7 +53,7 @@ function descriptor(method: EndpointOperationMethod): InvocationDescriptor {
   }
 }
 
-const DESCRIPTORS: readonly InvocationDescriptor[] = (Object.keys(ENDPOINT_OPERATIONS) as EndpointOperationMethod[]).map(descriptor)
+const DESCRIPTORS: readonly InvocationDescriptor[] = ENDPOINT_OPERATION_METHODS.map(descriptor)
 
 /** The one Client Remote contribution mounted by the connector. */
 export const ENDPOINT_REMOTE_CONTRIBUTION: TypertRemoteContribution = {

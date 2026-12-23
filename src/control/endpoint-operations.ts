@@ -30,60 +30,74 @@ export interface EndpointOperationParameter {
   readonly typeSymbol: string
 }
 
+/** Parameter typeSymbols shared by the metadata table and the host strict codecs. */
+export const ENDPOINT_PARAMETER_TYPE_SYMBOLS = {
+  cwd: 'dsh-agent-atelier#cwd',
+  agentName: 'dsh-agent-atelier#agent-name',
+  edits: 'dsh-agent-atelier#document-edits',
+  edit: 'dsh-agent-atelier#registry-edit',
+  space: 'dsh-agent-atelier#registry-space',
+  kind: 'dsh-agent-atelier#registry-kind',
+  registryQueryText: 'dsh-agent-atelier#registry-query-text',
+  onlyIssues: 'dsh-agent-atelier#only-issues',
+  sort: 'dsh-agent-atelier#registry-sort',
+  direction: 'dsh-agent-atelier#registry-direction',
+} as const
+
 const cwd = {
   name: 'cwd',
   acceptsUndefined: true,
   paramKind: 'cwd',
-  typeSymbol: 'dsh-agent-atelier#cwd',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.cwd,
 } as const satisfies EndpointOperationParameter
 const agentName = {
   name: 'agentName',
   paramKind: 'agentName',
-  typeSymbol: 'dsh-agent-atelier#agent-name',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.agentName,
 } as const satisfies EndpointOperationParameter
 const edits = {
   name: 'edits',
   paramKind: 'edits',
-  typeSymbol: 'dsh-agent-atelier#document-edits',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.edits,
 } as const satisfies EndpointOperationParameter
 const edit = {
   name: 'edit',
   paramKind: 'edit',
-  typeSymbol: 'dsh-agent-atelier#registry-edit',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.edit,
 } as const satisfies EndpointOperationParameter
 const space = {
   name: 'space',
   paramKind: 'space',
-  typeSymbol: 'dsh-agent-atelier#registry-space',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.space,
 } as const satisfies EndpointOperationParameter
 const kind = {
   name: 'kind',
   paramKind: 'kind',
-  typeSymbol: 'dsh-agent-atelier#registry-kind',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.kind,
 } as const satisfies EndpointOperationParameter
 const text = {
   name: 'text',
   acceptsUndefined: true,
   paramKind: 'text',
-  typeSymbol: 'dsh-agent-atelier#registry-query-text',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.registryQueryText,
 } as const satisfies EndpointOperationParameter
 const onlyIssues = {
   name: 'onlyIssues',
   acceptsUndefined: true,
   paramKind: 'onlyIssues',
-  typeSymbol: 'dsh-agent-atelier#only-issues',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.onlyIssues,
 } as const satisfies EndpointOperationParameter
 const sort = {
   name: 'sort',
   acceptsUndefined: true,
   paramKind: 'sort',
-  typeSymbol: 'dsh-agent-atelier#registry-sort',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.sort,
 } as const satisfies EndpointOperationParameter
 const direction = {
   name: 'direction',
   acceptsUndefined: true,
   paramKind: 'direction',
-  typeSymbol: 'dsh-agent-atelier#registry-direction',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.direction,
 } as const satisfies EndpointOperationParameter
 
 /** Ordered table of RPC operations; table keys are the RPC method names. */
@@ -143,8 +157,8 @@ export const ENDPOINT_OPERATIONS = {
 /** One RPC method name from the shared table. */
 export type EndpointOperationMethod = keyof typeof ENDPOINT_OPERATIONS
 
+/** Ordered RPC method names derived from the shared table. */
+export const ENDPOINT_OPERATION_METHODS = Object.freeze(Object.keys(ENDPOINT_OPERATIONS) as EndpointOperationMethod[])
+
 /** One result-codec key named by the shared table. */
 export type EndpointResultCodecKey = (typeof ENDPOINT_OPERATIONS)[EndpointOperationMethod]['resultCodecKey']
-
-/** One operation record from the shared table. */
-export type EndpointOperation = (typeof ENDPOINT_OPERATIONS)[EndpointOperationMethod]
