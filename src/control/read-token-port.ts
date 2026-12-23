@@ -8,7 +8,7 @@
  * request and returns `not-modified` without a body when the token matches;
  * the in-memory adapter returns a fresh token from the shared token source.
  */
-import type { ControlClient, ControlClientOptions } from './client.ts'
+import type { ControlClientOptions } from './client.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
 import type { PromptLineagePort } from './prompt-lineage-port.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
@@ -70,11 +70,23 @@ export interface ReadTokenPort {
   readPromptLineage(options?: ReadTokenOptions): Promise<ReadTokenResult<PromptLineageView>>
 }
 
-/** A control client carrying all optional browser-safe capabilities. */
+/**
+ * A control client carrying every optional browser-safe capability: the full
+ * capability intersection (`ControlClient` plus preview, registry view, prompt
+ * lineage and read tokens). This is not the structural guard; use
+ * `isReadTokenCapable` to test only the `ReadTokenPort` capability.
+ */
 export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort
 
-/** Structural check for a token-aware control client. */
-export function isReadTokenCapable(client: ControlClient): client is ControlClient & ReadTokenPort {
+/**
+ * Structural guard for the `ReadTokenPort` capability: true only when the three
+ * token-aware read methods are functions. It says nothing about the other
+ * optional capabilities or the frozen `ControlClient` member table.
+ * @param client - any value to inspect.
+ * @returns whether `client` structurally satisfies `ReadTokenPort`.
+ */
+export function isReadTokenCapable(client: unknown): client is ReadTokenPort {
+  if (typeof client !== 'object' || client === null) return false
   const candidate = client as Partial<ReadTokenPort>
   return typeof candidate.readSnapshot === 'function'
     && typeof candidate.readRegistryView === 'function'

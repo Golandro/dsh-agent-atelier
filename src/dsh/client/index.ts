@@ -14,6 +14,10 @@
  * 票 #155：`main` 声明唯一 child slot `agentAtelier.views`；四个内置条目在 `apply`
  * 时同步注册为轻量 React 入口，页签来源（条目账本 + 标签 thunk + slots / locale 订阅）
  * 汇入快照源，经注册面 `inject` 的 `useViews` 暴露给 `AgentControlPage`。
+ *
+ * 票 #211：`main` 注入面的 `controlClient` 座位由页面直接消费（类型为冻结端口
+ * `ControlClient`）；本地 `$mount` 失败时 `resolveClientControl` 折回 REST，
+ * 页面仍可挂载自救。
  */
 import { useSyncExternalStore } from 'react'
 import {

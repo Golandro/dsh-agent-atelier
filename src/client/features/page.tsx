@@ -11,7 +11,7 @@
  *        元数据）+ 状态 / 刷新目录；四个内置视图经 `agentAtelier.views` 子槽渲染、
  *        全部保持挂载（hidden 切换），选中 agent、草稿与滚动位置不丢。
  *
- * 数据流：页面持有本组件作用域内的一个 createHttpControlClient() 实例（由壳传入）；
+ * 数据流：页面持有本组件作用域内的一个控制客户端实例（由壳按座位优先、缺席回退选出）；
  *   onSelect → compose(agentName, {cwd}) → ComposedAgentDocument；
  *   drafts 按「工作空间 + agent」分桶（Record<scopeKey, Record<agentName, Record<blockId, string>>>），
  *   草稿文本与块原文一致时清除（不打扰编辑器，仅记账）。

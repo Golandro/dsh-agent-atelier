@@ -2081,8 +2081,8 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/control/read-token-port.ts`；经 `src/control/index.ts` type-only 导出（`ReadTokenPort` / `ReadTokenOptions` / `ReadTokenResult` / `ReadTokenCapableControlClient`）。
-- **实现**：HTTP、RPC 与内存适配器；结构判定 `isReadTokenCapable` 只在 `readSnapshot` / `readRegistryView` / `readPromptLineage` 三个方法均为函数时返回真。
+- **定义**：`src/control/read-token-port.ts`；`ReadTokenPort` / `ReadTokenOptions` / `ReadTokenResult` / `ReadTokenCapableControlClient` 经 `src/control/index.ts` type-only 导出，`isReadTokenCapable` 为值导出。
+- **实现**：HTTP、RPC 与内存适配器；结构守卫 `isReadTokenCapable(client: unknown): client is ReadTokenPort` 只判定 `ReadTokenPort` 能力，仅在 `readSnapshot` / `readRegistryView` / `readPromptLineage` 三个方法均为函数时返回真（非对象 / `null` / `undefined` 为假）；它不表示全可选能力交集，也不接入页面壳。
 
 ### 3. 行为契约
 
@@ -2114,7 +2114,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 1. 一句话职责
 
-`ReadTokenCapableControlClient` 是控制客户端全部可选能力的组合类型：冻结的 `ControlClient` 加上预览、关系投影、提示词继承投影与读面令牌能力；它不新增运行时行为。
+`ReadTokenCapableControlClient` 是控制客户端全部可选能力的组合类型（全可选能力交集）：冻结的 `ControlClient` 加上预览、关系投影、提示词继承投影与读面令牌能力；它不新增运行时行为，也不是结构守卫（不要与 `ReadTokenPort` 守卫混淆）。
 
 ### 2. 定义 / 入口
 
@@ -2125,7 +2125,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 ### 3. 行为契约
 
 - 不修改冻结的 `ControlClient` 成员表；组合成员各自保持对应端口的调用语义、错误映射与取消语义。
-- 结构判定 `isReadTokenCapable` 只检查三个令牌读方法；调用方仍需按结构判定确认可选能力，而不是仅凭静态类型假定运行期一定提供。
+- 结构守卫 `isReadTokenCapable` 只检查三个令牌读方法并收窄为 `ReadTokenPort`；调用方仍需按结构判定确认可选能力，而不是仅凭静态类型假定运行期一定提供。
 
 ### 4. 不变量与状态 / 生命周期
 

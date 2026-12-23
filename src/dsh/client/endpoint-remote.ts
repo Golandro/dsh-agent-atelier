@@ -110,7 +110,9 @@ export function isEndpointRemoteService(remote: unknown): boolean {
 
 /**
  * Mount the strict Client Remote contribution on the optional Remote service.
- * A malformed `$mount` answer fails closed instead of selecting a dead face.
+ * A malformed `$mount` answer fails closed instead of selecting a dead face;
+ * when the namespace is still incomplete after a usable disposer was returned,
+ * the half-mount is disposed before the error is raised.
  * @param remote - value returned by `ctx.get('remote')`.
  * @returns the mount disposer when mounting was needed, otherwise undefined.
  */
@@ -124,6 +126,11 @@ export async function mountEndpointRemote(remote: unknown): Promise<EndpointRemo
     throw new Error('agent-atelier: remote.$mount did not return a disposer')
   }
   if (!hasEndpointRemoteNamespace(remote)) {
+    try {
+      await (dispose as () => Promise<void>)()
+    } catch {
+      // Best-effort cleanup; the incomplete namespace is still a mount failure.
+    }
     throw new Error('agent-atelier: remote.$mount did not install the agent-atelier namespace')
   }
   return { dispose: dispose as () => Promise<void> }

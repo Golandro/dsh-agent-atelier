@@ -10,7 +10,7 @@ import {
   selectControlSurface,
 } from '../src/control/index.ts'
 import { resolveClientControl } from '../src/dsh/client/control-client.ts'
-import { ENDPOINT_REMOTE_CONTRIBUTION } from '../src/dsh/client/endpoint-remote.ts'
+import { ENDPOINT_REMOTE_CONTRIBUTION, mountEndpointRemote } from '../src/dsh/client/endpoint-remote.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
@@ -229,6 +229,31 @@ describe('RPC and REST read tokens', () => {
     await expect(memory.readPromptLineage({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
   })
 
+  it('isReadTokenCapable only guards the three ReadTokenPort methods', () => {
+    const port = {
+      readSnapshot: async () => ({ kind: 'not-modified' as const, token: 'W/"1:state"' }),
+      readRegistryView: async () => ({ kind: 'not-modified' as const, token: 'W/"1:view"' }),
+      readPromptLineage: async () => ({ kind: 'not-modified' as const, token: 'W/"1:lineage"' }),
+    }
+    expect(isReadTokenCapable(port)).toBe(true)
+    expect(isReadTokenCapable({ readSnapshot: port.readSnapshot })).toBe(false)
+    expect(isReadTokenCapable({ readSnapshot: port.readSnapshot, readRegistryView: port.readRegistryView })).toBe(false)
+    expect(isReadTokenCapable({ readSnapshot: port.readSnapshot, readPromptLineage: port.readPromptLineage })).toBe(false)
+    expect(isReadTokenCapable({ readRegistryView: port.readRegistryView, readPromptLineage: port.readPromptLineage })).toBe(false)
+    expect(isReadTokenCapable({
+      snapshot: async () => ({}),
+      compose: async () => ({}),
+      registryView: async () => ({}),
+      promptPreview: async () => ({}),
+    })).toBe(false)
+    expect(isReadTokenCapable({ readSnapshot: true, readRegistryView: port.readRegistryView, readPromptLineage: port.readPromptLineage })).toBe(false)
+    expect(isReadTokenCapable(null)).toBe(false)
+    expect(isReadTokenCapable(undefined)).toBe(false)
+    expect(isReadTokenCapable('readSnapshot')).toBe(false)
+    expect(isReadTokenCapable(42)).toBe(false)
+    expect(isReadTokenCapable([])).toBe(false)
+  })
+
   it('maps RPC unavailable and write-report failures to shared client errors', async () => {
     const endpoint = createHostEndpoint(createControlHandler({ core: createCore() }))
     const remote = rpcRemoteOf(endpoint.service)
@@ -285,7 +310,7 @@ describe('client Remote contribution', () => {
     await resolution.mountDispose?.()
   })
 
-  it('falls back to REST without remote, honours debug rest without mounting, and fails closed on a bad mount', async () => {
+  it('falls back to REST without remote and honours debug rest without mounting', async () => {
     const plain = await resolveClientControl({ remote: undefined })
     expect(plain.surface).toBe('rest')
     expect(isReadTokenCapable(plain.client)).toBe(true)
@@ -300,10 +325,54 @@ describe('client Remote contribution', () => {
     const forcedRest = await resolveClientControl({ remote: skipRemote, config: { surface: 'rest' } })
     expect(forcedRest.surface).toBe('rest')
     expect(mountCalls).toBe(0)
+  })
 
-    await expect(resolveClientControl({ remote: { $mount: async () => undefined } }))
+  it('keeps mountEndpointRemote fail-closed while resolveClientControl falls back to REST', async () => {
+    await expect(mountEndpointRemote({ $mount: async () => undefined }))
       .rejects.toThrow('remote.$mount did not return a disposer')
-    await expect(resolveClientControl({ remote: { $mount: async () => async () => {} } }))
+    await expect(mountEndpointRemote({ $mount: async () => async () => {} }))
       .rejects.toThrow('did not install the agent-atelier namespace')
+
+    let disposed = false
+    await expect(mountEndpointRemote({
+      $mount: async () => async () => { disposed = true },
+    })).rejects.toThrow('did not install the agent-atelier namespace')
+    expect(disposed).toBe(true)
+
+    const originalFetch = globalThis.fetch
+    const calls: string[] = []
+    const state = {
+      agents: [], models: [], aliases: [], registryLayers: [], agentDiagnostics: [],
+      aliasDiagnostics: [], findings: [], assemblies: {}, scope: { cwd: PROJECT, projectRoot: PROJECT },
+    }
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+      return { ok: true, status: 200, text: async () => JSON.stringify({ snapshot: state }) } as unknown as Response
+    }) as typeof fetch
+    try {
+      const noDisposer = await resolveClientControl({ remote: { $mount: async () => undefined }, cwd: PROJECT })
+      expect(noDisposer.surface).toBe('rest')
+      expect(noDisposer.mountDispose).toBeUndefined()
+      await expect(noDisposer.client.snapshot()).resolves.toEqual(state)
+
+      const incomplete = await resolveClientControl({ remote: { $mount: async () => async () => {} }, cwd: PROJECT })
+      expect(incomplete.surface).toBe('rest')
+      expect(incomplete.mountDispose).toBeUndefined()
+      await expect(incomplete.client.snapshot()).resolves.toEqual(state)
+
+      const rejected = await resolveClientControl({ remote: { $mount: async () => { throw new Error('mount failed') } }, cwd: PROJECT })
+      expect(rejected.surface).toBe('rest')
+      expect(rejected.mountDispose).toBeUndefined()
+      await expect(rejected.client.snapshot()).resolves.toEqual(state)
+
+      expect(calls).toHaveLength(3)
+      for (const call of calls) {
+        const url = new URL(call, 'http://host/')
+        expect(url.pathname).toBe('/agent-atelier/state')
+        expect(url.searchParams.get('cwd')).toBe(PROJECT)
+      }
+    } finally {
+      globalThis.fetch = originalFetch
+    }
   })
 })

@@ -2,7 +2,9 @@
  * Connector-side control surface resolution (#200): probe the optional Remote
  * service, mount the handwritten Client contribution only when the RPC face is
  * wanted, then create the selected adapter. The returned mount disposer belongs
- * to the connector effect so HMR withdraws the contribution.
+ * to the connector effect so HMR withdraws the contribution. A local mount
+ * failure falls back to REST (#211) so the panel remains mountable; the mount
+ * primitive itself stays fail-closed.
  */
 import { createHttpControlClient } from '../../control/http-client.ts'
 import { createRpcControlClient } from '../../control/rpc-client.ts'
@@ -39,6 +41,10 @@ export interface ClientControlResolution {
 
 /**
  * Select the control face and create its adapter.
+ *
+ * A failed local `$mount` (reject, malformed disposer, or incomplete namespace)
+ * falls back to the REST face so the panel still mounts as the operator's
+ * self-rescue entry; `mountEndpointRemote` itself stays fail-closed.
  * @param input - optional remote service, debug inputs and default cwd.
  * @returns selected face, client and optional mount disposer.
  */
@@ -47,11 +53,13 @@ export function resolveClientControl(input: ClientControlInput): ClientControlRe
   let rpcAvailable = isEndpointRemoteService(input.remote)
   let mountDispose: (() => Promise<void>) | undefined
   if (rpcAvailable && debug !== 'rest' && !hasEndpointRemoteNamespace(input.remote)) {
-    return mountEndpointRemote(input.remote).then((mounted) => {
-      if (mounted !== undefined) mountDispose = mounted.dispose
-      rpcAvailable = hasEndpointRemoteNamespace(input.remote)
-      return buildResolution(input, rpcAvailable, debug, mountDispose)
-    })
+    return mountEndpointRemote(input.remote)
+      .then((mounted) => {
+        if (mounted !== undefined) mountDispose = mounted.dispose
+        rpcAvailable = hasEndpointRemoteNamespace(input.remote)
+        return buildResolution(input, rpcAvailable, debug, mountDispose)
+      })
+      .catch(() => buildResolution(input, false, debug, undefined))
   }
   return buildResolution(input, rpcAvailable, debug, mountDispose)
 }

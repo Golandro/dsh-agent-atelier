@@ -12,7 +12,8 @@
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { apply, inject } from '../src/dsh/client/index.ts'
 import { ATELIER_NS, ATELIER_VIEW_COMPONENTS } from '../src/client/index.ts'
@@ -23,12 +24,23 @@ import zh from '../src/client/locales/zh.ts'
 
 import type { AtelierLocaleFace } from '../src/client/index.ts'
 import type { ClientContext } from '../src/dsh/client/index.ts'
+import type { AgentControlPageProps, SessionListLike, WorkspaceListLike } from '../src/client/index.ts'
+import type { ControlSnapshot } from '../src/control/index.ts'
 import type {
   AtelierMainInjected,
   AtelierView,
   AtelierViewsSnapshot,
 } from '../src/dsh/client/slot-contracts.ts'
 import type { ReactNode } from 'react'
+
+const originalFetch = globalThis.fetch
+
+afterEach(() => {
+  cleanup()
+  globalThis.fetch = originalFetch
+  globalThis.sessionStorage.clear()
+  globalThis.history.replaceState({}, '', '/')
+})
 
 interface FakeLocale extends AtelierLocaleFace {
   setLocale(id: 'zh' | 'en'): void
@@ -245,6 +257,100 @@ function applyWith(locale: FakeLocale): { readonly slots: FakeSlots; readonly co
   const context = createContext(locale, slots.slots)
   apply(context)
   return { slots, context }
+}
+
+const RENDER_STATE: ControlSnapshot = {
+  agents: [],
+  models: [],
+  aliases: [],
+  registryLayers: [],
+  agentDiagnostics: [],
+  aliasDiagnostics: [],
+  findings: [],
+  assemblies: {},
+  scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' },
+}
+
+function selectorOver<T>(value: T): (selector: (snapshot: T) => unknown) => unknown {
+  return (selector) => selector(value)
+}
+
+function renderMain(slots: FakeSlots): ReturnType<typeof render> {
+  const main = mainEntry(slots)
+  const Component = main.component as (props: AgentControlPageProps) => ReactNode
+  const injected = injectedFace(slots)
+  const workspaces: WorkspaceListLike = {
+    items: [{
+      workspaceId: 'ws-alpha',
+      path: '/work/alpha',
+      title: 'Alpha',
+      sessionIds: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    }],
+    phase: 'ready',
+  }
+  const sessions: SessionListLike = { byId: {} }
+  return render(h(Component, {
+    ...injected,
+    useWorkspaces: selectorOver(workspaces) as AgentControlPageProps['useWorkspaces'],
+    useSessions: selectorOver(sessions) as AgentControlPageProps['useSessions'],
+    renderSlot: (() => null) as unknown as AgentControlPageProps['renderSlot'],
+  }))
+}
+
+function createRpcNamespace(calls: string[]): Record<string, (...args: unknown[]) => Promise<unknown>> {
+  const ok = (value: unknown): Promise<unknown> => Promise.resolve({ ok: true, value })
+  return {
+    snapshot: async (cwd?: unknown) => {
+      calls.push(`rpc:snapshot:${typeof cwd === 'string' ? cwd : ''}`)
+      return ok({ value: { snapshot: RENDER_STATE }, token: 'W/"1:state"' })
+    },
+    registryView: async () => ok({ value: {}, token: 'W/"1:view"' }),
+    compose: async () => ok({ cwd: null, document: {} }),
+    chain: async () => ok({ cwd: null, report: {}, exhausted: false, healthObservation: { state: 'unavailable' } }),
+    plan: async () => ok({ cwd: null, plan: { entries: [], rejections: [] } }),
+    commit: async () => ok({ cwd: null, report: { results: [] } }),
+    applyRegistryEdit: async () => ok({ cwd: null, report: { results: [] } }),
+    invalidate: async () => {
+      calls.push('rpc:invalidate')
+      return ok({ ok: true, scanId: 1 })
+    },
+    promptPreview: async () => ok({}),
+    promptLineage: async () => ok({ value: { cwd: null, scope: { cwd: null, projectRoot: null }, layers: [], models: [] }, token: 'W/"1:lineage"' }),
+  }
+}
+
+function remoteWithMount(namespace: unknown, onMount?: () => void, onDispose?: () => void): Record<string, unknown> {
+  const remote: Record<string, unknown> = {
+    $mount: async () => {
+      onMount?.()
+      Object.defineProperty(remote, 'agent-atelier', { value: namespace, configurable: true, enumerable: true })
+      return async () => {
+        onDispose?.()
+        delete remote['agent-atelier']
+      }
+    },
+  }
+  return remote
+}
+
+function stubFetch(): { readonly urls: string[] } {
+  const urls: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+    return { ok: true, status: 200, text: async () => JSON.stringify({ snapshot: RENDER_STATE }) } as unknown as Response
+  }) as typeof fetch
+  return { urls }
+}
+
+function installResizeObserver(): void {
+  const g = globalThis as unknown as Record<string, unknown>
+  g.ResizeObserver ??= class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
 }
 
 describe('注册面', () => {
@@ -507,5 +613,121 @@ describe('页签来源快照（useViews）', () => {
     expect(second).toBe('<span>4</span>')
     expect(snapshots).toHaveLength(2)
     expect(snapshots[0]).toBe(snapshots[1])
+  })
+})
+
+describe('页面消费连接器选出的 controlClient 座位', () => {
+  it('默认 RPC：页面首帧快照与刷新都走 RPC 适配器，且不发 HTTP 请求', async () => {
+    installResizeObserver()
+    const calls: string[] = []
+    const slots = createFakeSlots()
+    const remote = remoteWithMount(createRpcNamespace(calls))
+    const context = createContext(createFakeLocale(), slots.slots, remote)
+    let fetchCalls = 0
+    globalThis.fetch = (async () => {
+      fetchCalls += 1
+      throw new Error('HTTP fallback must not be used when the RPC seat is mounted')
+    }) as typeof fetch
+    try {
+      await apply(context)
+      const view = renderMain(slots)
+      await waitFor(() => expect(calls).toContain('rpc:snapshot:/work/alpha'))
+      expect(fetchCalls).toBe(0)
+      expect(view.container.textContent).toContain(zh['panel.title'])
+
+      fireEvent.click(view.getByRole('button', { name: zh['panel.refresh.label'] }))
+      await waitFor(() => expect(calls).toContain('rpc:invalidate'))
+      await waitFor(() => expect(calls.filter((call) => call === 'rpc:snapshot:/work/alpha').length).toBeGreaterThan(1))
+      expect(fetchCalls).toBe(0)
+    } finally {
+      cleanup()
+      context.dispose()
+    }
+  })
+
+  it('调试口 rest：URL 参数压过 config 且不触发 $mount，页面走 REST', async () => {
+    installResizeObserver()
+    globalThis.history.replaceState({}, '', '/?agentAtelierSurface=rest')
+    const { urls } = stubFetch()
+    let mountCalls = 0
+    const slots = createFakeSlots()
+    const remote = remoteWithMount(createRpcNamespace([]), () => { mountCalls += 1 })
+    const context = createContext(createFakeLocale(), slots.slots, remote)
+    try {
+      await apply(context, { surface: 'rpc' })
+      const view = renderMain(slots)
+      await waitFor(() => expect(urls.length).toBeGreaterThan(0))
+      expect(mountCalls).toBe(0)
+      const url = new URL(urls[0]!, 'http://atelier.test/')
+      expect(url.pathname).toBe('/agent-atelier/state')
+      expect(url.searchParams.get('cwd')).toBe('/work/alpha')
+      expect(view.container.textContent).toContain(zh['panel.title'])
+    } finally {
+      cleanup()
+      context.dispose()
+    }
+  })
+
+  it('config rest：即使 remote 在场也不触发 $mount，页面走 REST', async () => {
+    installResizeObserver()
+    const { urls } = stubFetch()
+    let mountCalls = 0
+    const slots = createFakeSlots()
+    const remote = remoteWithMount(createRpcNamespace([]), () => { mountCalls += 1 })
+    const context = createContext(createFakeLocale(), slots.slots, remote)
+    try {
+      await apply(context, { surface: 'rest' })
+      renderMain(slots)
+      await waitFor(() => expect(urls.length).toBeGreaterThan(0))
+      expect(mountCalls).toBe(0)
+      const url = new URL(urls[0]!, 'http://atelier.test/')
+      expect(url.pathname).toBe('/agent-atelier/state')
+      expect(url.searchParams.get('cwd')).toBe('/work/alpha')
+    } finally {
+      cleanup()
+      context.dispose()
+    }
+  })
+
+  it('无 remote：连接器同步落 REST，页面首帧快照带 cwd', async () => {
+    installResizeObserver()
+    const { urls } = stubFetch()
+    const slots = createFakeSlots()
+    const context = createContext(createFakeLocale(), slots.slots)
+    try {
+      await apply(context)
+      const view = renderMain(slots)
+      await waitFor(() => expect(urls.length).toBeGreaterThan(0))
+      const url = new URL(urls[0]!, 'http://atelier.test/')
+      expect(url.pathname).toBe('/agent-atelier/state')
+      expect(url.searchParams.get('cwd')).toBe('/work/alpha')
+      expect(view.container.textContent).toContain(zh['panel.title'])
+    } finally {
+      cleanup()
+      context.dispose()
+    }
+  })
+
+  it('本地 $mount 抛错：apply 照常完成注册，页面回退 REST 并可渲染自救', async () => {
+    installResizeObserver()
+    const { urls } = stubFetch()
+    const slots = createFakeSlots()
+    const remote = {
+      $mount: async () => { throw new Error('local mount failed') },
+    }
+    const context = createContext(createFakeLocale(), slots.slots, remote)
+    try {
+      await expect(apply(context)).resolves.toBeUndefined()
+      expect(slots.entries().some((entry) => entry.options.name === 'main')).toBe(true)
+      const view = renderMain(slots)
+      await waitFor(() => expect(urls.length).toBeGreaterThan(0))
+      const url = new URL(urls[0]!, 'http://atelier.test/')
+      expect(url.pathname).toBe('/agent-atelier/state')
+      expect(url.searchParams.get('cwd')).toBe('/work/alpha')
+      expect(view.container.textContent).toContain(zh['panel.title'])
+    } finally {
+      cleanup()
+      context.dispose()
+    }
   })
 })

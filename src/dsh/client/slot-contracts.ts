@@ -16,7 +16,7 @@
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 import type { SessionListLike, WorkspaceListLike } from '../../client/index.ts'
-import type { ReadTokenCapableControlClient } from '../../control/index.ts'
+import type { ControlClient } from '../../control/index.ts'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** 面板内部条目槽的 owner props：面板壳每次渲染都传当前视图 id。 */
@@ -51,9 +51,9 @@ export interface AtelierMainInjected {
   readonly useViews: <T>(selector: (snapshot: AtelierViewsSnapshot) => T) => T
   /**
    * 连接器按能力探测与调试口选出的控制客户端（#200）：RPC 主面就绪时走 RPC，
-   * 否则落 REST；页面层目前仍保留自己的客户端创建，后续可改为消费此座位。
+   * 否则落 REST；页面直接消费此座位（#211），仅当座位缺席时才回退自建 HTTP 客户端。
    */
-  readonly controlClient?: ReadTokenCapableControlClient | undefined
+  readonly controlClient?: ControlClient | undefined
 }
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
