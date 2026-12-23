@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { createHttpControlClient } from '../src/control/http-client.ts'
 import { createRpcControlClient } from '../src/control/rpc-client.ts'
+import { ENDPOINT_OPERATIONS } from '../src/control/endpoint-operations.ts'
 import {
   createControlHandler,
   createMemoryControlClient,
@@ -10,7 +11,7 @@ import {
   selectControlSurface,
 } from '../src/control/index.ts'
 import { resolveClientControl } from '../src/dsh/client/control-client.ts'
-import { ENDPOINT_REMOTE_CONTRIBUTION, mountEndpointRemote } from '../src/dsh/client/endpoint-remote.ts'
+import { ENDPOINT_REMOTE_CONTRIBUTION, ENDPOINT_REMOTE_METHODS, mountEndpointRemote } from '../src/dsh/client/endpoint-remote.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
@@ -38,6 +39,10 @@ function isFailureLike(value: unknown): value is FailureLike {
   return typeof value === 'object' && value !== null
     && typeof (value as { code?: unknown }).code === 'string'
     && typeof (value as { message?: unknown }).message === 'string'
+}
+
+function codecTypeSymbol(codec: { readonly mode: string; readonly typeSymbol?: string }): string | undefined {
+  return codec.mode === 'strict' ? codec.typeSymbol : undefined
 }
 
 function rpcRemoteOf(service: HostEndpointService): AgentAtelierRpcRemote {
@@ -278,6 +283,18 @@ describe('client Remote contribution', () => {
   it('matches the host strict descriptors and mounts through the Remote service', async () => {
     const endpoint = createHostEndpoint(createControlHandler({ core: createCore() }))
     expect(ENDPOINT_REMOTE_CONTRIBUTION.package).toBe(endpoint.packageName)
+    expect(ENDPOINT_REMOTE_METHODS).toEqual(Object.keys(ENDPOINT_OPERATIONS))
+    expect(Object.keys(ENDPOINT_OPERATIONS)).toEqual(endpoint.contribution.invocations.map(d => d.method))
+    expect(ENDPOINT_REMOTE_METHODS.length).toBe(Object.keys(ENDPOINT_OPERATIONS).length)
+    for (const operation of Object.values(ENDPOINT_OPERATIONS)) {
+      expect(operation.cancellation).toBe(true)
+      expect(typeof operation.resultCodecKey).toBe('string')
+      for (const parameter of operation.parameters) {
+        expect(typeof parameter.name).toBe('string')
+        expect(typeof parameter.paramKind).toBe('string')
+        expect(typeof parameter.typeSymbol).toBe('string')
+      }
+    }
     expect(ENDPOINT_REMOTE_CONTRIBUTION.descriptors.map(d => d.method)).toEqual(endpoint.contribution.invocations.map(d => d.method))
     for (const [index, client] of ENDPOINT_REMOTE_CONTRIBUTION.descriptors.entries()) {
       const host = endpoint.contribution.invocations[index]!
@@ -289,6 +306,12 @@ describe('client Remote contribution', () => {
       expect(client.mode).toBe(host.mode)
       expect(client.parameters.map(p => ({ name: p.name, wire: p.wire, source: p.source, acceptsUndefined: p.acceptsUndefined })))
         .toEqual(host.parameters.map(p => ({ name: p.name, wire: p.wire, source: p.source, acceptsUndefined: p.acceptsUndefined })))
+      expect(client.parameters.length).toBe(host.parameters.length)
+      for (const [parameterIndex, clientParameter] of client.parameters.entries()) {
+        const hostParameter = host.parameters[parameterIndex]
+        expect(hostParameter).toBeDefined()
+        expect(codecTypeSymbol(clientParameter.codec)).toBe(codecTypeSymbol(hostParameter!.codec))
+      }
       for (const parameter of client.parameters) expect(parameter.codec.mode).toBe('strict')
       expect(client.result.mode).toBe('strict')
     }

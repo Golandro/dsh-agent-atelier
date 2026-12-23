@@ -223,7 +223,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
 }
 
 /** Serialize one relation-projection query; absent optional fields stay absent. */
-function registryViewQueryParams(query: RegistryViewQuery): Readonly<Record<string, string | undefined>> {
+function registryViewQueryParams(query: RegistryViewQuery): Readonly<Record<keyof RegistryViewQuery, string | undefined>> {
   return {
     space: query.space,
     kind: query.kind,

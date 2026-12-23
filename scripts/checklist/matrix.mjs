@@ -28,6 +28,7 @@ export const PUBLIC_ENTRIES = [
   'src/assembly/index.ts',
   'src/control/index.ts',
   'src/control/client-errors.ts',
+  'src/control/endpoint-operations.ts',
   'src/control/query.ts',
   'src/control/model-entry.ts',
   'src/control/diagnostic-text.ts',
@@ -124,13 +125,82 @@ const IMPORT_MATRIX = [
   { name: 'client/chunk-list', dir: 'src/client/chunks/list/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
   { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
   { name: 'client', dir: 'src/client/', entries: CLIENT_ENTRIES, node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
-  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/control/http-client.ts', 'src/control/read-token-port.ts', 'src/control/rpc-client.ts', 'src/control/surface.ts', 'src/client/index.ts'], node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true },
-  { name: 'dsh/host', dir: 'src/dsh/host/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts', 'src/assembly/index.ts', 'src/control/index.ts'], node: true, cordis: true, hostRuntime: DSH_HOST_RUNTIME },
+  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/control/endpoint-operations.ts', 'src/control/http-client.ts', 'src/control/read-token-port.ts', 'src/control/rpc-client.ts', 'src/control/surface.ts', 'src/client/index.ts'], node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true },
+  { name: 'dsh/host', dir: 'src/dsh/host/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts', 'src/assembly/index.ts', 'src/control/index.ts', 'src/control/endpoint-operations.ts'], node: true, cordis: true, hostRuntime: DSH_HOST_RUNTIME },
   { name: 'entry', dir: null, entries: PUBLIC_ENTRIES, node: [], cordis: false },
 ]
 
 /** 矩阵扫描根：所有运行时代码（含发布 chunk 源码）都在 src/ 的领域包内。 */
 const MATRIX_ROOTS = ['src']
+
+/**
+ * 浏览器窄入口清单（#212）：这些模块的运行期传递闭包必须保持浏览器安全。
+ * 路径是相对 POSIX 路径；文件不存在时静默跳过，兼容 self-test 的合成残缺树。
+ */
+const BROWSER_NARROW_ENTRIES = [
+  'src/control/http-client.ts',
+  'src/control/rpc-client.ts',
+  'src/control/client-errors.ts',
+  'src/control/surface.ts',
+  'src/control/read-token-port.ts',
+  'src/control/endpoint-operations.ts',
+  'src/control/preview.ts',
+  'src/control/query.ts',
+  'src/control/model-entry.ts',
+  'src/control/diagnostic-text.ts',
+]
+
+/** 浏览器窄入口运行期闭包不可到达的服务端模块。 */
+function isBrowserServerForbidden(file) {
+  return file === 'src/control/core.ts'
+    || file === 'src/control/endpoint.ts'
+    || file === 'src/control/client.ts'
+    || file.startsWith('src/dsh/')
+    || file.startsWith('src/providers/')
+}
+
+function readTextIfPresent(root, file) {
+  try {
+    return readFileSync(join(root, file), 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 浏览器窄入口的运行期传递闭包守卫（#212）：只沿 runtime 相对 import 边 DFS，
+ * 拒绝 node:* 模块与命中服务端禁止名单的传递链；type-only 边自动跳过。
+ */
+function browserClosureProblems(root) {
+  const problems = []
+  for (const entry of BROWSER_NARROW_ENTRIES) {
+    const entryText = readTextIfPresent(root, entry)
+    if (entryText === undefined) continue
+    const visited = new Set([entry])
+    const walk = (file, text, chain) => {
+      for (const imp of scanImports(file, text)) {
+        if (!imp.runtime) continue
+        if (imp.source.startsWith('node:')) {
+          problems.push(`浏览器窄入口闭包：${[...chain, imp.source].join(' -> ')}（浏览器窄入口运行期闭包引入 node 模块）`)
+          continue
+        }
+        if (!imp.source.startsWith('.')) continue
+        const target = relative(root, resolve(root, dirname(file), imp.source)).split('\\').join('/')
+        const targetText = readTextIfPresent(root, target)
+        if (targetText === undefined) continue
+        if (isBrowserServerForbidden(target)) {
+          problems.push(`浏览器窄入口闭包：${[...chain, target].join(' -> ')}（命中服务端禁止名单）`)
+          continue
+        }
+        if (visited.has(target)) continue
+        visited.add(target)
+        walk(target, targetText, [...chain, target])
+      }
+    }
+    walk(entry, entryText, [entry])
+  }
+  return problems
+}
 
 /**
  * 用 TypeScript AST 扫一个模块的 import/export-from：静态、副作用、动态，
@@ -255,6 +325,7 @@ export function analyzeImportMatrix(root = ROOT) {
       }
     }
   }
+  problems.push(...browserClosureProblems(root))
   return { problems, files, imports, byLayer }
 }
 

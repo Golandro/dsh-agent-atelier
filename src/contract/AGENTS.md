@@ -13,6 +13,7 @@
 | `src/contract/types.ts` | 目录读面、alias / model 注册表、模型链解析与失败台账的 DTO（层来源类型见 `layers.ts` / `registry-layers.ts`） |
 | `src/contract/layers.ts` | 发现根的层优先级：全仓唯一的 rank 表（`AgentSource` 从表键派生） |
 | `src/contract/registry-layers.ts` | registry 层来源的固定顺序表：派生 `AliasRegistryLayerSource` / `AliasRegistrySource` |
+| `src/contract/registry-query.ts` | 关系投影查询值域的四张有序表：`REGISTRY_SPACES` / `REGISTRY_KINDS` / `REGISTRY_VIEW_SORTS` / `REGISTRY_VIEW_DIRECTIONS` |
 | `src/contract/assembly.ts` | 组装规划、注册 sink 的窄切片与 `AgentAssembly` 基础面 |
 | `src/contract/prompt-preview.ts` | 系统提示词预览的分段视图 DTO（来源 / 段 / 组 / 诊断 / 段内块视图）与固定来源顺序 |
 | `src/contract/prompt-preview-route.ts` | 预览读面的线上契约：请求 / 回答、降级档、渲染信封与处理器类型 |
@@ -36,6 +37,7 @@
 | 目录读面 | `src/contract/types.ts` | `AgentDefinition`、`AgentRegistry`、`AgentDiagnostic`、`AgentOrigin`、`AgentLookupOptions`（`AgentSource` 在 `layers.ts`） |
 | 层优先级 | `src/contract/layers.ts` | `AGENT_SOURCE_RANK`（宿主 provider 注册、查询求值器、列表层列共用；`AgentSource` 是键联合） |
 | registry 层来源 | `src/contract/registry-layers.ts` | `ALIAS_REGISTRY_LAYER_SOURCES`、`ALIAS_REGISTRY_SOURCE_ORDER`、`AliasRegistryLayerSource`、`AliasRegistrySource`（catalog / control / wire / client 共用） |
+| 查询值域 | `src/contract/registry-query.ts` | `REGISTRY_SPACES`、`REGISTRY_KINDS`、`REGISTRY_VIEW_SORTS`、`REGISTRY_VIEW_DIRECTIONS`（control / dsh 共用，类型在 `src/control/registry-view.ts` 从表派生） |
 | alias / model 读面 | `src/contract/types.ts` | `AliasRegistry`、`AliasRegistrySnapshot`、`AliasRegistrySourceRef`、`AliasRegistryLayerRef`、`ModelDefinition`、`AliasDefinition`、`AliasFinding` |
 | 模型链与台账 | `src/contract/types.ts` | `ChainResolutionInput`、`ChainResolutionReport`、`ChainResolution`、`ModelRoute`、`RouteObservation`、`RouteHealth` |
 | 组装面 | `src/contract/assembly.ts` | `AssemblyPlan`、`AssemblySection`、`AssemblySession`、`AgentAssembly`、`PromptSection`、`SystemPrompt` |
@@ -61,7 +63,7 @@
 - `test/plugin.test.ts`：静态断言五个 key 的字面量与互不相等（`agentRegistry` 不得是原生 `agents`），并钉住 `agentProviders` 的 `apiVersion` 与成员集合、provide / dispose 生命周期。
 - `test/host-wiring.test.ts`：用 `AGENT_CONTROL_SERVICE` 注入测试 core 并驱动 wire 路由，证明常量就是宿主的查找 key。
 - `test/providers-registry.test.ts`：独立验证 `SERVICE_API_VERSION` 与 `AgentProviders` 的成员面。
-- `test/contract-layers.test.ts`：钉住 registry 层来源表的顺序与运行时冻结；`test/discovery.test.ts` 钉住 `AGENT_SOURCE_RANK` 的顺序、唯一性与保留槽。
+- `test/contract-layers.test.ts`：钉住 registry 层来源表与查询值域表的顺序与运行时冻结；`test/discovery.test.ts` 钉住 `AGENT_SOURCE_RANK` 的顺序、唯一性与保留槽。
 - 全仓 import：各域都从 contract 取形状，`pnpm run typecheck` 把任何签名漂移暴露在编译期；矩阵把深路径绕过暴露在静态检查期。
 
 ## 不做的事
@@ -71,7 +73,7 @@
 - **不 import 宿主**：不出现 Cordis、DSH 类型、`node:*`；宿主事实只按结构化切片进入实现域。
 - **不重复定义 DTO**：实现域不得为同一协议保留第二份副本；需要扩展时在拥有该语义的域加字段，再决定是否提升为跨域契约。
 - **不改名兼容**：服务 key 与既有读面形状冻结；破坏性变更用新 key / 新 ADR，不做静默改名。
-- **不承载实现**：没有函数、没有环境读取；字面量常量仅限服务 key、apiVersion、`AGENT_SOURCE_RANK` 这张发现根优先级表、registry 层来源的两张有序表 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`（成员、先后与 rank 的唯一权威；类型从表派生，不用 TS `enum`），以及预览视图的三份数据表 `PROMPT_SOURCE_ORDER` / `PROMPT_PREVIEW_TIERS`（档位名以该常量为准，含末尾 `plan-failed`） / `PROMPT_PREVIEW_SIDE_EFFECTS`（都是数据，不是逻辑：顺序、档位名、副作用声明本身就是跨域承诺，谁都不该自己抄一份）。
+- **不承载实现**：没有函数、没有环境读取；字面量常量仅限服务 key、apiVersion、`AGENT_SOURCE_RANK` 这张发现根优先级表、registry 层来源的两张有序表 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`、关系投影查询值域的四张表 `REGISTRY_SPACES` / `REGISTRY_KINDS` / `REGISTRY_VIEW_SORTS` / `REGISTRY_VIEW_DIRECTIONS`（成员、先后与 rank 的唯一权威；类型从表派生，不用 TS `enum`），以及预览视图的三份数据表 `PROMPT_SOURCE_ORDER` / `PROMPT_PREVIEW_TIERS`（档位名以该常量为准，含末尾 `plan-failed`） / `PROMPT_PREVIEW_SIDE_EFFECTS`（都是数据，不是逻辑：顺序、档位名、副作用声明本身就是跨域承诺，谁都不该自己抄一份）。
 
 ## 改动时同提交更新的文档
 

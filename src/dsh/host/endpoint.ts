@@ -13,6 +13,13 @@ import {
   codeForReport,
   statusForWriteReport,
 } from '../../control/index.ts'
+import { ENDPOINT_OPERATIONS } from '../../control/endpoint-operations.ts'
+import {
+  REGISTRY_KINDS,
+  REGISTRY_SPACES,
+  REGISTRY_VIEW_DIRECTIONS,
+  REGISTRY_VIEW_SORTS,
+} from '../../contract/index.ts'
 import { MAX_QUERY_TEXT_LENGTH } from './limits.ts'
 import { isRecord, readAgentName, readCwdValue, readEdits, readRegistryEdit } from './wire.ts'
 
@@ -23,9 +30,16 @@ import type {
   TypertCodec,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type {
+  AgentAtelierRpcNamespace,
   ControlHandler,
   RegistryViewQuery,
 } from '../../control/index.ts'
+import type {
+  EndpointOperationMethod,
+  EndpointOperationParameter,
+  EndpointParameterKind,
+  EndpointResultCodecKey,
+} from '../../control/endpoint-operations.ts'
 import type { DocumentEdit, RegistryEdit, WriteRejection, WriteReport } from '../../control/index.ts'
 
 /** npm package that owns the Remote methods (the published bundle name). */
@@ -139,18 +153,15 @@ const cwdCodec = strictCodec('dsh-agent-atelier#cwd', (value) => {
 const agentNameCodec = strictCodec('dsh-agent-atelier#agent-name', (value) => parsed('agentName', readAgentName(value)))
 const editsCodec = strictCodec('dsh-agent-atelier#document-edits', (value) => parsed('edits', readEdits(value)))
 const registryEditCodec = strictCodec('dsh-agent-atelier#registry-edit', (value) => parsed('edit', readRegistryEdit(value)))
-const spaceCodec = strictEnum('dsh-agent-atelier#registry-space', 'space', ['merged', 'project', 'user'] as const)
-const kindCodec = strictEnum('dsh-agent-atelier#registry-kind', 'kind', ['alias', 'model'] as const)
+const spaceCodec = strictEnum('dsh-agent-atelier#registry-space', 'space', REGISTRY_SPACES)
+const kindCodec = strictEnum('dsh-agent-atelier#registry-kind', 'kind', REGISTRY_KINDS)
 const textCodec = strictCodec('dsh-agent-atelier#registry-query-text', (value) => parseText(value))
 const onlyIssuesCodec = strictCodec('dsh-agent-atelier#only-issues', (value) => {
   if (typeof value !== 'boolean') throw new TypeError('onlyIssues must be a boolean')
   return value
 })
-const sortCodec = strictEnum('dsh-agent-atelier#registry-sort', 'sort', ['name', 'refs', 'layer'] as const)
-const directionCodec = strictEnum('dsh-agent-atelier#registry-direction', 'direction', ['asc', 'desc'] as const)
-
-const cwdParameter: EndpointParameterSpec = { name: 'cwd', codec: cwdCodec, acceptsUndefined: true }
-const agentNameParameter: EndpointParameterSpec = { name: 'agentName', codec: agentNameCodec }
+const sortCodec = strictEnum('dsh-agent-atelier#registry-sort', 'sort', REGISTRY_VIEW_SORTS)
+const directionCodec = strictEnum('dsh-agent-atelier#registry-direction', 'direction', REGISTRY_VIEW_DIRECTIONS)
 
 function expectRecord(value: unknown, subject: string): Record<string, unknown> {
   if (!isRecord(value)) throw new TypeError(`${subject} must be an object`)
@@ -256,6 +267,32 @@ const promptPreviewResultCodec = strictCodec('dsh-agent-atelier#prompt-preview-r
   return value
 })
 
+const parameterCodecs: Readonly<Record<EndpointParameterKind, TypertCodec>> = {
+  cwd: cwdCodec,
+  agentName: agentNameCodec,
+  edits: editsCodec,
+  edit: registryEditCodec,
+  space: spaceCodec,
+  kind: kindCodec,
+  text: textCodec,
+  onlyIssues: onlyIssuesCodec,
+  sort: sortCodec,
+  direction: directionCodec,
+}
+
+const resultCodecs: Readonly<Record<EndpointResultCodecKey, TypertCodec>> = {
+  snapshot: snapshotResultCodec,
+  registryView: registryViewResultCodec,
+  compose: composeResultCodec,
+  chain: chainResultCodec,
+  plan: planResultCodec,
+  commit: commitResultCodec,
+  applyRegistryEdit: registryResultCodec,
+  invalidate: invalidateResultCodec,
+  promptPreview: promptPreviewResultCodec,
+  promptLineage: promptLineageResultCodec,
+}
+
 /** One host-bound endpoint: its service binding, strict descriptors and Typert contribution. */
 export interface HostEndpoint {
   readonly packageName: string
@@ -275,16 +312,16 @@ export interface TypertRemoteBinding {
 /** The direct Service object the Gateway calls by positional arguments. */
 export interface HostEndpointService {
   readonly typertRemote: TypertRemoteBinding
-  snapshot(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['state']>
-  registryView(space: RegistryViewQuery['space'], kind: RegistryViewQuery['kind'], text?: string, onlyIssues?: boolean, sort?: RegistryViewQuery['sort'], direction?: RegistryViewQuery['direction'], cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['registryView']>
-  compose(agentName: string, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['compose']>
-  chain(agentName: string, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['chain']>
-  plan(edits: readonly DocumentEdit[], cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['plan']>
-  commit(edits: readonly DocumentEdit[], cwd?: string | null, signal?: AbortSignal): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
-  applyRegistryEdit(edit: RegistryEdit, cwd?: string | null, signal?: AbortSignal): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
-  invalidate(signal?: AbortSignal): ReturnType<ControlHandler['invalidate']>
-  promptPreview(agentName: string, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptPreview']>
-  promptLineage(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptLineage']>
+  snapshot(...args: Parameters<AgentAtelierRpcNamespace['snapshot']>): ReturnType<ControlHandler['state']>
+  registryView(...args: Parameters<AgentAtelierRpcNamespace['registryView']>): ReturnType<ControlHandler['registryView']>
+  compose(...args: Parameters<AgentAtelierRpcNamespace['compose']>): ReturnType<ControlHandler['compose']>
+  chain(...args: Parameters<AgentAtelierRpcNamespace['chain']>): ReturnType<ControlHandler['chain']>
+  plan(...args: Parameters<AgentAtelierRpcNamespace['plan']>): ReturnType<ControlHandler['plan']>
+  commit(...args: Parameters<AgentAtelierRpcNamespace['commit']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
+  applyRegistryEdit(...args: Parameters<AgentAtelierRpcNamespace['applyRegistryEdit']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
+  invalidate(...args: Parameters<AgentAtelierRpcNamespace['invalidate']>): ReturnType<ControlHandler['invalidate']>
+  promptPreview(...args: Parameters<AgentAtelierRpcNamespace['promptPreview']>): ReturnType<ControlHandler['promptPreview']>
+  promptLineage(...args: Parameters<AgentAtelierRpcNamespace['promptLineage']>): ReturnType<ControlHandler['promptLineage']>
 }
 
 /** Structural mirror of the host `typert` service contribution contract. */
@@ -347,86 +384,21 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
   const serviceKey = options.serviceKey ?? AGENT_ENDPOINT_SERVICE
   const identity = { packageName, namespace, service: serviceKey }
 
-  const invocations: InvocationDescriptor[] = [
-    buildInvocationDescriptor({
+  const invocations: InvocationDescriptor[] = (Object.keys(ENDPOINT_OPERATIONS) as EndpointOperationMethod[]).map((method) => {
+    const operation = ENDPOINT_OPERATIONS[method]
+    const parameters = operation.parameters as readonly EndpointOperationParameter[]
+    return buildInvocationDescriptor({
       ...identity,
-      method: 'snapshot',
-      parameters: [cwdParameter],
-      cancellation: true,
-      result: snapshotResultCodec,
-    }),
-    buildInvocationDescriptor({
-      ...identity,
-      method: 'registryView',
-      parameters: [
-        { name: 'space', codec: spaceCodec },
-        { name: 'kind', codec: kindCodec },
-        { name: 'text', codec: textCodec, acceptsUndefined: true },
-        { name: 'onlyIssues', codec: onlyIssuesCodec, acceptsUndefined: true },
-        { name: 'sort', codec: sortCodec, acceptsUndefined: true },
-        { name: 'direction', codec: directionCodec, acceptsUndefined: true },
-        cwdParameter,
-      ],
-      cancellation: true,
-      result: registryViewResultCodec,
-    }),
-    buildInvocationDescriptor({
-      ...identity,
-      method: 'compose',
-      parameters: [agentNameParameter, cwdParameter],
-      cancellation: true,
-      result: composeResultCodec,
-    }),
-    buildInvocationDescriptor({
-      ...identity,
-      method: 'chain',
-      parameters: [agentNameParameter, cwdParameter],
-      cancellation: true,
-      result: chainResultCodec,
-    }),
-    buildInvocationDescriptor({
-      ...identity,
-      method: 'plan',
-      parameters: [{ name: 'edits', codec: editsCodec }, cwdParameter],
-      cancellation: true,
-      result: planResultCodec,
-    }),
-    buildInvocationDescriptor({
-      ...identity,
-      method: 'commit',
-      parameters: [{ name: 'edits', codec: editsCodec }, cwdParameter],
-      cancellation: true,
-      result: commitResultCodec,
-    }),
-    buildInvocationDescriptor({
-      ...identity,
-      method: 'applyRegistryEdit',
-      parameters: [{ name: 'edit', codec: registryEditCodec }, cwdParameter],
-      cancellation: true,
-      result: registryResultCodec,
-    }),
-    buildInvocationDescriptor({
-      ...identity,
-      method: 'invalidate',
-      parameters: [],
-      cancellation: true,
-      result: invalidateResultCodec,
-    }),
-    buildInvocationDescriptor({
-      ...identity,
-      method: 'promptPreview',
-      parameters: [agentNameParameter, cwdParameter],
-      cancellation: true,
-      result: promptPreviewResultCodec,
-    }),
-    buildInvocationDescriptor({
-      ...identity,
-      method: 'promptLineage',
-      parameters: [cwdParameter],
-      cancellation: true,
-      result: promptLineageResultCodec,
-    }),
-  ]
+      method,
+      parameters: parameters.map((parameter) => ({
+        name: parameter.name,
+        codec: parameterCodecs[parameter.paramKind],
+        ...(parameter.acceptsUndefined === true ? { acceptsUndefined: true as const } : {}),
+      })),
+      cancellation: operation.cancellation,
+      result: resultCodecs[operation.resultCodecKey],
+    })
+  })
 
   const methods = {
     async snapshot(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['state']> {
@@ -497,9 +469,9 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
     async promptLineage(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptLineage']> {
       return await capture(cwd ?? null, () => handler.promptLineage(cwd, { signal }))
     },
-  }
+  } satisfies Omit<HostEndpointService, 'typertRemote'>
 
-  const service = methods as unknown as HostEndpointService
+  const service = methods as Omit<HostEndpointService, 'typertRemote'> & { typertRemote: TypertRemoteBinding }
   const binding: TypertRemoteBinding = Object.freeze({ service, serviceKey, namespace })
   Object.defineProperty(service, 'typertRemote', { value: binding, enumerable: true, configurable: false, writable: false })
 

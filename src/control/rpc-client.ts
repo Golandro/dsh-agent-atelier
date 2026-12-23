@@ -290,6 +290,8 @@ function controlErrorOf(value: unknown): Error {
     case 'gateway/cancelled':
       return abortError()
     case 'gateway/bad-request':
+    case 'gateway/input-invalid':
+    case 'gateway/arguments-invalid':
       return new ControlClientError(400, 'invalid-request', message)
     case 'gateway/internal':
       return new ControlClientError(500, 'internal', message)

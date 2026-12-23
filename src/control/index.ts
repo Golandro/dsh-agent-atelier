@@ -6,7 +6,7 @@
  * in-memory test adapter stay internal — tests import their modules directly.
  */
 export { createAgentDocPort, createControlCore, planDirtyEdits } from './core.ts'
-export { createControlHandler, EndpointUnavailableError, MAX_CWD_LENGTH } from './endpoint.ts'
+export { createControlHandler, EndpointUnavailableError, MAX_CWD_LENGTH, normalizeEndpointCwd } from './endpoint.ts'
 export type {
   CommitEndpointResult,
   CommitEndpointResultBase,

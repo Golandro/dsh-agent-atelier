@@ -13,11 +13,16 @@ import {
   AGENT_ATELIER_RPC_PACKAGE,
   AGENT_ATELIER_RPC_SERVICE,
 } from '../../control/rpc-client.ts'
+import { ENDPOINT_OPERATIONS } from '../../control/endpoint-operations.ts'
 
 import type { InvocationDescriptor, InvocationParameterDescriptor, TypertCodec, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import type {
+  EndpointOperationMethod,
+  EndpointOperationParameter,
+} from '../../control/endpoint-operations.ts'
 
 /** Names of the ten Remote methods in descriptor order. */
-export const ENDPOINT_REMOTE_METHODS = ['snapshot', 'registryView', 'compose', 'chain', 'plan', 'commit', 'applyRegistryEdit', 'invalidate', 'promptPreview', 'promptLineage'] as const
+export const ENDPOINT_REMOTE_METHODS = Object.freeze(Object.keys(ENDPOINT_OPERATIONS)) as readonly EndpointOperationMethod[]
 
 function strictCodec(typeSymbol: string): TypertCodec {
   return {
@@ -27,19 +32,15 @@ function strictCodec(typeSymbol: string): TypertCodec {
   }
 }
 
-function parameter(name: string, acceptsUndefined = false): InvocationParameterDescriptor {
-  return {
-    name,
-    wire: name,
+function descriptor(method: EndpointOperationMethod): InvocationDescriptor {
+  const operation = ENDPOINT_OPERATIONS[method]
+  const parameters = (operation.parameters as readonly EndpointOperationParameter[]).map((parameter) => ({
+    name: parameter.name,
+    wire: parameter.name,
     source: 'json',
-    codec: strictCodec(`${AGENT_ATELIER_RPC_PACKAGE}#${name}`),
-    ...(acceptsUndefined ? { acceptsUndefined: true as const } : {}),
-  }
-}
-
-const cwd = parameter('cwd', true)
-
-function descriptor(method: string, parameters: readonly InvocationParameterDescriptor[]): InvocationDescriptor {
+    codec: strictCodec(parameter.typeSymbol),
+    ...(parameter.acceptsUndefined === true ? { acceptsUndefined: true as const } : {}),
+  } satisfies InvocationParameterDescriptor))
   return {
     id: `${AGENT_ATELIER_RPC_PACKAGE}#${AGENT_ATELIER_RPC_NAMESPACE}/${method}`,
     service: AGENT_ATELIER_RPC_SERVICE,
@@ -47,31 +48,12 @@ function descriptor(method: string, parameters: readonly InvocationParameterDesc
     method,
     invocation: { kind: 'direct' },
     parameters,
-    cancellation: { parameter: 'signal' },
-    result: strictCodec(`${AGENT_ATELIER_RPC_PACKAGE}#${method}-result`),
+    ...(operation.cancellation ? { cancellation: { parameter: 'signal' as const } } : {}),
+    result: strictCodec(`${AGENT_ATELIER_RPC_PACKAGE}#${operation.resultCodecKey}-result`),
   }
 }
 
-const DESCRIPTORS: readonly InvocationDescriptor[] = [
-  descriptor('snapshot', [cwd]),
-  descriptor('registryView', [
-    parameter('space'),
-    parameter('kind'),
-    parameter('text', true),
-    parameter('onlyIssues', true),
-    parameter('sort', true),
-    parameter('direction', true),
-    cwd,
-  ]),
-  descriptor('compose', [parameter('agentName'), cwd]),
-  descriptor('chain', [parameter('agentName'), cwd]),
-  descriptor('plan', [parameter('edits'), cwd]),
-  descriptor('commit', [parameter('edits'), cwd]),
-  descriptor('applyRegistryEdit', [parameter('edit'), cwd]),
-  descriptor('invalidate', []),
-  descriptor('promptPreview', [parameter('agentName'), cwd]),
-  descriptor('promptLineage', [cwd]),
-]
+const DESCRIPTORS: readonly InvocationDescriptor[] = (Object.keys(ENDPOINT_OPERATIONS) as EndpointOperationMethod[]).map(descriptor)
 
 /** The one Client Remote contribution mounted by the connector. */
 export const ENDPOINT_REMOTE_CONTRIBUTION: TypertRemoteContribution = {

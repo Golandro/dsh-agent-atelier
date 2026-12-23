@@ -7,7 +7,13 @@
  */
 import { modelGroupOf } from '../catalog/index.ts'
 import { routeKey, withAvailability } from '../resolve/index.ts'
-import { ALIAS_REGISTRY_SOURCE_ORDER } from '../contract/index.ts'
+import {
+  ALIAS_REGISTRY_SOURCE_ORDER,
+  REGISTRY_KINDS,
+  REGISTRY_SPACES,
+  REGISTRY_VIEW_DIRECTIONS,
+  REGISTRY_VIEW_SORTS,
+} from '../contract/index.ts'
 
 import type {
   AgentDefinition,
@@ -47,10 +53,10 @@ import type { ControlScope } from './types.ts'
 export type { GroupFacts, GroupMemberFacts, GroupTriggerFacts, ReachAgent } from './registry-relation.ts'
 
 /** UI-facing registry spaces: merged effective face, workspace layer, global layer. */
-export type RegistrySpace = 'merged' | 'project' | 'user'
+export type RegistrySpace = (typeof REGISTRY_SPACES)[number]
 
 /** The two registry entry categories. */
-export type RegistryKind = 'alias' | 'model'
+export type RegistryKind = (typeof REGISTRY_KINDS)[number]
 
 /** One raw layer declaration's stable identity. */
 export interface LayerRef extends AliasRegistrySourceRef {}
@@ -186,10 +192,10 @@ export interface RegistryViewCounts {
 }
 
 /** Sort axis of a relation projection query. */
-export type RegistryViewSort = 'name' | 'refs' | 'layer'
+export type RegistryViewSort = (typeof REGISTRY_VIEW_SORTS)[number]
 
 /** Sort direction of a relation projection query. */
-export type RegistryViewDirection = 'asc' | 'desc'
+export type RegistryViewDirection = (typeof REGISTRY_VIEW_DIRECTIONS)[number]
 
 /** Request query of one relation projection read. */
 export interface RegistryViewQuery {

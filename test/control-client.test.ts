@@ -14,6 +14,7 @@ import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 
 import type { AgentAtelierRpcNamespace, ControlCore, ReadTokenCapableControlClient, RpcControlResult } from '../src/control/index.ts'
+import type { PromptPreviewView } from '../src/contract/index.ts'
 import type { InMemoryControlCore } from './support/memory.ts'
 
 const fixture = createControlFixture({ projectRoot: '/client-proj', dshHome: '/client-home' })
@@ -180,6 +181,22 @@ describe('control client adapters', () => {
       pair.rpc.promptLineage({ signal: controller.signal }).catch((error: unknown) => error),
     ])
     for (const error of errors) expect(isAbortError(error)).toBe(true)
+  })
+
+  it('memory promptPreview passes the normalized cwd to the injected read face', async () => {
+    const seen: (string | undefined)[] = []
+    const memory = createMemoryControlClient(createCore(), {
+      preview: async (_agentName, options) => {
+        seen.push(options?.cwd)
+        return { agentName: 'alpha' } as unknown as PromptPreviewView
+      },
+    })
+
+    await memory.promptPreview('alpha', { cwd: 'relative/path' })
+    await memory.promptPreview('alpha', { cwd: '' })
+    await memory.promptPreview('alpha', { cwd: '/abs/ok' })
+    await memory.promptPreview('alpha')
+    expect(seen).toEqual([undefined, undefined, '/abs/ok', undefined])
   })
 
   it('readPromptLineage returns fresh tokens through all adapters and honours abort', async () => {

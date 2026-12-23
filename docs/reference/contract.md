@@ -2,7 +2,7 @@
 
 状态：**现行专题（2026-12-17）**。本页覆盖 `src/contract/` 的 30 个主条目：**Tier A 详写、Tier B 紧凑**，其余 Tier B 符号以四级标题收进所属主条目；条目写法见 [docs/README.md](../README.md) 的「reference 条目模板」。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
 
-> 权威顺序：类型与字段形状以 `src/contract/index.ts` re-export 的十个模块为准（定义集中在 `src/contract/types.ts`、`src/contract/layers.ts`、`src/contract/registry-layers.ts`、`src/contract/assembly.ts`、`src/contract/prompt-preview.ts`、`src/contract/prompt-preview-route.ts`、`src/contract/providers.ts`、`src/contract/diagnostics.ts`、`src/contract/locale.ts`、`src/contract/service-keys.ts`）；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；预览数据来源以 [ADR-0009](../adr/0009-prompt-preview-data-source.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；领域布局与文档组织见 [ADR-0008](../adr/0008-domain-package-layout.md) 与 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)；逐文件映射与开发落点见 [src/contract/AGENTS.md](../../src/contract/AGENTS.md)。
+> 权威顺序：类型与字段形状以 `src/contract/index.ts` re-export 的十一个模块为准（定义集中在 `src/contract/types.ts`、`src/contract/layers.ts`、`src/contract/registry-layers.ts`、`src/contract/registry-query.ts`、`src/contract/assembly.ts`、`src/contract/prompt-preview.ts`、`src/contract/prompt-preview-route.ts`、`src/contract/providers.ts`、`src/contract/diagnostics.ts`、`src/contract/locale.ts`、`src/contract/service-keys.ts`）；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；预览数据来源以 [ADR-0009](../adr/0009-prompt-preview-data-source.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；领域布局与文档组织见 [ADR-0008](../adr/0008-domain-package-layout.md) 与 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)；逐文件映射与开发落点见 [src/contract/AGENTS.md](../../src/contract/AGENTS.md)。
 
 ## 条目模板
 
@@ -431,6 +431,30 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 冻结的有序三元数组 `['project-dsh', 'user-dsh', 'built-in']`（文件层在前、内置指针最后），是 registry 来源顺序 / 秩的唯一权威；`AliasRegistrySource` 由该表派生，control 关系投影的层排序直接按该表索引比较，不再维护本地 rank 表。
 
 概念见 [模型与别名 · 层](../learn/models.md#层)。
+
+#### REGISTRY_SPACES
+
+冻结的有序三元数组 `['merged', 'project', 'user']`，是关系投影查询空间域的唯一权威；`RegistrySpace` 类型由该表派生，wire 的 `readRegistryViewQuery` 与宿主 strict codec 共用该表校验。
+
+概念见 [模型与别名 · 模型条目](../learn/models.md#模型条目)。
+
+#### REGISTRY_KINDS
+
+冻结的有序二元数组 `['alias', 'model']`，是关系投影查询条目类别的唯一权威；`RegistryKind` 类型由该表派生，wire 与宿主 strict codec 共用该表校验。
+
+概念见 [模型与别名 · 模型条目](../learn/models.md#模型条目)。
+
+#### REGISTRY_VIEW_SORTS
+
+冻结的有序三元数组 `['name', 'refs', 'layer']`，是关系投影查询排序轴唯一权威；`RegistryViewSort` 类型由该表派生，wire 与宿主 strict codec 共用该表校验。
+
+概念见 [模型与别名 · 模型条目](../learn/models.md#模型条目)。
+
+#### REGISTRY_VIEW_DIRECTIONS
+
+冻结的有序二元数组 `['asc', 'desc']`，是关系投影查询排序方向唯一权威；`RegistryViewDirection` 类型由该表派生，wire 与宿主 strict codec 共用该表校验。
+
+概念见 [模型与别名 · 模型条目](../learn/models.md#模型条目)。
 
 ### 4. 不变量与状态 / 生命周期
 

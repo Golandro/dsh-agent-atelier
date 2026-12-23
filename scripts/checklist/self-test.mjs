@@ -287,6 +287,11 @@ function selfTest() {
       put('src/client/chunks/registry/pane.tsx', 'export const pane = 1\n')
       put('src/client/chunks/registry/index.tsx', 'import { createElement as h } from \'react\'\nimport { errorMessage } from \'../../../control/client-errors.ts\'\nimport { diagnosticText } from \'../../../control/diagnostic-text.ts\'\nimport { isReadOnlyModelEntry } from \'../../../control/model-entry.ts\'\nimport type { ChunkProps } from \'../../../dsh/client/chunk-contracts.ts\'\nimport { pane } from \'./pane.tsx\'\nexport const view = (props: ChunkProps) => h(\'div\', null, errorMessage(), diagnosticText(), isReadOnlyModelEntry(), pane, props)\n')
       check('matrix client 三个 chunk 子层零违规（白名单 + vendor 第三方库）', checkImportMatrix(mtmp).length === 0)
+      // #212：浏览器窄入口运行期传递闭包守卫。先验证 type-only 引服务端类型
+      // 被放行；负例放在既有 violation 段之后，避免污染上面的零违规正例。
+      put('src/control/local-data.ts', 'export const local = 1\n')
+      put('src/control/rpc-client.ts', 'import type { ControlHandler } from \'./endpoint.ts\'\nimport { local } from \'./local-data.ts\'\nexport const f = (handler: ControlHandler) => local\n')
+      check('matrix 浏览器窄入口闭包：type-only 引服务端类型放行', checkImportMatrix(mtmp).length === 0)
       put('src/client/chunks/editor/host-types.ts', 'import type { SlotMap } from \'@deepseek-ai/dsh-client-ui-slots/client\'\nexport type Views = keyof SlotMap\n')
       put('src/client/chunks/list/host-types.ts', 'import type { SlotMap } from \'@deepseek-ai/dsh-client-ui-slots/client\'\nexport type Views = keyof SlotMap\n')
       put('src/client/chunks/list/primitives.ts', 'import { Button } from \'@deepseek-ai/dsh-client-ui-primitives/client\'\nexport const control = Button\n')
@@ -344,6 +349,13 @@ function selfTest() {
       check('matrix dsh 层 typeof import(cordis) 类型查询仍放行', !checkImportMatrix(mtmp).some((p) => p.includes('type-query.ts')))
       put('src/index.ts', 'export { f } from \'./catalog/inner.ts\'\n')
       check('matrix 入口走深路径应报错', checkImportMatrix(mtmp).some((p) => p.includes('src/index.ts:1')))
+      // #212：浏览器窄入口闭包负例（直接 node 模块与传递链命中服务端禁止名单）。
+      put('src/control/http-client.ts', 'import { isAbsolute } from \'node:path\'\nexport const f = isAbsolute\n')
+      check('matrix 浏览器窄入口闭包：直接 node 模块应报错', checkImportMatrix(mtmp).some((p) => p.includes('浏览器窄入口闭包：') && p.includes('http-client.ts') && p.includes('node:path')))
+      put('src/control/internal-pure.ts', 'import { x } from \'./endpoint.ts\'\nexport const y = x\n')
+      put('src/control/endpoint.ts', 'export const x = 1\n')
+      put('src/control/http-client.ts', 'import { y } from \'./internal-pure.ts\'\nexport const f = y\n')
+      check('matrix 浏览器窄入口闭包：传递链命中服务端禁止名单应报错', checkImportMatrix(mtmp).some((p) => p.includes('浏览器窄入口闭包：') && p.includes('http-client.ts') && p.includes('internal-pure.ts') && p.includes('endpoint.ts')))
     } finally {
       rmSync(mtmp, { recursive: true, force: true })
     }

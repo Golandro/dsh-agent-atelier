@@ -1937,6 +1937,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 ### 3. 行为契约
 
 - `cwd` 是软边界：缺失、非绝对、空、含 NUL 或超长都归一化为 `null`（用户全局）；`invalidate` 与任一成功写推进 revision，失败写与 plan 拒绝不推进。
+- `cwd` 归一化复用导出的 `normalizeEndpointCwd`；REST 与宿主 strict codec 经 `readCwdValue` 薄包装共享同一字符串规则，非字符串只在信封 / codec 层报错。
 - `state` / `registryView` / `promptLineage` 返回 `EndpointRead`（`{ value, token }`），令牌是 `W/"<revision>:<规范化读键>"`，不是内容哈希；`promptLineage` 的读键是 `tokenOf('promptLineage', scope)`；plan 拒绝、写报告和未知 agent 分别保持 control 域形状 / `UnknownAgentError`；缺 preview 端口抛 `EndpointUnavailableError`。
 
 ### 4. 不变量与状态 / 生命周期
@@ -1974,6 +1975,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 ### 3. 行为契约
 
 - 实现冻结的 `ControlClient` 七个成员与 `registryView` / `promptPreview` / `promptLineage` / 三读面令牌可选能力；每个方法按调用 `cwd` 覆盖构造默认并遵守 `signal`（预中止与 await 后检查）。
+- 注入的 `preview` 收到归一化后的 `cwd`（相对 / 空串等软非法值归一为 `undefined`），与 handler 的 `promptPreview` 口径一致。
 - `commit` 任一编辑被拒抛 `ControlClientError(400, 'edit-rejected', …, { rejections })`，写报告失败经 `reportOrThrow` 映射 404 / 409 / 500；缺 preview 端口时 `promptPreview` 抛 `503 unavailable`。
 - 内存适配器经共享 `read-token.ts` 令牌源委托 core：成功写与 `invalidate` 推进同一 revision，`readSnapshot` / `readRegistryView` / `readPromptLineage` 返回 fresh + token；既有写方法的 await 后取消检查保持原样。
 
@@ -2049,7 +2051,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 3. 行为契约
 
-- 十个方法按连接器挂载的命名空间调用；结果失败分支映射控制错误：`agent-atelier/not-found` → 404，`edit-rejected` → 400（保留 rejections），`conflict` / `read-only` → 409（保留 report），`unavailable` → 503，`gateway/cancelled` → `AbortError`；写报告失败仍走 `reportOrThrow`。
+- 十个方法按连接器挂载的命名空间调用；结果失败分支映射控制错误：`gateway/input-invalid` / `gateway/arguments-invalid` / `gateway/bad-request` → 400 `invalid-request`，`agent-atelier/not-found` → 404，`edit-rejected` → 400（保留 rejections），`conflict` / `read-only` → 409（保留 report），`unavailable` → 503，`gateway/cancelled` → `AbortError`；写报告失败仍走 `reportOrThrow`。
 - `readSnapshot` / `readRegistryView` / `readPromptLineage` 返回 `{ kind: 'fresh', value, token }`，透传服务端令牌供本地失效与跨面切换；RPC 面不发送条件请求。
 
 ### 4. 不变量与状态 / 生命周期
@@ -2062,7 +2064,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 6. 扩展点
 
-- 新增 RPC 方法须同步 `AgentAtelierRpcNamespace`、手写 Client contribution 与宿主 descriptor；不要改变 `ControlClient` 冻结成员表。
+- 新增 RPC 方法须同步共享元数据表 `ENDPOINT_OPERATIONS`、`AgentAtelierRpcNamespace` 与两端显式方法体；宿主 descriptor 与手写 Client contribution 由同一张表派生，不要改变 `ControlClient` 冻结成员表。
 
 ### 7. 示例或测试指针
 
@@ -2184,3 +2186,40 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [control README](../control/README.md)、[dsh README](../dsh/README.md)、[ADR-0014 读面令牌](../adr/0014-read-face-invalidation-token.md)
+
+## normalizeEndpointCwd
+
+### 1. 一句话职责
+
+`normalizeEndpointCwd` 把任意 `cwd` 输入按软工作空间边界归一化成合法绝对路径或 `null`（用户全局）；它不决定信封层是否把非字符串当协议错误。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/endpoint.ts`；经 `src/control/index.ts` 导出。依赖 `node:path`，只在宿主侧共享，不进浏览器包。
+- **调用方**：`createControlHandler` 的每个操作、`src/dsh/host/wire.ts` 的 `readCwdValue` 薄包装，以及宿主 strict `cwdCodec`（经 `readCwdValue`）。
+
+### 3. 行为契约
+
+- 非字符串、空串、超过 `MAX_CWD_LENGTH`（4096）、含 NUL 或非绝对路径一律返回 `null`（用户全局）；合法绝对路径原样返回。
+- 非字符串的策略由信封层显式决定：REST POST JSON body 非字符串返回 400 `invalid-request`；RPC strict codec 对非字符串抛 `TypeError`（网关转为 `gateway/input-invalid`，客户端映射 400 `invalid-request`）；直接 handler 与内存适配器按软边界归一为 `null`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数、无状态、无 I/O、不读取 `process.cwd()`；同一输入总是得到同一结果。
+
+### 5. 错误与失败语义
+
+- 本函数不抛错；空值、非字符串与软非法字符串都作为 `null` 数据返回。
+
+### 6. 扩展点
+
+- 字符串 cwd 软规则只保留这一份实现；新增调用方复用本函数，不复制长度 / NUL / 绝对路径判断。
+
+### 7. 示例或测试指针
+
+- 测试：`test/endpoint-cwd-contract.test.ts`（直接 handler / 内存、REST、宿主 codec、RPC 客户端四层表驱动）、`test/endpoint-seam.test.ts`、`test/host-wiring.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [control README](../control/README.md)、[ADR-0007 工作空间范围软边界](../adr/0007-workspace-scope-soft-fallback.md)、[createControlHandler](./control.md#createcontrolhandler)

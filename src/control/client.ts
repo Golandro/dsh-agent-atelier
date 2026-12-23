@@ -190,6 +190,6 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
         'this in-memory control client has no host preview read face: a preview means running a real assemble(), which the pure control core cannot do',
       )
     }
-    return await handler(agentName, { cwd: options?.cwd, signal: options?.signal })
+    return await handler(agentName, { cwd: scopeOf(options).cwd ?? undefined, signal: options?.signal })
   }
 }

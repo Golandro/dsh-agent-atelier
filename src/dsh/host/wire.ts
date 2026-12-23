@@ -44,7 +44,6 @@
  * of its own: an unknown agent is a 404, like every other route.
  */
 import { Buffer } from 'node:buffer'
-import { isAbsolute } from 'node:path'
 
 import {
   CLIENT_MARKER_HEADER,
@@ -55,15 +54,22 @@ import {
   createControlHandler,
   errorMessage,
   isAbortError,
+  normalizeEndpointCwd,
   statusForWriteReport,
   throwIfAborted,
 } from '../../control/index.ts'
+import { ENDPOINT_OPERATIONS } from '../../control/endpoint-operations.ts'
 import { FRONTMATTER_FIELD_KEYS, isFrontmatterField } from '../../yaml/index.ts'
-import { ALIAS_REGISTRY_LAYER_SOURCES } from '../../contract/index.ts'
+import {
+  ALIAS_REGISTRY_LAYER_SOURCES,
+  REGISTRY_KINDS,
+  REGISTRY_SPACES,
+  REGISTRY_VIEW_DIRECTIONS,
+  REGISTRY_VIEW_SORTS,
+} from '../../contract/index.ts'
 import {
   MAX_AGENT_NAME_LENGTH,
   MAX_BODY_BYTES,
-  MAX_CWD_LENGTH,
   MAX_EDITS,
   MAX_FIELD_ITEMS,
   MAX_FIELD_VALUE_LENGTH,
@@ -87,19 +93,26 @@ import type { PromptPreview } from './prompt-preview.ts'
 /** Root of the plugin's exact route namespace. */
 export const CONTROL_BASE_PATH = '/agent-atelier'
 
-/** Exact paths registered on `ctx.webServer`; one route per operation. */
-export const CONTROL_ROUTE_PATHS = [
-  `${CONTROL_BASE_PATH}/state`,
-  `${CONTROL_BASE_PATH}/compose`,
-  `${CONTROL_BASE_PATH}/chain`,
-  `${CONTROL_BASE_PATH}/plan`,
-  `${CONTROL_BASE_PATH}/commit`,
-  `${CONTROL_BASE_PATH}/registry`,
-  `${CONTROL_BASE_PATH}/invalidate`,
-  `${CONTROL_BASE_PATH}/prompt-preview`,
-  `${CONTROL_BASE_PATH}/registry-view`,
-  `${CONTROL_BASE_PATH}/prompt-lineage`,
+/** Local REST route declarations; exact paths and methods stay wire-owned. */
+const ROUTE_DECLARATIONS = [
+  { path: `${CONTROL_BASE_PATH}/state`, name: 'state', methods: ['GET'], readOnlyFence: true },
+  { path: `${CONTROL_BASE_PATH}/compose`, name: 'compose', methods: ['POST'], readOnlyFence: false },
+  { path: `${CONTROL_BASE_PATH}/chain`, name: 'chain', methods: ['POST'], readOnlyFence: false },
+  { path: `${CONTROL_BASE_PATH}/plan`, name: 'plan', methods: ['POST'], readOnlyFence: false },
+  { path: `${CONTROL_BASE_PATH}/commit`, name: 'commit', methods: ['POST'], readOnlyFence: false },
+  { path: `${CONTROL_BASE_PATH}/registry`, name: 'registry', methods: ['POST'], readOnlyFence: false },
+  { path: `${CONTROL_BASE_PATH}/invalidate`, name: 'invalidate', methods: ['POST'], readOnlyFence: false },
+  { path: `${CONTROL_BASE_PATH}/prompt-preview`, name: 'prompt-preview', methods: ['POST'], readOnlyFence: false },
+  { path: `${CONTROL_BASE_PATH}/registry-view`, name: 'registry-view', methods: ['GET'], readOnlyFence: true },
+  { path: `${CONTROL_BASE_PATH}/prompt-lineage`, name: 'prompt-lineage', methods: ['GET'], readOnlyFence: true },
 ] as const
+
+/** Exact paths registered on `ctx.webServer`; one route per operation. */
+export const CONTROL_ROUTE_PATHS = ROUTE_DECLARATIONS.map((route) => route.path) as unknown as RoutePaths<typeof ROUTE_DECLARATIONS>
+
+type RoutePaths<Routes extends readonly { readonly path: string }[]> = {
+  readonly [K in keyof Routes]: Routes[K] extends { readonly path: infer Path extends string } ? Path : never
+}
 
 /** Transport-boundary limits live in ./limits.ts so the RPC codecs share them (#199). */
 export {
@@ -121,23 +134,16 @@ export {
  */
 export { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE }
 
-type RouteName = 'state' | 'compose' | 'chain' | 'plan' | 'commit' | 'registry' | 'invalidate' | 'prompt-preview' | 'registry-view' | 'prompt-lineage'
+type RouteName = (typeof ROUTE_DECLARATIONS)[number]['name']
 
-const ROUTES: Readonly<Record<string, { readonly name: RouteName; readonly methods: readonly string[] }>> = {
-  [`${CONTROL_BASE_PATH}/state`]: { name: 'state', methods: ['GET'] },
-  [`${CONTROL_BASE_PATH}/compose`]: { name: 'compose', methods: ['POST'] },
-  [`${CONTROL_BASE_PATH}/chain`]: { name: 'chain', methods: ['POST'] },
-  [`${CONTROL_BASE_PATH}/plan`]: { name: 'plan', methods: ['POST'] },
-  [`${CONTROL_BASE_PATH}/commit`]: { name: 'commit', methods: ['POST'] },
-  [`${CONTROL_BASE_PATH}/registry`]: { name: 'registry', methods: ['POST'] },
-  [`${CONTROL_BASE_PATH}/invalidate`]: { name: 'invalidate', methods: ['POST'] },
-  [`${CONTROL_BASE_PATH}/prompt-preview`]: { name: 'prompt-preview', methods: ['POST'] },
-  [`${CONTROL_BASE_PATH}/registry-view`]: { name: 'registry-view', methods: ['GET'] },
-  [`${CONTROL_BASE_PATH}/prompt-lineage`]: { name: 'prompt-lineage', methods: ['GET'] },
-}
+const ROUTES: Readonly<Record<string, { readonly name: RouteName; readonly methods: readonly string[] }>> = Object.fromEntries(
+  ROUTE_DECLARATIONS.map((route) => [route.path, { name: route.name, methods: route.methods }]),
+)
 
 /** Explicit GET read-only routes: no mutation marker, content-type, or body. */
-const READ_ONLY_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['state', 'registry-view', 'prompt-lineage'])
+const READ_ONLY_ROUTES: ReadonlySet<RouteName> = new Set(
+  ROUTE_DECLARATIONS.filter((route) => route.readOnlyFence).map((route) => route.name),
+)
 
 /** Everything the route handler hands the pure dispatcher. */
 export interface ControlDispatchInput {
@@ -193,6 +199,19 @@ function callOf(input: ControlDispatchInput): EndpointCallOptions {
   }
 }
 
+const ROUTE_HANDLERS: Readonly<Record<RouteName, (input: ControlDispatchInput) => Promise<ControlDispatchResult>>> = {
+  state: handleState,
+  'registry-view': handleRegistryView,
+  'prompt-lineage': handlePromptLineage,
+  compose: handleCompose,
+  chain: handleChain,
+  plan: handlePlan,
+  commit: handleCommit,
+  registry: handleRegistry,
+  invalidate: handleInvalidate,
+  'prompt-preview': handlePromptPreview,
+}
+
 /** Validate, dispatch, and serialize one request; never throws for request errors. */
 export async function dispatchControlRequest(input: ControlDispatchInput): Promise<ControlDispatchResult> {
   const route = ROUTES[input.pathname]
@@ -218,30 +237,7 @@ export async function dispatchControlRequest(input: ControlDispatchInput): Promi
 
   try {
     throwIfAborted(input.signal)
-    switch (route.name) {
-      case 'state':
-        return await handleState(input)
-      case 'registry-view':
-        return await handleRegistryView(input)
-      case 'prompt-lineage':
-        return await handlePromptLineage(input)
-      case 'compose':
-        return await handleCompose(input)
-      case 'chain':
-        return await handleChain(input)
-      case 'plan':
-        return await handlePlan(input)
-      case 'commit':
-        return await handleCommit(input)
-      case 'registry':
-        return await handleRegistry(input)
-      case 'invalidate': {
-        const result = await handlerOf(input).invalidate(callOf(input))
-        return { status: 200, body: result }
-      }
-      case 'prompt-preview':
-        return await handlePromptPreview(input)
-    }
+    return await ROUTE_HANDLERS[route.name](input)
   } catch (error) {
     if (isAbortError(error)) return fail(499, 'aborted', 'request cancelled')
     return fail(500, 'internal', errorMessage(error))
@@ -394,6 +390,12 @@ async function handleRegistry(input: ControlDispatchInput): Promise<ControlDispa
   return reportResult(result.cwd, result.report)
 }
 
+/** `POST /invalidate`: bump the read revision without reading the body. */
+async function handleInvalidate(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  const result = await handlerOf(input).invalidate(callOf(input))
+  return { status: 200, body: result }
+}
+
 /** Map a write report onto the frozen status set, keeping the report in the body. */
 function reportResult(cwd: string | null, report: WriteReport): ControlDispatchResult {
   const status = statusForWriteReport(report)
@@ -440,15 +442,17 @@ function readCwdFromSearch(search: URLSearchParams): ReadResult<string | null> {
   return readCwdValue(values[0])
 }
 
-const REGISTRY_VIEW_QUERY_KEYS: ReadonlySet<string> = new Set([
-  'cwd',
-  'space',
-  'kind',
-  'text',
-  'onlyIssues',
-  'sort',
-  'direction',
-])
+type RegistryViewQueryKeyFromSpec = Exclude<
+  (typeof ENDPOINT_OPERATIONS)['registryView']['parameters'][number]['name'],
+  'cwd'
+>
+type RegistryViewQueryKeysAligned = [RegistryViewQueryKeyFromSpec] extends [keyof RegistryViewQuery]
+  ? [keyof RegistryViewQuery] extends [RegistryViewQueryKeyFromSpec] ? true : never
+  : never
+
+const REGISTRY_VIEW_QUERY_KEYS: ReadonlySet<RegistryViewQueryKeysAligned extends true ? string : never> = new Set(
+  ENDPOINT_OPERATIONS.registryView.parameters.map((parameter) => parameter.name),
+)
 
 type RegistryViewQueryRead =
   | { readonly ok: true; readonly value: { readonly cwd: string | null; readonly query: RegistryViewQuery } }
@@ -481,20 +485,24 @@ function readRegistryViewQuery(search: URLSearchParams): RegistryViewQueryRead {
 
   const space = search.get('space')
   if (space === null) return { ok: false, error: 'space is required' }
-  if (space !== 'merged' && space !== 'project' && space !== 'user') {
-    return { ok: false, error: 'space must be one of merged, project, user' }
+  const spaceValue = REGISTRY_SPACES.find((candidate) => candidate === space)
+  if (spaceValue === undefined) {
+    return { ok: false, error: `space must be one of ${REGISTRY_SPACES.join(', ')}` }
   }
   const kind = search.get('kind')
   if (kind === null) return { ok: false, error: 'kind is required' }
-  if (kind !== 'alias' && kind !== 'model') return { ok: false, error: 'kind must be one of alias, model' }
+  const kindValue = REGISTRY_KINDS.find((candidate) => candidate === kind)
+  if (kindValue === undefined) return { ok: false, error: `kind must be one of ${REGISTRY_KINDS.join(', ')}` }
 
   const sortRaw = search.get('sort')
-  if (sortRaw !== null && sortRaw !== 'name' && sortRaw !== 'refs' && sortRaw !== 'layer') {
-    return { ok: false, error: 'sort must be one of name, refs, layer' }
+  const sortValue = sortRaw === null ? undefined : REGISTRY_VIEW_SORTS.find((candidate) => candidate === sortRaw)
+  if (sortRaw !== null && sortValue === undefined) {
+    return { ok: false, error: `sort must be one of ${REGISTRY_VIEW_SORTS.join(', ')}` }
   }
   const directionRaw = search.get('direction')
-  if (directionRaw !== null && directionRaw !== 'asc' && directionRaw !== 'desc') {
-    return { ok: false, error: 'direction must be one of asc, desc' }
+  const directionValue = directionRaw === null ? undefined : REGISTRY_VIEW_DIRECTIONS.find((candidate) => candidate === directionRaw)
+  if (directionRaw !== null && directionValue === undefined) {
+    return { ok: false, error: `direction must be one of ${REGISTRY_VIEW_DIRECTIONS.join(', ')}` }
   }
   const onlyIssuesRaw = search.get('onlyIssues')
   if (onlyIssuesRaw !== null && onlyIssuesRaw !== 'true' && onlyIssuesRaw !== 'false') {
@@ -509,12 +517,12 @@ function readRegistryViewQuery(search: URLSearchParams): RegistryViewQueryRead {
   if (!cwd.ok) return { ok: false, error: cwd.message }
 
   const query: RegistryViewQuery = {
-    space,
-    kind,
+    space: spaceValue,
+    kind: kindValue,
     ...(textRaw === null ? {} : { text: textRaw }),
     ...(onlyIssuesRaw === null ? {} : { onlyIssues: onlyIssuesRaw === 'true' }),
-    ...(sortRaw === null ? {} : { sort: sortRaw }),
-    ...(directionRaw === null ? {} : { direction: directionRaw }),
+    ...(sortValue === undefined ? {} : { sort: sortValue }),
+    ...(directionValue === undefined ? {} : { direction: directionValue }),
   }
   return { ok: true, value: { cwd: cwd.value, query } }
 }
@@ -581,11 +589,7 @@ export function readAgentName(value: unknown): ReadResult<string> {
 export function readCwdValue(value: unknown): ReadResult<string | null> {
   if (value === undefined || value === null) return { ok: true, value: null }
   if (typeof value !== 'string') return { ok: false, message: 'cwd must be a string' }
-  if (value.length === 0) return { ok: true, value: null }
-  if (value.length > MAX_CWD_LENGTH) return { ok: true, value: null }
-  if (value.includes('\0')) return { ok: true, value: null }
-  if (!isAbsolute(value)) return { ok: true, value: null }
-  return { ok: true, value }
+  return { ok: true, value: normalizeEndpointCwd(value) }
 }
 
 export function readEdits(value: unknown): ReadResult<DocumentEdit[]> {
