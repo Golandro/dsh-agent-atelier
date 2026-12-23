@@ -59,6 +59,7 @@
 | [benchmark-checklist](../.agents/skills/benchmark-checklist/SKILL.md) | 性能数字核查：限制因素、基线、重复与误差判定 | `SKILL.md` |
 | [blast-radius](../.agents/skills/blast-radius/SKILL.md) | 合并或交付前 diff 外破坏排查与关键安全事实实证 | `SKILL.md` |
 | [correction-guide](../.agents/skills/correction-guide/SKILL.md) | 纠错与复盘候选落地为结构性防错与层级消错 | `SKILL.md` |
+| [migration-guide](../.agents/skills/migration-guide/SKILL.md) | 大型迁移与高风险重构的实验式执行规程（维护者显式发起） | `SKILL.md` |
 
 ## 能力域
 
