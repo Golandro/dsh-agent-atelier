@@ -1,5 +1,7 @@
 # Domain Docs
 
+状态：**现行配置（2026-12-23）**
+
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
 ## Layout: multi-context

@@ -139,6 +139,7 @@
 | [issue-tracker.md](agents/issue-tracker.md) | GitHub Issues / specs 的跟踪方式与管理工具优先级 |
 | [triage-labels.md](agents/triage-labels.md) | 五个 triage 角色与仓库标签字符串的映射 |
 | [domain.md](agents/domain.md) | 领域文档（GLOSSARY / ADR）的布局与消费约定 |
+| [governance.md](agents/governance.md) | Agent 配置与治理：权威根、历史 / 现状分层、生命周期、剪枝边界与技能路由 |
 | [harness-facts.md](agents/harness-facts.md) | 宿主事实与路径；参考库，按节选读 |
 | [dsh-upgrade.md](agents/dsh-upgrade.md) | DSH 升版 SOP：pin 真相源、验收口径与配套记录 |
 

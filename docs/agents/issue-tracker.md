@@ -1,5 +1,7 @@
 # Issue tracker: GitHub
 
+状态：**现行配置（2026-12-23）**
+
 Issues and specs for this repo live as GitHub issues in
 `Golandro/dsh-agent-atelier`.
 

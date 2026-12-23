@@ -13,15 +13,15 @@ prepares the summon, DSH runs it.
 
 ### Issue tracker
 
-Issues and specs live in GitHub Issues (`Golandro/dsh-agent-atelier`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues and specs live in GitHub Issues (`Golandro/dsh-agent-atelier`) via the `gh` CLI. See [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
 
 ### Triage labels
 
-The five canonical triage roles, label strings equal to their names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+The five canonical triage roles, label strings equal to their names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
 
 ### Domain docs
 
-multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-context `GLOSSARY.md` files are created lazily on first need (see `docs/agents/domain.md`).
+multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-context `GLOSSARY.md` files are created lazily on first need (see [docs/agents/domain.md](docs/agents/domain.md)).
 
 ## Working rules
 
@@ -93,6 +93,7 @@ multi-context layout: root `GLOSSARY.md` exists; `GLOSSARY-MAP.md` and per-conte
 
 ## Pointers
 
+- **Agent 配置与治理** → [docs/agents/governance.md](docs/agents/governance.md) — reach before changing project Agent config (skills / rules / config) or pruning rule prose.
 - **LSP rules** → `.agents/rules/lsp-userguide.md` — reach before locating or
   editing symbols; covers `dsh-lsp-actions` / `agent-lsp`, capability
   boundaries, fallback routing, and reporting expectations.
