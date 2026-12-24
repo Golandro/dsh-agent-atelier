@@ -3,10 +3,10 @@
 日期：2026-12-24。状态：**调研稿（冻结快照，待裁决）**。本稿服务于 wayfinder 研究票 [#229](https://github.com/Golandro/dsh-agent-atelier/issues/229)，由裁决 [#193](https://github.com/Golandro/dsh-agent-atelier/issues/193) 从 [#192](https://github.com/Golandro/dsh-agent-atelier/issues/192) 引出；只回答「模型提示词」策略选择资源在服务端侧的持久化形状、Provider 管理 / 代管、unlink 安全、组作用域 ALL 原语、流式 + 持久化写入模型与字段口径，并给出落图建议。它不替代架构裁决，也不决定客户端 UI、实际提示词装配注入、Provider 的具体宿主实现或 map #177 现有接缝的实现。
 
 事实来源：
-- 本仓当前工作树（分支 `research/model-prompt-group-selection`，HEAD `1e32920`）的 `src/`、`test/`、`docs/`、`GLOSSARY.md`、`src/*/AGENTS.md`；行号按本工作树核验。
+- 本仓当前工作树（分支 `research/model-prompt-group-selection`，基于 `1e32920`）的 `src/`、`test/`、`docs/`、`GLOSSARY.md`、`src/*/AGENTS.md`；行号按本工作树核验。
 - 已关闭 / 进行中的裁决与研究：#177 / #187 / #188 / #189 / #192 / #193 / #226 / #227 / #228 / #229 的 GitHub issue 正文与评论（`gh issue view` 读取）。其中 #187 `research/change-set-batch-semantics`（1c85a83）、#188 `research/change-set-preview-apply-semantics`（88c1a40）、#189 `research/change-set-contract-compat`（bf2faff）、#182 `research/health-availability-model-group-semantics`（0bc2784）的冻结快照仅作为前序结论引用。
-- 宿主 DSH 事实来自主工作区 `.vendor/deepseek-harness`（pin `22a53e17f6b4c38096bfa655da76c46f2f9887b3`，见 `.vendor/deepseek-harness/.dsh-vendor-pin`）；本工作树的 `.vendor/deepseek-harness` 是空目录（按 `docs/agents/harness-facts.md:58-77` 的 vendor 分档，本票只读文档，未物化、未修改任何 vendor 内容）。
-- LSP：本会话未配置任何 LSP server（`lsp_symbols` 直接报 `no LSP server is configured for this file type`），因此全部符号定位与行号核对回退到 `read` / `grep` 与源码原文；未修改任何 TS/TSX，未运行 `pnpm run check`（既有研究快照体例，无代码改动可验）。
+- 宿主 DSH 事实来自主工作区 `.vendor/deepseek-harness`（pin `22a53e17f6b4c38096bfa655da76c46f2f9887b3`，见 `.vendor/deepseek-harness/.dsh-vendor-pin`）；为通过提交前钩子的锚点守卫，本工作树按 `docs/agents/harness-facts.md:58-77` 的 vendor 分档物化了同一 pin 的硬链接农场并同步 node_modules（均未入库、未修改 vendor 内容）。
+- LSP：本会话未配置任何 LSP server（`lsp_symbols` 直接报 `no LSP server is configured for this file type`），因此全部符号定位与行号核对回退到 `read` / `grep` 与源码原文；未修改任何 TS/TSX。提交前钩子运行了 `pnpm run check` 并通过（静态守卫、`tsc --noEmit`、`vitest` 全通过；无代码改动）。
 
 ## 0. 结论速览
 
@@ -298,6 +298,6 @@ groups:
 ## 9. LSP 使用记录与限制
 
 - 本会话的 LSP 工具调用：`lsp_symbols({ query: 'modelGroupOf' })` 直接失败并返回 `no LSP server is configured for this file type`（错误来自 `ToolCallError`）。按 `AGENTS.md`「LSP first, honest fallback」与 `.agents/rules/lsp-userguide.md`，本票声明无 LSP 覆盖并全部改用 `read` / `grep` 阅读源码与文档。
-- 未使用 `lsp_diagnostics` / 补全 / 签名 / 内联提示（无符号索引，且本任务不改 TS/TSX，无诊断基线需要对比）。本稿为只读研究，只新增本 Markdown 文件；未运行 `pnpm run check`（无代码改动可验，也避免与并发工作树争用缓存）。
-- 行号核验时点：2026-12-24，本工作树 HEAD `1e32920`。宿主 DSH 文档以主工作区 `.vendor/deepseek-harness` 的 pin `22a53e17f6b4c38096bfa655da76c46f2f9887b3` 为准；本工作树 `.vendor/deepseek-harness` 为空目录，未执行 `node scripts/vendor-worktree.mjs`（本票只读文档，无需物化源码 / LSP）。
+- 未使用 `lsp_diagnostics` / 补全 / 签名 / 内联提示（无符号索引，且本任务不改 TS/TSX，无诊断基线需要对比）。本稿为只读研究，只新增本 Markdown 文件；为通过提交前钩子的锚点守卫，本工作树物化了 `.vendor/deepseek-harness` 并同步 node_modules（未入库）；钩子的 `pnpm run check` 通过（无代码改动）。
+- 行号核验时点：2026-12-24，本工作树基于 `1e32920`。宿主 DSH 文档以主工作区 `.vendor/deepseek-harness` 的 pin `22a53e17f6b4c38096bfa655da76c46f2f9887b3` 为准；本工作树物化的是同一 pin 的硬链接农场。
 - 外部 / 不可由本工作树直接 LSP 的文档 / issue：Markdown、ADR、GLOSSARY、GitHub issue 与 `.vendor` 文档直接 read / grep / `gh issue view` 读取；前序研究快照用 `git show <branch>:<path>` 读取。
