@@ -60,6 +60,7 @@
 | [blast-radius](../.agents/skills/blast-radius/SKILL.md) | 合并或交付前 diff 外破坏排查与关键安全事实实证 | `SKILL.md` |
 | [correction-guide](../.agents/skills/correction-guide/SKILL.md) | 纠错与复盘候选落地为结构性防错与层级消错 | `SKILL.md` |
 | [migration-guide](../.agents/skills/migration-guide/SKILL.md) | 大型迁移与高风险重构的实验式执行规程（维护者显式发起） | `SKILL.md` |
+| [verify-atelier](../.agents/skills/verify-atelier/SKILL.md) | 隔离宿主验证：verify-host 启动 / doctor / 驱动 / 证据 / 清理与 feature map | `SKILL.md` |
 
 ## 能力域
 
