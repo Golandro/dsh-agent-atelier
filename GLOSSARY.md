@@ -9,12 +9,12 @@ DSH 插件 Agent Atelier（npm 包 `dsh-agent-atelier`）的领域词汇：一�
 ### 发现与身份
 
 **Agent**:
-一个可召唤的专家：人设、模型选用顺序、工具与预置技能需求，由一份 agent 文档完整定义。
+一个可召唤的智能体：人设、模型选用顺序、工具与预置技能需求，由一份 agent 文档完整定义。
 _Owner_: 专题
-_Avoid_: persona（指文档正文）、subagent / teammate（运行时形态，不是定义）
+_Avoid_: persona（指系统提示词）、subagent / teammate（运行时形态，不是定义）
 
 **Agent 文档**:
-定义一个 Agent 的 markdown 文件：frontmatter 元数据 + 正文（persona）。
+定义一个 Agent 的 markdown 文件，是一种可插值的 skill：frontmatter 元数据 + 正文（persona）。
 _Owner_: catalog
 
 **Agent 目录（agent-name）**:
@@ -23,7 +23,7 @@ _Owner_: catalog
 _Avoid_: id（frontmatter 的 id 字段已废弃，身份来自路径）
 
 **发现根**:
-agent 目录所在的一层配置目录，分项目级与用户级；同名 Agent 项目级胜。
+agent 目录所在的一层配置目录；对于同名 Agent，对应 Provider 配置的 rank 高者胜。
 _Owner_: catalog
 _Avoid_: 根目录（泛指）
 
@@ -42,21 +42,16 @@ _Avoid_: 全局（泛指）、默认工作空间
 _Owner_: contract
 
 **Agent 来源（AgentSource）**:
-Agent 来自哪个发现根（根标签：项目级 / 用户级 / 随包；代码类型 `AgentSource`）。
+Agent 的来源路径：绑在 **Provider** 上的来源（哪个 Provider 提供），连同该 Provider 定义的来源（如发现根、随包 / 用户 / 工作区等）。原 Origin（built-in / user）并入这条路径。
 _Owner_: contract
-_Avoid_: Source（会与提示词预览的「来源（Source）」混淆）、origin
-
-**Origin**:
-Agent 的出身：`built-in`（随包分发）或 `user`（用户或工作区）。
-_Owner_: contract
-_Avoid_: source
+_Avoid_: Source（会与提示词预览的「来源（Source）」混淆）、origin（旧称，已并入 Agent 来源）
 
 **Agent 注册表**:
 可发现 Agent 集合与其诊断的唯一查询面；解析、目录注入、UI 都从这里读。
 _Owner_: catalog
 
-**Provider（来源提供者）**:
-一个定义来源的适配器（`ctx.agentProviders` 的成员）：只列原始条目、读原文，不做分类、frontmatter 解析、rank/trust 合并——那些全在 Agent 注册表。文件系统 Provider 是随包默认实现（4 个发现根 + bundled）；第三方来源经同一契约接入。
+**Provider（提供方）**:
+一个可提供某类资源的适配器；Provider 包含不同种类，目前只有智能体 Provider，不是模型提供方（LLM Provider）。来源 Provider 只列原始条目、读原文，不做分类、frontmatter 解析、rank/trust 合并——那些全在 Agent 注册表。文件系统 Provider 是随包默认实现（4 个发现根 + bundled）；第三方来源经同一契约接入。
 _Owner_: providers
 _Avoid_: 连接器（宿主副作用面叫 sink）、LLM provider（那只是模型字符串）
 
@@ -77,8 +72,9 @@ _Owner_: catalog
 _Avoid_: includes（旧字段名；旧义「相对路径引用 markdown 资源」已废弃）
 
 **默认 Agent**:
-内置的回退 Agent（agent-name `default`）：无人设、模型走 dsh-default 别名；召唤它等价于原生子代理调用，是替换机制的兼容桥。因其承担回退路径，`default` 是保留字。
+默认 Agent 完全由宿主决定（部分宿主提供如 Ask / Code 等标识）；宿主不提供相应标识时使用保留字 `default`（如 Pi 和 DSH）。
 _Owner_: catalog
+_Avoid_: 内置回退 Agent（旧称，已由宿主决定）
 
 ### 用户自助可观测
 
@@ -110,12 +106,12 @@ _Avoid_: 原会话自诊断、远程自动修复
 ### 模型与别名
 
 **模型条目（model entry）**:
-`registry.yaml` 的 `models:` 下一条真实模型：provider/model 对，加上 per-model 系统提示词与 `available` 开关。调优层（人设补充、可用性）挂在这里，不挂别名。
+模型注册表接口中的一条真实模型：provider/model 对，加上 per-model 系统提示词与 `available` 开关。调优层（人设补充、可用性）挂在这里，不挂别名。
 _Owner_: catalog
 _Avoid_: 模型别名（那是别名，不是条目）
 
 **别名（alias）**:
-`registry.yaml` 的 `aliases:` 下一条**纯指针**，指向一个模型条目名；agent 的 `modelOrder` 按别名点名。别名自身不带 provider/model/提示词——v1 为单目标数组，池化（多目标）是 R1/R2 的落点。
+模型注册表接口中的一条**纯指针**，指向一个模型条目名；agent 的 `modelOrder` 按别名点名。别名自身不带 provider/model/提示词——v1 为单目标数组，池化（多目标）是 R1/R2 的落点。
 _Owner_: catalog
 _Avoid_: 模型（别名不是模型，是意图名）
 
@@ -124,12 +120,12 @@ _Avoid_: 模型（别名不是模型，是意图名）
 _Owner_: catalog
 
 **层（layer）**:
-`registry.yaml` 的一个来源文件：工作区层（`<project>/.dsh/agents/registry.yaml`）压过全局层（`$DSH_HOME/agents/registry.yaml`），同名条目工作区胜。一层读坏即整层弃用并记诊断，绝不半合并。层来源的成员与顺序由 contract 的 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER` 数据表定义，类型由表派生。
+模型与别名注册表读取的配置来源层级，由管理方声明并注册；跨层同名条目按层优先级合并，一层读坏即整层弃用并记诊断，绝不半合并。
 _Owner_: catalog
-_层 ≠ 来源_：层是 registry 的文件来源，来源是提示词预览的注册者角色，两者不可互换。「层」不派生「生效层」——跨层合并后的赢家叫**生效声明**（附所在层），不是一种新的层。
+_层 ≠ 来源_：层是 registry 的配置来源，来源是提示词预览的注册者角色，两者不可互换。「层」不派生「生效层」——跨层合并后的赢家叫**生效声明**（附所在层），不是一种新的层。
 
 **生效声明（effective declaration）**:
-跨层合并后实际生效的那一条声明，连同它所在的层：工作区层与全局层同名时，赢家是工作区层那一条。它是**层轴上的一个位置**，不是新的一层——写面按它解析落点文件，UI 的只读判定与「去哪个文件写」都从这里读。
+跨层合并后实际生效的那一条声明，连同它所在的层：同名时按层优先级胜出。它是**层轴上的一个位置**，不是新的一层——写面按它解析落点，UI 的只读判定与「去哪个落点写」都从这里读。
 _Owner_: catalog
 _Avoid_: 生效层（旧称，已退役：会把一个位置读成第四种层）
 
@@ -138,9 +134,10 @@ _Avoid_: 生效层（旧称，已退役：会把一个位置读成第四种层�
 _Owner_: catalog
 _Avoid_: 错误（硬错误另有所指，如链耗尽）
 
-**Dsh-default**:
-指向 DSH 子代理默认模型对的内置别名（别名注册表范围）：装载时快照读取，`invalidate()` 是唯一刷新点；匹配不到已声明条目时合成隐式条目，保持「别名 = 纯指针」不变式。该名在 `models:` 与 `aliases:` 两处都是保留字。
+**Dsh-default（已弃用）**:
+由于委托原则，此名称已弃用；默认模型对由宿主决定，不再由别名注册表合成内置别名。
 _Owner_: catalog
+_Avoid_: dsh-default（已弃用，勿再引用）
 
 **模型链（model chain）**:
 按 agent 的 `modelOrder`（别名展开）或 legacy `model:` 顺序排列的候选路由序列；纯函数解析器按声明顺序选第一个通过可用性、白名单与 effort 门的候选，链耗尽时返回携带整条链的错误而不是异常。
@@ -160,17 +157,22 @@ _Owner_: resolve
 
 ### 资源管理归属与组态
 
-**管理提供方（management provider）**:
-管理非宿主资源的逻辑实现：可声明 `manageConfig` 等显式能力，并通过管理归属的 owner 标签独占其承接的资源；它不是宿主交互的**连接器**，也不是模型调用提供方。未绑定资源由**内置通用管理方**承接。
+**策略通道（policy channel）**:
+Provider 向注册表提供条目时同步提交、由管理器解析的策略。断言式（开 / 关）策略可放进 entry 内；需要解析的策略另开 source 或 Provider 级通道。内置通用管理方目前仅支持 entry 级通道；此接口需要合理封装。
+_Owner_: 专题
+_Avoid_: 组态（组态是持久记录，不是提交通道）
+
+**策略管理器（policy manager）**:
+管理非宿主资源的逻辑实现：可声明 `manageConfig` 等显式能力，并通过**管理归属**的引用独占其承接的资源；它不是宿主交互的**连接器**，也不是模型调用提供方。可持久化的策略通道必须由 Provider 提供；Provider 在运行时声明所使用的策略管理器，若不可用，声明使用它的对应 Provider 即废置。未声明使用特定管理器的资源由**内置通用管理器**承接。
 _Owner_: 专题
 _Avoid_: 策略管理器（泛指）、连接器（连接器是宿主资源出口，不是管理逻辑）、LLM provider（模型调用提供方）
 
 **管理归属（management ownership）**:
-资源实例上的 owner 标签：`{ ownerKind: 'provider' | 'host', ownerId }`；单实例单 owner，无标签即未注册、归**内置通用管理方**。绑定随资源存储，不设第二份绑定表。
+资源实例上对管理提供方的引用（不是 ID 字符串），只能由 Provider 指定；单实例单归属，无引用即未注册、归**内置通用管理方**。绑定随资源存储，不设第二份绑定表。
 _Owner_: 专题
 _Avoid_: 生效声明（层合并赢家）、unlinked（失去实现方后的读时状态）
 
-**内置通用管理方（generic manager）**:
+**内置通用管理器（generic manager）**:
 atelier 自带的、资源无关的隐式默认管理实现，遵守同一管理协议，承接未绑定 / 未注册的非宿主资源（默认策略 `all`）；不需要外部注册，也不是一个必须存在的 Provider。
 _Owner_: 专题
 _Avoid_: 外部 Provider、连接器
@@ -186,9 +188,9 @@ _Owner_: 专题
 _Avoid_: atelier 资源、组态资源
 
 **unlinked**:
-资源带有 owner 标签但其实现方（管理提供方 / 连接器）当前未注册、接口版本不匹配、不再声明相应能力或覆盖不到该资源，或注册表不可用时的读时状态：旧状态保留但不生效、写拒绝、不自动清理 / 迁移 / 重绑，也不回退**内置通用管理方**。
+资源带有管理归属引用但其实现方（管理提供方 / 连接器）当前未注册、接口版本不匹配、不再声明相应能力或覆盖不到该资源，或注册表不可用时在读面派生的状态：旧状态保留但不生效、写拒绝、不自动清理 / 迁移 / 重绑，也不回退**内置通用管理方**。
 _Owner_: 专题
-_Avoid_: 未注册（无 owner 标签，归内置通用管理方）、host-readonly（宿主只读声明）
+_Avoid_: 未注册（无管理归属引用，归内置通用管理方）、host-readonly（宿主只读声明）
 
 **组态（selection state）**:
 一个模型组自身的持久选择记录 `selection: { mode: all | none | custom, active }`；`mode` 决定新 entry 是否应用，客户端复选三态由有效条目与**激活条目**派生，不能反推 `mode`。
@@ -250,9 +252,9 @@ _Owner_: control
 _Avoid_: 项目根 / 扫描 cwd（目录不是条目落点）、损坏层的写拒绝（由写报告给出，层本身不另给 writable）
 
 **读面失效令牌**:
-服务端权威的代际令牌，标识一次读面结果是否仍然有效，覆盖作用域、操作与查询形状；读面用它做重验证，写面不设令牌。两个面投影同一个值，切面不失效缓存。
+服务端权威的代际令牌，标识一次读面结果是否仍然有效，覆盖作用域、操作与查询形状；读面用它做重验证，写面不设令牌。两个面投影同一个值，切面不失效缓存；REST 面直接把它用作 ETag。
 _Owner_: control
-_Avoid_: ETag（HTTP 头的投影名，不是令牌本身）、内容哈希（要先把结果算出来）
+_Avoid_: 内容哈希（要先把结果算出来）
 
 ### 组装与通道
 
@@ -307,8 +309,7 @@ _Owner_: assembly
 _Avoid_: 提示词适配层（v1 不做解耦）、平行 PromptSection（原生名就是它）
 
 **兼容模式（Compat Mode）**:
-组装的默认产品形态：以基础包实现，scoped 节注册进原版提示词注册表，复用原生遮蔽与 order；兼容优先。
-范围边界是不换掉系统实现：只写系统提示词、只加 Agent 工具；边界升级不在当前讨论范围。
+组装的默认产品形态：以基础包实现，scoped 节注册进原版提示词注册表，复用原生遮蔽与 order；**只加不改**、不换掉系统实现。对 Pi 和 DSH 可利用的 hook 很多，兼容模式的边界可能等实际 bug 出现后才收缩；当前范围是只写系统提示词、只加 Agent 工具，边界升级不在当前讨论范围。
 _Owner_: assembly
 _Avoid_: 基础模式（易混）、扩展模式（旧称）
 
