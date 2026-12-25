@@ -3,7 +3,7 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 72,
-    "urls": 2034,
+    "urls": 2035,
     "redirects": 0,
     "aliases": 27
   },
@@ -107,6 +107,7 @@
     "GLOSSARY.md#组合与写面",
     "GLOSSARY.md#组装与通道",
     "GLOSSARY.md#诊断与预置",
+    "GLOSSARY.md#资源管理归属与组态",
     "README.md",
     "README.md#agent-atelier",
     "README.md#commands",
