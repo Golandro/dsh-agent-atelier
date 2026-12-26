@@ -44,6 +44,7 @@
     "test:hook": "vitest run --reporter=minimal",
     "test:summary": "node scripts/test-summary.mjs",
     "test:script": "vitest run --config vitest.script.config.ts",
+    "bench:digest": "node scripts/bench-digest.mjs",
     "check:static": "node scripts/check.mjs",
     "check": "node scripts/check.mjs --summary && pnpm run --silent typecheck && pnpm run --silent test:summary",
     "proto": "vite --config prototype/settings-ui/vite.config.ts --host 127.0.0.1 --port 4188",
@@ -165,7 +166,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/theme-one-dark": "^6.1.3",
     "@codemirror/view": "^6.43.14",
-    "@napi-rs/blake-hash": "^1.4.0",
+    "@napi-rs/blake-hash": "1.4.0",
     "@tanstack/react-table": "^9.3.1",
     "codemirror": "^6.0.2",
     "js-yaml": "^5.5.0"

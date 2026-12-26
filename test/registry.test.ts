@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createAgentRegistry } from '../src/catalog/registry.ts'
 import type { AgentDefinition } from '../src/contract/types.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 
 function definition(agentName: string, overrides: Partial<AgentDefinition> = {}): AgentDefinition {
   return {
@@ -9,6 +10,7 @@ function definition(agentName: string, overrides: Partial<AgentDefinition> = {})
     name: agentName,
     description: `${agentName} agent`,
     body: `${agentName} body`,
+    digests: TEST_DIGESTS,
     source: 'user-dsh',
     origin: 'user',
     providerId: 'test',

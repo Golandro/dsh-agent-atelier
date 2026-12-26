@@ -19,6 +19,7 @@ import type {
   AliasFindingKey,
   DiagnosticWire,
 } from './diagnostics.ts'
+import type { PromptDigests } from './digests.ts'
 import type { AgentSource } from './layers.ts'
 import type { AliasRegistryLayerSource, AliasRegistrySource } from './registry-layers.ts'
 export type { AgentSource } from './layers.ts'
@@ -67,6 +68,11 @@ export interface AgentDefinition {
   readonly description: string
   /** Document body (正文): everything after the frontmatter fence. */
   readonly body: string
+  /**
+   * Content digests of {@link body} as UTF-8 bytes; always present, including
+   * the 0-byte chunk of an empty body. Computed by the catalog registry.
+   */
+  readonly digests: PromptDigests
   /** Alias chain, tried before {@link model}. */
   readonly modelOrder?: readonly string[] | undefined
   /** Legacy direct provider/model chain, used only after `modelOrder` is exhausted. */
@@ -197,6 +203,12 @@ export interface ModelDeclaration extends ModelRoute {
 export interface ModelDefinition extends ModelDeclaration, AliasRegistrySourceRef {
   /** True only for the implicit entry synthesised for an unmatched default pair (triage Q2). */
   readonly synthesized?: boolean | undefined
+  /**
+   * Content digests of the effective {@link sysPrompt} as UTF-8 bytes; absent
+   * when the entry declares no sysPrompt or an empty one. Computed by the
+   * catalog registry after layer merge and group folding.
+   */
+  readonly digests?: PromptDigests | undefined
 }
 
 /** One alias pointer as a layer declares it (spec §5.2). */

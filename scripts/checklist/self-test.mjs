@@ -252,6 +252,8 @@ function selfTest() {
       put('src/catalog/ports.ts', 'export interface P { p: string }\n')
       put('src/catalog/inner.ts', 'import type { A } from \'../contract/index.ts\'\nimport { join } from \'node:path\'\nexport function f(): string { return join(\'a\', \'b\') }\n')
       put('src/catalog/index.ts', 'export * from \'./ports.ts\'\nexport * from \'./inner.ts\'\n')
+      // #254：catalog 私有摘要 helper 是唯一允许引用 @napi-rs/blake-hash 的位置。
+      put('src/catalog/digest.ts', 'import { blake3 } from \'@napi-rs/blake-hash\'\nexport const digest = blake3\n')
       put('src/resolve/engine.ts', 'import type { A } from \'../contract/index.ts\'\nexport function g(a: A): string { return a.a }\n')
       put('src/resolve/index.ts', 'export * from \'./engine.ts\'\n')
       put('src/providers/registry.ts', 'export function create(): number { return 1 }\n')
@@ -359,6 +361,11 @@ function selfTest() {
       check('matrix dsh 层 typeof import(cordis) 类型查询仍放行', !checkImportMatrix(mtmp).some((p) => p.includes('type-query.ts')))
       put('src/index.ts', 'export { f } from \'./catalog/inner.ts\'\n')
       check('matrix 入口走深路径应报错', checkImportMatrix(mtmp).some((p) => p.includes('src/index.ts:1')))
+      // #254：摘要依赖只收窄放行到 catalog 私有 helper；其他 catalog 文件、
+      // 客户端 chunk 与浏览器主壳都不能引用它。
+      violation('matrix catalog 非摘要 helper 引用 @napi-rs/blake-hash 应报错', 'src/catalog/bad-blake.ts', 'import { blake3 } from \'@napi-rs/blake-hash\'\nexport const b = blake3\n', 'bad-blake.ts:1 引用外部包 "@napi-rs/blake-hash"（仅 src/catalog/digest.ts 允许摘要依赖）')
+      violation('matrix client chunk 引用 @napi-rs/blake-hash 应报错', 'src/client/chunks/list/bad-blake.ts', 'import { blake3 } from \'@napi-rs/blake-hash\'\nexport const b = blake3\n', 'bad-blake.ts:1 引用外部包 "@napi-rs/blake-hash"（仅 src/catalog/digest.ts 允许摘要依赖）')
+      violation('matrix client 主壳引用 @napi-rs/blake-hash 应报错', 'src/client/bad-blake.ts', 'import { blake3 } from \'@napi-rs/blake-hash\'\nexport const b = blake3\n', 'bad-blake.ts:1 引用外部包 "@napi-rs/blake-hash"（仅 src/catalog/digest.ts 允许摘要依赖）')
       // #212：浏览器窄入口闭包负例（直接 node 模块与传递链命中服务端禁止名单）。
       put('src/control/http-client.ts', 'import { isAbsolute } from \'node:path\'\nexport const f = isAbsolute\n')
       check('matrix 浏览器窄入口闭包：直接 node 模块应报错', checkImportMatrix(mtmp).some((p) => p.includes('浏览器窄入口闭包：') && p.includes('http-client.ts') && p.includes('node:path')))
@@ -366,6 +373,8 @@ function selfTest() {
       put('src/control/endpoint.ts', 'export const x = 1\n')
       put('src/control/http-client.ts', 'import { y } from \'./internal-pure.ts\'\nexport const f = y\n')
       check('matrix 浏览器窄入口闭包：传递链命中服务端禁止名单应报错', checkImportMatrix(mtmp).some((p) => p.includes('浏览器窄入口闭包：') && p.includes('http-client.ts') && p.includes('internal-pure.ts') && p.includes('endpoint.ts')))
+      put('src/control/internal-pure.ts', 'import { digest } from \'../catalog/digest.ts\'\nexport const y = digest\n')
+      check('matrix 浏览器窄入口闭包：传递链引入摘要依赖应报错', checkImportMatrix(mtmp).some((p) => p.includes('浏览器窄入口闭包：') && p.includes('http-client.ts') && p.includes('internal-pure.ts') && p.includes('digest.ts') && p.includes('@napi-rs/blake-hash')))
     } finally {
       rmSync(mtmp, { recursive: true, force: true })
     }

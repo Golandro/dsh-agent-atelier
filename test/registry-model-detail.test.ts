@@ -13,6 +13,7 @@ import {
   ModelsPageView,
 } from '../src/client/chunks/registry/model-links.tsx'
 import type { ModelsPageState, ModelsPageViewProps } from '../src/client/chunks/registry/model-links.tsx'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { testT, testTEn } from './support/i18n.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
 import {
@@ -108,6 +109,7 @@ function agentDefinition(agentName: string, modelOrder: readonly string[]): Agen
     name: agentName,
     description: '',
     body: '',
+    digests: TEST_DIGESTS,
     modelOrder,
     source: 'project-agents',
     origin: 'user',

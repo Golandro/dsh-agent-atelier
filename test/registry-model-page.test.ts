@@ -5,6 +5,7 @@
  * 控制投影 helper 生成 DTO），页面只保留 UI 状态与展示词。
  */
 import { createElement as h } from 'react'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
@@ -96,6 +97,7 @@ function agentDefinition(agentName: string, modelOrder: readonly string[]): Agen
     name: agentName,
     description: '',
     body: '',
+    digests: TEST_DIGESTS,
     modelOrder,
     source: 'project-agents',
     origin: 'user',

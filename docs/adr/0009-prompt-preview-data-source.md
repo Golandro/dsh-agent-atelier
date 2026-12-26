@@ -2,6 +2,8 @@
 
 Map #74 裁决（#75 / #77）。系统提示词预览要展示「这段是谁加的」，而**贡献者身份在装配产物里不存在**。
 
+> **相关指针（[ADR-0015](0015-blake3-prompt-digest.md)）**：预览是只读调用但不是无副作用调用；它不是实际物化内容，不产生也不得冒充物化面摘要或 ETag（见 ADR-0015 的物化只读接口）。本 ADR 的数据来源决定不变。
+
 ## 背景
 
 - 宿主 `ctx.systemPrompt.assemble()` 返回的 `PromptPresentation` 只有 `{sections, contexts, variables}`（`.vendor/deepseek-harness/packages/core/system-prompt/src/index.ts:167-171`），没有贡献者字段。

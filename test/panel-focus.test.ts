@@ -11,12 +11,14 @@ import { focusedAgentName, panelTabOfFocus, routeFocusRequest } from '../src/cli
 import type { PanelFocus } from '../src/dsh/client/chunk-contracts.ts'
 import type { AgentDefinition } from '../src/contract/index.ts'
 import type { ControlSnapshot } from '../src/control/index.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 
 const AGENT: AgentDefinition = {
   agentName: 'fast-agent',
   name: 'Fast Agent',
   description: '',
   body: '',
+  digests: TEST_DIGESTS,
   source: 'user-dsh',
   origin: 'user',
   providerId: 'fs',

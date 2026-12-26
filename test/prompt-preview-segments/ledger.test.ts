@@ -20,6 +20,7 @@ import {
 
 import type { AgentAssembly } from '../../src/contract/index.ts'
 import type { PromptLedger } from '../../src/assembly/index.ts'
+import { TEST_DIGESTS } from '../support/digests.ts'
 
 /** 一行同时给出服务与它写入的账本（账本由持有方注入，见 AssemblyServiceOptions.ledger）。 */
 function mounted(): { service: AgentAssembly; ledger: PromptLedger } {
@@ -46,6 +47,7 @@ function agentDefinition(overrides: Partial<AgentDefinition> = {}): AgentDefinit
     name: 'Atlas',
     description: 'code reviewer',
     body: 'You review code.',
+    digests: TEST_DIGESTS,
     source: 'project-dsh',
     origin: 'user',
     providerId: 'test',

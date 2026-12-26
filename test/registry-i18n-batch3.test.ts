@@ -12,6 +12,7 @@
  * 但没接上（键写了、组件还在拼中文）也能被这里抓住。
  */
 import { createElement as h } from 'react'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
@@ -59,8 +60,8 @@ const USER_PATH = '/home/me/.dsh/agents/registry.yaml'
 function fixture(): ControlSnapshot {
   return {
     agents: [
-      { agentName: 'writer', name: 'writer', description: '', body: '', modelOrder: ['smart'], source: 'project-agents', origin: 'user', providerId: 'project-agents', extra: {}, path: '/work/.agents/writer/agent.md' },
-      { agentName: 'coder', name: 'coder', description: '', body: '', modelOrder: ['smart'], source: 'project-agents', origin: 'user', providerId: 'project-agents', extra: {}, path: '/work/.agents/coder/agent.md' },
+      { agentName: 'writer', name: 'writer', description: '', body: '', digests: TEST_DIGESTS, modelOrder: ['smart'], source: 'project-agents', origin: 'user', providerId: 'project-agents', extra: {}, path: '/work/.agents/writer/agent.md' },
+      { agentName: 'coder', name: 'coder', description: '', body: '', digests: TEST_DIGESTS, modelOrder: ['smart'], source: 'project-agents', origin: 'user', providerId: 'project-agents', extra: {}, path: '/work/.agents/coder/agent.md' },
     ],
     models: [
       { modelName: 'fast', provider: 'acme', model: 'chat', available: true, source: 'project-dsh', path: PROJECT_PATH, sysPrompt: 'be fast', modelGroup: 'gpu' },

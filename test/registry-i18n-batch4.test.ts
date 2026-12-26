@@ -11,6 +11,7 @@
  * 这里的断言——每个助手都至少有一条「英文座位下读到英文」的渲染断言。
  */
 import { createElement as h } from 'react'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
@@ -55,7 +56,7 @@ const USER_PATH = '/home/me/.dsh/agents/registry.yaml'
 function fixture(): ControlSnapshot {
   return {
     agents: [
-      { agentName: 'reviewer', name: 'reviewer', description: '', body: '', modelOrder: ['smart'], source: 'project-agents', origin: 'user', providerId: 'project-agents', extra: {}, path: '/work/.agents/reviewer/agent.md' },
+      { agentName: 'reviewer', name: 'reviewer', description: '', body: '', digests: TEST_DIGESTS, modelOrder: ['smart'], source: 'project-agents', origin: 'user', providerId: 'project-agents', extra: {}, path: '/work/.agents/reviewer/agent.md' },
     ],
     models: [
       { modelName: 'fast', provider: 'acme', model: 'chat', available: true, source: 'project-dsh', path: PROJECT_PATH, sysPrompt: 'be terse', modelGroup: 'gpu' },

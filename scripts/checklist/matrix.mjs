@@ -95,6 +95,10 @@ export const CHUNK_ENTRIES = [
   'src/dsh/client/chunk-contracts.ts',
 ]
 
+/** #254: the one server-only digest dependency and its only allowed file. */
+export const DIGEST_DEPENDENCY = '@napi-rs/blake-hash'
+export const DIGEST_HELPER_FILE = 'src/catalog/digest.ts'
+
 /**
  * 每层的依赖面：`dir` 内部深引用随便；跨层只准 `entries`；
  * `node` 列出允许的 `node:` 模块（true = 全部）；`cordis` = 允许 `@deepseek-ai/cordis`
@@ -102,6 +106,8 @@ export const CHUNK_ENTRIES = [
  * 平台注入的运行时模块白名单（client 层的 `react` 与 automatic JSX 合成的
  * `react/jsx-runtime` 都由模块加载器提供，打包时保持 external）；
  * `thirdParty` = 浏览器 chunk：第三方库随 chunk 打包（自带 vendor）；
+ * 摘要依赖 `@napi-rs/blake-hash` 只允许进入 catalog 私有摘要 helper（#254），
+ * 其余层与文件一律禁止，客户端/浏览器运行期不可达；
  * `hostTypeOnly` = 浏览器翼（client / dsh/client / 三个 chunk）：`@deepseek-ai/*` 放开
  * type-only import（#151 Q6，编译期拿到宿主真实声明）；`hostRuntime` 列出该层允许运行期
  * import 的宿主包——只有宿主平台模块 `ui-primitives`，且只在主 bundle 源与 list / registry chunk；
@@ -182,6 +188,10 @@ function browserClosureProblems(root) {
         if (!imp.runtime) continue
         if (imp.source.startsWith('node:')) {
           problems.push(`浏览器窄入口闭包：${[...chain, imp.source].join(' -> ')}（浏览器窄入口运行期闭包引入 node 模块）`)
+          continue
+        }
+        if (imp.source === DIGEST_DEPENDENCY) {
+          problems.push(`浏览器窄入口闭包：${[...chain, imp.source].join(' -> ')}（浏览器窄入口运行期闭包引入摘要依赖）`)
           continue
         }
         if (!imp.source.startsWith('.')) continue
@@ -303,6 +313,10 @@ export function analyzeImportMatrix(root = ROOT) {
       } else if (source.startsWith('node:')) {
         if (layer.node !== true && !layer.node.includes(source)) {
           problems.push(`矩阵：${where} 引用 "${source}"（${layer.name} 层只准 ${Array.isArray(layer.node) && layer.node.length > 0 ? layer.node.join('/') : '无 node:'}）`)
+        }
+      } else if (source === DIGEST_DEPENDENCY) {
+        if (rel !== DIGEST_HELPER_FILE) {
+          problems.push(`矩阵：${where} 引用外部包 "${source}"（仅 ${DIGEST_HELPER_FILE} 允许摘要依赖）`)
         }
       } else if (layer.cordis && source === '@deepseek-ai/cordis') {
         if (imp.runtime) problems.push(`矩阵：${where} 运行期引用 "${source}"（dsh 层本票只准 type-only，Q5 的运行期例外在 P2）`)

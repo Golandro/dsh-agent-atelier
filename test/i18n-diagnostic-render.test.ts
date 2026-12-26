@@ -28,6 +28,7 @@ import zh from '../src/client/locales/zh.ts'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
 
 import type { ControlSnapshot } from '../src/control/index.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 import type { PromptPreviewView } from '../src/dsh/client/chunk-contracts.ts'
 
 /** 中文断言用的键名：任何断言里都不许出现这些字符串（裸键名上屏）。 */
@@ -69,6 +70,7 @@ const AGENT: ControlSnapshot['agents'][number] = {
   name: 'Atlas',
   description: 'Reviews code.',
   body: 'You review code.',
+  digests: TEST_DIGESTS,
   modelOrder: ['smart'],
   source: 'user-dsh',
   origin: 'user',

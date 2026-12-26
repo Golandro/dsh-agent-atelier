@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { evaluateAgentQuery, isReadOnlyModelEntry } from '../src/control/index.ts'
 import { createAgentDocPort } from '../src/control/core.ts'
 import { createControlFixture } from './support/control-fixture.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 
 import type { AgentDefinition, AgentSource } from '../src/contract/index.ts'
 import type { AgentListQuery, AgentRow, DocumentEdit } from '../src/control/index.ts'
@@ -74,6 +75,7 @@ function rowAgent(agentName: string, source: AgentSource): AgentDefinition {
     name: agentName,
     description: '',
     body: '',
+    digests: TEST_DIGESTS,
     source,
     origin: source === 'bundled' ? 'built-in' : 'user',
     providerId: source,

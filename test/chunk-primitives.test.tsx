@@ -19,6 +19,7 @@ import { PromptPreviewPanel } from '../src/client/chunks/registry/prompt-preview
 import { fullView } from './prompt-preview-ui/fixtures.ts'
 import { hostRequire, installSlotBenchRuntime } from './support/client-host.ts'
 import { testT } from './support/i18n.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
 import type { AgentDefinition, AliasDefinition, AliasRegistryLayerSnapshot, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlSnapshot } from '../src/control/index.ts'
@@ -42,6 +43,7 @@ const AGENT: AgentDefinition = {
   name: 'Fast Agent',
   description: '',
   body: '',
+  digests: TEST_DIGESTS,
   source: 'project-agents',
   origin: 'user',
   providerId: 'project-agents',

@@ -30,6 +30,7 @@ import { AgentsWorkspace } from '../src/client/features/page.tsx'
 import type { ControlClient } from '../src/control/index.ts'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
 import { UNAVAILABLE_WORKSPACES } from './support/scope-hooks.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { builtinViews, testViews } from './support/views.tsx'
 
 import type { EditorHooks, HeadMeta } from '../src/client/chunks/editor/chrome.ts'
@@ -43,6 +44,7 @@ const AGENT: AgentDefinition = {
   name: 'Fast Agent',
   description: '',
   body: '',
+  digests: TEST_DIGESTS,
   source: 'user-dsh',
   origin: 'user',
   providerId: 'fs',

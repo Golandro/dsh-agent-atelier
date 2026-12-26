@@ -14,6 +14,7 @@ import { DEFAULT_NATIVE_SUBAGENT_TOOLS, SUMMON_TOOL_NAME, applySummon } from '..
 
 import type { ComposedAgentSession } from '../src/control/index.ts'
 import type { AgentDefinition, PromptSection } from '../src/contract/index.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 
 const ROUTE = { provider: 'deepseek', model: 'deepseek-chat' }
 
@@ -23,6 +24,7 @@ function definition(overrides: Partial<AgentDefinition> = {}): AgentDefinition {
     name: 'Atlas',
     description: 'code reviewer',
     body: 'You review code.',
+    digests: TEST_DIGESTS,
     modelOrder: ['smart'],
     source: 'project-dsh',
     origin: 'user',

@@ -20,6 +20,11 @@ import { FRONTMATTER_FIELDS } from '../yaml/index.ts'
 import { parseAgentDocument } from './frontmatter.ts'
 import type { AgentFrontmatter } from './frontmatter.ts'
 import { createLazyLoad } from './lazy-load.ts'
+import {
+  createPromptDigestState,
+  promptDigestsFor,
+  type PromptDigestState,
+} from './digest.ts'
 import { createAgentRegistry, type AgentDefinitionContainer } from './registry.ts'
 import { findProjectRoot } from './roots.ts'
 
@@ -76,9 +81,12 @@ interface AgentScan {
   readonly diagnostics: readonly AgentDiagnostic[]
 }
 
+/** A discovered definition before its body digest is attached to the winning entry. */
+type DiscoveredAgent = Omit<AgentDefinition, 'digests'>
+
 /** What one directory entry yielded. */
 interface EntryResult {
-  readonly definition?: AgentDefinition | undefined
+  readonly definition?: DiscoveredAgent | undefined
   readonly diagnostics: readonly AgentDiagnostic[]
 }
 
@@ -95,6 +103,19 @@ export function createAgentRegistryService(dependencies: AgentRegistryDependenci
   const resolveHostFileSystem = dependencies.resolveFileSystem
   const warn = dependencies.warn ?? (() => {})
 
+  /** In-memory digest state per project-root load generation; cleared on invalidate/provider change. */
+  const digestStates = new Map<string, PromptDigestState>()
+
+  function digestStateFor(projectRoot: string | undefined): PromptDigestState {
+    const key = projectRoot ?? ''
+    let state = digestStates.get(key)
+    if (state === undefined) {
+      state = createPromptDigestState()
+      digestStates.set(key, state)
+    }
+    return state
+  }
+
   /** Filesystem for the project-root walk: host `fs` when mounted, else Node. */
   function walkFileSystem(): AgentFileSystem {
     return resolveHostFileSystem?.() ?? dependencies.nodeFileSystem
@@ -106,21 +127,32 @@ export function createAgentRegistryService(dependencies: AgentRegistryDependenci
     const diagnostics: AgentDiagnostic[] = []
     const claimed = new Set<string>()
     const lookup: ProviderLookupOptions = { projectRoot }
-    for (const provider of providers.listAgentProviders()) {
-      const entries = await provider.listEntries(lookup)
-      if (entries === undefined) continue
-      const sorted = [...entries].sort((left, right) => left.name.localeCompare(right.name))
-      for (const entry of sorted) {
-        const found = await discoverEntry(provider, entry, lookup)
-        for (const diagnostic of found.diagnostics) {
-          if (provider.trust === 'trusted' && !ADVISORY_CODES.has(diagnostic.code)) throw new AgentDocumentError(diagnostic)
-          diagnostics.push(diagnostic)
-          warn(`agent registry: ${diagnostic.code} at ${diagnostic.path}: ${diagnostic.message}`)
+    const digestState = digestStateFor(projectRoot)
+    try {
+      for (const provider of providers.listAgentProviders()) {
+        const entries = await provider.listEntries(lookup)
+        if (entries === undefined) continue
+        const sorted = [...entries].sort((left, right) => left.name.localeCompare(right.name))
+        for (const entry of sorted) {
+          const found = await discoverEntry(provider, entry, lookup)
+          for (const diagnostic of found.diagnostics) {
+            if (provider.trust === 'trusted' && !ADVISORY_CODES.has(diagnostic.code)) throw new AgentDocumentError(diagnostic)
+            diagnostics.push(diagnostic)
+            warn(`agent registry: ${diagnostic.code} at ${diagnostic.path}: ${diagnostic.message}`)
+          }
+          if (found.definition === undefined || claimed.has(found.definition.agentName)) continue
+          claimed.add(found.definition.agentName)
+          container.register({
+            ...found.definition,
+            digests: promptDigestsFor(digestState, found.definition.agentName, found.definition.body),
+          })
         }
-        if (found.definition === undefined || claimed.has(found.definition.agentName)) continue
-        claimed.add(found.definition.agentName)
-        container.register(found.definition)
       }
+    } catch (error) {
+      // A failed load is not a generation: drop any partial digest state so the
+      // next query rebuilds every record from content.
+      digestStates.delete(projectRoot ?? '')
+      throw error
     }
     return { container, diagnostics }
   }
@@ -229,7 +261,7 @@ export function createAgentRegistryService(dependencies: AgentRegistryDependenci
         providerId: provider.id,
       })
     }
-    const definition: AgentDefinition = {
+    const definition: DiscoveredAgent = {
       agentName,
       name: frontmatter.name ?? agentName,
       description: frontmatter.description ?? '',
@@ -270,8 +302,11 @@ export function createAgentRegistryService(dependencies: AgentRegistryDependenci
   })
 
   // Any provider change — register, unregister, control.invalidate() — drops
-  // the memoised scans; the next query rescans.
-  providers.onChange(() => lazy.invalidate())
+  // the memoised scans and their digest generation; the next query rescans.
+  providers.onChange(() => {
+    digestStates.clear()
+    lazy.invalidate()
+  })
 
   return {
     async list(options) {
@@ -284,6 +319,7 @@ export function createAgentRegistryService(dependencies: AgentRegistryDependenci
       return (await lazy.forQuery(options?.cwd, undefined)).diagnostics
     },
     invalidate() {
+      digestStates.clear()
       lazy.invalidate()
     },
   }

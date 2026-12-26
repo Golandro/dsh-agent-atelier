@@ -24,6 +24,7 @@ import { STALE_SCOPE_NOTICE, bootstrapScopeChoice } from '../src/client/ui-core/
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
 import { UNAVAILABLE_WORKSPACES, workspacesHook } from './support/scope-hooks.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { builtinViews, testViews } from './support/views.tsx'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
@@ -36,6 +37,7 @@ const AGENT: AgentDefinition = {
   name: 'Fast Agent',
   description: '',
   body: '',
+  digests: TEST_DIGESTS,
   source: 'user-dsh',
   origin: 'user',
   providerId: 'fs',

@@ -1,5 +1,7 @@
 # 0006 — 组装注册双模：兼容层是基础包，替换模式是额外包
 
+> **相关指针（[ADR-0015](0015-blake3-prompt-digest.md)）**：替换模式若暴露实际物化提示词的摘要/ETag，沿用 ADR-0015 的 `b3s:` 格式与只读接口；本 ADR 的组装双模、宽子类型与无能力探测决定不变。
+
 票 04 grilling 裁决（2026-10-24，Q14–Q16）：prompt 组装的运行时注册**不打上游补丁**（上游补丁不可行，最多经 `cordis.patch.yml` 改掉插件行），双模交付：
 
 - **兼容层是基础包**：scoped 扩展注册进原版 `ctx.systemPrompt`——同名 scoped 填空 `deployment:persona-prefix`（order 0，复用原生遮蔽语义）、自有节 `atelier:model-sys`（order −500）、`section()` disposer 支撑**全量异步重载**。是产品面，**兼容优先**。

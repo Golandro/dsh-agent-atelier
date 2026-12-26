@@ -21,6 +21,11 @@
 import { join, resolve } from 'node:path'
 
 import type { AgentFileSystem, FileSystemDependencies } from './ports.ts'
+import {
+  createPromptDigestState,
+  promptDigestsFor,
+  type PromptDigestState,
+} from './digest.ts'
 import { createLazyLoad } from './lazy-load.ts'
 import { DEFAULT_ALIAS_NAME, readRegistryLayer } from './registry-file.ts'
 import { findProjectRoot, resolveDshHome } from './roots.ts'
@@ -112,6 +117,19 @@ export function createAliasRegistryService(
   const warn = dependencies.warn ?? (() => {})
   const env = options.env ?? process.env
 
+  /** In-memory digest state per project-root load generation; cleared on invalidate. */
+  const digestStates = new Map<string, PromptDigestState>()
+
+  function digestStateFor(projectRoot: string | undefined): PromptDigestState {
+    const key = projectRoot ?? ''
+    let state = digestStates.get(key)
+    if (state === undefined) {
+      state = createPromptDigestState()
+      digestStates.set(key, state)
+    }
+    return state
+  }
+
   /** Every layer is user content, so all of them may go through the host `fs` service. */
   function fileSystem(): AgentFileSystem {
     return resolveHostFileSystem?.() ?? nodeFileSystem
@@ -174,7 +192,28 @@ export function createAliasRegistryService(
         aliases.push({ ...entry, source: layer.source, path: layer.path })
       }
     }
-    return { snapshot: foldModelGroups(withBuiltInAlias({ models, aliases }, readDefaultPair?.())), layers, diagnostics }
+    const merged = foldModelGroups(withBuiltInAlias({ models, aliases }, readDefaultPair?.()))
+    const state = digestStateFor(projectRoot)
+    try {
+      const snapshot: AliasRegistrySnapshot = {
+        ...merged,
+        models: merged.models.map((entry) => {
+          // Effective sysPrompt only: absent/empty contributions carry no chunks
+          // and no entry ETag; a present prompt is hashed over its exact UTF-8 bytes.
+          if (entry.sysPrompt === undefined || entry.sysPrompt === '') {
+            state.delete(entry.modelName)
+            return entry
+          }
+          return { ...entry, digests: promptDigestsFor(state, entry.modelName, entry.sysPrompt) }
+        }),
+      }
+      return { snapshot, layers, diagnostics }
+    } catch (error) {
+      // A failed load is not a generation: drop any partial digest state so the
+      // next query rebuilds every record from content.
+      digestStates.delete(projectRoot ?? '')
+      throw error
+    }
   }
 
   /**
@@ -204,6 +243,7 @@ export function createAliasRegistryService(
       return (await lazy.forQuery(options?.cwd, undefined)).diagnostics
     },
     invalidate() {
+      digestStates.clear()
       lazy.invalidate()
     },
   }

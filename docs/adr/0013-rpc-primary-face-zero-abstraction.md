@@ -6,6 +6,8 @@
 
 **修订（#212）**：RPC 方法名与业务参数元数据（顺序、可选性、参数种类、参数 `typeSymbol`）、`cancellation` 与结果 codec 键收敛到浏览器安全的纯数据表，宿主 strict descriptor 与客户端手写 contribution 由同一张表派生；REST exact 路由与 `READ_ONLY_ROUTES` 围栏仍由 `wire.ts` 本地声明、不从 RPC 派生，也不建跨面 endpoint ↔ path 映射表；`ControlHandler`、宿主 service 薄方法与三适配器保留显式实现，「零抽象」不变。
 
+**修订（#254 / [ADR-0015](0015-blake3-prompt-digest.md)）**：读面令牌由 revision 弱验证器改为内容清单令牌（`b3s:` + base64url(BLAKE3(规范 JSON 清单))），三读面保留，registry query 列表/详情不设 HTTP ETag，资源读取与 304 语义按 ADR-0015；RPC 主面、零抽象、两面入口形状不同与不互相派生的决定不变。
+
 ## 背景
 
 - 本仓要把「写与同步」从 exact HTTP 路由迁到宿主托管的 RPC，必须先回答树外 bundle 能不能挂上 Typert。宿主侧事实已核对：浏览器翼必然有 `ctx.remote`；树外可以手写 strict contribution（zod 非必需，客户端只查 `mode` 与 `result.decode`）；`readBinding` 只比 `service` / `serviceKey` / `namespace` 三项，strict 路径不需要原型 marker。

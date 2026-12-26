@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest'
 
 import { AgentsWorkspace } from '../src/client/features/page.tsx'
 import { USER_CHOICE } from '../src/client/ui-core/workspace-scope.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { testT, withTranslator } from './support/i18n.ts'
 import { UNAVAILABLE_WORKSPACES } from './support/scope-hooks.ts'
 import { builtinViews, testViews } from './support/views.tsx'
@@ -26,6 +27,7 @@ const AGENT: AgentDefinition = {
   name: 'Fast Agent',
   description: '',
   body: '',
+  digests: TEST_DIGESTS,
   source: 'user-dsh',
   origin: 'user',
   providerId: 'fs',

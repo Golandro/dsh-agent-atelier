@@ -17,6 +17,7 @@ import { DocStatus, EditorToolbar, PlanPreview } from '../src/client/features/ed
 import { EditorMount } from '../src/client/ui-react/editor-mount.tsx'
 import { RegistryMount } from '../src/client/ui-react/registry-mount.tsx'
 import { installTranslatorRuntime } from '../src/client/ui-react/translator-runtime.tsx'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { testT, withTranslator } from './support/i18n.ts'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
@@ -33,6 +34,7 @@ const AGENT: AgentDefinition = {
   name: 'Fast Agent',
   description: '',
   body: '',
+  digests: TEST_DIGESTS,
   source: 'user-dsh',
   origin: 'user',
   providerId: 'fs',

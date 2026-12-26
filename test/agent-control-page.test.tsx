@@ -16,6 +16,7 @@ import { installTranslatorRuntime } from '../src/client/ui-react/translator-runt
 import { SCOPE_STORAGE_KEY } from '../src/client/ui-core/workspace-scope.ts'
 import { createHttpControlClient } from '../src/control/http-client.ts'
 import { testT } from './support/i18n.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { testViews } from './support/views.tsx'
 
 import type { AgentControlPageProps } from '../src/client/index.ts'
@@ -49,6 +50,7 @@ const AGENT = {
   name: 'Alpha',
   description: '',
   body: '',
+  digests: TEST_DIGESTS,
   source: 'user-dsh' as const,
   origin: 'user' as const,
   providerId: 'fs',

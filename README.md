@@ -62,6 +62,7 @@ pnpm run test:hook  # vitest run --reporter=minimal (what the pre-commit hook ru
 pnpm run test:summary # vitest run with a one-line success summary (what pnpm run check runs; skips test/script)
 pnpm run test:script # vitest run --config vitest.script.config.ts (script suites only; CI/explicit runs)
 pnpm run check      # static guardrail + typecheck + tests (also the pre-commit hook)
+pnpm run bench:digest # independent prompt-digest benchmark (not part of check)
 node scripts/check.mjs --scratch             # also look for leftover probe dirs (.probe/)
 node scripts/vendor-worktree.mjs --help      # usage, --switch and tiers
 node scripts/vendor-worktree.mjs --dry-run   # show what the DSH source checkout would do

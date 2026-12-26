@@ -19,6 +19,7 @@ import type {
   ModelDefinition,
   PromptSection,
 } from '../src/contract/index.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 
 const ROUTE = { provider: 'deepseek', model: 'deepseek-chat' }
 
@@ -28,6 +29,7 @@ function agentDefinition(overrides: Partial<AgentDefinition> = {}): AgentDefinit
     name: 'Atlas',
     description: 'code reviewer',
     body: 'You review code.',
+    digests: TEST_DIGESTS,
     source: 'project-dsh',
     origin: 'user',
     providerId: 'test',

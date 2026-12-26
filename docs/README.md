@@ -68,7 +68,7 @@
 | --- | --- | --- | --- | --- |
 | contract | 写实 | `src/contract/index.ts` | 跨域冻结的 DTO 与服务 key；零外部 import、环境中立 | [contract/README.md](contract/README.md) |
 | yaml | 写实 | `src/yaml/index.ts` | 在原始文本上做行级 YAML 手术，保留无法识别的字节 | [yaml/README.md](yaml/README.md) |
-| catalog | 写实 | `src/catalog/index.ts`；窄子入口 `src/catalog/ports.ts` | 发现、agent 文档与 registry.yaml 读器、两个注册表、roots、文件系统端口 | [catalog/README.md](catalog/README.md) |
+| catalog | 写实 | `src/catalog/index.ts`；窄子入口 `src/catalog/ports.ts` | 发现、agent 文档与 registry.yaml 读器、两个注册表（含提示词摘要投影）、roots、文件系统端口 | [catalog/README.md](catalog/README.md) |
 | resolve | 写实 | `src/resolve/index.ts` | 模型链解析与失败台账投影，纯函数、数据进数据出 | [resolve/README.md](resolve/README.md) |
 | control | 写实 | `src/control/index.ts` | 写面与编排：compose / plan / commit / registry 编辑 / session / summon / failures | [control/README.md](control/README.md) |
 | assembly | 写实 | `src/assembly/index.ts` | 五通道组装规划、兼容 sink、目录投影与摘要 | [assembly/README.md](assembly/README.md) |
@@ -111,7 +111,7 @@
 ## 依赖方向
 
 - `contract` 是零外部 import 的叶子；所有域只经 `src/contract/index.ts` 读它。
-- `yaml` 只读 contract；`catalog` 读 contract 与 yaml，外加 `node:path` / `node:os`；`resolve` 只读 contract。
+- `yaml` 只读 contract；`catalog` 读 contract 与 yaml，外加 `node:path` / `node:os`，以及仅限私有摘要 helper `src/catalog/digest.ts` 的 `@napi-rs/blake-hash` 1.4.0（服务端 Node ≥24，矩阵只对此 helper 放行；客户端/浏览器不可达）；`resolve` 只读 contract。
 - `control` 读 contract、yaml、catalog、resolve、providers；`assembly` 只读 contract。
 - `providers` 读 contract 与 catalog 的 ports 子入口；client 读 contract、control 与 dsh/client 的窄入口；`dsh/host` 读各域公共入口；`dsh/client` 只读 contract、control 与 client 公共入口。
 - 跨域只准落在对方声明的公共入口或显式子入口；层内可以深引用。唯一执行面是 `scripts/checklist/matrix.mjs` 的 AST 矩阵。client 主壳与发布 chunk 的运行期值只走 control 的浏览器安全窄子入口（`client-errors` / `http-client` / `diagnostic-text` / `query` / `model-entry`），不经过 `control/index.ts` barrel。
@@ -147,6 +147,7 @@
 | [governance.md](agents/governance.md) | Agent 配置与治理：权威根、历史 / 现状分层、生命周期、剪枝边界与技能路由 |
 | [harness-facts.md](agents/harness-facts.md) | 宿主事实与路径；参考库，按节选读 |
 | [dsh-upgrade.md](agents/dsh-upgrade.md) | DSH 升版 SOP：pin 真相源、验收口径与配套记录 |
+| [digest-verification.md](agents/digest-verification.md) | 提示词摘要内核验证记录：官方向量/金标、依赖守卫、基准与平台/Node 矩阵 |
 
 同目录的 `workspace.*`、`label-colors.*` 是工具配对数据，不是独立规范文档。
 
@@ -169,7 +170,8 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 | [0011](adr/0011-document-organization-and-reader-split.md) | 文档组织与读者划分：能力域为模块单位、单一显式索引与同提交维护 |
 | [0012](adr/0012-browser-wing-host-type-access.md) | 浏览器翼的宿主类型接入与 `ui-primitives` 运行期例外
 | [0013](adr/0013-rpc-primary-face-zero-abstraction.md) | Endpoint 接缝：RPC 主面与 Typert 之上的零抽象
-| [0014](adr/0014-read-face-invalidation-token.md) | 读面失效令牌与同步留位
+| [0014](adr/0014-read-face-invalidation-token.md) | 读面失效令牌与同步留位（Superseded by [0015](adr/0015-blake3-prompt-digest.md)）
+| [0015](adr/0015-blake3-prompt-digest.md) | BLAKE3 提示词摘要、双 ETag 与读面内容清单令牌
 
 ## 研究记录（`docs/research/`）
 
@@ -341,6 +343,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-23：Endpoint 操作元数据与 cwd 软边界单一来源（#212）——新增浏览器安全纯数据表 `src/control/endpoint-operations.ts`，宿主 strict descriptor、客户端 `DESCRIPTORS` 与 `ENDPOINT_REMOTE_METHODS` 由同一张表派生，参数 `typeSymbol` 跨面统一；`wire.ts` 路由声明表自收敛并派生路径 / 方法 / 只读围栏 / 穷举 handler map；contract 新增四张查询枚举表，`normalizeEndpointCwd` 经 control 公共入口导出并作为唯一 cwd 软规则，内存预览与 RPC 网关参数错误码映射同步；`matrix.mjs` 新增浏览器窄入口运行期传递闭包守卫与 self-test 自检；ADR-0013、文档、Reference 与基线同步。
 - 2026-12-27：ControlClient.plan 三适配器语义统一（#218）——内存适配器改用共享 `planDirtyEdits`，计划目标只由 `edits[].agentName` 决定，未知 agent 作为 `WritePlan.rejections` 数据返回（不再 404）；首参 `agentName` 保留为冻结签名的兼容位并在 JSDoc 标明待退役；三适配器参数化契约补齐未知 agent、首参失配与跨 agent 混合编辑；文档、Reference 与模块指南同步。
 - 2026-12-27：健康观测形状解析单一来源（#214）——control 公共入口值导出 `parseObservationRead`，宿主 `observation-reader` 删除本地副本并复用同一解析器，错误态仍映射为 `observation-invalid-shape` / `observation-read-failed`；共享 fixture 测试覆盖正常形状、缺失字段、坏 `observedAt` 与非法 route；Reference、README、模块指南与守卫基线同步。
+- 2026-12-27：BLAKE3 提示词摘要内核、依赖与位一致基线（#254）——`@napi-rs/blake-hash` 精确 pin 1.4.0 仅由 catalog 私有 helper `src/catalog/digest.ts` 静态导入（矩阵与 self-test 收窄放行，浏览器不可达）；`chunkDigest = BLAKE3(payload)` / `entryDigest = BLAKE3(concat(raw32(chunkDigest)))` 投影为 `AgentDefinition.digests` 与 `ModelDefinition.digests`，摘要状态随两注册表加载代际保存在进程内；新增 [ADR-0015](adr/0015-blake3-prompt-digest.md) 并更新 ADR-0014/0013/0006/0009 指针；新增官方向量/金标/失败关闭/守卫测试、独立基准 `scripts/bench-digest.mjs` 与验证记录；文档、contract/catalog 模块指南与守卫基线同步。
 
 ## 本页不做的事
 

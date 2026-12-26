@@ -49,6 +49,7 @@
 | `providerId` | 该文档来自哪个 source provider。 |
 | `extra` | 未识别的 frontmatter 键，保留原始文本值，供编辑器原样回写。 |
 | `path` | 产出该定义的文档绝对路径。 |
+| `digests` | 原始正文 `body` 的 UTF-8 字节 BLAKE3 双摘要：`entryETag` + `chunks: [{slot: 0, etag}]`（空正文为 0 字节单 chunk；入口 `b3s:` 前缀，详见 [ADR-0015](../adr/0015-blake3-prompt-digest.md)）。 |
 
 - **布局**：固定为 `<root>/<name>/<name>.agent.md`；名字必须匹配 `AGENT_NAME_PATTERN`（kebab-case）；`default` 目录只在 `bundled` provider 合法；以 `.` 开头的目录直接跳过；provider 根下平铺的 `*.md` / `*.agent.md` 不注册，只产生 `misplaced-file` 诊断。
 - **合并**：按 provider `rank` 升序扫描，每个 provider 内按 `name.localeCompare` 排序；同名 agent **先到先得**（`claimed` 集合），低 rank 胜出。
@@ -83,7 +84,7 @@
 
 - 概念：[Agent Atelier 的核心概念 · agent-文档](../learn/README.md#agent-文档)
 - [contract README](../contract/README.md)、[src/contract/AGENTS.md](../../src/contract/AGENTS.md)、[catalog README](../catalog/README.md)
-- [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[GLOSSARY](../../GLOSSARY.md)
+- [ADR-0002 目录布局与路径身份](../adr/0002-directory-layout-path-identity.md)、[ADR-0015 摘要与内容令牌](../adr/0015-blake3-prompt-digest.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## ModelDefinition
 
@@ -110,6 +111,7 @@
 | `source` | `AliasRegistrySource`（由 `ALIAS_REGISTRY_SOURCE_ORDER` 派生：`project-dsh` / `user-dsh` / `built-in`）；`path?` 与 `source` 共同继承 `AliasRegistrySourceRef`。 |
 | `synthesized?` | 仅内置默认对合成的隐式条目为 `true`。 |
 | `path?` | 声明所在层文件绝对路径；内置（含合成）条目缺席。 |
+| `digests?` | 生效 `sysPrompt` 的 UTF-8 字节 BLAKE3 双摘要（`entryETag` + `chunks`）；`sysPrompt` 缺席或空串时本字段缺席（无 chunks / 无 entry ETag），详见 [ADR-0015](../adr/0015-blake3-prompt-digest.md)。 |
 
 - **层序**：`project-dsh`（`<projectRoot>/.dsh/agents/registry.yaml`）先于 `user-dsh`（`$DSH_HOME/agents/registry.yaml`，默认 `~/.dsh`），顺序唯一来自 contract 的 `ALIAS_REGISTRY_SOURCE_ORDER` / `ALIAS_REGISTRY_LAYER_SOURCES`；无 `cwd` / 无项目根时只有用户层。同名**先出现层**胜出，列表保持层序。
 - **布尔严格**：`available` 只接受 YAML 字面量 `true` / `false`；写 `yes` / `no` 或带引号字符串触发 slot `modelAvailableMustBeBoolean` 并丢弃整层。
@@ -149,7 +151,7 @@
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
 - [catalog README](../catalog/README.md)、[resolve README](../resolve/README.md)、[contract README](../contract/README.md)
-- [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[GLOSSARY](../../GLOSSARY.md)
+- [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0015 摘要与内容令牌](../adr/0015-blake3-prompt-digest.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## AliasDefinition
 

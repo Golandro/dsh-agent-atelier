@@ -1,6 +1,6 @@
 # 0014 — 读面失效令牌与同步留位
 
-状态：**2026-12-21 落定**（来源：map [#197](https://github.com/Golandro/dsh-agent-atelier/issues/197)；研究记录 [2026-12-21-endpoint-seam-typert-rpc.md](../research/2026-12-21-endpoint-seam-typert-rpc.md)）。本文是 [ADR-0013](0013-rpc-primary-face-zero-abstraction.md) 的读面与时间轴补充；只记决策摘要与指针。
+状态：**Superseded by [ADR-0015](0015-blake3-prompt-digest.md)（2026-12-27）**；原决定 2026-12-21 落定（来源：map [#197](https://github.com/Golandro/dsh-agent-atelier/issues/197)；研究记录 [2026-12-21-endpoint-seam-typert-rpc.md](../research/2026-12-21-endpoint-seam-typert-rpc.md)）。本文是 [ADR-0013](0013-rpc-primary-face-zero-abstraction.md) 的读面与时间轴补充；§1–§3 的 revision 弱令牌已被 ADR-0015 的内容清单令牌与资源读取取代，§4–§5 的流控/同步留位决定保留。
 
 ## 背景
 

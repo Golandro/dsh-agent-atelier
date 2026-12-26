@@ -17,6 +17,7 @@ import type {
   ModelDefinition,
 } from '../src/contract/index.ts'
 import type { ControlSnapshot } from '../src/control/index.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 
 const ROUTE = { provider: 'deepseek', model: 'deepseek-chat' }
 
@@ -25,6 +26,7 @@ const AGENT: AgentDefinition = {
   name: 'Atlas',
   description: 'code reviewer',
   body: 'You review code.',
+  digests: TEST_DIGESTS,
   source: 'project-dsh',
   origin: 'user',
   providerId: 'test',

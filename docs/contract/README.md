@@ -20,6 +20,7 @@
 - **服务 key 即安装面**：服务 key 与既有读面形状冻结；`agentRegistry` 刻意不叫 `agents`，避免遮蔽宿主原生服务。两个读面（`AgentRegistry` / `AliasRegistry`）以形状本身为契约；当前只有 `agentProviders` 与 provider 对象带 `SERVICE_API_VERSION`，版本不匹配按能力缺失处理。
 - **单向依赖**：实现域依赖 contract，contract 永不反向依赖实现域；跨域读取只准落在 `src/contract/index.ts`。
 - **环境中立**：没有 `node:*`、`@deepseek-ai/*` 或 React / DOM，浏览器翼可以安全引用契约类型。
+- **提示词摘要契约**：`src/contract/digests.ts` 冻结提示词摘要的类型与常量（`DIGEST_ETAG_PREFIX`、`DIGEST_BYTE_LENGTH`、`PROMPT_CHUNK_SLOT`、`PromptChunkDigest`、`PromptDigests`），并把 `digests` 挂在 `AgentDefinition`（恒有）与 `ModelDefinition`（生效 `sysPrompt` 存在时）上；计算与状态归 catalog，其他域只读结果（[ADR-0015](../adr/0015-blake3-prompt-digest.md)）。
 
 ## 何时用 / 何时不用
 
@@ -28,7 +29,7 @@
 
 ## 公共入口与链接
 
-- `src/contract/index.ts`：唯一跨域公共入口，按文件 re-export 目录读面、发现根与 registry 层来源表 / 查询值域表、alias / model 读面、组装面、预览分段视图与路由、provider 面、locale 泛型形状与诊断键形状；完整清单以该入口的 export 为准。
+- `src/contract/index.ts`：唯一跨域公共入口，按文件 re-export 目录读面、发现根与 registry 层来源表 / 查询值域表、alias / model 读面、提示词摘要契约（`src/contract/digests.ts`）、组装面、预览分段视图与路由、provider 面、locale 泛型形状与诊断键形状；完整清单以该入口的 export 为准。
 - `src/index.ts`：也 re-export 这些名字，作为 bundle 兼容安装面的一部分；实现域不得从 `src/index.ts` 反向取形状。
 - 链接：[contract 开发说明](../../src/contract/AGENTS.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。
 

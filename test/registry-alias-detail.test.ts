@@ -34,6 +34,7 @@ import {
   remapOptionsOf,
   remapPreviewOf,
 } from '../src/client/chunks/registry/alias-detail.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
@@ -113,6 +114,7 @@ function agentDefinition(agentName: string, modelOrder: readonly string[]): Agen
     name: agentName,
     description: '',
     body: '',
+    digests: TEST_DIGESTS,
     modelOrder,
     source: 'project-agents',
     origin: 'user',
