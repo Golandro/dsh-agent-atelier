@@ -2,7 +2,7 @@
 /**
  * 票 66 / #196 模型详情行为锚点：行与组事实来自服务端 RegistryView DTO；
  * 客户端保留可用性展示、引用 / 触达、删除门禁、新增校验与写结果词表。
- * 整组多笔计划已按 #192 / #196 移除（组级意图归 #177 / #193）。
+ * 整组多笔计划已按 #192 / #196 移除（组可用性开关归 #240，组态归 #230）。
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -320,6 +320,7 @@ describe('可用性与组事实来自服务端 DTO', () => {
     const row = modelRow(snapshot, 'merged', 'dsh-default')
     expect(row).toMatchObject({ readOnly: true, editable: false, synthesized: true })
     expect(row.declaredAvailable).toBeUndefined()
+    expect('declaredGroup' in row).toBe(false)
     expect(row.declaredGroup).toBeUndefined()
     expect(row.group).toBe('shared')
   })

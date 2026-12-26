@@ -225,7 +225,7 @@ function availabilityNotes(props: AvailabilitySectionProps): ReactNode {
   return <>{switches.filter((entry) => entry !== null)}</>
 }
 
-/* ── 组成员（只读事实；整组写面归 #177 / #193） ───────────────────── */
+/* ── 组成员（只读事实；组可用性开关归 #240，组态归 #230） ────────────── */
 
 interface GroupSectionProps {
   readonly t: RegistryTranslator
@@ -235,7 +235,7 @@ interface GroupSectionProps {
 
 /**
  * 组成员事实由服务端关系投影给出。客户端不再拼整组开关的多笔 setAvailable：
- * 组级意图与服务端展开归 #177 / #193，这里只展示成员、触发者与组可用状态。
+ * 组可用性开关归 #240，组态（策略选择）归 #230；这里只展示成员、触发者与组可用状态。
  */
 function GroupSection(props: GroupSectionProps): ReactNode {
   const group = props.group

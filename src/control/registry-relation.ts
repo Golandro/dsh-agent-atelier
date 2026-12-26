@@ -100,8 +100,11 @@ export interface RegistryRelationContext {
 
 /** Effective-availability facts shared by the model row and the prompt projection. */
 export interface ModelGroupState {
+  /** Winner declaration's raw `available`; absent for built-in / synthesized entries. */
   readonly declaredAvailable?: boolean | undefined
+  /** Winner declaration's raw `modelGroup`; absent when undeclared, never falling back to `modelName`. */
   readonly declaredGroup?: string | undefined
+  /** Effective group key (`modelGroup ?? modelName`). */
   readonly group: string
   readonly folded: boolean
   readonly effectiveDisabledBy: ModelEffectiveDisabledBy
@@ -206,11 +209,16 @@ export function effectiveDisabledByOf(
   return winnerDeclaredAvailable === false ? 'declaration' : 'group'
 }
 
+/** Raw declaration `modelGroup`; absent when undeclared (no `modelName` fallback). */
+export function declaredGroupOf(declaration: ModelDeclaration | undefined): string | undefined {
+  return declaration?.modelGroup
+}
+
 /** Effective availability / group facts for one merged model entry. */
 export function modelGroupStateOf(context: RegistryRelationContext, model: ModelDefinition): ModelGroupState {
   const winner = context.modelRefsByName.get(model.modelName)?.[0]
   const declaredAvailable = winner?.declaration.available
-  const declaredGroup = winner === undefined ? undefined : modelGroupOf(winner.declaration)
+  const declaredGroup = declaredGroupOf(winner?.declaration)
   const effectiveDisabledBy = effectiveDisabledByOf(model.available, declaredAvailable)
   return {
     ...(declaredAvailable === undefined ? {} : { declaredAvailable }),

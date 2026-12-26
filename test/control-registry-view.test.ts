@@ -181,6 +181,7 @@ describe('control registryView relation core', () => {
     expect(opaque.group).toBe('dsh-default')
     expect(opaque.available).toBe(false)
     expect(opaque.declaredAvailable).toBeUndefined()
+    expect('declaredGroup' in opaque).toBe(false)
     expect(opaque.declaredGroup).toBeUndefined()
     expect(opaque.folded).toBe(true)
     expect(opaque.effectiveDisabledBy).toBe('group')
@@ -245,6 +246,51 @@ describe('control registryView relation core', () => {
       effectiveDisabledBy: 'declaration',
       editable: true,
     })
+  })
+
+  it('keeps declaredGroup as the raw modelGroup declaration, absent when undeclared', async () => {
+    const core = createViewCore()
+    const merged = await core.registryView({ space: 'merged', kind: 'model' })
+    const project = await core.registryView({ space: 'project', kind: 'model' })
+    const user = await core.registryView({ space: 'user', kind: 'model' })
+
+    const mergedChat = modelRow(merged, 'chat')
+    expect(mergedChat.declaredGroup).toBe('family')
+    expect(mergedChat.group).toBe('family')
+
+    const mergedLocal = modelRow(merged, 'local')
+    expect(mergedLocal.declaredAvailable).toBe(true)
+    expect('declaredGroup' in mergedLocal).toBe(false)
+    expect(mergedLocal.declaredGroup).toBeUndefined()
+    expect(mergedLocal.group).toBe('local')
+
+    const mergedUserOnly = modelRow(merged, 'useronly')
+    expect('declaredGroup' in mergedUserOnly).toBe(false)
+    expect(mergedUserOnly.group).toBe('useronly')
+
+    const mergedTrigger = modelRow(merged, 'dsh-group-trigger')
+    expect(mergedTrigger.declaredGroup).toBe('dsh-default')
+    expect(mergedTrigger.group).toBe('dsh-default')
+
+    const projectLocal = modelRow(project, 'local')
+    expect(projectLocal.declaredAvailable).toBe(true)
+    expect('declaredGroup' in projectLocal).toBe(false)
+    expect(projectLocal.group).toBe('local')
+    expect(modelRow(project, 'chat').declaredGroup).toBe('family')
+
+    const userOnly = modelRow(user, 'useronly')
+    expect(userOnly.declaredAvailable).toBe(true)
+    expect('declaredGroup' in userOnly).toBe(false)
+    expect(userOnly.group).toBe('useronly')
+    expect(modelRow(user, 'chat').declaredGroup).toBe('legacy-group')
+    expect(modelRow(user, 'chat').group).toBe('family')
+    expect(modelRow(user, 'shadowed').declaredGroup).toBe('old-group')
+    expect(modelRow(user, 'shadowed').group).toBe('shadow-group')
+
+    const builtIn = modelRow(merged, 'dsh-default')
+    expect('declaredAvailable' in builtIn).toBe(false)
+    expect('declaredGroup' in builtIn).toBe(false)
+    expect(builtIn.group).toBe('dsh-default')
   })
 
   it('projects merged alias rows with effective pools, relations and fan-in', async () => {

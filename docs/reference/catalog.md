@@ -64,7 +64,7 @@
 ### 2. 定义 / 入口
 
 - **定义与入口**：`src/catalog/alias-registry.ts` 的 `modelGroupOf`；经 `src/catalog/index.ts`（域公共入口）导出，供目录装载期折叠与 control 关系投影共用。
-- **消费方**：`src/catalog/alias-registry.ts` 的组折叠与混合组检查、`src/control/registry-view.ts` 的生效组键与声明组键计算；浏览器侧不运行期 import 该函数，未来只消费投影 DTO 的 `group` 字段。
+- **消费方**：`src/catalog/alias-registry.ts` 的组折叠与混合组检查、`src/control/registry-view.ts` 的生效组键计算；浏览器侧不运行期 import 该函数，未来只消费投影 DTO 的 `group` 字段。
 
 ### 3. 行为契约
 
@@ -73,7 +73,7 @@
 
 ### 4. 不变量与状态 / 生命周期
 
-- **单源组键**：合并折叠、control 生效 / 声明组键与后续组级意图共用这一份缺省规则，禁止在 control 或 client 再写 `modelGroup ?? modelName` 副本。
+- **单源组键**：合并折叠、control 生效组键与后续组级意图共用这一份缺省规则，禁止在 control 或 client 再写 `modelGroup ?? modelName` 副本；原始声明字段 `declaredGroup`（见 [`ModelRow`](./control.md#modelrow)）例外：只取原始 `modelGroup`，未声明时缺席，不经过本缺省。
 - 无状态：不持缓存，不随 `invalidate()` 变化；组键只由声明字段决定。
 
 ### 5. 错误与失败语义

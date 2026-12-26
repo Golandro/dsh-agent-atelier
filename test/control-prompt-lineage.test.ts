@@ -280,6 +280,8 @@ describe('control promptLineage model projection', () => {
 
     const bare = view.models.find((model) => model.name === 'bare')!
     expect('sysPrompt' in bare).toBe(false)
+    expect('declaredGroup' in bare).toBe(false)
+    expect(bare.group).toBe('bare')
     expect(bare.declarations.map((row) => [row.source, row.effective, row.declaration.sysPrompt])).toEqual([
       ['project-dsh', true, undefined],
       ['user-dsh', false, 'user only'],
@@ -326,10 +328,11 @@ describe('control promptLineage model projection', () => {
       path: USER_REGISTRY_PATH,
       writeTarget: { source: 'user-dsh', path: USER_REGISTRY_PATH },
       declaredAvailable: true,
-      declaredGroup: 'useronly',
       group: 'useronly',
       readOnly: false,
     })
+    expect('declaredGroup' in useronly).toBe(false)
+    expect(useronly.declaredGroup).toBeUndefined()
     expect(useronly.declarations.map((row) => [row.key, row.effective, row.editable])).toEqual([
       ['user-dsh:useronly', true, true],
     ])
@@ -380,7 +383,9 @@ describe('control promptLineage model projection', () => {
       expect(model.readOnly).toBe(row.readOnly)
       expect(model.synthesized).toBe(row.synthesized)
       expect(model.declaredAvailable).toBe(row.declaredAvailable)
+      expect('declaredAvailable' in model).toBe('declaredAvailable' in row)
       expect(model.declaredGroup).toBe(row.declaredGroup)
+      expect('declaredGroup' in model).toBe('declaredGroup' in row)
       expect(model.group).toBe(row.group)
       expect(model.folded).toBe(row.folded)
       expect(model.effectiveDisabledBy).toBe(row.effectiveDisabledBy)

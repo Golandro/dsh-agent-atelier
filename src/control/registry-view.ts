@@ -38,6 +38,7 @@ import {
   buildGroups,
   compareName,
   createRegistryRelationContext,
+  declaredGroupOf,
   effectiveDisabledByOf,
   layerFactsOf,
   modelRelationOf,
@@ -131,7 +132,7 @@ export interface ModelRow extends RegistryRowBase, ModelRoute {
   readonly available: boolean
   /** Raw declaration availability; absent for built-in / synthesized entries. */
   readonly declaredAvailable?: boolean | undefined
-  /** Raw declaration group key; absent for built-in / synthesized entries. */
+  /** Raw declaration `modelGroup`; absent when undeclared (including built-in / synthesized entries). */
   readonly declaredGroup?: string | undefined
   /** Effective group key (`modelGroup ?? modelName`). */
   readonly group: string
@@ -429,9 +430,7 @@ function buildModelRow(
   const winner = refs[0]
   const winnerDeclaredAvailable = winner?.declaration.available
   const declaredAvailable = space === 'merged' ? winnerDeclaredAvailable : declaration.available
-  const declaredGroup = space === 'merged'
-    ? (winner === undefined ? undefined : modelGroupOf(winner.declaration))
-    : modelGroupOf(declaration)
+  const declaredGroup = declaredGroupOf(space === 'merged' ? winner?.declaration : declaration)
   const readOnly = isReadOnlyModelEntry(effective)
   const effectiveDeclaration = space === 'merged' || source === effective.source
   const effectiveDisabledBy = effectiveDisabledByOf(effective.available, winnerDeclaredAvailable)

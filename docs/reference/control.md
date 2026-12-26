@@ -856,7 +856,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 - **查询**：输入 `RegistryViewQuery` 必填 `space`（`merged` / `project` / `user`）与 `kind`（`alias` / `model`）；`text` trim 后用 haystack 子串匹配（大小写不敏感，空串不过滤），`onlyIssues` 缺省 `false`，`sort` 缺省 `name`（`name` / `refs` / `layer`），`direction` 缺省 `asc`；先过滤后排序，方向只作用于主轴，并列固定按 `name` 再 `key` 升序；响应 `query` 回显含默认值与 trim 后 `text` 的规范查询。
 - **类型边界**：`RegistryViewQuery` 是投影读面输入（必填 `space` / `kind`），`RegistryViewQueryEcho` 是响应回显的规范化查询；行类型 `RegistrySpace` / `RegistryRow` / `AliasRow` / `ModelRow` 由本 module 唯一定义，健康值直接用 contract `RouteHealth`，不再保留客户端 `RegistryHealth` 镜像。客户端 chunk 仅 type-only 引用 `src/control/index.ts`，不重导出、不造第二份形状；#196 已删除旧客户端本地推导，不存在生产双读。
-- **模型行**：`ModelRow` 同时给声明面（`declaration`、`provider` / `model` / `route`、`declaredAvailable?`、`declaredGroup?`）与生效面（`effective`、`effectiveRoute`、`available`、`group`、`effectiveDeclaration`、`editable`、`folded`、`effectiveDisabledBy`）；`group` 是生效组键 `modelGroup ?? modelName`，`readOnly` 由生效条目判定；`undefined` 声明值只用于内置 / 合成条目，绝不用生效值顶替；模型行不携带顶层 `sysPrompt`。
+- **模型行**：`ModelRow` 同时给声明面（`declaration`、`provider` / `model` / `route`、`declaredAvailable?`、`declaredGroup?`）与生效面（`effective`、`effectiveRoute`、`available`、`group`、`effectiveDeclaration`、`editable`、`folded`、`effectiveDisabledBy`）；`group` 是生效组键 `modelGroup ?? modelName`，`declaredGroup?` 是原始声明 `modelGroup`（未声明时缺席，与 `declaredAvailable?` 同口径，不回落 `modelName`）；`readOnly` 由生效条目判定；`undefined` 声明值只用于未声明或内置 / 合成条目，绝不用生效值顶替；模型行不携带顶层 `sysPrompt`。
 - **别名行与池**：`AliasRow` 的 `declaration` 是本行声明面，`effective` 是合并赢家；`targets`、`pool`、`selectedTarget`、`target`、`available`、`health`、`fanIn` 均按生效面求值（层行 raw 池保留在 `declaration.targets`）。池状态按声明顺序为 `unknown-model` / `disabled` / `selected` / `not-reached`，`selected` 只按配置选择，不因健康重排；别名行 `health` 取生效选中目标，无选中目标时缺席，池条目的 `health` 取目标模型最终值。
 - **层关系与组事实**：每行 `layer` 给出 `none` / `shadows` / `covers` / `covered`、计数及 `coveredBy` / `covered` / `takeover`；模型类别响应级 `groups` 给完整成员（不因过滤截断）、`available`、`triggers`（仅生效赢家声明 `false` 的成员，带声明层 `source` / `path?` / `route`）、`opaque` 与按请求空间计算的成员 `editable`，顺序不依赖语言环境；别名类别省略 `groups`。
 - **计数与可用性**：`counts` 含过滤前请求空间 / 类别 `total`、`visible` 以及三空间 × 两类别计数；`availability.spaces.project` 由解析后的项目根是否为 `null` 决定，`merged` / `user` 恒真；`availability.layers` 给每层 `present` / `models` / `aliases` / `dropped` 与已弃用层的机器诊断键（`code` / `messageKey?` / `params?`，不含文案）；`project` 无项目根时返回空行与零计数，不回退 `merged`；回显 `cwd` 与 `scope`。
@@ -912,7 +912,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - **模型事实**：每条给 `name`、结构化 `route`、`available`、生效 `source` / `path?` / `sysPrompt?`，`readOnly` / `synthesized` 显式给出，`writeTarget` 仅可写时出现（`{ source, path }`，由 `modelLandingOf` 解析，不伪造内置 / 合成 / 无 path 条目落点）。`sysPrompt` 只给配置原文（保留 `{{provider}}` / `{{model}}`），缺席即不注入、不补空串、不替换或实例化。
 - **层继承栈**：`declarations` 按固定层序 `project-dsh` → `user-dsh` → `built-in` 列出实际存在的声明，行键 `source:modelName`（不用下标或 `path`）；每条含原始 `declaration`、`source`、`path?`、`effective`（赢家以合并快照条目的 `source` 标定，不重新合并）、`editable`、`readOnlyReason?`（`shadowed` / `built-in` / `missing-path`）与 `synthesized`。被覆盖的更低层声明永久只读展示，不参与生效 `sysPrompt` 或可用性。仅当生效条目来自内置合成时补一条 `built-in` 声明；默认对匹配到已声明模型时只产生内置别名，不产生内置模型声明。
 - **层状态与诊断**：`layers` 固定序数组 `project-dsh` → `user-dsh`，每条给 `source`、扫描时的 `path?`（`not-scanned` 缺席）、`state`（`not-scanned` / `missing` / `empty` / `declared` / `dropped`）、`counts { models, aliases }` 与 `diagnostics`。`missing` / `empty` / `declared` / `dropped` 由同代层快照的 `fileExists`、声明计数与按 `path` 归属的诊断派生；`root-unresolvable` 不作层状态，由响应级 `scope`（`cwd` 非空且 `projectRoot: null`）表达；层事实与 `scope` 同源：项目根为 `null` 时 `project-dsh` 为 `not-scanned`（无 `path`）且来自该层的声明不出现，不再输出与 `scope` 矛盾的项目层。层诊断直接复用 catalog `AliasDiagnostic`（保留 `message` 兜底），不重造键或文案。
-- **关联与组事实**：每模型带 `aliases` / `fanIn`（`AliasDefinition[]`）与 `reach`（`ReachAgent[]`），与 `RegistryView` 模型行同值同序；同时带 `declaredAvailable?`、`declaredGroup?`、`modelGroup?`、`group`、`folded`、`effectiveDisabledBy`、`effort?`，来自共享关系核心的既有语义。
+- **关联与组事实**：每模型带 `aliases` / `fanIn`（`AliasDefinition[]`）与 `reach`（`ReachAgent[]`），与 `RegistryView` 模型行同值同序；同时带 `declaredAvailable?`、`declaredGroup?`（赢家原始声明 `modelGroup`，未声明时缺席，不回落模型名）、`modelGroup?`、`group`、`folded`、`effectiveDisabledBy`、`effort?`，来自共享关系核心的既有语义。
 - **响应级与排除项**：响应只带 `cwd`、`scope`、`layers`、`models`；不带响应级合并计数、`emptyReason`、译文、卡片模型、`health` / `healthObservation` / `hasIssues`、`scanId`、`assemblies` 或 `findings`。空态（无模型 / 仅合成模型 / 仅内置别名 / 只有别名无模型）由上述事实自然表达。
 
 ### 4. 不变量与状态 / 生命周期
@@ -1823,7 +1823,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 3. 行为契约
 
-- 声明面：`declaration`、`provider` / `model` / `route`、`declaredAvailable?`、`declaredGroup?`；生效面：`effective`、`effectiveRoute`、`available`、`group`、`effectiveDeclaration`、`editable`、`folded`、`effectiveDisabledBy`。
+- 声明面：`declaration`、`provider` / `model` / `route`、`declaredAvailable?`、`declaredGroup?`（原始声明 `modelGroup`，未声明时缺席，不回落 `modelName`）；生效面：`effective`、`effectiveRoute`、`available`、`group`、`effectiveDeclaration`、`editable`、`folded`、`effectiveDisabledBy`。
 - `readOnly` 由生效条目判定；`hasIssues` 为声明停用或生效停用；不携带顶层 `sysPrompt`。
 - `groups` 响应级事实提供完整成员、触发者、opaque 与按请求空间的 `editable`；成员不随列表过滤截断。
 
@@ -1833,7 +1833,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 5. 错误与失败语义
 
-- 无错误 Union、无方法；缺少声明层时 `declaredAvailable?` 缺席，不用生效值顶替。
+- 无错误 Union、无方法；缺少声明层或未声明 `available` / `modelGroup` 时 `declaredAvailable?` / `declaredGroup?` 缺席，不用生效值或模型名顶替。
 
 ### 6. 扩展点
 

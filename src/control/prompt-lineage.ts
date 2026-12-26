@@ -102,7 +102,7 @@ export interface PromptLineageModel {
   readonly declarations: readonly PromptLineageDeclaration[]
   /** Winner declaration's raw `available`; absent for built-in / synthesized entries. */
   readonly declaredAvailable?: boolean | undefined
-  /** Winner declaration's group key via `modelGroupOf` (falls back to its modelName); absent for built-in / synthesized entries. */
+  /** Winner declaration's raw `modelGroup`; absent when undeclared (including built-in / synthesized entries). */
   readonly declaredGroup?: string | undefined
   /** Effective entry's raw `modelGroup` field; absent when the entry declares none. */
   readonly modelGroup?: string | undefined
