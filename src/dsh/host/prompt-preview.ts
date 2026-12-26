@@ -28,6 +28,14 @@
  * 2. **abort 不留半装配状态**：`ToolStep.capture()` 是同步快照，没有 dispose
  *    生命周期（0.3.0 删掉了 `tools.resolve()` / `ResolvedToolSet`）；取消在装配
  *    前后各查一次，原样抛出，不折成降级。
+ *
+ * ## 与 summon 同源的健康观测（#206）
+ *
+ * `composeSession` 走显式 summon 路径：它只认调用方传入的 `observations` /
+ * `now`，不读宿主闭包（见 `src/control/core.ts`）。所以预览每次请求从 summon
+ * 行暴露的只读失败台账读一次（同一 recorder / 同一 clock，折叠成一个 `observedAt`），
+ * 台账非空时把两者一起传给 `composeSession`；空台账、服务缺席或读取失败时都不传，
+ * 保持既有报告形状。观测不改变预览的只读语义、降级档、回退形状或错误映射。
  */
 import { AGENT_ASSEMBLY_SERVICE, AGENT_CONTROL_SERVICE, PROMPT_PREVIEW_SIDE_EFFECTS } from '../../contract/index.ts'
 import { buildPromptSegments, emptyPromptSegments, planAssembly } from '../../assembly/index.ts'
@@ -40,6 +48,7 @@ import {
 } from '../../control/index.ts'
 import { PROMPT_LEDGER_SERVICE } from './assembly.ts'
 import { AGENT_LIVE_AGENTS_SERVICE } from './live-agents.ts'
+import { createObservationResolver } from './observation-reader.ts'
 import { AGENT_SUMMON_HEALTH_SERVICE } from './summon-health.ts'
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -57,7 +66,7 @@ import type {
   PromptPreviewResponse,
   PromptPreviewStaticRow,
 } from '../../contract/index.ts'
-import type { ComposedAgentSession } from '../../control/index.ts'
+import type { ComposeSessionOptions, ComposedAgentSession, ObservationResolver } from '../../control/index.ts'
 import type { HostLiveAgent, HostModelSelection, LiveAgents } from './live-agents.ts'
 import type { SummonHealth } from './summon-health.ts'
 
@@ -142,19 +151,31 @@ const SYSTEM_PROMPT_ROW_SUFFIX = 'dsh-system-prompt'
  * `applyUiHost` 里先建好、由后面的行补上服务，不需要挂载顺序。
  */
 export function createPromptPreview(ctx: Context): PromptPreview {
+  // #206: resolve the summon row's read-only ledger face at use time, with one
+  // warning sink per preview row (same shape as the core row).
+  const resolveObservations = createObservationResolver(ctx, (message) => ctx.logger.warn(message))
   return {
     async preview(request) {
-      return previewOnce(ctx, request)
+      return previewOnce(ctx, request, resolveObservations)
     },
   }
 }
 
-async function previewOnce(ctx: Context, request: PromptPreviewRequest): Promise<PromptPreviewResponse> {
+async function previewOnce(
+  ctx: Context,
+  request: PromptPreviewRequest,
+  resolveObservations: ObservationResolver,
+): Promise<PromptPreviewResponse> {
   const signal = request.signal ?? new AbortController().signal
   throwIfAborted(signal)
 
   const control = ctx.get(AGENT_CONTROL_SERVICE) as
-    | { composeSession(name: string, options?: { readonly cwd?: string | null | undefined }): Promise<ComposedAgentSession> }
+    | {
+      composeSession(
+        name: string,
+        options?: Omit<ComposeSessionOptions, 'cwd'> & { readonly cwd?: string | null | undefined },
+      ): Promise<ComposedAgentSession>
+    }
     | undefined
   if (control === undefined) {
     return staticFallback(ctx, request, undefined, keyedMissing(
@@ -167,7 +188,12 @@ async function previewOnce(ctx: Context, request: PromptPreviewRequest): Promise
 
   let session: ComposedAgentSession
   try {
-    session = await control.composeSession(request.agentName, { cwd: request.cwd })
+    // #206: read the failure ledger once for this request and hand the same
+    // instant to chain resolution; an empty ledger contributes nothing.
+    session = await control.composeSession(request.agentName, {
+      cwd: request.cwd,
+      ...previewObservation(resolveObservations),
+    })
   } catch (error) {
     if (isAbortError(error)) throw error
     // 未知 agent 是调用方的错，不是能力缺失：交给 wire 映射成 404。
@@ -663,4 +689,20 @@ function freshnessNote(): PromptPreviewNote {
     message: '新鲜度：只带装配时刻（assembledAt）与本次请求的 scanId；本仓没有文档 mtime 的数据源，因此不提供 mtime，也不假装文档是新的。',
     messageKey: 'diagnostic.preview.notes.freshness',
   }
+}
+
+/**
+ * 一次预览要带给 `composeSession` 的观测选项（#206）。
+ *
+ * 与 summon 工具同一规则：台账里没有路由时不传 `observations` / `now`，报告的
+ * 形状保持 R2 之前的样子；服务缺席、形状漂移或读取失败（resolver 已 warn 一次）
+ * 同样按「没有观测」处理，不影响预览的降级档与错误映射。观测折叠与解析共用
+ * `observedAt`，不出现「读一次台账、用另一个时钟判窗口」的分叉。
+ */
+function previewObservation(resolve: ObservationResolver): Pick<ComposeSessionOptions, 'observations' | 'now'> {
+  const resolution = resolve()
+  if (resolution === undefined) return {}
+  if ('state' in resolution && resolution.state === 'error') return {}
+  if (resolution.observations.routes.length === 0) return {}
+  return { observations: resolution.observations, now: resolution.observedAt }
 }

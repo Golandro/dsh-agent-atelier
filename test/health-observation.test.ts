@@ -3,18 +3,22 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 
+import { planAssembly } from '../src/assembly/index.ts'
+import { AGENT_CONTROL_SERVICE } from '../src/contract/index.ts'
 import { createFailureRecorder } from '../src/control/index.ts'
+import { AGENT_LIVE_AGENTS_SERVICE, createLiveAgents } from '../src/dsh/host/live-agents.ts'
 import { CLIENT_MARKER_HEADER, dispatchControlRequest } from '../src/dsh/host/wire.ts'
 import {
   AGENT_OBSERVATION_READER_SERVICE,
   createObservationReader,
   createObservationResolver,
 } from '../src/dsh/host/observation-reader.ts'
+import { createPromptPreview } from '../src/dsh/host/prompt-preview.ts'
 import { applySummon } from '../src/dsh/host/summon.ts'
 import { createInMemoryControlCore } from './support/memory.ts'
 
-import type { ObservationResolver } from '../src/control/index.ts'
-import type { InMemoryControlOptions } from './support/memory.ts'
+import type { ComposeSessionOptions, ObservationResolver } from '../src/control/index.ts'
+import type { InMemoryControlCore, InMemoryControlOptions } from './support/memory.ts'
 
 const PROJECT = '/obs-proj'
 const HOME = '/obs-home'
@@ -240,5 +244,179 @@ describe('host observation reader handoff', () => {
     expect(secondReader).not.toBe(firstReader)
     expect(secondReader?.read().observations).toEqual({ routes: [] })
     await second.dispose()
+  })
+})
+
+describe('prompt-preview observation handoff (#206)', () => {
+  const SIGNAL = new AbortController().signal
+  const CHAT_ROUTE = { provider: 'openai', model: 'gpt-5' }
+  const FALLBACK_ROUTE = { provider: 'openai', model: 'gpt-4o-mini' }
+  const PREVIEW_REGISTRY = [
+    'models:',
+    '  chat: { provider: openai, model: gpt-5, sysPrompt: "chat {{provider}}/{{model}}" }',
+    '  fallback: { provider: openai, model: gpt-4o-mini, sysPrompt: "fallback {{provider}}/{{model}}" }',
+    'aliases:',
+    '  smart: [chat, fallback]',
+  ].join('\n')
+
+  function previewCore(): InMemoryControlCore {
+    return createInMemoryControlCore({
+      projectRoot: PROJECT,
+      dshHome: HOME,
+      files: {
+        [join(PROJECT, '.git')]: '',
+        [REGISTRY_PATH]: PREVIEW_REGISTRY,
+        [ALPHA_PATH]: '---\nname: Alpha\nmodelOrder: [smart]\n---\nAlpha body\n',
+      },
+    })
+  }
+
+  /** Two terminal request failures on the declared first route: health demotes it. */
+  function degradedRecorder() {
+    const recorder = createFailureRecorder()
+    for (const turn of [1, 2]) {
+      recorder.record({
+        route: CHAT_ROUTE,
+        code: 'SERVER',
+        at: 1000 + turn,
+        terminal: true,
+        source: 'request-error',
+        request: { sessionId: 's', turn, step: 1 },
+      })
+    }
+    return recorder
+  }
+
+  /**
+   * A preview row over a real control core and a live agent stub. The stub's
+   * services are enough for tier ①; the preview's plan comes from the same
+   * chain resolution the control core hands back.
+   */
+  function previewOf(control: unknown, reader?: unknown, warnings?: string[]) {
+    const ctx = new Context()
+    ctx.provide(AGENT_CONTROL_SERVICE, control)
+    if (reader !== undefined) ctx.provide(AGENT_OBSERVATION_READER_SERVICE, reader)
+    const live = createLiveAgents()
+    const tools = { getAll: () => [] }
+    const systemPrompt = {
+      assemble: async () => ({
+        sections: [{ name: 'harness:identity', text: 'You are…' }],
+        contexts: [],
+        variables: {},
+        tools: [],
+      }),
+    }
+    live.record('alpha', {
+      id: 'alpha-agent',
+      ctx: {
+        get: (name: string) => name === 'tools' ? tools : name === 'systemPrompt' ? systemPrompt : undefined,
+      },
+      model: { current: () => FALLBACK_ROUTE },
+    } as never)
+    ctx.provide(AGENT_LIVE_AGENTS_SERVICE, live)
+    if (warnings !== undefined) {
+      ctx.logger.warn = ((...args: unknown[]) => { warnings.push(args.map(String).join(' ')) }) as never
+    }
+    return createPromptPreview(ctx)
+  }
+
+  it('reads the ledger once with one instant and matches summon resolution when health changes the winner', async () => {
+    const recorder = degradedRecorder()
+    const core = previewCore()
+    const filesBefore = [...core.files.entries()]
+    const ledgerBefore = recorder.observations(5000)
+    let reads = 0
+    const reader = createObservationReader(recorder, () => 5000)
+    const preview = previewOf(core, {
+      read: () => {
+        reads += 1
+        return reader.read()
+      },
+    })
+
+    const response = await preview.preview({ agentName: 'alpha', cwd: PROJECT, scanId: 1, signal: SIGNAL })
+
+    // ① The preview reads the same ledger source as summon exactly once, and the
+    //    read is pure: neither the ledger nor the workspace changed.
+    expect(reads).toBe(1)
+    expect(recorder.observations(5000)).toEqual(ledgerBefore)
+    expect([...core.files.entries()]).toEqual(filesBefore)
+    expect(response.degraded).toBeUndefined()
+
+    // ② The degraded first route is moved behind the active one, so the plan
+    //    shows the fallback route's model section.
+    const planModel = response.plan?.sections.find((section) => section.name === 'atelier:model-sys')
+    expect(planModel?.text).toBe('fallback openai/gpt-4o-mini')
+
+    // ③ Summon reads the same recorder at one instant and passes both options;
+    //    the preview plan is exactly the plan that session resolves to.
+    const observedAt = 5000
+    const summonSession = await core.composeSession('alpha', {
+      cwd: PROJECT,
+      observations: recorder.observations(observedAt),
+      now: observedAt,
+    })
+    expect(summonSession.parameters.route).toEqual(FALLBACK_ROUTE)
+    expect(response.plan).toEqual(planAssembly(summonSession))
+
+    // ④ Negative control: without the ledger the declared first route wins, so
+    //    the test would fail on the pre-fix preview path that passed no options.
+    const unobservedSession = await core.composeSession('alpha', { cwd: PROJECT })
+    expect(unobservedSession.parameters.route).toEqual(CHAT_ROUTE)
+    const unobservedPlan = planAssembly(unobservedSession)
+    expect(unobservedPlan.sections.find((section) => section.name === 'atelier:model-sys')?.text)
+      .toBe('chat openai/gpt-5')
+    expect(response.plan).not.toEqual(unobservedPlan)
+  })
+
+  it('passes neither observations nor now when the ledger is empty', async () => {
+    const core = previewCore()
+    const seen: ComposeSessionOptions[] = []
+    const control = {
+      ...core,
+      composeSession: async (agentName: string, options?: ComposeSessionOptions) => {
+        seen.push(options ?? {})
+        return await core.composeSession(agentName, options)
+      },
+    }
+    const reader = createObservationReader(createFailureRecorder(), () => 9000)
+    const preview = previewOf(control, reader)
+
+    const response = await preview.preview({ agentName: 'alpha', cwd: PROJECT, scanId: 2, signal: SIGNAL })
+
+    expect(response.degraded).toBeUndefined()
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toEqual({ cwd: PROJECT })
+    expect('observations' in (seen[0] ?? {})).toBe(false)
+    expect('now' in (seen[0] ?? {})).toBe(false)
+    // Empty ledger keeps the pre-R2 report shape: unobserved declaration order wins.
+    expect(response.plan?.sections.find((section) => section.name === 'atelier:model-sys')?.text)
+      .toBe('chat openai/gpt-5')
+  })
+
+  it('passes nothing when the reader is not mounted, and warns once without changing the tier on a failed read', async () => {
+    const core = previewCore()
+    const seen: ComposeSessionOptions[] = []
+    const control = {
+      ...core,
+      composeSession: async (agentName: string, options?: ComposeSessionOptions) => {
+        seen.push(options ?? {})
+        return await core.composeSession(agentName, options)
+      },
+    }
+    const absent = previewOf(control)
+    const absentResponse = await absent.preview({ agentName: 'alpha', cwd: PROJECT, scanId: 3, signal: SIGNAL })
+    expect(absentResponse.degraded).toBeUndefined()
+    expect(seen[0]).toEqual({ cwd: PROJECT })
+
+    const warnings: string[] = []
+    const failing = previewOf(control, { read: () => { throw new Error('ledger exploded') } }, warnings)
+    const first = await failing.preview({ agentName: 'alpha', cwd: PROJECT, scanId: 4, signal: SIGNAL })
+    const second = await failing.preview({ agentName: 'alpha', cwd: PROJECT, scanId: 5, signal: SIGNAL })
+
+    expect(first.degraded).toBeUndefined()
+    expect(second.degraded).toBeUndefined()
+    expect(seen.slice(1).every((options) => !('observations' in options) && !('now' in options))).toBe(true)
+    expect(warnings).toEqual(['observation-read-failed'])
   })
 })

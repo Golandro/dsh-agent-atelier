@@ -46,3 +46,4 @@
 4. **不撒谎**：被 waterfall 改写的段必须标注；遮蔽关系不可见时必须说「不可见」。
 5. **降级要有档位，不要有默认值**（#132 判据）：返回值必须能表达三态；`plan-failed` 与「链耗尽」「服务缺席」必须可区分。账本服务缺席（`noPromptLedger`）与「账本读到了但为空」（`noAtelierSections`）也必须分开说（见 [静默降级清单](../research/2026-12-15-silent-degradation-inventory.md) 第 11、13 项）。
 6. **副作用必须自报**：预览会执行真实 `system-prompt/assemble` waterfall，不是 side-effect free；回答必须显式携带 `sideEffects`（`PROMPT_PREVIEW_SIDE_EFFECTS`），调用方不得把它当成无副作用读取。
+7. **健康观测与 summon 同源同刻（#206）**：预览的会话组合与真实 `summon_agent` 共用同一失败台账来源；每次预览请求只读一次（同一 recorder / clock，折叠出单一的 `observedAt`），台账非空时把 `observations` / `now` 经 `composeSession` 的显式选项传入，空台账、服务缺席或读取失败时都不传。因此同一观测与时刻下预览的 `plan` 与 summon 时刻的会话解析一致；该读取本身只读、不持久化，不改变降级档、回退形状或错误映射。
