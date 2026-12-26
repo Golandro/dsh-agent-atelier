@@ -367,7 +367,7 @@
 
 - `core.plan` 对编辑级问题只产出 rejection，不抛错。
 - wire `/plan` 通过 `planDirtyEdits` 把 compose 失败也收进 `rejections`，状态码 200，`plan` 作为数据返回。
-- 内存适配器的 `ControlClient.plan()` 会先 `core.compose`，未知 agent 经 `composeError` 转为 404 `not-found` 的 `ControlClientError`；HTTP 适配器则返回 wire 的 200 计划（含拒绝行）。
+- 三个适配器的 `ControlClient.plan()` 都共享 `planDirtyEdits` 语义：目标文档集合只由 `edits[].agentName` 决定，未知 agent 的 compose 失败作为 `WritePlan.rejections` 数据返回（200 计划），不抛 404；首参 `agentName` 是冻结签名的兼容位（被忽略、待退役）。
 - `commit` 遇到任何 rejection 不写入并返回 400 `edit-rejected` / 客户端 `ControlClientError`。
 
 ### 6. 扩展点
@@ -378,7 +378,7 @@
 
 ### 7. 示例或测试指针
 
-- 测试：`test/control-core.test.ts`（纯规划、拒绝与 index、no-op、CRLF）、`test/control-client.test.ts`（两适配器 plan 一致、拒绝作为数据）、`test/host-wiring.test.ts`（`/plan` 响应）、`test/control-compose.test.ts`（字节往返）。
+- 测试：`test/control-core.test.ts`（纯规划、拒绝与 index、no-op、CRLF）、`test/control-client.test.ts`（三适配器 plan 一致：未知 agent、首参与编辑失配、跨 agent 混合编辑，拒绝作为数据）、`test/host-wiring.test.ts`（`/plan` 响应）、`test/control-compose.test.ts`（字节往返）。
 
 ### 8. 相关链接
 
@@ -1081,7 +1081,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 1. 一句话职责
 
-设置页消费的客户端控制端口：七个 edits-in / reports-out 的操作，由内存适配器与 HTTP 适配器共同实现；它不暴露宿主侧的 `plan(doc, edits)` / `commit(plan)` 配对形态，也不要求任何宿主导入。
+设置页消费的客户端控制端口：七个 edits-in / reports-out 的操作，由内存、HTTP 与 RPC 三个适配器共同实现；它不暴露宿主侧的 `plan(doc, edits)` / `commit(plan)` 配对形态，也不要求任何宿主导入。
 
 ### 2. 定义 / 入口
 
@@ -1100,14 +1100,14 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 | `snapshot(options?)` | 返回 `ControlSnapshot`；HTTP 走 `GET state`。 |
 | `compose(agentName, options?)` | 返回 `ComposedAgentDocument`；HTTP 走 `POST compose`。 |
 | `chainReport(agentName, options?)` | 返回 `AgentChainReport`；链耗尽是数据，永不 404；HTTP 走 `POST chain`。 |
-| `plan(agentName, edits, options?)` | 返回 `WritePlan`，分编辑拒绝是数据，不写盘；HTTP 走 `POST plan`。 |
+| `plan(agentName, edits, options?)` | 返回 `WritePlan`，目标文档只由 `edits[].agentName` 决定，未知 agent 等拒绝是数据，不写盘；`agentName` 是冻结签名的兼容位（忽略、待退役）；HTTP 走 `POST plan`。 |
 | `commit(edits, options?)` | 返回 `WriteReport`；计划含任何 rejection 时以 `edit-rejected` 拒绝；HTTP 走 `POST commit`。 |
 | `applyRegistryEdit(edit, options?)` | 返回 `WriteReport`；HTTP 走 `POST registry`。 |
 | `invalidate(options?)` | 清缓存，使下一次读取重扫；HTTP 走 `POST invalidate`。 |
 
 - `ControlClientOptions`：`cwd?`、`signal?`。内存适配器 scope 取「调用 `cwd` → 构造选项 `cwd` → `null`（user-global）」；HTTP 适配器取「调用 `cwd` → 构造选项 `cwd`」，`GET state` 仅在 `cwd !== undefined` 时带查询参数，POST 在 `cwd` 已定义时把 `cwd` 合并进 body（未定义则省略，由宿主默认处理）。
 - 取消：每个方法调用前检查 signal，已取消抛 `abortError()`（`name === 'AbortError'`）；内存适配器在 await 前后重复检查，HTTP 适配器在请求前、fetch 后、读 body 后检查并透传 signal。
-- 内存适配器：`compose` / `chainReport` 捕获 core 错误经 `composeError` 转为 `ControlClientError`（未知 agent 404 `not-found`，其余 500 `internal`）；`plan` 先 compose 再 pure plan；`commit` 先 `planDirtyEdits`，有拒绝抛 `ControlClientError(400, 'edit-rejected', first.message, { rejections })`，否则 `reportOrThrow(core.commit(plan))`；`applyRegistryEdit` 走 `reportOrThrow`。
+- 内存适配器：`compose` / `chainReport` 捕获 core 错误经 `composeError` 转为 `ControlClientError`（未知 agent 404 `not-found`，其余 500 `internal`）；`plan` 复用 `planDirtyEdits` 按编辑的 `agentName` 分组规划（与 `commit` 同源，忽略首参兼容位）；`commit` 先 `planDirtyEdits`，有拒绝抛 `ControlClientError(400, 'edit-rejected', first.message, { rejections })`，否则 `reportOrThrow(core.commit(plan))`；`applyRegistryEdit` 走 `reportOrThrow`。
 - HTTP 适配器：POST 带 `content-type: application/json` 与 marker 头；响应体空串按 `{}`；非法 JSON / 非对象 / 缺必需字段都抛 `ControlClientError`；非 2xx 由 `errorFromBody` 还原 `status` / `code` / `message` / `rejections` / `report`。
 - 预览：内存适配器仅当注入 `preview` 回调时提供 `promptPreview()`，否则抛 503 `unavailable`；HTTP 适配器走 `POST prompt-preview` 并用 `previewViewOf` 搬入渲染信封。
 - 关系投影：内存适配器调用 `ControlCore.registryView(query, scopeOf(options))`（已预取消检查）；HTTP 适配器走 `GET registry-view`，严格序列化 `cwd` / `space` / `kind` / 可选 `text` / `onlyIssues` / `sort` / `direction` 查询串，不带 mutation marker / content-type / body，回答直接作为 `RegistryView` 返回。
@@ -1123,9 +1123,9 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 5. 错误与失败语义
 
 - 失败提交、失败 registry 编辑与协议错误 reject 为 `ControlClientError`：带 `status`、`code`、`message`，可选 `rejections`（commit 规划拒绝）与 `report`（写回报告）。
-- 未知 agent 经两适配器统一为 404 `not-found`；链耗尽在 `chainReport` 是 200 数据；abort 是独立 `AbortError`，不属于 `ControlClientError`。
+- `compose` / `chainReport` 的未知 agent 经三适配器统一为 404 `not-found`；`plan` 的未知 agent 是 `WritePlan.rejections` 数据；链耗尽在 `chainReport` 是 200 数据；abort 是独立 `AbortError`，不属于 `ControlClientError`。
 - HTTP 2xx 但响应体缺 `snapshot` / `document` / `report` / `plan` / `exhausted` 字段或类型不符 → `ControlClientError(500, 'internal')`；非 2xx 的 `code` 默认表：400 `invalid-request`、401 `unauthorized`、403 `forbidden`、404 `not-found`、409 `conflict`、413 `payload-too-large`、415 `unsupported-media-type`、499 `aborted`、其余 `internal`。
-- 内存 `plan` 遇未知 agent 因先 compose 得到 404；HTTP `plan` 对应 wire 的 `planDirtyEdits`，未知 agent 作为 `plan.rejections` 数据返回。
+- 三个适配器的 `plan` 统一走 `planDirtyEdits` 语义：未知 agent、首参与编辑失配、跨 agent 混合编辑都以同一 `entries` / `rejections` 返回，不再有 404 分支。
 
 ### 6. 扩展点
 
@@ -1136,7 +1136,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 7. 示例或测试指针
 
 - 调用方：`src/client` 设置页数据层、`src/client/ui-core/registry-writes.ts`、`test/` 三适配器契约套件。
-- 测试：`test/control-client.test.ts`（内存 / HTTP / RPC 同结果、promptLineage / readPromptLineage、未知 agent 404、只读 409、预取消与取消 abort、marker 只随 HTTP mutation 发送）、`test/control-rpc-surface.test.ts`（令牌透传与失败映射）、`test/prompt-lineage-route.test.ts`（继承读面 REST 接线）、`test/prompt-preview-port.test.ts`（预览能力切片）、`test/registry-view-port.test.ts`（关系投影能力与 GET 查询串）、`test/host-wiring.test.ts`、`test/registry-writes.test.ts`。
+- 测试：`test/control-client.test.ts`（内存 / HTTP / RPC 同结果、promptLineage / readPromptLineage、未知 agent 404 与 plan 拒绝数据、首参失配与跨 agent 混合 plan、只读 409、预取消与取消 abort、marker 只随 HTTP mutation 发送）、`test/control-rpc-surface.test.ts`（令牌透传与失败映射）、`test/prompt-lineage-route.test.ts`（继承读面 REST 接线）、`test/prompt-preview-port.test.ts`（预览能力切片）、`test/registry-view-port.test.ts`（关系投影能力与 GET 查询串）、`test/host-wiring.test.ts`、`test/registry-writes.test.ts`。
 
 ### 8. 相关链接
 
@@ -1977,7 +1977,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - 实现冻结的 `ControlClient` 七个成员与 `registryView` / `promptPreview` / `promptLineage` / 三读面令牌可选能力；每个方法按调用 `cwd` 覆盖构造默认并遵守 `signal`（预中止与 await 后检查）。
 - 注入的 `preview` 收到归一化后的 `cwd`（相对 / 空串等软非法值归一为 `undefined`），与 handler 的 `promptPreview` 口径一致。
-- `commit` 任一编辑被拒抛 `ControlClientError(400, 'edit-rejected', …, { rejections })`，写报告失败经 `reportOrThrow` 映射 404 / 409 / 500；缺 preview 端口时 `promptPreview` 抛 `503 unavailable`。
+- `plan` 复用共享 `planDirtyEdits`，目标只由 `edits[].agentName` 决定，未知 agent 等拒绝作为数据返回；`commit` 任一编辑被拒抛 `ControlClientError(400, 'edit-rejected', …, { rejections })`，写报告失败经 `reportOrThrow` 映射 404 / 409 / 500；缺 preview 端口时 `promptPreview` 抛 `503 unavailable`。
 - 内存适配器经共享 `read-token.ts` 令牌源委托 core：成功写与 `invalidate` 推进同一 revision，`readSnapshot` / `readRegistryView` / `readPromptLineage` 返回 fresh + token；既有写方法的 await 后取消检查保持原样。
 
 ### 4. 不变量与状态 / 生命周期

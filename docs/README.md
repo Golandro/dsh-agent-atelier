@@ -339,6 +339,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-22：prompt-lineage 双面接线与客户端端口适配器（#209）——新增 ControlHandler 第十操作 `promptLineage`、宿主 RPC strict descriptor / service 与手写 Client contribution、REST `GET /agent-atelier/prompt-lineage`（仅 `cwd`、ETag / 304、显式只读集合）；新增 `PromptLineagePort` 与 `ReadTokenPort.readPromptLineage`，内存 / HTTP / RPC 三适配器实现并共享读面令牌源；文档、Reference、GLOSSARY、ADR-0013 修订与基线同步。
 - 2026-12-23：客户端 controlClient 座位接线与读令牌守卫收窄（#211）——`AgentControlPage` 直接消费 `main` 注入面的 `controlClient` 座位（类型收窄为冻结端口 `ControlClient`，仅座位缺席时回退 HTTP 客户端）；`resolveClientControl` 在本地 `$mount` 失败时折回 REST（`mountEndpointRemote` 原语保持 fail-closed 并清理半挂载），页面仍可挂载自救；`isReadTokenCapable` 改为 `ReadTokenPort` 结构守卫（入参 `unknown`）；文档、Reference 与 GLOSSARY 同步。
 - 2026-12-23：Endpoint 操作元数据与 cwd 软边界单一来源（#212）——新增浏览器安全纯数据表 `src/control/endpoint-operations.ts`，宿主 strict descriptor、客户端 `DESCRIPTORS` 与 `ENDPOINT_REMOTE_METHODS` 由同一张表派生，参数 `typeSymbol` 跨面统一；`wire.ts` 路由声明表自收敛并派生路径 / 方法 / 只读围栏 / 穷举 handler map；contract 新增四张查询枚举表，`normalizeEndpointCwd` 经 control 公共入口导出并作为唯一 cwd 软规则，内存预览与 RPC 网关参数错误码映射同步；`matrix.mjs` 新增浏览器窄入口运行期传递闭包守卫与 self-test 自检；ADR-0013、文档、Reference 与基线同步。
+- 2026-12-27：ControlClient.plan 三适配器语义统一（#218）——内存适配器改用共享 `planDirtyEdits`，计划目标只由 `edits[].agentName` 决定，未知 agent 作为 `WritePlan.rejections` 数据返回（不再 404）；首参 `agentName` 保留为冻结签名的兼容位并在 JSDoc 标明待退役；三适配器参数化契约补齐未知 agent、首参失配与跨 agent 混合编辑；文档、Reference 与模块指南同步。
 
 ## 本页不做的事
 

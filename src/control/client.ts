@@ -3,10 +3,11 @@
  * consumes, projected as edits-in / reports-out instead of the host-side
  * `plan(doc, edits)` / `commit(plan)` pair a server holds.
  *
- * Two adapters implement this one interface — the in-memory adapter over the
- * control core (tests, demos) and the browser HTTP adapter — so ticket 13's
- * adapter contract suite can run the same spec against both. Error behaviour is
- * part of the interface: failed commits and registry edits reject with
+ * Three adapters implement this one interface — the in-memory adapter over the
+ * control core (tests, demos), the browser HTTP adapter and the RPC adapter —
+ * so ticket 13's adapter contract suite can run the same spec against all
+ * three. Error behaviour is part of the interface: failed commits and registry
+ * edits reject with
  * {@link ControlClientError} carrying the wire status and the per-file report,
  * and an aborted call rejects with an `AbortError`.
  */
@@ -47,7 +48,16 @@ export interface ControlClient {
   compose(agentName: string, options?: ControlClientOptions): Promise<ComposedAgentDocument>
   /** One agent's resolution report (ticket 58); a chain that ran out is data, never a 404. */
   chainReport(agentName: string, options?: ControlClientOptions): Promise<AgentChainReport>
-  /** Preview: the plan (including per-edit rejections) is data, never a write. */
+  /**
+   * Preview: the plan (including per-edit rejections) is data, never a write.
+   * The target documents are chosen solely by `edits[].agentName`, through the
+   * same shared `planDirtyEdits` projection `commit` uses (edits may span
+   * agents); an edit for an unknown agent comes back as a `WritePlan.rejections`
+   * entry, never as a 404 rejection.
+   *
+   * `agentName` is a compatibility placeholder retained for the frozen member
+   * signature: adapters ignore it and it is slated for removal.
+   */
   plan(agentName: string, edits: readonly DocumentEdit[], options?: ControlClientOptions): Promise<WritePlan>
   /** Commit dirty edits; rejects with `edit-rejected` when the plan refuses any edit. */
   commit(edits: readonly DocumentEdit[], options?: ControlClientOptions): Promise<WriteReport>
@@ -106,16 +116,11 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
       }
     },
 
-    async plan(agentName, edits, options) {
+    async plan(_agentName, edits, options) {
       throwIfAborted(options?.signal)
-      let doc: ComposedAgentDocument
-      try {
-        doc = await core.compose(agentName, scopeOf(options))
-      } catch (error) {
-        throw composeError(error)
-      }
+      const plan = await planDirtyEdits(core, edits, scopeOf(options))
       throwIfAborted(options?.signal)
-      return core.plan(doc, edits)
+      return plan
     },
 
     async commit(edits, options) {

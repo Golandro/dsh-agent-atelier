@@ -22,6 +22,7 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 - **原始文本是唯一真相源**：任何字段编辑最终都编译成行拼接，不得在 control 里另建一份 frontmatter 数据模型。
 - **整文件原子提交**：一次 commit 要么整文件成功、要么整文件拒绝，绝不半写；失败是 `WriteReport` 的行，不是抛出的异常。
 - **纯计划与确定性**：`plan` 同输入同计划、逐编辑数据化拒绝；列表查询、链解析投影和失败记录不各写一份规则，列表层轴统一读 contract 的 `AGENT_SOURCE_RANK`，registry 层序统一读 `ALIAS_REGISTRY_SOURCE_ORDER` / `ALIAS_REGISTRY_LAYER_SOURCES`（不维护本地 rank 表）。
+- **计划目标由编辑决定**：`ControlClient.plan` 与 `commit` 共享 `planDirtyEdits`，目标文档集合只由 `edits[].agentName` 决定，未知 agent 等拒绝作为 `WritePlan.rejections` 数据返回、绝不抛 404；首参 `agentName` 是冻结签名的兼容位（忽略、待退役）。
 - **链耗尽与 summon 失败必须响**：链跑空是硬错误，message / report 原样透传；默认桥不加 persona、不覆盖父路由；缺 `depthLimit` 而配了上限是拒绝而非静默丢上限。
 - **失败台账语义固定**：请求终态失败记 `failures`，attempt 级只更新展示字段；rate-limit 按 `(session, turn, step)` 去重；不读时钟，`observations(now)` 用注入时刻。
 - **关系投影只在服务端算一次**：`registryView` 与 `snapshot` 共用同代输入读取 helper（避开 assemblies 投影），每请求现算不缓存、不重跑 catalog 合并；模型与别名的声明面 / 生效面、组折叠事实、池、fan-in / reach、层关系、计数与可用性全部来自同一代输入；浏览器只 type-only 消费 DTO，不在生产路径双读。
