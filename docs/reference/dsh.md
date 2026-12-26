@@ -1,6 +1,6 @@
 # Dsh 核心接口参考
 
-状态：**现行专题（2026-12-17）**。本页覆盖清单中 dsh 域的 Tier A 与 Tier B 全部 11 个导出符号，按 Tier A → Tier B 顺序排列；dsh 域没有导出 class，因此没有 class 条目。每个符号沿用 [Control 核心接口参考](./control.md) 的固定八项模板。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line`；反引号里的源码路径与 Markdown 相对链接都指向仓库中真实存在的文件。Tier C 导出不在本页单列，只通过条目内引用和域 README 指路。
+状态：**现行专题（2026-12-17）**。本页覆盖清单中 dsh 域的 Tier A 与 Tier B 全部 12 个导出符号，按 Tier A → Tier B 顺序排列；dsh 域没有导出 class，因此没有 class 条目。每个符号沿用 [Control 核心接口参考](./control.md) 的固定八项模板。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line`；反引号里的源码路径与 Markdown 相对链接都指向仓库中真实存在的文件。Tier C 导出不在本页单列，只通过条目内引用和域 README 指路。
 
 > 权威顺序：浏览器侧窄子入口与类型以 [src/dsh/client/chunk-contracts.ts](../../src/dsh/client/chunk-contracts.ts)、[src/dsh/client/index.ts](../../src/dsh/client/index.ts) 为准；宿主 wire、路由与宿主准入以 [src/dsh/host/wire.ts](../../src/dsh/host/wire.ts) 与 [src/dsh/host/ui-host.ts](../../src/dsh/host/ui-host.ts) 为准；summon 与两张宿主交换表以 [src/dsh/host/summon.ts](../../src/dsh/host/summon.ts)、[src/dsh/host/live-agents.ts](../../src/dsh/host/live-agents.ts)、[src/dsh/host/summon-health.ts](../../src/dsh/host/summon-health.ts) 为准；范围语义见 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md)，结构化镜像与不 import 宿主包见 [ADR-0001](../adr/0001-structural-copy-not-skills-delegation.md)，诊断键跨 wire 约定见 [ADR-0010](../adr/0010-diagnostic-wire-keys.md)；域边界与文档约定见 [dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[ADR-0008](../adr/0008-domain-package-layout.md) 与 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
 
@@ -674,3 +674,46 @@
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [client README](../client/README.md)、[RegistryView 参考](./control.md#registryview)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## AgentListViewProps
+
+### 1. 一句话职责
+
+`AgentListViewProps` 是懒加载列表 chunk 的纯数据 props 契约：它把快照、当前选中 agent、选中回调与译者座位交给列表视图，回答“列表组件从主壳拿到什么”，不携带 client / service 对象，也不负责读写或查询求值。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/dsh/client/chunk-contracts.ts` 的窄子入口契约；不进入 `src/dsh/client/index.ts` 或 `src/index.ts`，也不在客户端主壳重导出。
+- **类型来源**：`ControlSnapshot` 与 `ChunkTranslator` 只经 type-only 引用；DTO 定义仍归 `src/control/index.ts` 与 `src/client/locales/index.ts`。
+- **实现与消费**：chunk 侧 `src/client/chunks/list/index.tsx` 的 `AgentListView` 消费该契约（入口薄容器 + `use-agent-list.ts` + `list-view.tsx`），挂载器 `src/client/features/editor-parts.tsx` 的 `LazyAgentListView` 与 `src/client/ui-react/editor-mount.tsx` 传递 props。
+
+### 3. 行为契约
+
+- 字段固定为 `t`（chunk 译者座位，必填）、`snapshot`（`ControlSnapshot`）、`selected`（当前选中的 agent 名或 `null`）与 `onSelect`（回传选中的 agent 名，`null` 表示清空）。
+- 传输方向单向：主壳 / 挂载器只下传纯数据与回调，列表 chunk 不反向调用 client，也不从外部取服务。
+- `t` 是独立 chunk 的显式译者座位：全局译者运行时只在主 bundle 生效，列表 chunk 由挂载器取当前 `t` 后经本契约传入。
+
+### 4. 不变量与状态 / 生命周期
+
+- 契约是纯数据结构；列表的搜索 / 筛选 / 排序 / 视图模式状态属于 chunk 内部 hook，不在本接口上暴露或持久化。
+- `selected` 可随外部切换变化；`onSelect` 是回调而非受控 store。
+- 懒加载挂载器的重试会重跑 loader 并重新传入同一形状的 props。
+
+### 5. 错误与失败语义
+
+- 本契约不定义错误字段：加载失败与重试由挂载器 / 列表 chunk 的加载状态机处理；回调返回 void，不向上抛协议错误。
+- 缺省或坏形态的 props 属于编程错误，契约不提供静默兜底。
+
+### 6. 扩展点
+
+- 扩展 props 时只做加性字段，并同步 `src/dsh/client/chunk-contracts.ts`、`src/client/chunks/list/index.tsx`、挂载器与测试夹具；把新业务状态放进 hook，不把 client / service 塞进契约。
+- 列表需要新的读面或写面时，仍由主壳经 DOM 外的既有 control 接缝提供，不通过本契约直传宿主实现。
+
+### 7. 示例或测试指针
+
+- 调用方：`src/client/features/editor-parts.tsx`、`src/client/chunks/list/index.tsx`；契约测试：`test/chunk-primitives.test.tsx`、`test/chunk-i18n.test.ts`、`test/agent-list-view.test.tsx`。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 面板 chunk](../learn/host-and-panel.md#面板-chunk)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [dsh README](../dsh/README.md)、[client README](../client/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)

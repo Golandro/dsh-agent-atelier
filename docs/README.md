@@ -132,7 +132,7 @@
 | [catalog.md](reference/catalog.md) | 现行专题（2026-12-17） | Catalog 核心接口参考：读面端口、agent 文档解析、registry.yaml、别名与 roots |
 | [providers.md](reference/providers.md) | 现行专题（2026-12-17） | Providers 核心接口参考：成员注册表与文件系统适配器 |
 | [yaml.md](reference/yaml.md) | 现行专题（2026-12-17） | YAML 核心接口参考：frontmatter 字段表与 `FrontmatterField` 契约 |
-| [dsh.md](reference/dsh.md) | 现行专题（2026-12-17） | Dsh 核心接口参考：11 个 Tier A/B 导出符号（翻译器、宿主路由、summon 与健康服务） |
+| [dsh.md](reference/dsh.md) | 现行专题（2026-12-17） | Dsh 核心接口参考：12 个 Tier A/B 导出符号（翻译器、宿主路由、summon、健康服务与列表契约） |
 | [client.md](reference/client.md) | 现行专题（2026-12-17） | Client 核心接口参考：Tier A/B 主条目、三个导出 class 与 dsh/client 接线恢复（C1–C5） |
 
 ## 协作文档（`docs/agents/`）
@@ -341,6 +341,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-22：prompt-lineage 双面接线与客户端端口适配器（#209）——新增 ControlHandler 第十操作 `promptLineage`、宿主 RPC strict descriptor / service 与手写 Client contribution、REST `GET /agent-atelier/prompt-lineage`（仅 `cwd`、ETag / 304、显式只读集合）；新增 `PromptLineagePort` 与 `ReadTokenPort.readPromptLineage`，内存 / HTTP / RPC 三适配器实现并共享读面令牌源；文档、Reference、GLOSSARY、ADR-0013 修订与基线同步。
 - 2026-12-23：客户端 controlClient 座位接线与读令牌守卫收窄（#211）——`AgentControlPage` 直接消费 `main` 注入面的 `controlClient` 座位（类型收窄为冻结端口 `ControlClient`，仅座位缺席时回退 HTTP 客户端）；`resolveClientControl` 在本地 `$mount` 失败时折回 REST（`mountEndpointRemote` 原语保持 fail-closed 并清理半挂载），页面仍可挂载自救；`isReadTokenCapable` 改为 `ReadTokenPort` 结构守卫（入参 `unknown`）；文档、Reference 与 GLOSSARY 同步。
 - 2026-12-23：Endpoint 操作元数据与 cwd 软边界单一来源（#212）——新增浏览器安全纯数据表 `src/control/endpoint-operations.ts`，宿主 strict descriptor、客户端 `DESCRIPTORS` 与 `ENDPOINT_REMOTE_METHODS` 由同一张表派生，参数 `typeSymbol` 跨面统一；`wire.ts` 路由声明表自收敛并派生路径 / 方法 / 只读围栏 / 穷举 handler map；contract 新增四张查询枚举表，`normalizeEndpointCwd` 经 control 公共入口导出并作为唯一 cwd 软规则，内存预览与 RPC 网关参数错误码映射同步；`matrix.mjs` 新增浏览器窄入口运行期传递闭包守卫与 self-test 自检；ADR-0013、文档、Reference 与基线同步。
+- 2026-12-27：大型 UI 入口组件拆分（W5 / #217）——`AgentsWorkspace`、`AdvisorPanel`、模型关联页（`ModelsPageView` / `ModelRegistryView`）与 `AgentListView` 入口改为薄容器，状态 / effect / 读写管线进入 `features/use-*.ts` 与 chunk 私有 hook，无 React 派生进入 `advisor-model.ts` / `models-page-state.ts` 等纯助手，纯视图组件只收纯 props；旧入口保留单一定义的 re-export / 薄容器，新增组件拆分与 hooks 落点约定、回归测试与文档同步；补齐新进 Tier B 的 `RegistryKind` / `AgentListViewProps` Reference 条目并重写文档守卫基线。
 - 2026-12-27：ControlClient.plan 三适配器语义统一（#218）——内存适配器改用共享 `planDirtyEdits`，计划目标只由 `edits[].agentName` 决定，未知 agent 作为 `WritePlan.rejections` 数据返回（不再 404）；首参 `agentName` 保留为冻结签名的兼容位并在 JSDoc 标明待退役；三适配器参数化契约补齐未知 agent、首参失配与跨 agent 混合编辑；文档、Reference 与模块指南同步。
 - 2026-12-27：健康观测形状解析单一来源（#214）——control 公共入口值导出 `parseObservationRead`，宿主 `observation-reader` 删除本地副本并复用同一解析器，错误态仍映射为 `observation-invalid-shape` / `observation-read-failed`；共享 fixture 测试覆盖正常形状、缺失字段、坏 `observedAt` 与非法 route；Reference、README、模块指南与守卫基线同步。
 - 2026-12-27：BLAKE3 提示词摘要内核、依赖与位一致基线（#254）——`@napi-rs/blake-hash` 精确 pin 1.4.0 仅由 catalog 私有 helper `src/catalog/digest.ts` 静态导入（矩阵与 self-test 收窄放行，浏览器不可达）；`chunkDigest = BLAKE3(payload)` / `entryDigest = BLAKE3(concat(raw32(chunkDigest)))` 投影为 `AgentDefinition.digests` 与 `ModelDefinition.digests`，摘要状态随两注册表加载代际保存在进程内；新增 [ADR-0015](adr/0015-blake3-prompt-digest.md) 并更新 ADR-0014/0013/0006/0009 指针；新增官方向量/金标/失败关闭/守卫测试、独立基准 `scripts/bench-digest.mjs` 与验证记录；文档、contract/catalog 模块指南与守卫基线同步。

@@ -2266,3 +2266,45 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [control README](../control/README.md)、[ADR-0007 工作空间范围软边界](../adr/0007-workspace-scope-soft-fallback.md)、[createControlHandler](./control.md#createcontrolhandler)
+
+## RegistryKind
+
+### 1. 一句话职责
+
+`RegistryKind` 是 registry 条目的类别闭集（别名 `alias` 与模型条目 `model`）：它回答“这一行 / 这一查询在讨论哪一类 registry 条目”，不携带条目名、层或可用性事实，也不决定展示词或写出策略。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/registry-view.ts`，由共享枚举表 `REGISTRY_KINDS`（`src/contract/registry-query.ts`）派生；经 `src/control/index.ts` 公共入口导出。
+- **消费面**：`RegistryViewQuery.kind`、`RegistryRow.kind`、`RegistryView.counts`、`RegistrySelection.kind` 与控制路由的 `/registry-view` 查询校验都使用同一闭集；闭集值也进入 `src/contract` 的查询枚举表，服务端 DTO 与客户端查询共享。
+
+### 3. 行为契约
+
+- 只有两个取值：`alias`（别名声明）与 `model`（模型条目）；新增类别必须同时扩展 `REGISTRY_KINDS` 表、投影核心、查询校验与客户端展示词，不允许在某一侧单独写字符串。
+- 它是类型级闭集，不是运行期工厂；查询与行只带该字段值，行内容、计数与层事实仍由服务端 `RegistryView` 投影给出。
+- 与 `RegistrySpace`（`merged` / `project` / `user`）正交：类别决定列哪一类条目，空间决定看哪一层 / 合并面。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯类型值，无内部状态、无缓存；同一取值在所有 DTO、查询与客户端 UI 状态中含义一致。
+- 不随快照刷新或写入改变；写入结果的解释由 `RegistryEdit` 的判别字段与投影重取承担。
+
+### 5. 错误与失败语义
+
+- 类型层面拒绝表外字符串；运行期查询参数校验由控制路由完成，非法值返回请求错误而不是静默落到某个类别。
+- 该类型不定义错误对象，也不以异常表达“类别不存在”。
+
+### 6. 扩展点
+
+- 新增条目类别时按 `REGISTRY_KINDS` 单一来源扩展，并同步 `src/contract` 枚举表、`src/control/registry-view.ts`、客户端展示词助手与测试夹具；不要在视图内自建类别联合。
+- 类别相关展示词归客户端 `registry-model.ts` / `model-links.ts` 的纯助手并按译者座位返回译文；控制域只提供闭集值。
+
+### 7. 示例或测试指针
+
+- 定义与投影：`src/control/registry-view.ts`、`src/control/registry-relation.ts`；查询与枚举表：`src/contract/registry-query.ts`、`src/contract/diagnostics.ts`。
+- 测试：`test/control-registry-view.test.ts`、`test/registry-view-route.test.ts`、`test/registry-model-page.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[模型与别名 · 别名](../learn/models.md#别名)
+- [Control 核心接口参考](./control.md)、[control README](../control/README.md)、[contract README](../contract/README.md)、[GLOSSARY](../../GLOSSARY.md)
