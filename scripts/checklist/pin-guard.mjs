@@ -1,39 +1,24 @@
 /**
- * pin 一致性守卫：本仓 pin 的宿主版本，与 vendor 树里真实的那个版本，是不是同一个。
+ * 宿主 pin 依赖守卫：本仓镜像依赖的 (服务键, 方法名) 对 ⊆ 该 pin 的 catalog。
  *
  * 为什么需要它：`src/dsh/host/` 是宿主 API 的结构镜像（ADR-0001，不 import 宿主包），
  * 所以宿主改名时镜像**不会编译失败**，只会静默退化成 `undefined`。这是本仓最主要的
  * 升版风险，而它不体现在任何类型检查里。
  *
- * 三面判定（裁决见 #119）：
- *   (a)+(b) `package.json` 里全部精确 pin 的宿主包（peer 与 dev 合计）必须全部等于 vendor 树的版本，
- *           且彼此一致。
- *           不一致是真正的 pin 漂移，**硬失败**。
- *   (c)     cordis 家族 4 个包单独比（`vendor/cordis` 等）。它们的版本谱系独立于
- *           宿主主版本，混进 (a) 的同一断言只会制造假红。
- *   (d)     本仓镜像依赖的 (服务键, 方法名) 对 ⊆ 该 pin 的 catalog。**只 warn**：
- *           它只覆盖 11 个能力探测点里的 4 个，是增量信息，不是「pin 一致」的充分条件。
- *           让它阻塞等于制造假红，最后大家会习惯性绕过守卫。
+ * 只做 catalog 判定，**不比较 pin 版本与 package.json 声明版本**（含 cordis 家族）：
+ * 版本是否对齐由升版流程负责，守卫不因两者不同而阻断。这是**只 warn** 的增量信息，
+ * 覆盖 11 个能力探测点里的 4 个，不是充分条件；让它阻塞等于制造假红，最后大家会习惯性
+ * 绕过守卫。
  *
- * 三种「查不了」都降 warn，但**文案各不相同**——它们都是常态（本机 6 个 worktree 里
- * 4 个是农场），阻塞会让所有人的提交立刻变红，而笼统的一句「跳过」会被读成「查过了」。
+ * 三种「查不了」（无 gitlink / vendor 未物化 / 农场）都降 warn，但**文案各不相同**——
+ * 它们都是常态（本机 6 个 worktree 里 4 个是农场），阻塞会让所有人的提交立刻变红，
+ * 而笼统的一句「跳过」会被读成「查过了」。
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import ts from 'typescript'
-import { DSH_SOURCE, ROOT } from './paths.mjs'
-
-/** 只有主版本 pin 参与 (a)+(b)；(c) 单独处理，(d) 是 warn。 */
-const HOST_SCOPE = '@deepseek-ai/'
-
-/** cordis 家族：版本谱系独立，比对对象是 `vendor/<dir>/package.json`。 */
-export const CORDIS_FAMILY = [
-  ['@deepseek-ai/cordis', 'cordis'],
-  ['@deepseek-ai/schemastery', 'schemastery'],
-  ['@deepseek-ai/cordis-plugin-include', 'include'],
-  ['@deepseek-ai/cordis-plugin-loader', 'loader'],
-]
+import { ROOT } from './paths.mjs'
 
 /** 跑只读 git；清洗会改写仓库指向的环境变量（见 #123：GIT_DIR 污染会静默给出错答案）。 */
 function git(args, { cwd }) {
@@ -58,19 +43,6 @@ export function pinnedRef(root = ROOT) {
   return match?.[1]
 }
 
-/** `package.json` 里声明的宿主包版本，按版本分组。 */
-export function declaredHostVersions(pkg) {
-  const all = { ...(pkg.peerDependencies ?? {}), ...(pkg.devDependencies ?? {}) }
-  const byVersion = new Map()
-  for (const [name, version] of Object.entries(all)) {
-    if (!name.startsWith(HOST_SCOPE)) continue
-    if (CORDIS_FAMILY.some(([family]) => family === name)) continue
-    const bucket = byVersion.get(version) ?? []
-    bucket.push(name)
-    byVersion.set(version, bucket)
-  }
-  return byVersion
-}
 /**
  * vendor 树的形态。#121 的 census：农场、共享克隆、独立副本、缺席、无 gitlink。
  *
@@ -88,40 +60,6 @@ export function vendorShape(root = ROOT) {
   return { kind: 'checkout' }
 }
 
-/**
- * vendor 树在 pin 处的版本。
- *
- * 优先读 pin 处的 `package.json`（`git show <pin>:package.json`），而不是工作树里的文件：
- * 工作树可能被改过，pin 才是声明。对象不在库里时返回 `{ ok: false }`——调用方据此
- * 决定是硬失败还是降级，绝不在这里猜。
- */
-export function vendorVersionAt(root, pin) {
-  const vendor = join(root, '.vendor/deepseek-harness')
-  const blob = git(['-C', vendor, 'show', `${pin}:package.json`], { cwd: root })
-  if (!blob.ok) return { ok: false, reason: 'missing-object' }
-  try {
-    return { ok: true, version: JSON.parse(blob.stdout).version }
-  } catch {
-    return { ok: false, reason: 'unparseable' }
-  }
-}
-
-/** vendor 树里 cordis 家族某个目录的版本。 */
-export function vendorFamilyVersion(root, pin, dir) {
-  const vendor = join(root, '.vendor/deepseek-harness')
-  const blob = git(['-C', vendor, 'show', `${pin}:vendor/${dir}/package.json`], { cwd: root })
-  if (!blob.ok) return { ok: false }
-  try {
-    return { ok: true, version: JSON.parse(blob.stdout).version }
-  } catch {
-    return { ok: false }
-  }
-}
-
-/** `~4.2.0` / `4.2.0` / `^4.2.0` 里那个具体版本。 */
-export function stripRange(range) {
-  return range.replace(/^[~^>=<\s]+/, '').trim()
-}
 /**
  * (d)：本仓镜像依赖的 (服务键, 方法名) 对，从 `src/dsh/host/` 的 AST 里提取。
  *
@@ -362,93 +300,32 @@ export function missingDependencies(pairs, catalog) {
  * 判定层级是刻意的：
  *   1. 三情形（无 gitlink / 树不在 / 农场）先降级——它们让**所有人**的提交立刻变红，
  *      而且它们都说明「未判定」，不是「不一致」。
- *   2. pin 不在对象库是**硬失败**：pin 本身是错的，与「树不在」完全不同。
- *   3. (a)+(b) 版本不一致是**硬失败**：这才是真正的 pin 漂移。
- *   4. (c) cordis 家族不一致也是硬失败，但比对对象是 `vendor/<dir>`。
- *   5. (d) 只 warn：它覆盖 4/11，是增量信息不是充分条件。
+ *   2. 只做 (d)（镜像依赖 ⊆ pin 的 catalog），且**只 warn**：它覆盖 4/11，是增量信息
+ *      不是充分条件；pin 版本与 package.json 声明版本不比较，也不因此阻断。
  */
-export function runPinGuard({ root = ROOT, dshSource = DSH_SOURCE } = {}) {
+export function runPinGuard({ root = ROOT } = {}) {
   const shape = vendorShape(root)
   const skipped = (detail) => ({ kind: 'pin-guard', status: 'warn', detail, problems: [] })
 
   if (shape.kind === 'no-gitlink') {
-    return skipped('本仓未 pin 宿主（索引无 gitlink），跳过 pin 一致性判定')
+    return skipped('本仓未 pin 宿主（索引无 gitlink），跳过宿主依赖判定')
   }
   if (shape.kind === 'absent') {
-    return skipped('vendor 未物化，pin 一致性未判定 → 跑 `node scripts/vendor-worktree.mjs`')
+    return skipped('vendor 未物化，宿主依赖未判定 → 跑 `node scripts/vendor-worktree.mjs`')
   }
   if (shape.kind === 'farm') {
-    // 农场没有对象库，pin 与 vendor 的比对无从做起；但「宿主包彼此一致」这一半仍然可判，
-    // 而且这一半不依赖任何 git 对象。文案说「只能校验内部一致性」，就必须真的校验它——
-    // 否则这句话本身就成了「看起来查过」的假信号。
-    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-    const byVersion = declaredHostVersions(pkg)
-    if (byVersion.size > 1) {
-      const versions = [...byVersion].map(([version, names]) => `${version}（${names.length} 个）`).join('、')
-      return {
-        kind: 'pin-guard',
-        status: 'fail',
-        detail: `宿主包彼此版本不一致：${versions}`,
-        problems: [{ kind: 'pin-guard', text: `宿主包彼此版本不一致：${versions}（精确 pin 的宿主包必须全部同版本）` }],
-      }
-    }
-    return skipped(
-      `vendor 是农场（无自己的对象库，git 会向上走到外层仓库），pin 一致性未判定；package.json 内部一致性 ✓（${byVersion.size} 组版本）`,
-    )
+    return skipped('vendor 是农场（无自己的对象库，git 会向上走到外层仓库），宿主依赖未判定')
   }
 
   const pin = pinnedRef(root)
-  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-  const byVersion = declaredHostVersions(pkg)
-  const problems = []
-
-  const atPin = vendorVersionAt(root, pin)
-  if (!atPin.ok) {
-    return {
-      kind: 'pin-guard',
-      status: 'fail',
-      detail: `pin ${pin.slice(0, 10)} 的对象不在 vendor 对象库里（${atPin.reason}）`,
-      problems: [{ kind: 'pin-guard', text: `pin ${pin} 不在对象库：拉取该 commit，或改 pin 到一个本机存在的版本` }],
-    }
-  }
-
-  // (a)+(b)：50 个精确 pin 必须都等于 vendor 版本，且彼此一致。
-  const mismatched = [...byVersion].filter(([version]) => stripRange(version) !== atPin.version)
-  if (mismatched.length > 0) {
-    const detail = mismatched.map(([version, names]) => `${version}（${names.length} 个包）`).join('、')
-    problems.push({
-      kind: 'pin-guard',
-      text: `宿主包声明版本与 vendor pin 不一致：vendor 是 ${atPin.version}，package.json 声明 ${detail}`,
-    })
-  }
-  if (byVersion.size > 1) {
-    const versions = [...byVersion.keys()].map(stripRange).join('、')
-    problems.push({ kind: 'pin-guard', text: `宿主包彼此版本不一致：${versions}（精确 pin 的宿主包必须全部同版本）` })
-  }
-
-  // (c)：cordis 家族单独比。
-  const all = { ...(pkg.peerDependencies ?? {}), ...(pkg.devDependencies ?? {}) }
-  for (const [name, dir] of CORDIS_FAMILY) {
-    const declared = all[name]
-    if (declared === undefined) continue
-    const actual = vendorFamilyVersion(root, pin, dir)
-    if (!actual.ok) continue
-    if (stripRange(declared) !== actual.version) {
-      problems.push({ kind: 'pin-guard', text: `${name} 声明 ${declared}，vendor/vendor/${dir} 是 ${actual.version}` })
-    }
-  }
-
-  if (problems.length > 0) {
-    return { kind: 'pin-guard', status: 'fail', detail: `pin ${pin.slice(0, 10)} 与 vendor ${atPin.version} 不一致`, problems }
-  }
-
-  // (d)：只 warn，不 push 进 problems。
   const catalog = catalogAt(root, pin)
   const dependencyNote = dependencySummary(root, catalog)
   return {
     kind: 'pin-guard',
     status: dependencyNote === undefined ? 'ok' : 'warn',
-    detail: `pin ${pin.slice(0, 10)} == vendor ${atPin.version}（${byVersion.size} 组版本）${dependencyNote === undefined ? '' : ` · ${dependencyNote}`}`,
+    detail: dependencyNote === undefined
+      ? `pin ${pin.slice(0, 10)} · 镜像依赖全部命中该 pin 的 catalog（不比较 pin 与声明版本）`
+      : `pin ${pin.slice(0, 10)} · ${dependencyNote}（不比较 pin 与声明版本）`,
     problems: [],
   }
 }

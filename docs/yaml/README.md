@@ -158,6 +158,7 @@
 - `scripts/checklist/matrix.mjs`：`yaml` 层的 `entries` 只有 `src/contract/index.ts`；
   `catalog` / `control` / `dsh/host` 的 entries 才列 `src/yaml/index.ts`。新增跨层读取
   先改矩阵，不要用深路径绕过。
-- `scripts/check.mjs` 的 anchors 检查会扫 `.scratch` / `docs` / `README.md` 里的裸
-  `src/...` 路径与 `path:line`；本页只引用真实存在的落点。
+- `scripts/check.mjs` 的 anchors 检查默认只扫 `docs` / `README.md`（及 `AGENTS.md`）里的裸
+  `src/...` 路径与 `path:line`；`.scratch/` 是未入 VCS 的内部文件，默认不扫并在非空时
+  给警告，加 `--scratch` 才增量扫描。本页只引用真实存在的落点。
 - 原始裁决与取舍见 ADR-0005：`docs/adr/0005-text-surgery-serialization.md`。

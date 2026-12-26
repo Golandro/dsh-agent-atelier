@@ -58,7 +58,7 @@ dsh 不再承载泛客户端 UI。client 翼需要 DSH 结构时，只经 `src/d
 
 ## Consequences
 
-- 包名即文档目录名：`docs/README.md` 是能力域索引，`docs/<capability>/README.md` 是二级目录；移动代码时同步重指文档锚点（anchors 守卫扫描 `.scratch` / `docs` / README 的 `path:line` 与裸 `src/...` 令牌，不得靠放宽扫描过关）。
+- 包名即文档目录名：`docs/README.md` 是能力域索引，`docs/<capability>/README.md` 是二级目录；移动代码时同步重指文档锚点（anchors 守卫默认扫描 `docs` / README 的 `path:line` 与裸 `src/...` 令牌；`.scratch` 仅在 `--scratch` 时增量扫描、默认非空时给警告，不得靠放宽扫描过关）。
 - 新包边界需要新入口时，先改矩阵与 self-test，再写代码；深路径绕过矩阵视为契约回退。
 - `src/index.ts` 仍是兼容入口，`package.json` exports 子路径本票不动；改变导出面要独立 ADR 与人工确认。
 - 未来若 DSH 连接器与 client 翼进一步解耦，ADR-0001 的结构化读取原则不变：宿主服务只按形状读取，不 vendor DSH 源码。

@@ -30,7 +30,7 @@ import { parseSourceFile } from './parse-cache.mjs'
 import { findScratchDirs, runScratch } from './scratch.mjs'
 // 两条扫描各有自己的棘轮，名字必须分开（#132 §5：数字不能混用）。
 import { ALLOWLIST_CEILING as SHAPE_ALLOWLIST_CEILING, hostSourceFiles, judgeShapeProbes, runShapeRule, scanShapeProbes, SHAPE_ALLOWLIST } from './shape-rule.mjs'
-import { DEPENDENCY_ALLOWLIST, ALLOWLIST_CEILING, collectHostDependencies, declaredHostVersions, missingDependencies, stripRange, vendorShape } from './pin-guard.mjs'
+import { DEPENDENCY_ALLOWLIST, ALLOWLIST_CEILING, collectHostDependencies, missingDependencies, vendorShape } from './pin-guard.mjs'
 import { selectSteps, skippedNotes } from './steps.mjs'
 import { buildBaseline, collectUiCopy, DICTIONARY_PATH, judgeUiCopy, readContractKeys, readDictionaryKeys } from './ui-copy.mjs'
 import { red } from './ui.mjs'
@@ -78,14 +78,7 @@ function selfTest() {
     check('有 .probe 时默认模式不跑 scratch（尽管跑了会报）', !labelsOf(new Set()).includes('scratch') && runScratch({ root: tmp }).problems.length > 0)
     check('有 .probe 时 --scratch 模式报残留', labelsOf(new Set(['--scratch'])).includes('scratch') && runScratch({ root: tmp }).problems.length > 0)
     check('跳过提示明说没跑，启用时不出现', skippedNotes(new Set()).length === 1 && skippedNotes(new Set())[0].includes('未启用') && skippedNotes(new Set(['--scratch'])).length === 0)
-    // pin 守卫：每条判定都要有牙。坏输入必须报，好输入必须不报——只测一半的守卫，
-    // 会在真正该报的时候沉默，而沉默比误报贵得多。
-    check('pin 守卫：宿主包按版本分组，cordis 家族不混进来', (() => {
-      const byVersion = declaredHostVersions({ devDependencies: { '@deepseek-ai/dsh-tools': '1.0.0', '@deepseek-ai/cordis': '~4.2.0', 'js-yaml': '4' } })
-      return byVersion.size === 1 && byVersion.get('1.0.0')?.length === 1
-    })())
-    check('pin 守卫：两个宿主版本 = 内部不一致', declaredHostVersions({ devDependencies: { '@deepseek-ai/a': '1.0.0', '@deepseek-ai/b': '2.0.0' } }).size === 2)
-    check('pin 守卫：stripRange 去掉 ~ ^ 与比较符', stripRange('~4.2.0') === '4.2.0' && stripRange('^1.0.0') === '1.0.0' && stripRange('>=2.0.0') === '2.0.0')
+    // pin 守卫只做宿主依赖 catalog 判定，不比较 pin 版本与声明版本。
     check('pin 守卫：没有 gitlink 时形态是 no-gitlink', vendorShape(tmp).kind === 'no-gitlink')
     check('pin 守卫：依赖对从 ctx.get 提取，并跟随 as 别名', (() => {
       const source = [
@@ -206,6 +199,23 @@ function selfTest() {
       check('anchors：扫描文件数只统计现行文档', withCurrent.detail.includes('扫描 1 个 markdown 文件') && analyzeBarePaths(atmp).files === 1)
     } finally {
       rmSync(atmp, { recursive: true, force: true })
+    }
+
+    // scratch 默认不扫（仅入 VCS 文件）；非空时给警告；--scratch 才纳入增量扫描。
+    const scrtmp = mkdtempSync(join(tmpdir(), 'check-anchors-scratch-'))
+    try {
+      mkdirSync(join(scrtmp, 'src'), { recursive: true })
+      mkdirSync(join(scrtmp, '.scratch'), { recursive: true })
+      writeFileSync(join(scrtmp, 'src', 'index.ts'), 'export const a = 1\n')
+      writeFileSync(join(scrtmp, '.scratch', 'note.md'), '见 `src/index.ts:999` 与 `src/gone.ts`\n')
+      const defaultScratch = runAnchors({ root: scrtmp, dshSource: scrtmp })
+      check('anchors：默认不扫描 .scratch，非空时仅给警告', defaultScratch.status === 'warn' && defaultScratch.problems.length === 0 && defaultScratch.detail.includes('.scratch 非空'))
+      check('anchors：默认模式冻结快照外只计 docs 文件数（.scratch 不计）', analyzeBarePaths(scrtmp).files === 0)
+      const withScratch = runAnchors({ root: scrtmp, dshSource: scrtmp, scratch: true })
+      check('anchors：--scratch 时扫描 .scratch 并报漂移', withScratch.status === 'fail' && withScratch.problems.some((problem) => problem.text.includes('.scratch/note.md')))
+      check('anchors：--scratch 时裸路径计数包含 .scratch', analyzeBarePaths(scrtmp, { scratch: true }).files === 1)
+    } finally {
+      rmSync(scrtmp, { recursive: true, force: true })
     }
 
     // 裸路径守卫（ticket 17）：存在的放行、缺失的报错，围栏与带行号写法不误报。

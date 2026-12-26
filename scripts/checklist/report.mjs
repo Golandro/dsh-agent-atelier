@@ -12,7 +12,7 @@ export const HINTS = {
   bundle: '把 `@deepseek-ai/*` 从 `dependencies` 移到 `peerDependencies` + `devDependencies`（ADR-0001）。',
   deps: '安装缺失的 devDependency：`node scripts/pnpm-worktree.mjs sync`（主 store 不可写时自动降级到本 worktree 的 `.pnpm/store`；不要再传旧 `--store-dir "$PWD/.pnpm-store"`）。',
   'pnpm-store': 'node_modules 的 store 归属不合法或仍在用降级 store：先跑 `node scripts/pnpm-worktree.mjs status` 看原因；修复用 `node scripts/pnpm-worktree.mjs sync --relink`（当前 worktree）或 `node scripts/pnpm-worktree.mjs migrate --dry-run` / `--apply`（全量清理旧 `.pnpm-store`、软链与跨 worktree 引用）。',
-  'pin-guard': '宿主包的声明版本必须与 `.vendor/deepseek-harness` 那个 pin 里的版本一致。改 `package.json` 的 pin，或把 vendor 物化到目标 tag；两者要一起动，只改一边就是「看起来升了其实没升」。',
+  'pin-guard': '宿主依赖按 pin 的 catalog 判定（只 warn，不比较 pin 版本与 package.json 声明版本）。补全 `scripts/checklist/pin-guard.mjs` 的允许名单时须写明理由并接受棘轮。',
   'shape-rule': '`src/dsh/host/` 的 `typeof x.method === \'function\'` 探测点必须 fail-closed：探测失败就抛错，或按形状进 `scripts/checklist/shape-rule.mjs` 的 `SHAPE_ALLOWLIST`（每条写明理由，棘轮只许降）。形状规则守「代码有没有承认自己在降级」，pin 守卫 (d) 面守「宿主 API 还在不在」，两条互补。',
   matrix: '跨层 import 只走公共入口；浏览器翼（client 主壳 `src/client/`、dsh/client 与三个 chunk 子层）放开 type-only 的 `@deepseek-ai/*`，运行期只许宿主平台模块 `@deepseek-ai/dsh-client-ui-primitives`（bare 与 `/client`），且只在 client 主壳与 list / registry chunk——dsh/client、editor chunk 与其余宿主包的运行期 import 仍禁止；平台 external 清单的唯一来源是 `scripts/platform-runtime.mjs`（React 运行时 `react` + `react/jsx-runtime`，加 `ui-primitives`）。client 主壳读 contract、control（含浏览器安全窄子入口）与 dsh/client 的 chunk-contracts / chunk-loader / slot-contracts 窄入口；三个 chunk 子层源码各自封口，只读 control（公共入口与浏览器安全窄子入口）与 chunk-contracts，不得回流主壳、互相引用或引入 node:*；产物层共享 chunk 由 Vite 自然拆分并通过注册头 deps 先注册。',
   'ui-copy': '输出位的文案必须走翻译键（`t(…)`），不许写死中英文。**TSX/JSX 是一等写法**（文本子节点、texty 属性及其 `{表达式}` 容器、子节点表达式容器；非 texty 属性如 `className` / `onClick` 与 `h()` props 同判据，不是输出位）；`h()` 保留但**非推荐**，判据与 JSX 完全相同，不是豁免通道。新文件必须 0 条；基线内文件只许降不许升。迁移批次改完文案后跑 `node scripts/check.mjs --write-ui-copy-baseline` 把基线改小。',
@@ -24,7 +24,7 @@ export const HINTS = {
   'doc-domains': '每个 `src/<domain>/` 必须有 `docs/<domain>/README.md` 且在 `docs/README.md` 能力域表登记一行（状态列与 README 状态行一致）；补齐后跑 `node scripts/check.mjs --write-doc-domains-baseline`。',
   'doc-index': '`docs/README.md` 是唯一显式索引：登记的表行必须存在，现行文档（根入口 / 模块 AGENTS / 专题 / 协作文档 / ADR）必须逐篇登记，reference 与归档状态行必须合法且与索引一致；修完跑 `node scripts/check.mjs --write-doc-index-baseline`。',
   'doc-sections': '能力域 README 必须紧接 H1 写合法状态行（写实 / 骨架 / 归档 + 日期），并按固定顺序包含「职责 / 概念地图 / 心智模型与不变量 / 何时用 / 何时不用 / 公共入口与链接」五个固定小节；修完跑 `node scripts/check.mjs --write-doc-sections-baseline`。',
-  anchors: '修正票面/文档里的 `path:line` 或裸 `src/...` 路径，或先跑 `pnpm run check:static` 看解析详情。',
+  anchors: '修正文档里的 `path:line` 或裸 `src/...` 路径，或先跑 `pnpm run check:static` 看解析详情；`.scratch/` 是本地内部文件，默认不扫，加 `--scratch` 才做增量检查。',
 }
 
 /** 当前 git 上下文；不在仓库里返回 null。读不到的分支/HEAD 返回空串。 */

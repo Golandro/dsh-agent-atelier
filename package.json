@@ -165,6 +165,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/theme-one-dark": "^6.1.3",
     "@codemirror/view": "^6.43.14",
+    "@napi-rs/blake-hash": "^1.4.0",
     "@tanstack/react-table": "^9.3.1",
     "codemirror": "^6.0.2",
     "js-yaml": "^5.5.0"

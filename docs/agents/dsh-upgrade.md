@@ -94,9 +94,9 @@ pnpm run check
 
 `check` 的形状规则步骤（`scripts/checklist/shape-rule.mjs`）扫 `src/dsh/host/` 的 `typeof x.method === 'function'` 探测点，要求每个探测点**要么紧邻 `throw`（fail-closed），要么在 `SHAPE_ALLOWLIST` 里**。它守的是「代码有没有承认自己在降级」——宿主改名时镜像不会编译失败，只会静默退化成 `undefined`，而探测点旁边有没有 `throw` 决定了这次退化是响的还是哑的。
 
-它与 pin 一致性守卫是**两条不同的扫描**，不要混用：
+它与宿主依赖守卫（原 pin 一致性守卫的 (d) 面；不比较 pin 版本与声明版本）是**两条不同的扫描**，不要混用：
 
-| | pin 一致性 (d) 面 | 形状规则 |
+| | 宿主依赖 (d) 面 | 形状规则 |
 | --- | --- | --- |
 | 查什么 | 探测到的 (服务键, 方法名) 对在 pin 的 catalog 里还在不在 | 探测点的代码形状是 fail-closed 还是静默降级 |
 | 依赖 | `.vendor`（查不到就降 warn） | 零外部输入（无 `.vendor` 也能跑） |

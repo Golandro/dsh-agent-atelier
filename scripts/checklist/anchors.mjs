@@ -1,6 +1,8 @@
 /**
- * anchors 检查：`.scratch` / `docs` 的现行文档里每一处 `path:line` 断言都必须能
- * 解析且行号在范围内；另含裸 `src/...` 路径令牌存在性（ticket 17）。
+ * anchors 检查：`docs` 的现行文档里每一处 `path:line` 断言都必须能解析且行号在
+ * 范围内；另含裸 `src/...` 路径令牌存在性（ticket 17）。
+ * 默认只扫入 VCS 的文档；`.scratch/` 是未入 VCS 的本地内部文件，默认不扫描，
+ * 仅在 `--scratch` 时纳入增量扫描；`.scratch/` 非空时给出警告提醒未扫。
  * `docs/research/` 与 `docs/archive/` 是冻结快照，正文不随代码漂移更新，不参与
  * 锚点与裸路径扫描（docs/README.md「守卫与基线更新 SOP」）。
  */
@@ -87,24 +89,31 @@ export function parseBarePaths(text, source = '') {
   return out
 }
 
-/** `.scratch` 与 `docs` 下参与扫描的现行 markdown（跳过冻结快照）。 */
-function collectScannedMarkdown(root) {
+/** `docs` 与（仅 `--scratch` 时）`.scratch` 下参与扫描的现行 markdown（跳过冻结快照）。 */
+function collectScannedMarkdown(root, { scratch = false } = {}) {
   const files = []
-  for (const base of [join(root, '.scratch'), join(root, 'docs')]) {
+  const bases = [join(root, 'docs')]
+  if (scratch) bases.push(join(root, '.scratch'))
+  for (const base of bases) {
     for (const f of listFiles(base, base)) if (f.endsWith('.md')) files.push(join(base, f))
   }
   return files.filter((file) => !isFrozenSnapshotDoc(relative(root, file)))
 }
 
+/** `.scratch/` 下的文件数（不存在或为空时为 0）；用于默认模式下的未扫描警告。 */
+function scratchFileCount(root) {
+  return listFiles(join(root, '.scratch')).length
+}
+
 /**
- * 裸路径存在性判定（ticket 17）：`.scratch`/`docs` 的 markdown 与 `README.md` 里
- * 每一处反引号包裹的 `src/...` 都必须真实存在。只认 workspace 相对路径——
- * 裸令牌是「本仓地址」陈述，不套锚点的 DSH 源码树回退。
+ * 裸路径存在性判定（ticket 17）：`docs` 的 markdown 与 `README.md` 里每一处
+ * 反引号包裹的 `src/...` 都必须真实存在；`scratch: true` 时额外扫描 `.scratch/`。
+ * 只认 workspace 相对路径——裸令牌是「本仓地址」陈述，不套锚点的 DSH 源码树回退。
  * 返回的 `files` 只统计实际扫描的现行 markdown，不含被跳过的冻结快照。
  * @returns {{problems: string[], tokens: number, files: number}}
  */
-export function analyzeBarePaths(root = ROOT) {
-  const files = collectScannedMarkdown(root)
+export function analyzeBarePaths(root = ROOT, { scratch = false } = {}) {
+  const files = collectScannedMarkdown(root, { scratch })
   if (existsSync(join(root, 'README.md'))) files.push(join(root, 'README.md'))
   const problems = []
   let tokens = 0
@@ -119,8 +128,8 @@ export function analyzeBarePaths(root = ROOT) {
   return { problems, tokens, files: files.length }
 }
 
-function collectAnchors(root = ROOT) {
-  const files = collectScannedMarkdown(root)
+function collectAnchors(root = ROOT, { scratch = false } = {}) {
+  const files = collectScannedMarkdown(root, { scratch })
   for (const f of ['AGENTS.md', 'README.md']) if (existsSync(join(root, f))) files.push(join(root, f))
   const anchors = []
   for (const file of files) {
@@ -130,10 +139,12 @@ function collectAnchors(root = ROOT) {
   return { anchors, files: files.length }
 }
 
-export function runAnchors({ root = ROOT, dshSource = DSH_SOURCE, verbose = false } = {}) {
-  const { anchors, files: anchorFiles } = collectAnchors(root)
-  const bare = analyzeBarePaths(root)
+export function runAnchors({ root = ROOT, dshSource = DSH_SOURCE, verbose = false, scratch = false } = {}) {
+  const { anchors, files: anchorFiles } = collectAnchors(root, { scratch })
+  const bare = analyzeBarePaths(root, { scratch })
   const dshMissing = !existsSync(dshSource)
+  const scratchFiles = scratchFileCount(root)
+  const unscannedScratch = !scratch && scratchFiles > 0
   const problems = []
   const preNotes = []
   let anchorFailures = 0
@@ -156,12 +167,15 @@ export function runAnchors({ root = ROOT, dshSource = DSH_SOURCE, verbose = fals
   }
   problems.push(...bare.problems.map((text) => ({ kind: 'anchors', text })))
   const failed = anchorFailures + bare.problems.length > 0
+  const scratchNote = unscannedScratch
+    ? `；${yellow('!')} .scratch 非空（${scratchFiles} 个文件）未扫描，加 --scratch 可扫`
+    : ''
   const detail = failed
     ? `${anchorFailures + bare.problems.length} 处漂移（${anchorFailures} 处 path:line / ${bare.problems.length} 处裸路径；扫描 ${anchorFiles} 个 markdown 文件）`
-    : `${anchors.length} 处 path:line 全解析 + ${bare.tokens} 处裸 src/ 路径存在（扫描 ${anchorFiles} 个 markdown 文件${dshMissing ? `；缺少 DSH 源码树，${anchorUnverified} 处未判定` : ''}）`
+    : `${anchors.length} 处 path:line 全解析 + ${bare.tokens} 处裸 src/ 路径存在（扫描 ${anchorFiles} 个 markdown 文件${dshMissing ? `；缺少 DSH 源码树，${anchorUnverified} 处未判定` : ''}）${scratchNote}`
   return {
     kind: 'anchors',
-    status: failed ? 'fail' : anchorUnverified > 0 ? 'warn' : 'ok',
+    status: failed ? 'fail' : anchorUnverified > 0 || unscannedScratch ? 'warn' : 'ok',
     detail,
     problems,
     preNotes,

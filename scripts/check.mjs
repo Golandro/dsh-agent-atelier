@@ -8,7 +8,7 @@
  *   bundle     → checklist/bundle.mjs      运行时依赖不得含 `@deepseek-ai/*`
  *   deps       → checklist/deps.mjs        声明的 devDependency 必须已安装
  *   pnpm store → checklist/pnpm-store.mjs node_modules 的 store 归属合法、无跨 worktree 引用
- *   pin 一致性 → checklist/pin-guard.mjs   本仓 pin 的宿主版本 == vendor 树里那个（票 #119）
+ *   宿主依赖   → checklist/pin-guard.mjs   本仓镜像依赖 ⊆ pin 的 catalog（票 #119；不比较版本）
  *   形状规则   → checklist/shape-rule.mjs  `src/dsh/host/` 的 `typeof x.method` 探测点必须紧邻
  *                                          `throw` 或在允许名单里（#132 §5 / 票 #134）
  *   matrix     → checklist/matrix.mjs      import 矩阵（AST，ticket 16/17）
@@ -31,19 +31,21 @@
  *   文档索引   → checklist/doc-index.mjs        docs/README.md 索引登记存在、逐篇登记、状态合法 + 基线（#144）
  *   必备小节   → checklist/doc-sections.mjs     能力域 README 状态行 + 五个固定小节 + 基线（#144）
  *   项目 Skills → checklist/doc-skills.mjs       `.agents/skills/<name>/SKILL.md` 目录形状与 frontmatter（不评价知识内容）
- *   anchors    → checklist/anchors.mjs     `path:line` 与裸 `src/...` 断言
+ *   anchors    → checklist/anchors.mjs     `docs` 的 `path:line` 与裸 `src/...` 断言（默认不扫 .scratch）
  *   scratch    → checklist/scratch.mjs     已知探针目录不得残留（**可选**，见下）
  *
  * 默认 18 项（self-test + 上表后 17 项）。`scratch` 是可选步骤（票 #112）：探针目录
  * 被 `.gitignore` 隐藏、本地留着是常态，默认不跑它，主分支系列就不会被残留挡住；
- * 要清残留时显式 `--scratch`。步骤表与开关口径见 `checklist/steps.mjs`。
+ * 要清残留时显式 `--scratch`。`--scratch` 同时让 anchors 增量扫描 `.scratch/`；
+ * 默认只扫入 VCS 的文档，`.scratch/` 非空时 anchors 给警告。步骤表与开关口径见
+ * `checklist/steps.mjs`。
  *
  * 本脚本只读 `src/` 源码，不要求 `lib/` 存在，也不触发构建：静态判定全部走
  * TypeScript AST（`typescript` 是 devDependency），类型层面交给 `pnpm run typecheck`。
  *
  * 用法：
  *   node scripts/check.mjs              全量静态检查（默认不含 scratch）
- *   node scripts/check.mjs --scratch    额外跑 scratch：探针目录残留即失败（可与其它参数共存）
+ *   node scripts/check.mjs --scratch    额外跑 scratch：探针目录残留即失败，anchors 加扫 .scratch（可与其它参数共存）
  *   node scripts/check.mjs --self-test  只跑守卫自测
  *   node scripts/check.mjs --hook       pre-commit 模式：附带分支/暂存文件与修复建议（同样默认不含 scratch）
  *   node scripts/check.mjs --verbose    打印每层扫描统计与逐条违规（默认只报数量）
@@ -157,7 +159,7 @@ function main() {
 
   for (const [index, step] of steps.entries()) {
     const stepStarted = performance.now()
-    const result = step.run({ root: ROOT, dshSource: DSH_SOURCE, verbose })
+    const result = step.run({ root: ROOT, dshSource: DSH_SOURCE, verbose, scratch: ARGS.has('--scratch') })
     if (result.status === 'ok') statusCounts.ok += 1
     else if (result.status === 'warn') statusCounts.warn += 1
     else statusCounts.fail += 1

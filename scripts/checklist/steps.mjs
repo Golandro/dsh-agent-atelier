@@ -5,6 +5,8 @@
  * `git status` 看不出来，本地留着是常态（`c335d7a` 就是在 `.probe/` 残留时
  * 落地的），所以它**默认不跑**，只在显式 `--scratch` 时入选步骤表并参与退出码。
  * 这不是说它不重要：要清残留时它仍是唯一看得见那条目录的闸门。
+ * `--scratch` 同时把 `.scratch/` 纳入 anchors 的增量扫描；默认 anchors 只扫入 VCS
+ * 的文档，`.scratch/` 非空时给警告。
  *
  * `--hook` 的口径相同：pre-commit 每次提交都跑，探针残留是本地常态，hook 默认
  * 带上它等于没分离；`--hook --scratch` 同时给时照跑。
@@ -38,7 +40,7 @@ export const STEPS = [
   { label: 'bundle', run: runBundle },
   { label: 'deps', run: runDeps },
   { label: 'pnpm store', run: runPnpmStore },
-  { label: 'pin 一致性', run: runPinGuard },
+  { label: '宿主依赖', run: runPinGuard },
   { label: '形状规则', run: runShapeRule },
   { label: 'import 矩阵', run: runMatrix },
   { label: 'ui-copy', run: runUiCopy },
