@@ -27,6 +27,7 @@ export type {
 } from './endpoint.ts'
 export { isReadOnlyModelEntry } from './model-entry.ts'
 export type { AgentDocPort, ControlCore, ControlDependencies } from './core.ts'
+export { parseObservationRead } from './health-observation.ts'
 export type {
   HealthObservation,
   HealthObservationCode,

@@ -994,9 +994,9 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/health-observation.ts`（`ObservationResolver`、`ObservationRead`、`ObservationResolution`、`HealthObservation`、`HealthObservationCode` 及解析函数）；经 `src/control/index.ts` type-only 导出。
+- **类型定义**：`src/control/health-observation.ts`（`ObservationResolver`、`ObservationRead`、`ObservationResolution`、`HealthObservation`、`HealthObservationCode` 及解析函数）；类型经 `src/control/index.ts` type-only 导出，形状解析器 `parseObservationRead` 经同一入口值导出。
 - **控制注入**：`ControlDependencies.resolveObservations`（`src/control/core.ts`）按读时解析；`resolveInjectedObservation` / `resolveExplicitObservation` 把结果规范为 `ResolvedObservation`，供 `ControlCore.registryView` 与 `chainReportFor` 共用。
-- **宿主生产**：`src/dsh/host/observation-reader.ts` 的 `createObservationReader` 由 summon 行用同一 recorder 与 clock 建只读 `read()`；`createObservationResolver` 在宿主侧读时取内部服务键并做形状防御与一次性 warn。
+- **宿主生产**：`src/dsh/host/observation-reader.ts` 的 `createObservationReader` 由 summon 行用同一 recorder 与 clock 建只读 `read()`；`createObservationResolver` 在宿主侧读时取内部服务键，经 control 公共入口的 `parseObservationRead` 做形状校验（不保留本地解析副本）并一次性 warn。
 
 ### 3. 行为契约
 
@@ -1024,13 +1024,55 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 7. 示例或测试指针
 
 - 生产接线：`src/dsh/host/core.ts` 注入 `createObservationResolver(ctx, warn)`；`src/dsh/host/summon.ts` 用 `createObservationReader(failures, clock)` 提供内部服务键。
-- 测试：`test/control-registry-view.test.ts`（注入三态与逐行 health）、`test/health-observation.test.ts`（解析错误、warn 一次、summon 挂载 / 卸载 / HMR、`/chain` 与 `/state`）。
+- 测试：`test/control-registry-view.test.ts`（注入三态与逐行 health）、`test/health-observation.test.ts`（共享形状 fixture 覆盖正常形状、缺失字段、坏 `observedAt` 与非法 route 并同时驱动 control 解析器与宿主 resolver、解析错误、warn 一次、summon 挂载 / 卸载 / HMR、`/chain` 与 `/state`）。
 
 ### 8. 相关链接
 
 - 概念：[模型与别名 · 失败台账](../learn/models.md#失败台账)、[模型与别名 · 健康度](../learn/models.md#健康度)
 - [control README](../control/README.md)、[dsh README](../dsh/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
 - [Control 核心接口参考 · RegistryView](./control.md#registryview)、[Control 核心接口参考 · ControlCore](./control.md#controlcore)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
+- [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
+## parseObservationRead
+
+### 1. 一句话职责
+
+`parseObservationRead` 解析一次健康观测读取的 `{ observations, observedAt }` 形状，是 control 观测接缝与宿主 `observation-reader` 共用的唯一形状解析器；它只判形状与有限时间，不读时钟、不映射错误状态。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/health-observation.ts`；经 `src/control/index.ts` 值导出（不进入 `src/index.ts`）。
+- **调用方**：`src/control/health-observation.ts` 的 `resolveInjectedObservation`，以及 `src/dsh/host/observation-reader.ts` 的 `createObservationResolver`（不再保留本地副本）。
+
+### 3. 行为契约
+
+- 输入须为对象：`observedAt` 是有限数字（epoch ms），`observations` 满足 `ChainObservations`（`{ routes: RouteObservation[] }`）；每条 route 的 `route.provider` / `route.model` 必须是字符串，可选 `lastFailureCode` 为字符串，可选 `lastFailureAt` / `failures` / `rateLimitStreak` / `rateLimitSince` 为有限数字。
+- 合法形状返回携带同一 `observations` 引用与 `observedAt` 的 `ObservationRead`；缺失字段、坏 `observedAt`、非法 route 或非对象输入返回 `undefined`。
+- 不改变、不补全输入字段；不读时钟、不访问服务、不抛错。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数、无状态、无 I/O；同一输入总是得到同一结果。
+- 形状规则只此一份；control 观测接缝与宿主读取面复用本函数，不得另写本地解析副本。
+
+### 5. 错误与失败语义
+
+- 形状不符以 `undefined` 表达，不抛错；调用方负责映射受控错误态：control `resolveInjectedObservation` 与宿主 `createObservationResolver` 把 `undefined` 映射为 `observation-invalid-shape`，宿主读取抛错仍为 `observation-read-failed`。
+
+### 6. 扩展点
+
+- 新观测字段先在 `RouteObservation` / `ChainObservations` 与校验条件落地，再同步本解析器与共享 fixture 测试；不要在宿主或调用方另写字段校验。
+- 新增观测来源保持 `{ observations, observedAt }` 读面；错误码映射留在调用方，不塞进本函数返回值。
+
+### 7. 示例或测试指针
+
+- 测试：`test/health-observation.test.ts`（共享形状 fixture 覆盖正常形状、缺失字段、坏 `observedAt` 与非法 route，同时驱动 control 解析器与宿主 resolver）、`test/control-registry-view.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 失败台账](../learn/models.md#失败台账)、[模型与别名 · 健康度](../learn/models.md#健康度)
+- [control README](../control/README.md)、[dsh README](../dsh/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
+- [Control 核心接口参考 · ObservationResolver](./control.md#observationresolver)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
 
 ## FailureRecorder

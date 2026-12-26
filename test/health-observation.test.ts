@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { planAssembly } from '../src/assembly/index.ts'
 import { AGENT_CONTROL_SERVICE } from '../src/contract/index.ts'
-import { createFailureRecorder } from '../src/control/index.ts'
+import { createFailureRecorder, parseObservationRead } from '../src/control/index.ts'
 import { AGENT_LIVE_AGENTS_SERVICE, createLiveAgents } from '../src/dsh/host/live-agents.ts'
 import { CLIENT_MARKER_HEADER, dispatchControlRequest } from '../src/dsh/host/wire.ts'
 import {
@@ -17,7 +17,7 @@ import { createPromptPreview } from '../src/dsh/host/prompt-preview.ts'
 import { applySummon } from '../src/dsh/host/summon.ts'
 import { createInMemoryControlCore } from './support/memory.ts'
 
-import type { ComposeSessionOptions, ObservationResolver } from '../src/control/index.ts'
+import type { ComposeSessionOptions, ObservationRead, ObservationResolver } from '../src/control/index.ts'
 import type { InMemoryControlCore, InMemoryControlOptions } from './support/memory.ts'
 
 const PROJECT = '/obs-proj'
@@ -244,6 +244,107 @@ describe('host observation reader handoff', () => {
     expect(secondReader).not.toBe(firstReader)
     expect(secondReader?.read().observations).toEqual({ routes: [] })
     await second.dispose()
+  })
+})
+
+/**
+ * Shared observation shape fixture (#214): one table drives both the control
+ * parser exported from the public entry and the host resolver, so the two
+ * cannot drift back into separate shape parsers. Valid shapes parse to the
+ * same `{ observations, observedAt }` read; every invalid shape parses to
+ * `undefined` and maps to the controlled `observation-invalid-shape` state.
+ */
+interface ObservationShapeFixture {
+  readonly name: string
+  readonly value: unknown
+  readonly expected: ObservationRead | undefined
+}
+
+const OBSERVATION_SHAPE_FIXTURES: readonly ObservationShapeFixture[] = [
+  {
+    name: 'valid shape with optional route counters',
+    value: {
+      observations: {
+        routes: [{
+          route: { provider: 'openai', model: 'gpt-5' },
+          failures: 2,
+          lastFailureCode: 'SERVER',
+          lastFailureAt: 100,
+          rateLimitStreak: 3,
+          rateLimitSince: 50,
+        }],
+      },
+      observedAt: 2000,
+    },
+    expected: {
+      observations: {
+        routes: [{
+          route: { provider: 'openai', model: 'gpt-5' },
+          failures: 2,
+          lastFailureCode: 'SERVER',
+          lastFailureAt: 100,
+          rateLimitStreak: 3,
+          rateLimitSince: 50,
+        }],
+      },
+      observedAt: 2000,
+    },
+  },
+  {
+    name: 'valid shape with only required route fields',
+    value: {
+      observations: { routes: [{ route: { provider: 'openai', model: 'gpt-5' } }] },
+      observedAt: 0,
+    },
+    expected: {
+      observations: { routes: [{ route: { provider: 'openai', model: 'gpt-5' } }] },
+      observedAt: 0,
+    },
+  },
+  {
+    name: 'valid ready-empty shape',
+    value: { observations: { routes: [] }, observedAt: 10 },
+    expected: { observations: { routes: [] }, observedAt: 10 },
+  },
+  { name: 'missing observations field', value: { observedAt: 2000 }, expected: undefined },
+  { name: 'missing observedAt field', value: { observations: { routes: [] } }, expected: undefined },
+  { name: 'missing routes field', value: { observations: {}, observedAt: 2000 }, expected: undefined },
+  { name: 'non-object value', value: null, expected: undefined },
+  { name: 'non-finite observedAt (NaN)', value: { observations: { routes: [] }, observedAt: Number.NaN }, expected: undefined },
+  { name: 'non-finite observedAt (Infinity)', value: { observations: { routes: [] }, observedAt: Number.POSITIVE_INFINITY }, expected: undefined },
+  { name: 'non-numeric observedAt', value: { observations: { routes: [] }, observedAt: '2000' }, expected: undefined },
+  { name: 'non-array routes', value: { observations: { routes: {} }, observedAt: 2000 }, expected: undefined },
+  { name: 'illegal route: missing route object', value: { observations: { routes: [{ failures: 1 }] }, observedAt: 2000 }, expected: undefined },
+  { name: 'illegal route: missing provider', value: { observations: { routes: [{ route: { model: 'gpt-5' } }] }, observedAt: 2000 }, expected: undefined },
+  { name: 'illegal route: missing model', value: { observations: { routes: [{ route: { provider: 'openai' } }] }, observedAt: 2000 }, expected: undefined },
+  { name: 'illegal route: non-string provider', value: { observations: { routes: [{ route: { provider: 1, model: 'gpt-5' } }] }, observedAt: 2000 }, expected: undefined },
+  { name: 'illegal route: non-string model', value: { observations: { routes: [{ route: { provider: 'openai', model: 1 } }] }, observedAt: 2000 }, expected: undefined },
+  { name: 'illegal route: non-string lastFailureCode', value: { observations: { routes: [{ route: { provider: 'openai', model: 'gpt-5' }, lastFailureCode: 1 }] }, observedAt: 2000 }, expected: undefined },
+  { name: 'illegal route: non-number lastFailureAt', value: { observations: { routes: [{ route: { provider: 'openai', model: 'gpt-5' }, lastFailureAt: '100' }] }, observedAt: 2000 }, expected: undefined },
+  { name: 'illegal route: non-finite failures', value: { observations: { routes: [{ route: { provider: 'openai', model: 'gpt-5' }, failures: Number.NaN }] }, observedAt: 2000 }, expected: undefined },
+  { name: 'illegal route: non-number rateLimitStreak', value: { observations: { routes: [{ route: { provider: 'openai', model: 'gpt-5' }, rateLimitStreak: '3' }] }, observedAt: 2000 }, expected: undefined },
+  { name: 'illegal route: non-finite rateLimitSince', value: { observations: { routes: [{ route: { provider: 'openai', model: 'gpt-5' }, rateLimitSince: Number.POSITIVE_INFINITY }] }, observedAt: 2000 }, expected: undefined },
+]
+
+describe('shared observation shape fixture (#214)', () => {
+  it.each(OBSERVATION_SHAPE_FIXTURES)('control parser: $name', ({ value, expected }) => {
+    expect(parseObservationRead(value)).toEqual(expected)
+  })
+
+  it.each(OBSERVATION_SHAPE_FIXTURES)('host resolver: $name', ({ value, expected }) => {
+    const warnings: string[] = []
+    const resolve = createObservationResolver(
+      { get: () => ({ read: () => value }) },
+      (message) => { warnings.push(message) },
+    )
+
+    if (expected === undefined) {
+      expect(resolve()).toEqual({ state: 'error', code: 'observation-invalid-shape' })
+      expect(warnings).toEqual(['observation-invalid-shape'])
+    } else {
+      expect(resolve()).toEqual({ state: 'ready', observations: expected.observations, observedAt: expected.observedAt })
+      expect(warnings).toEqual([])
+    }
   })
 })
 

@@ -340,6 +340,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-23：客户端 controlClient 座位接线与读令牌守卫收窄（#211）——`AgentControlPage` 直接消费 `main` 注入面的 `controlClient` 座位（类型收窄为冻结端口 `ControlClient`，仅座位缺席时回退 HTTP 客户端）；`resolveClientControl` 在本地 `$mount` 失败时折回 REST（`mountEndpointRemote` 原语保持 fail-closed 并清理半挂载），页面仍可挂载自救；`isReadTokenCapable` 改为 `ReadTokenPort` 结构守卫（入参 `unknown`）；文档、Reference 与 GLOSSARY 同步。
 - 2026-12-23：Endpoint 操作元数据与 cwd 软边界单一来源（#212）——新增浏览器安全纯数据表 `src/control/endpoint-operations.ts`，宿主 strict descriptor、客户端 `DESCRIPTORS` 与 `ENDPOINT_REMOTE_METHODS` 由同一张表派生，参数 `typeSymbol` 跨面统一；`wire.ts` 路由声明表自收敛并派生路径 / 方法 / 只读围栏 / 穷举 handler map；contract 新增四张查询枚举表，`normalizeEndpointCwd` 经 control 公共入口导出并作为唯一 cwd 软规则，内存预览与 RPC 网关参数错误码映射同步；`matrix.mjs` 新增浏览器窄入口运行期传递闭包守卫与 self-test 自检；ADR-0013、文档、Reference 与基线同步。
 - 2026-12-27：ControlClient.plan 三适配器语义统一（#218）——内存适配器改用共享 `planDirtyEdits`，计划目标只由 `edits[].agentName` 决定，未知 agent 作为 `WritePlan.rejections` 数据返回（不再 404）；首参 `agentName` 保留为冻结签名的兼容位并在 JSDoc 标明待退役；三适配器参数化契约补齐未知 agent、首参失配与跨 agent 混合编辑；文档、Reference 与模块指南同步。
+- 2026-12-27：健康观测形状解析单一来源（#214）——control 公共入口值导出 `parseObservationRead`，宿主 `observation-reader` 删除本地副本并复用同一解析器，错误态仍映射为 `observation-invalid-shape` / `observation-read-failed`；共享 fixture 测试覆盖正常形状、缺失字段、坏 `observedAt` 与非法 route；Reference、README、模块指南与守卫基线同步。
 
 ## 本页不做的事
 
