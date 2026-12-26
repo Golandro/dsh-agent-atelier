@@ -268,10 +268,10 @@ _Avoid_: 伪造行数 / 占位文件名（原型的 bug 面，禁止回归）
 **模型关系投影（model relation projection）**:
 控制核心从同代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断与注入观测计算出的只读 DTO：三空间两类别行、层关系、池与 fan-in / 触达、组折叠事实、计数、可用性与查询结果；健康只在就绪观测轴上给逐条目最终值，不写回配置、不缓存、不重跑层合并。
 _Owner_: control
-_Avoid_: 快照（`ControlSnapshot` 是旧 `/state` 读面）、健康映射（客户端不得自行把路线健康与配置轴合并）
+_Avoid_: 快照（`ControlSnapshot` 是旧聚合读面；`/state` 已缩为 `{cwd, scope}`）、健康映射（客户端不得自行把路线健康与配置轴合并）
 
 **提示词继承投影（prompt lineage projection）**:
-控制核心从同一代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断计算出的只读 DTO（`PromptLineageView`）：全部生效模型条目（含合成 `dsh-default`）、层继承栈、原始与生效 `sysPrompt`、写能力、响应级 `scope` 与层状态 / 计数 / 诊断、关联别名 / fan-in / 触达；`sysPrompt` 只给配置原文，不调用装配 / 预览 / 观测，不读时钟、不缓存、不写盘，不返回空态原因或译文。经 `ControlHandler.promptLineage` 双面接线（REST GET `/agent-atelier/prompt-lineage` 只接受 `cwd`，RPC strict descriptor / service），客户端经 `PromptLineagePort` 与 `ReadTokenPort.readPromptLineage` 读取。
+控制核心从同一代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断计算出的只读 DTO（`PromptLineageView`）：全部生效模型条目（含合成 `dsh-default`）、层继承栈、原始与生效 `sysPrompt`、写能力、响应级 `scope` 与层状态 / 计数 / 诊断、关联别名 / fan-in / 触达；`sysPrompt` 只给配置原文，不调用装配 / 预览 / 观测，不读时钟、不缓存、不写盘，不返回空态原因或译文。经 `ControlHandler.promptLineage` 双面接线（REST GET `/agent-atelier/prompt-lineage` 只接受 `cwd`，RPC strict descriptor / service），客户端经 `PromptLineagePort` 与 `ReadTokenPort.readPromptLineage` 读取，令牌为内容清单令牌。
 _Owner_: control
 _Avoid_: 提示词预览（按 Agent 运行真实宿主装配的独立读面）、模型关系投影（按空间 / 类别查询的关系 DTO）
 
@@ -285,10 +285,25 @@ _Avoid_: 生效声明（赢家那一条）、双读回退
 _Owner_: control
 _Avoid_: 项目根 / 扫描 cwd（目录不是条目落点）、损坏层的写拒绝（由写报告给出，层本身不另给 writable）
 
-**读面失效令牌**:
-服务端权威的代际令牌，标识一次读面结果是否仍然有效，覆盖作用域、操作与查询形状；读面用它做重验证，写面不设令牌。两个面投影同一个值，切面不失效缓存；REST 面直接把它用作 ETag。
+**内容清单令牌（清单令牌）**:
+每个读面从与响应同一份投影派生的内容令牌：`b3s:` + base64url(BLAKE3(规范 JSON 清单))。清单显式分类字段：业务 / 展示字段入清单，提示词载荷在 entry ETag 精确覆盖时由 entry ETag 代位，仅传输 / 采集字段剔除；scope 与查询形状入清单，列表完整、不分页、不截断。令牌是按精确字符串比较的不透明内容值，无弱 / 强验证器语义；保留在三读面 `/state`、`/registry-view`、`/prompt-lineage`，registry query 列表 / 详情不设 HTTP ETag；HTTP `ETag` 头仅在传输层加引号，RPC 可带 `etag` 作为数据但无 HTTP 条件语义。
 _Owner_: control
-_Avoid_: 内容哈希（要先把结果算出来）
+_Avoid_: 读面失效令牌 / 读令牌 / revision / 读键（旧称，已退役）、内容哈希（不是整段响应哈希）、弱 ETag（无 `W/` 比较）
+
+**摘要状态（digest state）**:
+提示词摘要按加载代际保存在进程内的状态：覆盖 Agent 原始正文与模型生效 `sysPrompt` 的 UTF-8 字节；不落盘、无 watcher，写成功 / `invalidate()` / 重启后由内容重建，缺失、损坏或版本不符即丢弃重算；缺失依赖或加载失败必须显式失败，不静默回退。摘要 helper 内化在资源注册表读写面，其他模块只读消费。
+_Owner_: catalog
+_Avoid_: 持久化摘要文件（v1 不落盘）、watcher（无）、mtime 新鲜度
+
+**分块摘要 / chunk ETag**:
+服务端资源级逻辑块的完整 BLAKE3 摘要，线格式为 `b3s:` + base64url(BLAKE3(块字节))。v1 每个存在的提示词载荷 1 块，Agent 空正文为 0 字节块，模型缺 `sysPrompt` 或为空串时无摘要；HTTP ETag 加引号只在传输层，RPC 可带 `etag` 作为数据。
+_Owner_: catalog
+_Avoid_: 整段 1 KiB 分块（v1 不采用）、弱 ETag、按摘要寻址
+
+**entry ETag（条目摘要）**:
+资源条目的组装摘要，线格式为 `b3s:` + base64url(BLAKE3(按序拼接的 32 字节完整 chunk 摘要))；单块也按组装公式计算，因此单块 entry ETag 不等于 chunk ETag。Agent 空正文仍有 entry 摘要；模型缺 `sysPrompt` 或为空串时无 chunks、无 entry ETag。与 plan base 独立构造，不复用。
+_Owner_: catalog
+_Avoid_: chunk ETag（分块摘要，二者不同）、整段一次性散列
 
 ### 组装与通道
 
@@ -424,12 +439,12 @@ _Owner_: client
 _Avoid_: t 座位透传（主 bundle 已无显式 `t` props 通道）、`T` 的接口签名（签名真相在 `src/client/ui-react/trans-text.tsx`）
 
 **RPC 接缝**:
-本仓与宿主之间的 Endpoint 接缝：同一份**双兼容 handler** 被宿主 RPC 与本仓 REST 两个面投影，RPC 是主面、REST 是薄包装。
+本仓与宿主之间的 Endpoint 接缝：REST 与 RPC 是两个独立契约面，共享领域实现与内容令牌构造，但不互相派生、不要求单射、不要求跨面同 token。REST 只走资源语义（名词路径、HTTP 方法 / 状态 / 表示、ETag 与条件请求）；RPC 保持单端点（一个 namespace）+ 方法面，复用宿主传输（含 WS），结果可带 `etag` 等字段作为数据但无 HTTP 条件语义。两面共用底层**双兼容 handler** 实现领域规则。
 _Owner_: dsh
-_Avoid_: 统一通道（会误读成单一传输）、seam 层（已裁决零抽象）
+_Avoid_: RPC 主面 / REST 薄包装（旧称，已由 #249 修订）、统一通道（会误读成单一传输）、seam 层（已裁决零抽象）
 
 **客户端控制端口**:
-浏览器控制客户端的端口面：冻结的 `ControlClient` 加可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort`），内存、HTTP 与 RPC 三个适配器实现同一端口（含 `promptLineage` 与 `readPromptLineage`）；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回 `ControlClientError` / `AbortError`，读面令牌跨面同值。
+浏览器控制客户端的端口面：冻结的 `ControlClient` 加可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort`），内存、HTTP 与 RPC 三个适配器实现同一端口（含 `promptLineage` 与 `readPromptLineage`）；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回 `ControlClientError` / `AbortError`。读面令牌为内容清单令牌，不要求跨面同值，客户端不计算摘要或组装 entry。
 _Owner_: control
 _Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）
 
@@ -439,12 +454,12 @@ _Owner_: dsh
 _Avoid_: 用户设置（无可见切换项）、自动测速（权重输入只留接缝）
 
 **双兼容 handler**:
-宿主无关的服务端处理单元：连接器的 factory 把它装成宿主 RPC 形状并同时供 REST wrapper 调用，两个面共享它，域规则仍只有一份。
+宿主无关的服务端处理单元：连接器的 factory 把它装成宿主 RPC 形状并同时供 REST 调用；两个面共享领域实现，但入口形状与路由约定各自独立（REST 资源语义、RPC 单端点方法），域规则仍只有一份。
 _Owner_: control
 _Avoid_: seam 层、适配器（适配器是端口实现，不是处理单元）、连接器（连接器是宿主绑定的那一层，handler 不是）
 
 **过程入口 / 资源入口**:
-两个面各自的入口形状：RPC 的两段 endpoint（`<namespace>/<method>`）按过程命名，REST 的 exact 路由（`/agent-atelier/*`）按资源命名。两者不互相派生，也不维护映射表。
+两个面各自的入口形状：RPC 的两段 endpoint（`<namespace>/<method>`）按过程命名，REST 按资源命名（`/agent-atelier/*` 及资源子路径，经 exact / prefix 路由承载）。两者不互相派生，也不维护映射表。
 _Owner_: dsh
 _Avoid_: 统一入口、路由映射表
 
