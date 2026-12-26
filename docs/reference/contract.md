@@ -281,7 +281,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 | `diagnostics(options?)` | 同一次扫描产生的 `AgentDiagnostic[]`；只有 `cwd?`，**没有 `signal`**。 |
 | `invalidate()` | 清空全部记忆化扫描；下一次查询重新扫描。 |
 
-- **项目根**：从 `cwd` 向上找最近包含 `.git` 标记的目录，找不到回退为 `cwd` 本身；`cwd === undefined` 时不解析项目根，直接做 user-level-only 扫描。
+- **项目根**：从 `cwd` 向上找最近包含 `.git` 标记的目录，找不到回退为 `cwd` 本身；`cwd` 不存在时解析为无项目根（不扫描项目层，也不因祖先 `.git` 误报）；`cwd === undefined` 时不解析项目根，直接做 user-level-only 扫描。
 - **惰性**：首次查询扫描并记忆化；provider 变化经 `providers.onChange` 触发 `lazy.invalidate()`。
 - **诊断输出**：每条诊断同时经 `warn()` 输出一行；`diagnostics` 与 `list` 描述同一代扫描结果。
 
@@ -504,7 +504,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 | `diagnostics(options?)` | 支撑本次加载的 `AliasDiagnostic[]`；只有 `cwd?`，无 `signal`。 |
 | `invalidate()` | 清空记忆化加载；下一次查询重新加载层并重新读取宿主默认对。 |
 
-- **项目根解析**同 `AgentRegistry`：向上找 `.git`，找不到回退 `cwd`；无 `cwd` / 无项目根只加载 `user-dsh` 层。
+- **项目根解析**同 `AgentRegistry`：向上找 `.git`，找不到回退 `cwd`；`cwd` 不存在解析为无项目根；无 `cwd` / 无项目根只加载 `user-dsh` 层。
 - **每次 load 顺序**：读 `project-dsh`（如存在）与 `user-dsh` 层 → 解析每层 → 合并（先到先得）→ 默认对可读时附加内置 `dsh-default` 指针（必要时合成模型条目）→ 分组折叠 `modelGroup` 可用性。
 
 ### 4. 不变量与状态 / 生命周期

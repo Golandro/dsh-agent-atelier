@@ -130,6 +130,7 @@ describe('agent discovery roots', () => {
     writeAgent(join(test.dshHome, 'agents'), 'gamma')
     writeAgent(join(test.agentsHome, 'agents'), 'delta')
     writeAgent(test.bundled, 'epsilon')
+    mkdirSync(join(test.project, 'nested', 'deeper'), { recursive: true })
 
     const list = await test.registry.list({ cwd: join(test.project, 'nested', 'deeper') })
 
@@ -609,6 +610,16 @@ describe('lazy memoisation', () => {
     expect((await test.registry.list()).map((definition) => definition.agentName)).toEqual(['gamma'])
     expect((await test.registry.list({ cwd: test.project })).map((definition) => definition.agentName)).toEqual(['alpha', 'gamma'])
   })
+
+  it('scans user-level only for a cwd that no longer exists under a git project', async () => {
+    const test = harness()
+    writeAgent(join(test.project, '.dsh', 'agents'), 'alpha')
+    writeAgent(join(test.dshHome, 'agents'), 'gamma')
+    const gone = join(test.project, 'removed')
+
+    expect((await test.registry.list({ cwd: gone })).map((definition) => definition.agentName)).toEqual(['gamma'])
+    await expect(test.registry.get('alpha', { cwd: gone })).resolves.toBeUndefined()
+  })
 })
 
 describe('home resolution', () => {
@@ -625,6 +636,20 @@ describe('home resolution', () => {
     mkdirSync(nested, { recursive: true })
 
     await expect(findProjectRoot(nested, createNodeFileSystem())).resolves.toBe(test.project)
+  })
+
+  it('returns undefined for a missing cwd even when an ancestor holds .git', async () => {
+    const test = harness()
+    const gone = join(test.project, 'removed', 'deeper')
+    const fileSystem = createNodeFileSystem()
+
+    await expect(findProjectRoot(join(test.project, 'removed'), fileSystem)).resolves.toBeUndefined()
+    await expect(findProjectRoot(gone, fileSystem)).resolves.toBeUndefined()
+  })
+
+  it('falls back to an existing cwd when no ancestor holds .git', async () => {
+    const plain = scratchDir('agent-atelier-plain-')
+    await expect(findProjectRoot(plain, createNodeFileSystem())).resolves.toBe(plain)
   })
 })
 

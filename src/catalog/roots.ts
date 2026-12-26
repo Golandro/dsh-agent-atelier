@@ -21,8 +21,14 @@ export const AGENTS_HOME_ENV = 'DSH_AGENTS_HOME'
  * Walk up from `cwd` to the nearest directory holding a `.git` marker, falling
  * back to `cwd` itself — the native `findProjectRoot`
  * (`skill/skill-filesystem/src/index.ts:952`) semantics.
+ *
+ * A starting directory that does not exist is not a project root (#204): it
+ * answers `undefined` before walking, so a missing workspace can neither fall
+ * back to its own phantom path nor pick up an ancestor's `.git`. Both
+ * registries then scan user-level only, which matches the control scope.
  */
-export async function findProjectRoot(cwd: string, fileSystem: AgentFileSystem): Promise<string> {
+export async function findProjectRoot(cwd: string, fileSystem: AgentFileSystem): Promise<string | undefined> {
+  if (!(await fileSystem.pathExists(cwd))) return undefined
   let current = cwd
   while (true) {
     if (await fileSystem.pathExists(join(current, '.git'))) return current

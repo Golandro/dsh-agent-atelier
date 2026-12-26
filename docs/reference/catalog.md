@@ -209,19 +209,20 @@
 
 ### 1. 一句话职责
 
-`findProjectRoot` 从给定的 `cwd` 开始沿父目录向上查找最近的 `.git` 标记，返回找到的目录；若一路到文件系统根都没有找到，则回退返回原始 `cwd`。它只定位范围，不验证 `cwd` 存在，也不读取 `.git` 内容。
+`findProjectRoot` 从给定的 `cwd` 开始沿父目录向上查找最近的 `.git` 标记，返回找到的目录；若一路到文件系统根都没有找到，则回退返回原始 `cwd`。传入的 `cwd` 不存在时返回 `undefined`（不返回 `cwd`，也不因祖先 `.git` 误报项目根）。它只定位范围，不读取 `.git` 内容。
 
 ### 2. 定义 / 入口
 
 - **实现**：`src/catalog/roots.ts`；经 `src/catalog/index.ts` 导出。
-- **依赖**：使用 `AgentFileSystem` 的 `pathExists` 检查 `<current>/.git`，因此可走宿主 `fs` 端口而非直接绑定 Node。
+- **依赖**：使用 `AgentFileSystem` 的 `pathExists` 先核对起点 `cwd` 存在，再检查 `<current>/.git`，因此可走宿主 `fs` 端口而非直接绑定 Node。
 - **调用方**：`createAgentRegistryService` 与 `createAliasRegistryService` 在每次查询带 `cwd` 时调用；服务层先把 `cwd` 做 `path.resolve` 再传入。
 
 ### 3. 行为契约
 
 - 输入是起点目录字符串与文件系统端口；异步逐级向上检查 `path.join(current, '.git')`。
 - `.git` 存在（文件或目录均可）即返回当前目录；不会打开、解析或验证它是否是合法 git 元数据。
-- 到达文件系统根（父目录等于自身）仍未命中时，返回传入时的原始 `cwd`，而不是 `undefined`；因此“目录里没有 `.git`”与“目录本身不可用”在扫描键上仍落回原请求目录。
+- 起点 `cwd` 的 `pathExists` 为 `false` 时立即返回 `undefined`，不会继续向上查找；因此已消失的目录不会因祖先 `.git` 误报项目根，也不会把不存在的 `cwd` 当作项目根。调用方（两个 registry）把 `undefined` 当作无项目根，只扫描用户层。
+- 到达文件系统根（父目录等于自身）仍未命中时（起点存在、只是没有 `.git`），返回传入时的原始 `cwd`，而不是 `undefined`。
 - 不缓存结果；每次调用都重新查询，范围是否使用 cwd 由调用方决定（不传 `cwd` 的查询根本不会调用本函数）。
 - 不规范化路径：服务的约定是传入 `resolve(cwd)` 后的绝对路径；直接调用方需自行保证基准清晰。
 
@@ -234,7 +235,7 @@
 
 ### 5. 错误与失败语义
 
-- `pathExists` 返回 `false` 时继续向上一级，不视为失败。
+- 起点 `pathExists` 返回 `false` 返回 `undefined`；起点之后的 `.git` 探测 `pathExists` 返回 `false` 时继续向上一级，均不视为失败。
 - `pathExists` 抛出非预期错误时异常直接冒泡，调用方的 registry 查询随之 reject；不会静默吞错并返回错误根。
 - 不接受 `AbortSignal`；需要在停止前响应的调用方由 registry 服务的查询前后取消检查负责。
 
@@ -247,7 +248,7 @@
 ### 7. 示例或测试指针
 
 - 调用方：`src/catalog/discovery.ts`、`src/catalog/alias-registry.ts`。
-- 测试：[test/discovery.test.ts](../../test/discovery.test.ts)（子目录向上找 `.git`、无标记回退）、[test/alias-registry.test.ts](../../test/alias-registry.test.ts)（项目层定位）、[test/control-scope.test.ts](../../test/control-scope.test.ts)（范围解析与目录消失的回退边界）。
+- 测试：[test/discovery.test.ts](../../test/discovery.test.ts)（子目录向上找 `.git`、无标记回退、目录不存在与祖先 `.git`）、[test/alias-registry.test.ts](../../test/alias-registry.test.ts)（项目层定位与子目录 / 目录不存在）、[test/control-scope.test.ts](../../test/control-scope.test.ts)（范围解析、子目录选层落盘、目录不存在与三读面一致）。
 
 ### 8. 相关链接
 
@@ -323,7 +324,7 @@
 ### 3. 行为契约
 
 - 查询面：`list(options)` 返回全部发现定义，`get(agentName, options)` 返回指定名字或 `undefined`，`diagnostics(options)` 返回支撑当前扫描的诊断列表；`options.cwd` 选择项目范围，`options.signal` 只用于 `list` / `get`。
-- **范围与缓存键**：不传 `cwd` 时不调用根查找，缓存键为“无项目根”；传入 `cwd` 时每次查询先 `resolve(cwd)` 再 `findProjectRoot`，并按解析出的项目根缓存。`diagnostics` 只接受 `cwd`，不接收 signal。
+- **范围与缓存键**：不传 `cwd` 时不调用根查找，缓存键为“无项目根”；传入 `cwd` 时每次查询先 `resolve(cwd)` 再 `findProjectRoot`，目录不存在解析为无项目根（只扫用户级与 bundled），并按解析出的项目根缓存（无项目根共用“无项目根”键）。`diagnostics` 只接受 `cwd`，不接收 signal。
 - **扫描顺序**：按 `AgentProviders.listAgentProviders()` 的 `rank` 升序（同 rank 保持注册序）遍历 provider；每个 provider 的条目按 `name.localeCompare` 排序；第一个认领某个 `agentName` 的定义胜出，后续同名定义跳过。`list` 按注册进容器的顺序返回（由该扫描顺序决定）。
 - **条目分类**：仅处理 provider 给出的直接条目。目录名以 `.` 开头忽略；必须匹配小写 kebab `AGENT_NAME_PATTERN`；`default` 只允许来自 `source === 'bundled'`；缺少 `<name>/<name>.agent.md` 报 `missing-document`；匹配 kebab 名的平铺 `.md` / `.agent.md` 报 `misplaced-file`；frontmatter 解析有 `problems` 报 `unparseable-frontmatter`。
 - **定义投影**：`name` 缺省取目录名，`description` 缺省为 `''`，`body` 来自解析结果；`FRONTMATTER_FIELDS` 中除 `name` / `description` 外的可编辑字段按原值投影；legacy `model` 单独保留；未知键进入 `extra`，并记录 `source`、`origin`、`providerId`、`path`。
@@ -381,7 +382,7 @@
 ### 3. 行为契约
 
 - 查询面：`snapshot` 返回合并后的模型/别名，`layers` 返回各层原始声明投影，`getAlias` / `getModel` 按名字查找，均接受 `cwd` 与 `signal`；`diagnostics` 只接受 `cwd`。
-- **层表**：带 `cwd` 时解析项目根，层序与成员来自 contract 的 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`：`<projectRoot>/.dsh/agents/registry.yaml`（`project-dsh`）在前、`<dshHome>/agents/registry.yaml`（`user-dsh`）在后；无 `cwd` 时只读全局层。`aliasRegistryLayers` 只把每个 contract 层来源绑定到路径并按表序返回。`dshHome` 经 `resolveDshHome(options.dshHome, env)` 得到。
+- **层表**：带 `cwd` 时解析项目根（目录不存在则无项目根，不读 `project-dsh`），层序与成员来自 contract 的 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`：`<projectRoot>/.dsh/agents/registry.yaml`（`project-dsh`）在前、`<dshHome>/agents/registry.yaml`（`user-dsh`）在后；无 `cwd` / 无项目根时只读全局层。`aliasRegistryLayers` 只把每个 contract 层来源绑定到路径并按表序返回。`dshHome` 经 `resolveDshHome(options.dshHome, env)` 得到。
 - **逐层读取**：缺文件视为空层且无诊断，同次 load 把该层的 `fileExists` 记为 `false`；文件存在（解析成功或整层弃用）记为 `true`，不影响旧的 `present` / `dropped` 语义与合并优先级。读取成功保留文件声明顺序；任何 `readRegistryLayer` 失败使该层投影为空、按每个 failure 产生带 `path` 的 `AliasDiagnostic`，其他层继续；诊断同时交给 `warn`。坏层绝不半合并。
 - **合并**：层按高到低遍历，models 与 aliases 分别在第一次出现某名字时胜出，并补上 `source` 与 `path`；合并结果保持首次声明的顺序；`layers()` 不做合并、不折叠 `available`、不含 built-in，只显示原始层声明。
 - **built-in**：每次 load 调用一次 `readDefaultPair`。返回 `undefined` 时不产生 built-in；返回 provider/model 对时，先找合并后模型中首个 provider 与 model 均匹配的条目，命中则只在 aliases 末尾追加 `dsh-default` 指向该模型；未命中则在 models 末尾追加 `modelName: dsh-default` 的合成模型（`source: 'built-in'`、`synthesized: true`、`available: true`），再追加指向它的 alias。built-in 无 `path`。

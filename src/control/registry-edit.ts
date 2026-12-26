@@ -29,7 +29,11 @@ import type { RegistryEdit, WriteReport, WriteResult } from './types.ts'
 export interface RegistryEditContext {
   readonly aliasRegistry: AliasRegistry
   readonly fileSystem: ControlFileSystem
-  /** Resolves the workspace root at call time; `undefined` means no workspace. */
+  /**
+   * Resolves the walked, existence-checked project root at call time (#204);
+   * `undefined` means no project layer. Never the raw requested cwd: a
+   * subdirectory cwd must select and write the project root it walked to.
+   */
   readonly resolveProjectRoot: () => string | undefined
   readonly dshHome: string
   readonly warn?: ((message: string) => void) | undefined

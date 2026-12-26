@@ -45,7 +45,7 @@
 | `aliasRegistryLayers` | `src/catalog/alias-registry.ts` | 每项目根的层路径表（workspace 优先、global 其次），写面按 source 找落点 |
 | `inspectAliasRegistry` | `src/catalog/alias-registry.ts` | 纯检查：unknown alias / unknown model target / raw escape / fan-in / pool 混合；只产出 finding，不 throw |
 | `modelGroupOf` | `src/catalog/alias-registry.ts` | 组键单源 helper：`modelGroup ?? modelName`；装载期折叠与 control 关系投影共用，不在调用方复制缺省规则 |
-| `findProjectRoot` | `src/catalog/roots.ts` | 从 cwd 向上找最近的 `.git`，找不到回退 cwd |
+| `findProjectRoot` | `src/catalog/roots.ts` | 从 cwd 向上找最近的 `.git`，找不到回退 cwd；起点 cwd 不存在返回 `undefined`（不因祖先 `.git` 误报，registry 只扫用户层） |
 | `resolveDshHome` / `resolveAgentsHome` | `src/catalog/roots.ts` | 显式路径 > 环境变量（`DSH_HOME` / `DSH_AGENTS_HOME`）> 默认 home；支持 `~` |
 
 端口面由 `src/catalog/ports.ts` 定义：`AgentDirEntry`、`AgentFileSystem`、`FileSystemDependencies`（Node 回退、宿主 `fs` 解析器与 warn 汇），以及写面用的 `ControlFileSystem`。端口是**原语**：唯一性、原子性与权限策略由 control 的提交序列拥有，catalog 不替它决定。

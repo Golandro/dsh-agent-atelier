@@ -118,7 +118,7 @@ describe('control promptLineage layer facts', () => {
     expect(view.models).toEqual([])
   })
 
-  it('echoes scope and expresses root-unresolvable through scope, not a layer state', async () => {
+  it('echoes scope and emits no project layer facts when the root is unresolvable', async () => {
     const userGlobal = await createLineageCore().promptLineage({ cwd: null })
     expect(userGlobal.cwd).toBeNull()
     expect(userGlobal.scope).toEqual({ cwd: null, projectRoot: null })
@@ -135,9 +135,15 @@ describe('control promptLineage layer facts', () => {
     expect(unresolved.scope).toEqual({ cwd: PROJECT, projectRoot: null })
     expect(unresolved.layers[0]).toMatchObject({
       source: 'project-dsh',
-      path: REGISTRY_PATH,
-      state: 'declared',
-      counts: { models: 1, aliases: 1 },
+      state: 'not-scanned',
+      counts: { models: 0, aliases: 0 },
+      diagnostics: [],
+    })
+    expect('path' in (unresolved.layers[0] ?? {})).toBe(false)
+    expect(unresolved.layers[1]).toMatchObject({ source: 'user-dsh', state: 'declared' })
+    expect(unresolved.models.find((model) => model.name === 'chat')).toMatchObject({
+      source: 'user-dsh',
+      sysPrompt: 'user prompt',
     })
   })
 })

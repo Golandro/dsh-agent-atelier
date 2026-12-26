@@ -889,6 +889,76 @@ describe('wire scope fallback (ticket 37 / ADR-0007)', () => {
     expect(core.files.get(REGISTRY)).toBe(REGISTRY_TEXT)
     expect(core.files.get(registry)).toBeUndefined()
   })
+
+  it('state, registry-view and prompt-lineage agree on scope and layer facts for subdir and missing cwds', async () => {
+    const workspace = `${PROJECT}-scope`
+    const nested = join(workspace, 'sub')
+    const gone = join(workspace, 'gone')
+    const registry = join(workspace, '.dsh', 'agents', 'registry.yaml')
+    const core = createInMemoryControlCore({
+      projectRoot: workspace,
+      dshHome: HOME,
+      walkProjectRoot: true,
+      files: {
+        [join(workspace, '.git')]: '',
+        [join(nested, '.keep')]: '',
+        [registry]: REGISTRY_TEXT,
+        [join(workspace, '.dsh', 'agents', 'alpha', 'alpha.agent.md')]: DOC_TEXT,
+      },
+    })
+
+    const cases = [
+      { cwd: nested, scope: { cwd: nested, projectRoot: workspace }, projectLayer: true },
+      { cwd: gone, scope: { cwd: gone, projectRoot: null }, projectLayer: false },
+    ] as const
+    for (const testCase of cases) {
+      const state = await call(core, '/agent-atelier/state', {
+        method: 'GET',
+        search: new URLSearchParams({ cwd: testCase.cwd }),
+        headers: {},
+      })
+      const view = await call(core, '/agent-atelier/registry-view', {
+        method: 'GET',
+        search: new URLSearchParams({ space: 'merged', kind: 'model', cwd: testCase.cwd }),
+        headers: {},
+      })
+      const lineage = await call(core, '/agent-atelier/prompt-lineage', {
+        method: 'GET',
+        search: new URLSearchParams({ cwd: testCase.cwd }),
+        headers: {},
+      })
+      expect([state.status, view.status, lineage.status]).toEqual([200, 200, 200])
+
+      const stateBody = state.body as { snapshot: { scope: unknown; registryLayers: { source: string }[] } }
+      const viewBody = view.body as {
+        scope: unknown
+        availability: { spaces: { project: boolean }; layers: Record<string, { present: boolean }> }
+      }
+      const lineageBody = lineage.body as {
+        scope: unknown
+        layers: { source: string; path?: string; state: string }[]
+        models: { name: string }[]
+      }
+      expect(stateBody.snapshot.scope).toEqual(testCase.scope)
+      expect(viewBody.scope).toEqual(testCase.scope)
+      expect(lineageBody.scope).toEqual(testCase.scope)
+
+      if (testCase.projectLayer) {
+        expect(stateBody.snapshot.registryLayers.map((layer) => layer.source)).toEqual(['project-dsh', 'user-dsh'])
+        expect(viewBody.availability.spaces.project).toBe(true)
+        expect(viewBody.availability.layers['project-dsh']?.present).toBe(true)
+        expect(lineageBody.layers[0]).toMatchObject({ source: 'project-dsh', path: registry, state: 'declared' })
+        expect(lineageBody.models.map((model) => model.name)).toContain('gpt5')
+      } else {
+        expect(stateBody.snapshot.registryLayers.map((layer) => layer.source)).toEqual(['user-dsh'])
+        expect(viewBody.availability.spaces.project).toBe(false)
+        expect(viewBody.availability.layers['project-dsh']?.present).toBe(false)
+        expect(lineageBody.layers[0]).toMatchObject({ source: 'project-dsh', state: 'not-scanned' })
+        expect('path' in (lineageBody.layers[0] ?? {})).toBe(false)
+        expect(lineageBody.models).toEqual([])
+      }
+    }
+  })
 })
 
 /** Minimal ServerResponse double: captures status and body, no socket. */

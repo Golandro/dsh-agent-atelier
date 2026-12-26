@@ -68,10 +68,11 @@ export interface ControlDependencies {
   readonly resolveProjectRoot?: (() => string | undefined) | undefined
   /**
    * Resolves the project root an explicit workspace cwd would be scanned
-   * under — the same walk the registries perform. The snapshot reports it so
-   * the panel can say which project layer an answer actually came from.
-   * Absent means the host cannot walk; the requested cwd is reported as the
-   * project root. Called only for an explicit cwd, never the host default.
+   * under — the same walk the registries perform, including the directory
+   * existence check. The snapshot reports it so the panel can say which
+   * project layer an answer actually came from. Absent means the host cannot
+   * walk; the requested cwd is reported as the project root. Called only for
+   * an explicit cwd, never the host default.
    */
   readonly resolveProjectRootFor?: ((cwd: string) => Promise<string | undefined>) | undefined
   readonly resolveDshHome: () => string
@@ -168,10 +169,10 @@ export interface ControlCore {
   promptLineage(options?: { readonly cwd?: string | null | undefined }): Promise<PromptLineageView>
 }
 
-/** One resolved call scope: what to scan, what was asked for, where it came from. */
+/** One resolved call scope: the requested cwd and the single project root every surface uses. */
 interface ResolvedScope {
-  readonly scanCwd: string | undefined
   readonly requestedCwd: string | null
+  /** The walked project root handed to registries and edits; `null` means user-global only. */
   readonly projectRoot: string | null
 }
 
@@ -183,7 +184,9 @@ interface ResolvedScope {
  * absent, which is user-global too. An explicit cwd is walked by the injected
  * resolver so the reported project root is exactly the one the registries
  * scan (they share the walk), and a directory that is gone reports no project
- * root instead of a phantom one.
+ * root instead of a phantom or an ancestor one (#204). That one project root
+ * drives both the registry reads and the registry writes; the requested cwd is
+ * kept only for the scope echo.
  */
 async function resolveScope(
   dependencies: ControlDependencies,
@@ -192,11 +195,11 @@ async function resolveScope(
   const requested = options?.cwd === null
     ? null
     : (options?.cwd ?? dependencies.resolveProjectRoot?.() ?? null)
-  if (requested === null) return { scanCwd: undefined, requestedCwd: null, projectRoot: null }
+  if (requested === null) return { requestedCwd: null, projectRoot: null }
   const projectRoot = dependencies.resolveProjectRootFor === undefined
     ? requested
     : (await dependencies.resolveProjectRootFor(requested)) ?? null
-  return { scanCwd: requested, requestedCwd: requested, projectRoot }
+  return { requestedCwd: requested, projectRoot }
 }
 
 /** The same-generation inputs shared by `snapshot()` and `registryView()`. */
@@ -219,7 +222,9 @@ async function readControlInputs(
   options: { readonly cwd?: string | null | undefined } | undefined,
 ): Promise<ControlReadInputs> {
   const scope = await resolveScope(dependencies, options)
-  const cwd = scope.scanCwd
+  // The read face scans the resolved project root, never the raw requested
+  // cwd; no project root means user-global only (#204).
+  const cwd = scope.projectRoot ?? undefined
   const [agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics] = await Promise.all([
     dependencies.agentRegistry.list({ cwd }),
     dependencies.aliasRegistry.snapshot({ cwd }),
@@ -241,7 +246,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
   return {
     async snapshot(options) {
       const { scope, agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics } = await readControlInputs(dependencies, options)
-      const cwd = scope.scanCwd
+      const cwd = scope.projectRoot ?? undefined
       // One normalized view; the UI renders it and never re-merges the families.
       const findings: ControlFinding[] = [
         ...agentDiagnostics.map((diagnostic) => ({ origin: 'agent-scan' as const, diagnostic })),
@@ -269,8 +274,8 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     },
 
     async compose(agentName, options) {
-      const { scanCwd } = await resolveScope(dependencies, options)
-      const definition = await dependencies.agentRegistry.get(agentName, { cwd: scanCwd })
+      const { projectRoot } = await resolveScope(dependencies, options)
+      const definition = await dependencies.agentRegistry.get(agentName, { cwd: projectRoot ?? undefined })
       if (definition === undefined) throw new UnknownAgentError(agentName)
       const baseText = await dependencies.fileSystem.readTextFile(definition.path)
       if (baseText === undefined) throw new Error(`agent document is unreadable: ${definition.path}`)
@@ -293,7 +298,10 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const context: RegistryEditContext = {
         aliasRegistry: dependencies.aliasRegistry,
         fileSystem: dependencies.fileSystem,
-        resolveProjectRoot: () => scope.scanCwd,
+        // #204: writes pick their layer from the same walked project root the
+        // reads use, not the raw requested cwd (a subdirectory must land in the
+        // walked project root's layer; a gone directory has no project layer).
+        resolveProjectRoot: () => scope.projectRoot ?? undefined,
         dshHome: dependencies.resolveDshHome(),
         warn: dependencies.warn,
       }
@@ -415,13 +423,14 @@ async function chainReportFor(
 ): Promise<AgentChainReport> {
   const scope = await resolveScope(dependencies, options)
   const observation = resolveChainObservation(dependencies, options)
+  const cwd = scope.projectRoot ?? undefined
   const chainOptions: ComposeSessionOptions = {
     ...options,
-    cwd: scope.scanCwd,
+    cwd,
     ...(observation.observations === undefined ? {} : { observations: observation.observations }),
     ...(observation.observedAt === undefined ? {} : { now: observation.observedAt }),
   }
-  const { resolution } = await resolveAgentChain(dependencies, agentName, scope.scanCwd, chainOptions)
+  const { resolution } = await resolveAgentChain(dependencies, agentName, cwd, chainOptions)
   return { report: resolution.report, exhausted: !resolution.ok, healthObservation: observation.healthObservation }
 }
 

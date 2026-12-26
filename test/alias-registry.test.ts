@@ -100,6 +100,30 @@ describe('alias registry layers', () => {
     expect(snapshot.aliases.map((entry) => entry.alias)).toEqual(['smart', 'fast'])
   })
 
+  it('resolves a nested cwd to the enclosing project root', async () => {
+    const home = homeDir(USER_LAYER)
+    const workspace = workspaceDir('models:\n  ds-chat: { provider: deepseek, model: deepseek-v4 }\n')
+    const nested = join(workspace, 'packages', 'app')
+    mkdirSync(nested, { recursive: true })
+
+    const snapshot = await service(home).snapshot({ cwd: nested })
+
+    expect(snapshot.models.find((entry) => entry.modelName === 'ds-chat')).toMatchObject({ model: 'deepseek-v4', source: 'project-dsh' })
+  })
+
+  it('reads only the global layer when cwd no longer exists under a git project', async () => {
+    const home = homeDir(USER_LAYER)
+    const workspace = workspaceDir('models:\n  ds-chat: { provider: deepseek, model: deepseek-v4 }\n')
+    const gone = join(workspace, 'removed')
+    const registry = service(home)
+
+    const snapshot = await registry.snapshot({ cwd: gone })
+    const layers = await registry.layers({ cwd: gone })
+
+    expect(snapshot.models.find((entry) => entry.modelName === 'ds-chat')).toMatchObject({ model: 'deepseek-chat', source: 'user-dsh' })
+    expect(layers.map((layer) => layer.source)).toEqual(['user-dsh'])
+  })
+
   it('lets the same workspace layer win once its cwd is passed in', async () => {
     const home = homeDir(USER_LAYER)
     const workspace = workspaceDir('models:\n  ds-chat: { provider: deepseek, model: deepseek-v4 }\naliases:\n  fast: [ds-reasoner]\n')

@@ -32,12 +32,13 @@
 | `findings` | 归一化后的单一列表，按顺序拼接三段：`agentDiagnostics` → `origin: 'agent-scan'`（携带 `diagnostic`）；`aliasDiagnostics` → `origin: 'registry-layer'`（携带 `diagnostic`）；`inspectAliasRegistry(aliasSnapshot, agents)` → `origin: 'cross-layer'`（携带 `finding`）。消费方只渲染这一份，不自行重合并三个族。 |
 | `assemblies` | 按 `agentName` 键的 `AssemblyPlan` 投影。**缺 key = 该 agent 不可组装**（链不可解析，含宿主 allowlist 拒绝导致链耗尽），或整个 assembly 服务未挂载（此时为空映射 `{}`）；绝不编造计划。每个计划走与 `composeSession` 相同的链解析路径再调 `assembly.plan(session)`，所以面板计划与 summon 计划不会分叉。 |
 | `scope` | `ControlScope`，**始终有值**：`cwd` 是请求并生效的扫描起点（经宿主默认后），`null` 表示 user-global；`projectRoot` 是 registry 实际解析到的项目根（向上找 `.git` 标记），`null` 表示本次未扫描项目层（user-global，或请求目录已消失）。 |
+| `scope` | `ControlScope`，**始终有值**：`cwd` 是请求并生效的扫描起点（经宿主默认后），`null` 表示 user-global；`projectRoot` 是 registry 实际解析到的项目根（`findProjectRoot` 向上找 `.git` 标记并核对请求目录存在），`null` 表示本次未扫描项目层（user-global，或请求目录已消失）。 |
 
 `cwd` 与 `scope` 的解析规则：
 
 - `options.cwd === null`：显式要求 user-global，不扫描项目层；`scope = { cwd: null, projectRoot: null }`。
 - `options.cwd === undefined`：回退宿主默认 `resolveProjectRoot?.()`；宿主默认也缺失时等同 user-global（`cwd: null`）。
-- `options.cwd` 为字符串（或宿主默认给出目录）：registry 以该目录为起点向上解析项目根；若注入了 `resolveProjectRootFor`，它对请求目录走同一套向上查找，返回 `undefined` 时 `projectRoot` 报 `null`（如目录已不存在，数据退化为 user-global 读取，但 `scope.cwd` 仍如实回显请求目录）；未注入 `resolveProjectRootFor` 时把请求目录本身报为 `projectRoot`。
+- `options.cwd` 为字符串（或宿主默认给出目录）：先由注入的 `resolveProjectRootFor` 对请求目录向上解析并核对目录存在（与 registry 共用 `findProjectRoot`），解析结果同时驱动 registry 读面与写面；返回 `undefined` 时 `projectRoot` 报 `null`，同代读面与写面都只走用户层（`scope.cwd` 仍如实回显请求目录）；未注入 `resolveProjectRootFor` 时把请求目录本身报为 `projectRoot`。
 
 客户端与 wire 的行为：
 
@@ -48,10 +49,10 @@
 
 ### 4. 不变量与状态 / 生命周期
 
-- **同一范围、同一代读取**：一次 `snapshot()` 在解析出的同一 `scanCwd` 下并行读取 agent 列表、别名合并快照、层投影与两类诊断；合并列表与 `registryLayers` 来自同一份 memoised 加载，不能对「某层声明了什么」互相矛盾。
+- **同一范围、同一代读取**：一次 `snapshot()` 在解析出的同一项目根（无项目根即 user-global）下并行读取 agent 列表、别名合并快照、层投影与两类诊断；合并列表与 `registryLayers` 来自同一份 memoised 加载，不能对「某层声明了什么」互相矛盾。
 - **不重合并**：消费方不得从 `registryLayers` 自行推导合并结果或遮蔽关系之外的模型/别名列表；合并顺序的唯一实现归 catalog。
 - **缺 key 不是错误**：`assemblies` 缺 key 是「不可用」的数据化答案；消费方不得用默认计划或回退链补齐。
-- **`scope` 不缺席、不说谎**：`scope` 永远存在，消费方无需发明回退；`cwd`（要求的东西）与 `projectRoot`（实际扫到的东西）必须分开报告，目录消失时不得编造项目根。
+- **`scope` 不缺席、不说谎**：`scope` 永远存在，消费方无需发明回退；`cwd`（要求的东西）与 `projectRoot`（实际扫到的东西）必须分开报告，目录消失时不得编造项目根，读面层事实也不得出现未扫描的项目层。
 - **快照是某一刻的冻结读**：没有文件 watcher；`createControlCore` 的快照读依赖 registry 的按项目根 memoise。刷新由 `ControlCore.invalidate()`（清两个 registry 的 memoise 缓存）或客户端 `invalidate()`（HTTP 发 `POST /invalidate`）触发，下一次 `snapshot()` 重新扫描；UI 的刷新路径即「invalidate → snapshot」。
 - **只读视图**：`ControlSnapshot` 不携带字符偏移、编辑器范围或写回意图；编辑走 `DocumentEdit` / `WritePlan` / `WriteReport` 一路。
 
@@ -68,7 +69,7 @@
 
 ### 6. 扩展点
 
-- `ControlDependencies.resolveProjectRootFor`：宿主注入的「请求目录 → 项目根」向上查找，必须与 registry 实际扫描使用同一规则；缺席时退回「请求目录即项目根」。
+- `ControlDependencies.resolveProjectRootFor`：宿主注入的「请求目录 → 项目根」向上查找并核对目录存在，必须与 registry 实际扫描使用同一规则（宿主直接委托 `findProjectRoot`）；缺席时退回「请求目录即项目根」。
 - `ControlDependencies.resolveProjectRoot`：宿主默认工作空间，按调用时读取；返回 `undefined` 表示只有用户层。
 - `ControlDependencies.resolveAssembly`：按**读时**解析 assembly 服务（服务可能晚于本行挂载）；只提供 `plan(session)` 投影，不允许另起第二条规划路径。
 - `AgentRegistry` / `AliasRegistry`：数据与合并规则的上游来源；新增快照字段须先在 `src/control/types.ts` / contract 落类型，再同步 wire 与两个客户端适配器，wire 只做信封校验与序列化、不重写领域规则。
@@ -76,7 +77,7 @@
 ### 7. 示例或测试指针
 
 - 消费示例：`src/client/features/advisor.tsx`（按 `findings.origin` 分组；`assemblies[selectedAgent]` 缺 key 渲染为不可用）；`src/client/chunks/list/rows.ts` 的 `deriveRows`；`src/client/features/page.tsx` 的 `reloadSnapshot`（invalidate → snapshot，并用 `snapshot.scope` 判断是否回退到 user-global）。
-- 测试：`test/control-core.test.ts`（合并顺序、`findings` 归一化、`cwd: null` 省略 workspace 层、invalidate 后重扫）；`test/control-scope.test.ts`（宿主默认、显式 cwd、子目录向上找根、`cwd: null`、目录消失时 `scope` 报告无项目根且数据退化）；`test/control-assemblies.test.ts`（可解析 agent 有 key、无服务为 `{}`、策略拒绝省略 key、计划与 `composeSession` / `assembly.plan` 一致）；`test/control-client.test.ts` 与 `test/host-wiring.test.ts`（适配器契约、wire 与挂载行为）。
+- 测试：`test/control-core.test.ts`（合并顺序、`findings` 归一化、`cwd: null` 省略 workspace 层、invalidate 后重扫）；`test/control-scope.test.ts`（宿主默认、显式 cwd、子目录向上找根、`cwd: null`、目录消失与祖先 `.git` 无项目层、子目录写层 / 落盘、三读面 scope 与层事实一致）；`test/control-assemblies.test.ts`（可解析 agent 有 key、无服务为 `{}`、策略拒绝省略 key、计划与 `composeSession` / `assembly.plan` 一致）；`test/control-client.test.ts` 与 `test/host-wiring.test.ts`（适配器契约、wire 与挂载行为）。
 
 ### 8. 相关链接
 
@@ -158,7 +159,7 @@
 
 - `RegistryEdit` 是命名判别联合：共享基面 `RegistryEditBase`（`kind`）加字面量判别字段；`ModelRegistryEditBase` / `AliasRegistryEditBase` / `RegistryAddEditBase` 分别收拢公共字段，七个变体接口（`SetAvailableRegistryEdit`、`SetSysPromptRegistryEdit`、`RemapAliasRegistryEdit`、`DeleteAliasRegistryEdit`、`DeleteModelRegistryEdit`、`AddAliasRegistryEdit`、`AddModelRegistryEdit`）不重复形状；`add*` 的 `source` 是 contract 派生的 `AliasRegistryLayerSource`（唯一权威 `ALIAS_REGISTRY_LAYER_SOURCES`）。
 - 非 `add*` 编辑先经 `AliasRegistry.getModel` / `getAlias` 找到**生效条目**再写其 `path`；`add*` 条目名受保留名（`dsh-default`）与 `KEY_NAME_RE` 约束。
-- `add*` 目标层缺失（例如 `cwd: null` 没有项目根却选 `project-dsh`）被拒为 `invalid-edit`（`layerUnavailable`）；`setAvailable` 等落层与 `ControlCore.applyRegistryEdit` 的调用 scope 一致（`cwd`、`null` = user-global）。
+- `add*` 目标层缺失（例如 `cwd: null` 或目录不存在没有项目根却选 `project-dsh`）被拒为 `invalid-edit`（`layerUnavailable`）；`add*` 的选层与落点使用与读面相同的走查后项目根（子目录 cwd 落到项目根层，不在不存在路径建目录 / 写文件），`setAvailable` 等既有条目仍以生效条目路径为唯一落点。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -453,18 +454,18 @@
 
 | 方法 | 输入 / 输出与语义 |
 | --- | --- |
-| `snapshot` | 可选 `cwd`（`null` 显式 user-global；`undefined` 回退宿主默认；字符串向上找项目根）；返回完整 `ControlSnapshot`，并行读取 agents / alias snapshot / layers / 两类诊断并归一化 findings；`assemblies` 经与会话相同的链解析投影。 |
+| `snapshot` | 可选 `cwd`（`null` 显式 user-global；`undefined` 回退宿主默认；字符串向上找项目根，目录不存在则无项目根）；返回完整 `ControlSnapshot`，并行读取 agents / alias snapshot / layers / 两类诊断并归一化 findings；`assemblies` 经与会话相同的链解析投影。 |
 | `compose` | 读一个 agent 文档为 `ComposedAgentDocument`；registry 查无此 agent 抛 `UnknownAgentError`，文档文件读不到抛 `agent document is unreadable: <path>`。 |
 | `plan` | 同步纯函数，转调 `planDocumentEdits(doc, edits)`；无 I/O。 |
 | `commit` | 异步转调 `commitPlan(plan, fileSystem)`；每文件一行结果，永不抛。 |
-| `applyRegistryEdit` | 按同一 scope 解析 `scanCwd`，构造 `RegistryEditContext`（含 `resolveDshHome()`、`warn`）后委托 `applyRegistryEdit`，返回单行 `WriteReport`。 |
+| `applyRegistryEdit` | 按同一 scope 解析后的项目根（`null` 即无项目层）构造 `RegistryEditContext`（`resolveProjectRoot` 返回走查后的项目根、`resolveDshHome()`、`warn`）后委托 `applyRegistryEdit`，返回单行 `WriteReport`。 |
 | `invalidate` | 同时清 `agentRegistry` 与 `aliasRegistry` 的 memoise 缓存；无返回值。 |
 | `composeSession` | 按 `ComposeSessionOptions` 解析链；成功返回 `ComposedAgentSession`，链耗尽抛 `ChainExhaustedError`，未知 agent 抛 `UnknownAgentError`。 |
 | `chainReport` | 与 `composeSession` 相同的读取与引擎调用，但链耗尽作为 `exhausted: true` 数据返回；未知 agent 仍抛。 |
 | `registryView` | 接收 `RegistryViewQuery` 与可选 `cwd`，经与 `snapshot` 共用的同代输入 helper 读取 agents / 合并快照 / 层投影 / 层诊断，委托纯投影 module 计算三空间 × 两类别行、层关系、池、fan-in / reach、组折叠事实、计数、可用性与查询结果，并读取一次注入观测得到顶层 `healthObservation`；不调用 assemblies、不缓存、不写回 `available`。 |
 | `promptLineage` | 可选 `cwd`，经同一 `readControlInputs` 读取同代 agents / 合并快照 / 层投影 / 层诊断后委托 `projectPromptLineage`，返回全部生效模型条目、层继承栈、写落点、层状态 / 诊断与关联事实；不读取注入观测、不调用 assemblies / 预览、不缓存、不写盘。 |
 
-范围解析（`resolveScope`）：`options.cwd === null` → `{ scanCwd: undefined, requestedCwd: null, projectRoot: null }`；`undefined` → 读 `resolveProjectRoot?.()`，仍无则 user-global；显式字符串 → `scanCwd` 为请求目录，`projectRoot` 由注入的 `resolveProjectRootFor` 向上查找，缺席则把请求目录本身报告为项目根，返回 `undefined` 时报告 `null` 但 `scanCwd` 仍保留请求值。
+范围解析（`resolveScope`）：`options.cwd === null` → `{ requestedCwd: null, projectRoot: null }`；`undefined` → 读 `resolveProjectRoot?.()`，仍无则 user-global；显式字符串 → `requestedCwd` 回显请求目录，`projectRoot` 由注入的 `resolveProjectRootFor` 向上走查并核对存在，缺席则把请求目录本身报告为项目根，返回 `undefined` 时报告 `null`。registry 读面（`snapshot` / `compose` / `chainReport` / `registryView` / `promptLineage`）与 `applyRegistryEdit` 一律以 `projectRoot` 作为 registry `cwd`（`null` 即不传、只走用户层），不再把原始请求 cwd 交给 registry。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -575,7 +576,7 @@
 
 - 形状：`report` 为引擎原始 `ChainResolutionReport`（两段链结果、全部 skip 原因、winner 溯源信息原样保留），`exhausted` 为布尔；`exhausted === true` 当且仅当解析失败（链耗尽）；`healthObservation` 与关系投影共用三态 `ready` / `unavailable` / `error`（`ready` 带 `observedAt`，`error` 带 `observation-read-failed` / `observation-invalid-shape`）。
 - 读取与 `composeSession` 共用同一 `resolveAgentChain`（同一文档、快照、policy 与引擎调用），因此两者报告永不矛盾；耗尽在会话路径抛 `ChainExhaustedError`，此处作为数据返回。
-- scope 规则与 `snapshot` 相同：`cwd: null` 表示 user-global；`undefined` 回退宿主默认；字符串向上解析项目根。
+- scope 规则与 `snapshot` 相同：`cwd: null` 表示 user-global；`undefined` 回退宿主默认；字符串向上解析项目根，目录不存在则无项目根、只走用户层。
 - 观测输入优先级：调用方显式给出 `observations` 或 `now` 时使用显式值且不调用注入闭包；否则经注入闭包读取一次。`ready` 时把观测与同一 `observedAt` 传给引擎，空台账也传 `{ routes: [] }`；`unavailable` / `error` 时不传观测、候选不带 `health`。summon 内部 `composeSession` 路径保持显式传参，不自动读观测。
 - wire 返回 `{ cwd, report, exhausted, healthObservation }`，状态 200；HTTP 客户端要求 `report`、布尔 `exhausted` 与合法 `healthObservation`（缺字段或形状不符抛 `ControlClientError(500, 'internal')`，不做默认化，避免 schema 漂移被读成「链已解析」）。
 
@@ -910,7 +911,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - **模型列表与顺序**：`models` 一次返回全部生效条目（`snapshot.models`，含合成 `dsh-default`），按名称 `zh-CN` 升序，并列按 `provider` 再 `model`；不带按模型查询、筛选或空间切换。
 - **模型事实**：每条给 `name`、结构化 `route`、`available`、生效 `source` / `path?` / `sysPrompt?`，`readOnly` / `synthesized` 显式给出，`writeTarget` 仅可写时出现（`{ source, path }`，由 `modelLandingOf` 解析，不伪造内置 / 合成 / 无 path 条目落点）。`sysPrompt` 只给配置原文（保留 `{{provider}}` / `{{model}}`），缺席即不注入、不补空串、不替换或实例化。
 - **层继承栈**：`declarations` 按固定层序 `project-dsh` → `user-dsh` → `built-in` 列出实际存在的声明，行键 `source:modelName`（不用下标或 `path`）；每条含原始 `declaration`、`source`、`path?`、`effective`（赢家以合并快照条目的 `source` 标定，不重新合并）、`editable`、`readOnlyReason?`（`shadowed` / `built-in` / `missing-path`）与 `synthesized`。被覆盖的更低层声明永久只读展示，不参与生效 `sysPrompt` 或可用性。仅当生效条目来自内置合成时补一条 `built-in` 声明；默认对匹配到已声明模型时只产生内置别名，不产生内置模型声明。
-- **层状态与诊断**：`layers` 固定序数组 `project-dsh` → `user-dsh`，每条给 `source`、扫描时的 `path?`（`not-scanned` 缺席）、`state`（`not-scanned` / `missing` / `empty` / `declared` / `dropped`）、`counts { models, aliases }` 与 `diagnostics`。`missing` / `empty` / `declared` / `dropped` 由同代层快照的 `fileExists`、声明计数与按 `path` 归属的诊断派生；`root-unresolvable` 不作层状态，由响应级 `scope`（`cwd` 非空且 `projectRoot: null`）表达；已知分叉按 `registryLayers` 与 `scope` 各自如实输出。层诊断直接复用 catalog `AliasDiagnostic`（保留 `message` 兜底），不重造键或文案。
+- **层状态与诊断**：`layers` 固定序数组 `project-dsh` → `user-dsh`，每条给 `source`、扫描时的 `path?`（`not-scanned` 缺席）、`state`（`not-scanned` / `missing` / `empty` / `declared` / `dropped`）、`counts { models, aliases }` 与 `diagnostics`。`missing` / `empty` / `declared` / `dropped` 由同代层快照的 `fileExists`、声明计数与按 `path` 归属的诊断派生；`root-unresolvable` 不作层状态，由响应级 `scope`（`cwd` 非空且 `projectRoot: null`）表达；层事实与 `scope` 同源：项目根为 `null` 时 `project-dsh` 为 `not-scanned`（无 `path`）且来自该层的声明不出现，不再输出与 `scope` 矛盾的项目层。层诊断直接复用 catalog `AliasDiagnostic`（保留 `message` 兜底），不重造键或文案。
 - **关联与组事实**：每模型带 `aliases` / `fanIn`（`AliasDefinition[]`）与 `reach`（`ReachAgent[]`），与 `RegistryView` 模型行同值同序；同时带 `declaredAvailable?`、`declaredGroup?`、`modelGroup?`、`group`、`folded`、`effectiveDisabledBy`、`effort?`，来自共享关系核心的既有语义。
 - **响应级与排除项**：响应只带 `cwd`、`scope`、`layers`、`models`；不带响应级合并计数、`emptyReason`、译文、卡片模型、`health` / `healthObservation` / `hasIssues`、`scanId`、`assemblies` 或 `findings`。空态（无模型 / 仅合成模型 / 仅内置别名 / 只有别名无模型）由上述事实自然表达。
 

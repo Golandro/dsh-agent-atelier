@@ -82,7 +82,8 @@ export function applyCore(ctx: Context): { readonly providers: AgentProviders } 
     // "fell back to user-global" from "this workspace has no project layer".
     resolveProjectRootFor: async (cwd) => {
       const fileSystem = optionalFileSystem(ctx) ?? nodeFileSystem
-      if (!(await fileSystem.pathExists(cwd))) return undefined
+      // #204: the walk itself checks that the starting directory exists, so
+      // control and the registries share one existence-and-walk rule.
       return await findProjectRoot(resolve(cwd), fileSystem)
     },
     resolveDshHome: () => resolveDshHome(),

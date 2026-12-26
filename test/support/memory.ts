@@ -18,7 +18,7 @@
  */
 import { join, resolve, sep } from 'node:path'
 
-import { createAgentRegistryService, createAliasRegistryService } from '../../src/catalog/index.ts'
+import { createAgentRegistryService, createAliasRegistryService, findProjectRoot } from '../../src/catalog/index.ts'
 import { createAgentProviders } from '../../src/providers/index.ts'
 import type { AgentDirEntry, AgentFileSystem, ControlFileSystem } from '../../src/catalog/ports.ts'
 import { createFileSystemAgentProvider } from '../../src/providers/fs/index.ts'
@@ -47,6 +47,13 @@ export interface InMemoryControlOptions {
    * requested cwd itself as the project root, like a host without a filesystem.
    */
   readonly resolveProjectRootFor?: ((cwd: string) => Promise<string | undefined>) | undefined
+  /**
+   * Use the production root walk (`findProjectRoot` over the in-memory
+   * filesystem) as the host row does (#204); ignored when
+   * `resolveProjectRootFor` is supplied explicitly. Absent keeps the legacy
+   * "requested cwd is the project root" fallback.
+   */
+  readonly walkProjectRoot?: boolean | undefined
   /** The runtime health observation surface (ticket #194); absent means unavailable. */
   readonly resolveObservations?: ObservationResolver | undefined
 }
@@ -54,6 +61,8 @@ export interface InMemoryControlOptions {
 /** The in-memory core, plus direct access to its files for test assertions. */
 export interface InMemoryControlCore extends ControlCore {
   readonly files: Map<string, string>
+  /** The in-memory port backing this core, exposed for write-side assertions. */
+  readonly fileSystem: AgentFileSystem & ControlFileSystem
 }
 
 /** The in-memory filesystem: the live key map plus the port over it. */
@@ -136,6 +145,10 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
   const projectRoot = options.projectRoot
   const dshHome = options.dshHome ?? join(projectRoot ?? '/dsh-in-memory', 'dsh-home')
   const { files, fileSystem: memoryFileSystem } = createMemoryFileSystem(options.files ?? {})
+  const resolveProjectRootFor = options.resolveProjectRootFor
+    ?? (options.walkProjectRoot === true
+      ? async (cwd: string) => await findProjectRoot(resolve(cwd), memoryFileSystem)
+      : undefined)
 
   const providers = createAgentProviders()
   providers.registerAgentProvider(() =>
@@ -166,7 +179,7 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
     aliasRegistry: createAliasRegistryService({ nodeFileSystem: memoryFileSystem, readDefaultPair: options.readDefaultPair }, { dshHome }),
     fileSystem: memoryFileSystem,
     resolveProjectRoot: () => projectRoot,
-    resolveProjectRootFor: options.resolveProjectRootFor,
+    resolveProjectRootFor,
     resolveDshHome: () => dshHome,
     resolveSelectionPolicy: () => options.selectionPolicy,
     resolveAssembly: () => options.assembly,
@@ -176,6 +189,7 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
   const injected = options.agentDiagnostics ?? []
   return {
     ...core,
+    fileSystem: memoryFileSystem,
     async snapshot(snapshotOptions) {
       const snapshot = await core.snapshot(snapshotOptions)
       if (injected.length === 0) return snapshot
