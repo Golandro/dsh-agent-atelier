@@ -3,9 +3,9 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 75,
-    "urls": 2255,
+    "urls": 2262,
     "redirects": 0,
-    "aliases": 27
+    "aliases": 28
   },
   "urls": [
     ".agents/skills/atelier-docs-guides/SKILL.md",
@@ -1335,6 +1335,7 @@
     "docs/reference/contract.md#contract-核心接口参考",
     "docs/reference/contract.md#diagnosticparams",
     "docs/reference/contract.md#diagnosticwire",
+    "docs/reference/contract.md#genericmanagerid",
     "docs/reference/contract.md#groupselectionrecord",
     "docs/reference/contract.md#groupselectionresolution",
     "docs/reference/contract.md#groupselectionstate",
@@ -1853,6 +1854,11 @@
     "docs/reference/control.md#errormessage",
     "docs/reference/control.md#failurerecorder",
     "docs/reference/control.md#foldwritereport",
+    "docs/reference/control.md#groupselectionoperationkind",
+    "docs/reference/control.md#groupselectionplan",
+    "docs/reference/control.md#groupselectionrequest",
+    "docs/reference/control.md#groupselectionstreamframe",
+    "docs/reference/control.md#groupselectionwritereport",
     "docs/reference/control.md#invalidwriterequesterror",
     "docs/reference/control.md#isaborterror",
     "docs/reference/control.md#isreadonlymodelentry",
@@ -1860,6 +1866,7 @@
     "docs/reference/control.md#modellandingof",
     "docs/reference/control.md#modelrow",
     "docs/reference/control.md#normalizeendpointcwd",
+    "docs/reference/control.md#normalizeselectionrecord",
     "docs/reference/control.md#observationresolver",
     "docs/reference/control.md#parseobservationread",
     "docs/reference/control.md#previewcapablecontrolclient",
@@ -2292,6 +2299,7 @@
     "docs/reference/client.md#8-相关链接-28": "docs/reference/client.md",
     "docs/reference/client.md#buildregistryrows": "docs/reference/control.md#registryview",
     "docs/reference/client.md#modelrow": "docs/reference/control.md#modelrow",
-    "docs/reference/client.md#registryspace": "docs/reference/control.md#registryspace"
+    "docs/reference/client.md#registryspace": "docs/reference/control.md#registryspace",
+    "docs/reference/control.md#resolvegroupselection-1": "docs/reference/control.md#resolvegroupselection"
   }
 }

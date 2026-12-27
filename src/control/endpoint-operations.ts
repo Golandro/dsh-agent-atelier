@@ -1,7 +1,7 @@
 /**
  * Browser-safe RPC operation metadata for the agent-atelier endpoint (#212).
  *
- * This module is the single source for the twenty RPC method names, each
+ * This module is the single source for the twenty-two RPC method names, each
  * operation's ordered business parameters (name, optionality, parameter kind
  * and typeSymbol), its cancellation flag and its result-codec key. It is pure
  * data: no runtime import/export-from, no host package, no Node module, no
@@ -25,6 +25,7 @@ export type EndpointParameterKind =
   | 'onlyIssues'
   | 'sort'
   | 'direction'
+  | 'groupSelectionRequest'
 
 /** One ordered business parameter of an RPC operation. */
 export interface EndpointOperationParameter {
@@ -50,6 +51,7 @@ export const ENDPOINT_PARAMETER_TYPE_SYMBOLS = {
   onlyIssues: 'dsh-agent-atelier#only-issues',
   sort: 'dsh-agent-atelier#registry-sort',
   direction: 'dsh-agent-atelier#registry-direction',
+  groupSelectionRequest: 'dsh-agent-atelier#group-selection-request',
 } as const
 
 const cwd = {
@@ -126,6 +128,11 @@ const direction = {
   acceptsUndefined: true,
   paramKind: 'direction',
   typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.direction,
+} as const satisfies EndpointOperationParameter
+const groupSelectionRequest = {
+  name: 'request',
+  paramKind: 'groupSelectionRequest',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.groupSelectionRequest,
 } as const satisfies EndpointOperationParameter
 
 /** Ordered table of RPC operations; table keys are the RPC method names. */
@@ -229,6 +236,17 @@ export const ENDPOINT_OPERATIONS = {
     parameters: [cwd],
     cancellation: true,
     resultCodecKey: 'registryLayers',
+  },
+  planGroupSelection: {
+    parameters: [groupSelectionRequest, cwd],
+    cancellation: true,
+    resultCodecKey: 'planGroupSelection',
+  },
+  applyGroupSelection: {
+    parameters: [groupSelectionRequest, cwd],
+    cancellation: true,
+    resultCodecKey: 'applyGroupSelection',
+    mode: 'stream' as const,
   },
 } as const
 

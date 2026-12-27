@@ -125,6 +125,8 @@ function rpcRemoteOf(core: InMemoryControlCore): { readonly 'agent-atelier': Age
       findings: (cwd, signal) => wrap(() => service.findings(cwd, signal)),
       assemblies: (cwd, signal) => wrap(() => service.assemblies(cwd, signal)),
       registryLayers: (cwd, signal) => wrap(() => service.registryLayers(cwd, signal)),
+      planGroupSelection: (request, cwd, signal) => wrap(() => service.planGroupSelection(request, cwd, signal)),
+      applyGroupSelection: (request, cwd, signal) => service.applyGroupSelection(request, cwd, signal),
     },
   }
 }

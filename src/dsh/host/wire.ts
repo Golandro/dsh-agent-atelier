@@ -28,6 +28,8 @@
  *   POST /agent-atelier/plan {edits[]}     → { cwd, plan } (rejections are data)
  *   POST /agent-atelier/commit {edits[]}   → { cwd, report } | 400 {error, rejections}
  *   POST /agent-atelier/registry {edit}    → { cwd, report }
+ *   PATCH /agent-atelier/model-groups/selection {group, layer, operation, entry?, base?, mode?}
+ *                                          → { cwd, report } | 409 stale-plan | 400 edit-rejected
  *   POST /agent-atelier/invalidate         → { ok: true, scanId } (compat alias of DELETE /cache)
  *   POST /agent-atelier/prompt-preview {agentName} → preview response (compat alias of .../prompt-previews) (票 83)
  *
@@ -70,7 +72,9 @@ import {
   UnknownAgentError,
   createControlHandler,
   errorMessage,
+  foldGroupSelectionReport,
   foldWriteReport,
+  InvalidWriteRequestError,
   isAbortError,
   normalizeEndpointCwd,
   throwIfAborted,
@@ -101,6 +105,7 @@ import type {
   DocumentEdit,
   EndpointCallOptions,
   EndpointRead,
+  GroupSelectionRequest,
   RegistryEdit,
   RegistryViewQuery,
   WriteReport,
@@ -122,6 +127,8 @@ const EXACT_ROUTE_DECLARATIONS = [
   { path: `${CONTROL_BASE_PATH}/plan`, name: 'plan', methods: ['POST'], envelope: 'mutation' },
   { path: `${CONTROL_BASE_PATH}/commit`, name: 'commit', methods: ['POST'], envelope: 'mutation' },
   { path: `${CONTROL_BASE_PATH}/registry`, name: 'registry', methods: ['POST'], envelope: 'mutation' },
+  { path: `${CONTROL_BASE_PATH}/model-groups/selection`, name: 'model-group-selection', methods: ['PATCH'], envelope: 'mutation' },
+  { path: `${CONTROL_BASE_PATH}/model-groups/selection/plan`, name: 'model-group-selection-plan', methods: ['POST'], envelope: 'mutation' },
   { path: `${CONTROL_BASE_PATH}/invalidate`, name: 'invalidate', methods: ['POST'], envelope: 'mutation' },
   { path: `${CONTROL_BASE_PATH}/cache`, name: 'cache', methods: ['DELETE'], envelope: 'marker-only' },
   { path: `${CONTROL_BASE_PATH}/prompt-preview`, name: 'prompt-preview', methods: ['POST'], envelope: 'mutation' },
@@ -268,6 +275,8 @@ const ROUTE_HANDLERS: Readonly<Record<ExactRouteName, (input: ControlDispatchInp
   plan: handlePlan,
   commit: handleCommit,
   registry: handleRegistry,
+  'model-group-selection': handleGroupSelection,
+  'model-group-selection-plan': handleGroupSelectionPlan,
   invalidate: handleInvalidate,
   cache: handleCache,
   'prompt-preview': handlePromptPreview,
@@ -349,6 +358,7 @@ export async function dispatchControlRequest(input: ControlDispatchInput): Promi
     return await PREFIX_ROUTE_HANDLERS[route.name as PrefixRouteName](input, input.pathname)
   } catch (error) {
     if (isAbortError(error)) return fail(499, 'aborted', 'request cancelled')
+    if (error instanceof InvalidWriteRequestError) return fail(400, 'invalid-request', error.message)
     if (error instanceof ResourceNotFoundError || error instanceof UnknownAgentError) {
       return fail(404, 'not-found', errorMessage(error))
     }
@@ -689,6 +699,54 @@ async function handleRegistry(input: ControlDispatchInput): Promise<ControlDispa
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
   const result = await handlerOf(input).registry(edit.value, cwd.value, callOf(input))
   return reportResult(result.cwd, result.report)
+}
+
+/**
+ * `PATCH /agent-atelier/model-groups/selection` (#265): single-group scope
+ * with an arbitrary group key in the JSON body (never a path segment). The wire
+ * only validates the envelope; the core derives effective members, runs the
+ * policy manager and maps stale-plan / rejections / report deterministically.
+ */
+async function handleGroupSelection(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  const parsed = parseJsonObject(input.bodyText)
+  if (!parsed.ok) return fail(400, 'invalid-request', parsed.message)
+  const cwd = readCwdValue(parsed.value.cwd)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const payload = await handlerOf(input).applyGroupSelection(
+    parsed.value as unknown as GroupSelectionRequest,
+    cwd.value,
+    callOf(input),
+  )
+  const result = payload.result
+  if (result.kind === 'stale-plan') {
+    return fail(409, 'stale-plan', 'group selection plan base is stale', { cwd: payload.cwd })
+  }
+  if (result.kind === 'plan-rejected') {
+    return fail(400, 'edit-rejected', result.rejections[0]?.message ?? 'group selection rejected', {
+      cwd: payload.cwd,
+      rejections: result.rejections,
+    })
+  }
+  const fold = foldGroupSelectionReport(result.report)
+  if (fold.status === 200) return { status: 200, body: { cwd: payload.cwd, report: result.report } }
+  return fail(fold.status, fold.code ?? 'internal', fold.message ?? 'group selection write failed', {
+    cwd: payload.cwd,
+    report: result.report,
+  })
+}
+
+/** `POST /model-groups/selection/plan`: pure plan/preview for the client HTTP adapter (#265). */
+async function handleGroupSelectionPlan(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  const parsed = parseJsonObject(input.bodyText)
+  if (!parsed.ok) return fail(400, 'invalid-request', parsed.message)
+  const cwd = readCwdValue(parsed.value.cwd)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const payload = await handlerOf(input).planGroupSelection(
+    parsed.value as unknown as GroupSelectionRequest,
+    cwd.value,
+    callOf(input),
+  )
+  return { status: 200, body: payload }
 }
 
 /** `POST /invalidate`: clear registry scan/digest caches without advancing any token. */

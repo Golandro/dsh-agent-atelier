@@ -9,9 +9,11 @@ import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 
 import {
   EndpointUnavailableError,
+  InvalidWriteRequestError,
   ResourceNotFoundError,
   UnknownAgentError,
   errorMessage,
+  foldGroupSelectionReport,
   foldWriteReport,
   isAbortError,
 } from '../../control/index.ts'
@@ -48,6 +50,13 @@ import type {
 import type {
   AgentAtelierRpcNamespace,
   ControlHandler,
+  EndpointGroupSelectionPlanPayload,
+  GroupSelectionApplyPayload,
+  GroupSelectionPlan,
+  GroupSelectionOperationKind,
+  GroupSelectionRequest,
+  GroupSelectionStreamFrame,
+  GroupSelectionWriteReport,
   RegistryViewQuery,
 } from '../../control/index.ts'
 import type {
@@ -82,6 +91,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'agent-atelier/edit-rejected': AgentAtelierEditRejectedDetails
     'agent-atelier/conflict': AgentAtelierErrorDetails
     'agent-atelier/read-only': AgentAtelierErrorDetails
+    'agent-atelier/stale-plan': AgentAtelierErrorDetails
     'agent-atelier/unavailable': AgentAtelierErrorDetails
     'agent-atelier/internal': AgentAtelierErrorDetails
   }
@@ -390,6 +400,156 @@ const registryLayersResultCodec = strictCodec('dsh-agent-atelier#registry-layers
   return value
 })
 
+const GROUP_SELECTION_OPERATIONS: ReadonlySet<string> = new Set(['selectAll', 'clear', 'invert', 'unlink', 'deleteGroupState'])
+
+/** Strict request codec for one single-group selection operation (#265). */
+function readGroupSelectionRequestValue(value: unknown): GroupSelectionRequest {
+  const request = expectRecord(value, 'request')
+  for (const key of Object.keys(request)) {
+    if (!['cwd', 'group', 'layer', 'operation', 'entry', 'base', 'mode'].includes(key)) {
+      throw new TypeError(`request has unexpected field "${key}" (single-group scope only)`)
+    }
+  }
+  if (typeof request['group'] !== 'string') throw new TypeError('request.group must be a string')
+  if (typeof request['layer'] !== 'string') throw new TypeError('request.layer must be a string')
+  const rawOperation = request['operation']
+  let operation: GroupSelectionRequest['operation']
+  if (typeof rawOperation === 'string') {
+    if (!GROUP_SELECTION_OPERATIONS.has(rawOperation)) throw new TypeError('request.operation is not a known group selection operation')
+    operation = rawOperation as GroupSelectionRequest['operation']
+  } else {
+    const operationRecord = expectRecord(rawOperation, 'request.operation')
+    for (const key of Object.keys(operationRecord)) {
+      if (key !== 'kind' && key !== 'entry') throw new TypeError(`request.operation has unexpected field "${key}"`)
+    }
+    const kind = operationRecord['kind']
+    if (typeof kind !== 'string' || !GROUP_SELECTION_OPERATIONS.has(kind)) {
+      throw new TypeError('request.operation.kind is not a known group selection operation')
+    }
+    const innerEntry = operationRecord['entry']
+    if (innerEntry !== undefined && typeof innerEntry !== 'string') {
+      throw new TypeError('request.operation.entry must be a string')
+    }
+    operation = {
+      kind: kind as GroupSelectionOperationKind,
+      ...(innerEntry === undefined ? {} : { entry: innerEntry as string }),
+    }
+  }
+  if (request['cwd'] !== undefined && request['cwd'] !== null && typeof request['cwd'] !== 'string') {
+    throw new TypeError('request.cwd must be a string or null')
+  }
+  if (request['entry'] !== undefined && typeof request['entry'] !== 'string') {
+    throw new TypeError('request.entry must be a string')
+  }
+  const operationKind: GroupSelectionOperationKind = typeof operation === 'string' ? operation : operation.kind
+  const innerEntry = typeof operation === 'string' ? undefined : operation.entry
+  const topEntry = request['entry']
+  if (operationKind !== 'unlink' && (innerEntry !== undefined || topEntry !== undefined)) {
+    throw new TypeError('request.entry is only valid for the unlink operation')
+  }
+  if (innerEntry !== undefined && topEntry !== undefined && innerEntry !== topEntry) {
+    throw new TypeError('request.entry and request.operation.entry disagree')
+  }
+  if (request['base'] !== undefined && typeof request['base'] !== 'string') {
+    throw new TypeError('request.base must be a string')
+  }
+  if (request['mode'] !== undefined && request['mode'] !== 'stream') {
+    throw new TypeError('request.mode must be "stream"')
+  }
+  return {
+    group: request['group'],
+    layer: request['layer'],
+    operation,
+    ...(request['cwd'] === undefined ? {} : { cwd: request['cwd'] as string | null }),
+    ...(topEntry === undefined ? {} : { entry: topEntry as string }),
+    ...(request['base'] === undefined ? {} : { base: request['base'] as string }),
+    ...(request['mode'] === undefined ? {} : { mode: request['mode'] as 'stream' }),
+  }
+}
+
+const groupSelectionRequestCodec = strictCodec('dsh-agent-atelier#group-selection-request', (value) => {
+  try {
+    return readGroupSelectionRequestValue(value)
+  } catch (error) {
+    throw new TypeError(error instanceof Error ? error.message : 'invalid group selection request')
+  }
+})
+
+const planGroupSelectionResultCodec = strictCodec('dsh-agent-atelier#plan-group-selection-result', (value) => {
+  const result = expectRecord(value, 'planGroupSelection')
+  expectCwd(result, 'planGroupSelection')
+  const plan = expectRecord(result['plan'], 'planGroupSelection.plan') as Partial<GroupSelectionPlan>
+  if (typeof plan.base !== 'string' || plan.base.length === 0) throw new TypeError('planGroupSelection.plan.base must be a nonempty string')
+  if (!Array.isArray(plan.rejections)) throw new TypeError('planGroupSelection.plan.rejections must be an array')
+  if (!Array.isArray(plan.effectiveMembers) || plan.effectiveMembers.some((member) => typeof member !== 'string')) {
+    throw new TypeError('planGroupSelection.plan.effectiveMembers must be a string array')
+  }
+  if (typeof plan.unchanged !== 'boolean') throw new TypeError('planGroupSelection.plan.unchanged must be a boolean')
+  if (typeof plan.group !== 'string' || typeof plan.layer !== 'string' || typeof plan.operation !== 'string') {
+    throw new TypeError('planGroupSelection.plan must carry group/layer/operation')
+  }
+  if (!GROUP_SELECTION_OPERATIONS.has(plan.operation)) {
+    throw new TypeError('planGroupSelection.plan.operation is not a known group selection operation')
+  }
+  if (plan.managerId !== undefined && typeof plan.managerId !== 'string') {
+    throw new TypeError('planGroupSelection.plan.managerId must be a string')
+  }
+  if (plan.entry !== undefined && typeof plan.entry !== 'string') {
+    throw new TypeError('planGroupSelection.plan.entry must be a string')
+  }
+  if (plan.selection !== undefined) {
+    const selection = expectRecord(plan.selection, 'planGroupSelection.plan.selection')
+    if (typeof selection['mode'] !== 'string' || !Array.isArray(selection['active'])) {
+      throw new TypeError('planGroupSelection.plan.selection must carry mode and active')
+    }
+  }
+  return value
+})
+
+const applyGroupSelectionResultCodec = strictCodec('dsh-agent-atelier#apply-group-selection-result', (value) => {
+  const frame = expectRecord(value, 'applyGroupSelection')
+  const kind = frame['kind']
+  if (kind !== 'accepted' && kind !== 'committed' && kind !== 'state') {
+    throw new TypeError('applyGroupSelection frame.kind must be accepted, committed or state')
+  }
+  expectCwd(frame, 'applyGroupSelection')
+  if (typeof frame['group'] !== 'string' || typeof frame['layer'] !== 'string' || typeof frame['operation'] !== 'string') {
+    throw new TypeError('applyGroupSelection frame must carry group/layer/operation')
+  }
+  if (!GROUP_SELECTION_OPERATIONS.has(frame['operation'])) {
+    throw new TypeError('applyGroupSelection frame.operation is not a known group selection operation')
+  }
+  if (kind === 'state') {
+    const result = expectRecord(frame['result'], 'applyGroupSelection.state.result')
+    const resultKind = result['kind']
+    if (resultKind !== 'stale-plan' && resultKind !== 'plan-rejected' && resultKind !== 'report' && resultKind !== 'error') {
+      throw new TypeError('applyGroupSelection state.result.kind is invalid')
+    }
+    if (resultKind === 'plan-rejected' && !Array.isArray(result['rejections'])) {
+      throw new TypeError('applyGroupSelection state.result.rejections must be an array')
+    }
+    if (resultKind === 'report') readGroupSelectionReportValue(result['report'], 'applyGroupSelection.state.result.report')
+    if (resultKind === 'error' && (typeof result['code'] !== 'string' || typeof result['message'] !== 'string')) {
+      throw new TypeError('applyGroupSelection state.result error must carry code and message')
+    }
+  }
+  if (kind === 'committed') readGroupSelectionReportValue(frame['report'], 'applyGroupSelection.committed.report')
+  return value
+})
+
+function readGroupSelectionReportValue(value: unknown, subject: string): void {
+  const report = expectRecord(value, subject)
+  if (typeof report['group'] !== 'string' || typeof report['layer'] !== 'string' || typeof report['operation'] !== 'string') {
+    throw new TypeError(`${subject} must carry group/layer/operation`)
+  }
+  if (typeof report['outcome'] !== 'string' || typeof report['changed'] !== 'boolean' || typeof report['writeState'] !== 'string') {
+    throw new TypeError(`${subject} must carry outcome/changed/writeState`)
+  }
+  if (!Array.isArray(report['results']) || !Array.isArray(report['digests']) || !Array.isArray(report['diagnostics'])) {
+    throw new TypeError(`${subject} must carry results/digests/diagnostics arrays`)
+  }
+}
+
 const parameterCodecs: Readonly<Record<EndpointParameterKind, TypertCodec>> = {
   cwd: cwdCodec,
   agentName: agentNameCodec,
@@ -405,6 +565,7 @@ const parameterCodecs: Readonly<Record<EndpointParameterKind, TypertCodec>> = {
   onlyIssues: onlyIssuesCodec,
   sort: sortCodec,
   direction: directionCodec,
+  groupSelectionRequest: groupSelectionRequestCodec,
 }
 
 const resultCodecs: Readonly<Record<EndpointResultCodecKey, TypertCodec>> = {
@@ -428,6 +589,8 @@ const resultCodecs: Readonly<Record<EndpointResultCodecKey, TypertCodec>> = {
   findings: findingsResultCodec,
   assemblies: assembliesResultCodec,
   registryLayers: registryLayersResultCodec,
+  planGroupSelection: planGroupSelectionResultCodec,
+  applyGroupSelection: applyGroupSelectionResultCodec,
 }
 
 /** One host-bound endpoint: its service binding, strict descriptors and Typert contribution. */
@@ -444,6 +607,14 @@ export interface TypertRemoteBinding {
   readonly service: object
   readonly serviceKey: string
   readonly namespace: string
+}
+
+/** Host stream result that is both awaitable (unary terminal) and an AsyncIterable of RPC frames. */
+export interface HostGroupSelectionApplyStream extends PromiseLike<GroupSelectionApplyPayload>, AsyncIterable<GroupSelectionStreamFrame> {
+  catch<Result = never>(
+    onRejected?: ((reason: unknown) => Result | PromiseLike<Result>) | null,
+  ): Promise<GroupSelectionApplyPayload | Result>
+  finally(onFinally?: (() => void) | null): Promise<GroupSelectionApplyPayload>
 }
 
 /** The direct Service object the Gateway calls by positional arguments. */
@@ -469,6 +640,8 @@ export interface HostEndpointService {
   findings(...args: Parameters<AgentAtelierRpcNamespace['findings']>): ReturnType<ControlHandler['findings']>
   assemblies(...args: Parameters<AgentAtelierRpcNamespace['assemblies']>): ReturnType<ControlHandler['assemblies']>
   registryLayers(...args: Parameters<AgentAtelierRpcNamespace['registryLayers']>): ReturnType<ControlHandler['registryLayers']>
+  planGroupSelection(...args: Parameters<AgentAtelierRpcNamespace['planGroupSelection']>): Promise<EndpointGroupSelectionPlanPayload>
+  applyGroupSelection(...args: Parameters<AgentAtelierRpcNamespace['applyGroupSelection']>): HostGroupSelectionApplyStream
 }
 
 /** Structural mirror of the host `typert` service contribution contract. */
@@ -495,6 +668,9 @@ export interface HostEndpointOptions {
 function translateError(error: unknown, cwd: string | null): unknown {
   if (remoteErrorOf(error) !== undefined) return error
   if (isAbortError(error)) return error
+  if (error instanceof InvalidWriteRequestError) {
+    return new RemoteError('gateway/bad-request', error.message, {})
+  }
   if (error instanceof EndpointUnavailableError) {
     return new RemoteError('agent-atelier/unavailable', error.message, { cwd })
   }
@@ -527,6 +703,19 @@ function assertWriteReport(cwd: string | null, report: WriteReport): void {
   throw new RemoteError('agent-atelier/internal', message, { cwd, report })
 }
 
+/** Translate a group-selection report failure with the shared status priority (#265). */
+function assertGroupSelectionReport(cwd: string | null, report: GroupSelectionWriteReport): void {
+  const fold = foldGroupSelectionReport(report)
+  if (fold.status === 200) return
+  const message = fold.message ?? 'group selection write failed'
+  if (fold.status === 404) throw new RemoteError('agent-atelier/not-found', message, { cwd, report })
+  if (fold.status === 409) {
+    if (fold.code === 'conflict') throw new RemoteError('agent-atelier/conflict', message, { cwd, report })
+    throw new RemoteError('agent-atelier/read-only', message, { cwd, report })
+  }
+  throw new RemoteError('agent-atelier/internal', message, { cwd, report })
+}
+
 /** Build the service binding, strict descriptors and contribution over one handler. */
 export function createHostEndpoint(handler: ControlHandler, options: HostEndpointOptions = {}): HostEndpoint {
   const packageName = options.packageName ?? ENDPOINT_PACKAGE
@@ -547,8 +736,57 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
       })),
       cancellation: operation.cancellation,
       result: resultCodecs[operation.resultCodecKey],
+      ...('mode' in operation && operation.mode === 'stream' ? { mode: 'stream' as const } : {}),
     })
   })
+
+  function groupSelectionStream(
+    request: GroupSelectionRequest,
+    cwd: string | null | undefined,
+    signal: AbortSignal | undefined,
+  ): HostGroupSelectionApplyStream {
+    const frames = async function* (): AsyncIterable<GroupSelectionStreamFrame> {
+      try {
+        yield* handler.streamGroupSelection(request, cwd, { signal })
+      } catch (error) {
+        throw translateError(error, cwd ?? null)
+      }
+    }
+    let terminalPromise: Promise<GroupSelectionApplyPayload> | undefined
+    const terminal = (): Promise<GroupSelectionApplyPayload> => {
+      if (terminalPromise !== undefined) return terminalPromise
+      terminalPromise = (async (): Promise<GroupSelectionApplyPayload> => {
+        for await (const frame of frames()) {
+          if (frame.kind !== 'state') continue
+          const frameCwd = frame.cwd ?? cwd ?? null
+          const result = frame.result
+          if (result.kind === 'stale-plan') {
+            throw new RemoteError('agent-atelier/stale-plan', 'group selection plan base is stale', { cwd: frameCwd })
+          }
+          if (result.kind === 'plan-rejected') {
+            throw new RemoteError(
+              'agent-atelier/edit-rejected',
+              result.rejections[0]?.message ?? 'group selection rejected',
+              { cwd: frameCwd, rejections: result.rejections },
+            )
+          }
+          if (result.kind === 'error') {
+            throw new RemoteError('agent-atelier/internal', result.message, { cwd: frameCwd })
+          }
+          assertGroupSelectionReport(frameCwd, result.report)
+          return { cwd: frameCwd, report: result.report }
+        }
+        throw new RemoteError('agent-atelier/internal', 'group selection apply ended without terminal state', { cwd: cwd ?? null })
+      })()
+      return terminalPromise
+    }
+    return {
+      then: (onFulfilled, onRejected) => terminal().then(onFulfilled, onRejected),
+      catch: (onRejected) => terminal().catch(onRejected),
+      finally: (onFinally) => terminal().finally(onFinally),
+      [Symbol.asyncIterator]: () => frames()[Symbol.asyncIterator](),
+    }
+  }
 
   const methods = {
     async snapshot(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['state']> {
@@ -671,6 +909,22 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
 
     async registryLayers(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['registryLayers']> {
       return await capture(cwd ?? null, () => handler.registryLayers(cwd, { signal }))
+    },
+
+    async planGroupSelection(
+      request: GroupSelectionRequest,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): Promise<EndpointGroupSelectionPlanPayload> {
+      return await capture(cwd ?? null, () => handler.planGroupSelection(request, cwd, { signal }))
+    },
+
+    applyGroupSelection(
+      request: GroupSelectionRequest,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): HostGroupSelectionApplyStream {
+      return groupSelectionStream(request, cwd, signal)
     },
   } satisfies Omit<HostEndpointService, 'typertRemote'>
 

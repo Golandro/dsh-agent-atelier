@@ -338,6 +338,8 @@ describe('host endpoint factory', () => {
       'findings',
       'assemblies',
       'registryLayers',
+      'planGroupSelection',
+      'applyGroupSelection',
     ])
     const expectedParameters: Readonly<Record<string, readonly string[]>> = {
       snapshot: ['cwd'],
@@ -360,6 +362,8 @@ describe('host endpoint factory', () => {
       findings: ['cwd'],
       assemblies: ['cwd'],
       registryLayers: ['cwd'],
+      planGroupSelection: ['request', 'cwd'],
+      applyGroupSelection: ['request', 'cwd'],
     }
     for (const descriptor of invocations) {
       expect(descriptor.id).toBe(`${ENDPOINT_PACKAGE}#${ENDPOINT_NAMESPACE}/${descriptor.method}`)
@@ -367,7 +371,8 @@ describe('host endpoint factory', () => {
       expect(descriptor.namespace).toBe(ENDPOINT_NAMESPACE)
       expect(descriptor.invocation).toEqual({ kind: 'direct' })
       expect(descriptor.cancellation).toEqual({ parameter: 'signal' })
-      expect(descriptor.mode).toBeUndefined()
+      if (descriptor.method === 'applyGroupSelection') expect(descriptor.mode).toBe('stream')
+      else expect(descriptor.mode).toBeUndefined()
       expect(descriptor.parameters.map((parameter) => parameter.name)).toEqual(expectedParameters[descriptor.method])
       expect(descriptor.result.mode).toBe('strict')
       expect(typeof (descriptor.result as Extract<TypertCodec, { mode: 'strict' }>).create).toBe('function')
@@ -702,9 +707,9 @@ describe('host row: one handler, two faces', () => {
     expect(withTypert.registrations).toHaveLength(1)
     expect(withTypert.registrations[0]?.package).toBe(ENDPOINT_PACKAGE)
     expect(withTypert.registrations[0]?.face).toBe('host')
-    expect(withTypert.registrations[0]?.invocations).toHaveLength(20)
+    expect(withTypert.registrations[0]?.invocations).toHaveLength(22)
     expect(withTypert.ctx.get(AGENT_ENDPOINT_SERVICE)).toBeDefined()
-    expect(withTypert.routes.size).toBe(17)
+    expect(withTypert.routes.size).toBe(19)
 
     await withTypert.dispose()
     expect(withTypert.unregistered).toEqual([ENDPOINT_PACKAGE])
@@ -713,7 +718,7 @@ describe('host row: one handler, two faces', () => {
 
     const withoutTypert = await mountHost()
     expect(withoutTypert.registrations).toEqual([])
-    expect(withoutTypert.routes.size).toBe(17)
+    expect(withoutTypert.routes.size).toBe(19)
     expect(withoutTypert.routes.get('/agent-atelier/agents')?.kind).toBe('prefix')
     expect(withoutTypert.routes.get('/agent-atelier/models')?.kind).toBe('prefix')
     const route = withoutTypert.routes.get('/agent-atelier/state')

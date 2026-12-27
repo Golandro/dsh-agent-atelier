@@ -385,7 +385,7 @@ describe('REST resource routes (#258)', () => {
     expect(patchUnknown.status).toBe(405)
   })
 
-  it('keeps the single RPC namespace and the twenty legacy methods intact', () => {
+  it('keeps the single RPC namespace, the twenty legacy methods and the two group-selection methods', () => {
     expect(ENDPOINT_OPERATION_METHODS).toEqual([
       'snapshot',
       'registryView',
@@ -407,8 +407,10 @@ describe('REST resource routes (#258)', () => {
       'findings',
       'assemblies',
       'registryLayers',
+      'planGroupSelection',
+      'applyGroupSelection',
     ])
-    expect(ENDPOINT_OPERATION_METHODS).toHaveLength(20)
+    expect(ENDPOINT_OPERATION_METHODS).toHaveLength(22)
     for (const restDerived of ['document', 'chainReport', 'promptPreviews', 'cache', 'agentDocument', 'chain-report', 'prompt-previews']) {
       expect(ENDPOINT_OPERATION_METHODS).not.toContain(restDerived)
     }

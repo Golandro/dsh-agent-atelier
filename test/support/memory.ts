@@ -23,8 +23,19 @@ import { createAgentProviders } from '../../src/providers/index.ts'
 import type { AgentDirEntry, AgentFileSystem, ControlFileSystem } from '../../src/catalog/ports.ts'
 import { createFileSystemAgentProvider } from '../../src/providers/fs/index.ts'
 import { createControlCore, type ControlCore } from '../../src/control/core.ts'
-import { createGenericPolicyManager, createPolicyManagers } from '../../src/control/index.ts'
-import type { AgentDiagnostic, AgentModelTarget, AgentAssembly, ModelSelectionPolicy, PolicyManagers, ResourceOwner } from '../../src/contract/index.ts'
+import {
+  createGenericPolicyManager,
+  createPolicyManagers,
+} from '../../src/control/index.ts'
+import type {
+  AgentDiagnostic,
+  AgentModelTarget,
+  AgentAssembly,
+  AliasRegistryLayerSource,
+  ModelSelectionPolicy,
+  PolicyManagers,
+  ResourceOwner,
+} from '../../src/contract/index.ts'
 import type { ObservationResolver } from '../../src/control/index.ts'
 
 /** Construction options; every path is in-memory and never touched on disk. */
@@ -65,6 +76,8 @@ export interface InMemoryControlOptions {
   readonly groupSelectionOwner?: ((groupKey: string) => ResourceOwner | undefined) | undefined
   /** Injectable resource-plan base digest (#227); absent uses the catalog canonical-JSON BLAKE3 token. */
   readonly writeBaseDigest?: ((manifest: unknown) => string) | undefined
+  /** Declared policy-manager layers marked read-only by the default generic manager (tests). */
+  readonly readOnlyPolicyLayers?: readonly AliasRegistryLayerSource[] | undefined
 }
 
 /** The in-memory core, plus direct access to its files for test assertions. */
@@ -72,6 +85,8 @@ export interface InMemoryControlCore extends ControlCore {
   readonly files: Map<string, string>
   /** The in-memory port backing this core, exposed for write-side assertions. */
   readonly fileSystem: AgentFileSystem & ControlFileSystem
+  /** Policy manager registry wired into this core (absent when explicitly disabled). */
+  readonly policyManagers: PolicyManagers | undefined
 }
 
 /** The in-memory filesystem: the live key map plus the port over it. */
@@ -158,13 +173,17 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
     ?? (options.walkProjectRoot === true
       ? async (cwd: string) => await findProjectRoot(resolve(cwd), memoryFileSystem)
       : undefined)
-  const policyManagers = typeof options.policyManagers === 'function'
-    ? options.policyManagers(memoryFileSystem)
-    : options.policyManagers
-      ?? createPolicyManagers(
-        createGenericPolicyManager({ fileSystem: memoryFileSystem }),
-        options.allIn === true ? { allIn: true } : {},
-      )
+  const policyManagers = 'policyManagers' in options
+    ? (typeof options.policyManagers === 'function'
+      ? options.policyManagers(memoryFileSystem)
+      : options.policyManagers)
+    : createPolicyManagers(
+      createGenericPolicyManager({
+        fileSystem: memoryFileSystem,
+        ...(options.readOnlyPolicyLayers === undefined ? {} : { readOnlyLayers: options.readOnlyPolicyLayers }),
+      }),
+      options.allIn === true ? { allIn: true } : {},
+    )
 
   const providers = createAgentProviders()
   providers.registerAgentProvider(() =>
@@ -203,12 +222,14 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
     resolvePolicyManagers: () => policyManagers,
     resolveGroupSelectionOwner: options.groupSelectionOwner,
     writeBaseDigest: options.writeBaseDigest,
+    ...(policyManagers === undefined ? {} : { policyManagers }),
   })
 
   const injected = options.agentDiagnostics ?? []
   return {
     ...core,
     fileSystem: memoryFileSystem,
+    policyManagers,
     async snapshot(snapshotOptions) {
       const snapshot = await core.snapshot(snapshotOptions)
       if (injected.length === 0) return snapshot

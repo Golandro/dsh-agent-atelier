@@ -13,8 +13,9 @@
  */
 import { isAbsolute } from 'node:path'
 
-import { throwIfAborted } from './client-errors.ts'
+import { errorMessage, isAbortError, throwIfAborted } from './client-errors.ts'
 import { planDirtyEdits } from './core.ts'
+import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
 
 import type { PromptPreviewResponse } from '../contract/index.ts'
 import type { ControlCore } from './core.ts'
@@ -35,6 +36,11 @@ import type { AgentChainReport } from './session.ts'
 import type {
   ComposedAgentDocument,
   DocumentEdit,
+  GroupSelectionApplyResult,
+  GroupSelectionPlan,
+  GroupSelectionRequest,
+  GroupSelectionStreamFrame,
+  GroupSelectionWriteReport,
   RegistryEdit,
   ControlStatePayload,
   WritePlan,
@@ -137,6 +143,24 @@ export interface EndpointInvalidatePayload {
   readonly scanId: number
 }
 
+/** Payload of one group-selection plan/preview (#265). */
+export interface EndpointGroupSelectionPlanPayload {
+  readonly cwd: string | null
+  readonly plan: GroupSelectionPlan
+}
+
+/** Payload of one unary group-selection apply (#265). */
+export interface EndpointGroupSelectionApplyPayload {
+  readonly cwd: string | null
+  readonly result: GroupSelectionApplyResult
+}
+
+/** Unary RPC / wire success payload of one group-selection apply (#265). */
+export interface GroupSelectionApplyPayload {
+  readonly cwd: string | null
+  readonly report: GroupSelectionWriteReport
+}
+
 /** The one handler both wire faces call; every member mirrors a control operation. */
 export interface ControlHandler {
   state(
@@ -230,6 +254,24 @@ export interface ControlHandler {
   findings(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<FindingsPayload>
   assemblies(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<AssembliesPayload>
   registryLayers(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<RegistryLayersPayload>
+  /** Pure group-selection plan/preview (#265). */
+  planGroupSelection(
+    request: GroupSelectionRequest,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<EndpointGroupSelectionPlanPayload>
+  /** Unary group-selection apply (#265). */
+  applyGroupSelection(
+    request: GroupSelectionRequest,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<EndpointGroupSelectionApplyPayload>
+  /** Streamed RPC-only group-selection apply frames (accepted → committed → state). */
+  streamGroupSelection(
+    request: GroupSelectionRequest,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): AsyncIterable<GroupSelectionStreamFrame>
 }
 
 /** Everything the handler is built over. */
@@ -421,6 +463,73 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
     async registryLayers(cwd, call) {
       guard(call)
       return await deps.core.registryLayers({ cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async planGroupSelection(request, cwd, call) {
+      guard(call)
+      const scope = cwd === undefined ? normalizeEndpointCwd(request.cwd) : normalizeEndpointCwd(cwd)
+      const plan = await deps.core.planGroupSelection(request, { cwd: scope, signal: call?.signal })
+      return { cwd: scope, plan }
+    },
+
+    async applyGroupSelection(request, cwd, call) {
+      guard(call)
+      const scope = cwd === undefined ? normalizeEndpointCwd(request.cwd) : normalizeEndpointCwd(cwd)
+      const result = await deps.core.applyGroupSelection(request, { cwd: scope, signal: call?.signal })
+      return { cwd: scope, result }
+    },
+
+    async *streamGroupSelection(request, cwd, call) {
+      guard(call)
+      const scope = cwd === undefined ? normalizeEndpointCwd(request.cwd) : normalizeEndpointCwd(cwd)
+      const normalized = normalizeGroupSelectionRequest(request)
+      yield {
+        kind: 'accepted',
+        cwd: scope,
+        group: normalized.group,
+        layer: normalized.layer,
+        operation: normalized.operation,
+        ...(normalized.entry === undefined ? {} : { entry: normalized.entry }),
+        ...(normalized.base === undefined ? {} : { base: normalized.base }),
+      }
+      try {
+        const result = await deps.core.applyGroupSelection(request, { cwd: scope, signal: call?.signal })
+        if (result.kind === 'report' && result.report.changed) {
+          yield {
+            kind: 'committed',
+            cwd: scope,
+            group: normalized.group,
+            layer: normalized.layer,
+            operation: normalized.operation,
+            report: result.report,
+          }
+        }
+        const report = result.kind === 'report' ? result.report : undefined
+        yield {
+          kind: 'state',
+          cwd: scope,
+          group: normalized.group,
+          layer: normalized.layer,
+          operation: normalized.operation,
+          result,
+          ...(report === undefined ? {} : { report }),
+          ...(report?.selection === undefined ? {} : { selection: report.selection }),
+          ...(report?.resolution === undefined ? {} : { resolution: report.resolution }),
+          ...(report?.unchanged === undefined ? {} : { unchanged: true }),
+        }
+      } catch (error) {
+        if (isAbortError(error)) throw error
+        const message = errorMessage(error)
+        yield {
+          kind: 'state',
+          cwd: scope,
+          group: normalized.group,
+          layer: normalized.layer,
+          operation: normalized.operation,
+          result: { kind: 'error', code: 'internal', message },
+          error: { code: 'internal', message },
+        }
+      }
     },
   }
 }

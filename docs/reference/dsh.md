@@ -288,6 +288,8 @@
 | `POST plan` | `planDirtyEdits` 的逐条拒绝作为 `{ cwd, plan }` 的 200 数据返回，不写入；legacy 投影计划只含 `entries` / `rejections`（无 `base`、`file` 拒绝字段与 `editIndices`），计划条目携带 `agentName` 身份映射，不携带任何摘要元数据（`/plan` 无 `digests`）。 |
 | `POST commit` | 先 `planDirtyEdits`（组内拒绝映射回原输入下标、未知 agent 逐笔拒绝）；有 rejections 时返回 400，`error.code` 为 `edit-rejected` 并附 `rejections`，不写入。无拒绝时调用 `control.commit`（同一 scope，legacy 投影），经 `reportResult`（`foldWriteReport`）映射为 200/404/409/500；报告含必填 `digests`（仅成功 agent，按 `resourceId` 升序），行只保留旧字段（不新增 `editIndices` / `unchanged`）。写后摘要/读取失败映射 500 `internal` 且不带 report。 |
 | `POST registry` | 读取一条 `RegistryEdit` 后调用 `control.applyRegistryEdit`（委托统一内核但走 legacy 单行投影），同样经 `reportResult`；报告含必填 `digests`（仅 `setSysPrompt`/`addModel` 等提示词编辑的目标，`deleteModel` 无墓碑、`setAvailable`/别名编辑无条目）；拒绝行映射 404 / 409 / 500，绝不暴露 400 `edit-rejected`；净零变更不重写文件且不暴露 `unchanged`；写后摘要失败同 `commit` 映射 500 `internal` 且不带残缺 report。 |
+| `PATCH model-groups/selection` | 组选择写面 apply（#265）：body `{ cwd?, group, layer, operation, entry?, base?, mode? }`（任意组键放 body、不进路径段；跨组 / 未知字段 400 `invalid-request`）；经共享 handler 在单一写锁内重读重计划，返回 200 `{ cwd, report }`；计划拒绝 400 `edit-rejected` + `rejections`；`invert` 缺失或不符 base / 不匹配 base 409 `stale-plan`（优先于计划拒绝且零写）；管理器失败 report 经 `foldGroupSelectionReport` 映射 404/409/500（非 2xx 带 report 仅限已进入管理器写调用）；`mode: 'stream'` 在此面降级为一元终态结果。 |
+| `POST model-groups/selection/plan` | 组选择纯计划（#265）：同一请求形状，返回 200 `{ cwd, plan }`（`selection?` / `effectiveMembers` / `rejections` / `base` / `unchanged`），不写盘；语义拒绝作为数据返回。 |
 | `POST invalidate` | 兼容 alias：调用 `control.invalidate()`，返回 `{ ok: true, scanId }`。 |
 | `POST prompt-preview` | 兼容 alias：校验 `agentName` 与 `cwd`；`preview` 未挂载 → 503 `unavailable`；调用 `preview.preview` 成功返回 200 的原始预览响应；`UnknownAgentError` → 404；其余错误走外层 500。 |
 
@@ -296,7 +298,7 @@
  - `foldWriteReport` 把 `WriteReport` 按全局严重度映射为 200/404/409/500：任一 `conflict` / `read-only` → 409（有 `conflict` 取 `conflict`，否则 `read-only`）；否则任一 `not-found` → 404；否则任一 `invalid-content` / `invalid-edit` / `io-error` → 500 `internal`；全部成功为 200。旧 `/commit` 多文件混合失败按此有意变更。
  - 200 时响应为 `{ cwd, report }`；非 200 时响应为 `{ cwd, error: { code, message }, report }`，`code` 与决定层 `message` 由同一 `foldWriteReport` 给出（`message` 取决定状态的严重度层中报告顺序第一条失败行，不再取所有失败行的第一条）。
 - 写报告 `report` 带必填 `digests`（RPC / 旧兼容写方法语义，见 [Control 核心接口参考 · WriteReport](./control.md#writereport)）；旧 REST 写响应不附带读面令牌、ETag 头或读面体。写后摘要/读取失败是显式内部错误：wire 返回 500 `{ error: { code: 'internal', message } }`，绝不返回 200 + 残缺摘要，也不伪造 report。
-- REST 资源写按 #228 返回更新后的资源表示/状态、不套 `WriteReport`；新 REST 资源写路由与资源表示接线由 #261 承接，本 wire 不新增 PATCH/POST/DELETE 资源写路由；写内核与旧路由兼容 adapter 已由 #259 落在 control，旧路由不新增可见 `base` / `editIndices` / `unchanged` 字段。
+- REST 资源写按 #228 返回更新后的资源表示/状态、不套 `WriteReport`；新 REST 资源写路由与资源表示接线由 #261 承接；#265 只新增独立组选择写面 `PATCH /model-groups/selection` 与计划预览 `POST /model-groups/selection/plan`（不扩统一变更集编辑种类），写内核与旧路由兼容 adapter 已由 #259 落在 control，旧路由不新增可见 `base` / `editIndices` / `unchanged` 字段。
 
 ### 4. 不变量与状态 / 生命周期
 

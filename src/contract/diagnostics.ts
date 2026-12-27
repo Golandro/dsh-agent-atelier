@@ -141,9 +141,23 @@ export interface DiagnosticKeyTable {
     readonly invalidContent: never
     /** 不键化：`io-error` 承载任意 OS 错误串（ADR-0010 背景）。 */
     readonly ioError: never
-    /** 1:2——文件消失（`writes.ts` 提交时）与 registry 条目缺失（`registry-edit.ts` 解析时）。 */
-    readonly notFound: 'fileDisappeared' | 'entryMissing'
+    /** 1:3——文件消失（`writes.ts` 提交时）、registry 条目缺失（`registry-edit.ts` 解析时）与组态记录缺失（组选择写面）。 */
+    readonly notFound: 'fileDisappeared' | 'entryMissing' | 'groupStateMissing'
     readonly readOnly: 'notUserEditable'
+    /** 组选择写面（`GroupSelectionRequest` / policy manager）：机器拒绝码的键化文案，逐条 1:1。 */
+    readonly invalidGroupKey: null
+    readonly invalidGroupEntry: null
+    readonly unknownGroup: null
+    readonly orphanGroupRecord: null
+    readonly unknownLayer: null
+    readonly unlinked: null
+    readonly hostOwned: null
+    readonly capabilityMissing: null
+    readonly managerFailure: null
+    readonly managerUnknown: null
+    readonly corruptGroupState: null
+    readonly unavailableLayer: null
+    readonly invalidSelection: null
   }
 
   /** 分段视图的诊断（`PromptSegmentDiagnosticCode` 两码，各 1:1）。 */

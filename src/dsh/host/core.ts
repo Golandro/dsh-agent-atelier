@@ -112,6 +112,9 @@ export function applyCore(ctx: Context): { readonly providers: AgentProviders } 
     // #194: the observation reader is owned by the summon row, which mounts
     // after this row; resolve it at use time and keep the only warning sink here.
     resolveObservations: createObservationResolver(ctx, (message) => ctx.logger.warn(message)),
+    // #265: the group-selection write face routes through the same policy
+    // manager registry service provided above (never a local copy fallback).
+    policyManagers,
   })
   ctx.effect(() => ctx.provide(AGENT_CONTROL_SERVICE, control))
 

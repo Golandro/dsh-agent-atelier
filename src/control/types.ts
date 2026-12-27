@@ -21,7 +21,11 @@ import type {
   AliasRegistryLayerSource,
   AssemblyPlan,
   DiagnosticWire,
+  GroupSelectionRecord,
+  GroupSelectionResolution,
+  ManagementDiagnostic,
   ModelDefinition,
+  PolicyManagerOutcome,
   WriteReportDigest,
   WriteDiagnosticKey,
 } from '../contract/index.ts'
@@ -153,6 +157,19 @@ export type WriteRejectionCode =
   | 'read-only'
   | 'invalid-content'
   | 'io-error'
+  | 'invalid-group-key'
+  | 'invalid-group-entry'
+  | 'unknown-group'
+  | 'orphan-group-record'
+  | 'unknown-layer'
+  | 'unlinked'
+  | 'host-owned'
+  | 'capability-missing'
+  | 'manager-failure'
+  | 'manager-unknown'
+  | 'corrupt-group-state'
+  | 'unavailable-layer'
+  | 'invalid-selection'
 
 /** One edit that planning refused; data, never a throw. */
 export interface WriteRejection extends DiagnosticWire<WriteDiagnosticKey> {
@@ -163,6 +180,16 @@ export interface WriteRejection extends DiagnosticWire<WriteDiagnosticKey> {
   readonly editIndex: number
   /** Target layer file, when planning had resolved one before refusing the edit. */
   readonly file?: string | undefined
+  /** Group key of a group-selection rejection (#265); absent for edit rejections. */
+  readonly groupKey?: string | undefined
+  /** Target layer name of a group-selection rejection (#265). */
+  readonly layer?: string | undefined
+  /** Normalized group-selection operation of a rejection (#265). */
+  readonly operation?: GroupSelectionOperationKind | undefined
+  /** Faithful policy-manager outcome vocabulary carried by a rejection (#265). */
+  readonly outcome?: PolicyManagerOutcome | undefined
+  /** Machine-readable management diagnostics carried by a rejection (#265). */
+  readonly diagnostics?: readonly ManagementDiagnostic[] | undefined
 }
 
 /** The result of planning edits: pure — same document and edits, same plan; no I/O. */
@@ -247,6 +274,146 @@ export interface WriteReport {
   /** Prompt digest metadata for successful write targets only. */
   readonly digests: readonly WriteReportDigest[]
 }
+
+/** The five group-selection write operations (#233 / #234 / #265). */
+export type GroupSelectionOperationKind = 'selectAll' | 'clear' | 'invert' | 'unlink' | 'deleteGroupState'
+
+/**
+ * One group-selection operation: either the operation kind directly (with an
+ * optional top-level `entry` for `unlink`), or a discriminated object carrying
+ * its own `entry`. The server normalizes both forms; members are never sent.
+ */
+export type GroupSelectionOperation =
+  | GroupSelectionOperationKind
+  | {
+      readonly kind: GroupSelectionOperationKind
+      readonly entry?: string | undefined
+    }
+
+/**
+ * One single-group selection write request (#234 / #265): soft cwd boundary,
+ * arbitrary group key in the body (never a path segment), target layer,
+ * operation and optional independent plan base. `mode: 'stream'` is an RPC-only
+ * hint; REST accepts the unary terminal result.
+ */
+export interface GroupSelectionRequest {
+  readonly cwd?: string | null | undefined
+  readonly group: string
+  readonly layer: string
+  readonly operation: GroupSelectionOperation
+  /** Unlink target when the operation is a plain string or omits its own entry. */
+  readonly entry?: string | undefined
+  /** Opaque plan base returned by `planGroupSelection`; mandatory for `invert`. */
+  readonly base?: string | undefined
+  /** Optional RPC streaming hint; REST ignores it and returns the unary result. */
+  readonly mode?: 'stream' | undefined
+}
+
+/**
+ * Pure plan/preview of one group-selection request: normalized canonical
+ * selection (absent for `deleteGroupState`), data rejections, effective
+ * members and an independently constructed opaque read-set base. A rejected
+ * plan is still data (no throw, no write).
+ */
+export interface GroupSelectionPlan {
+  readonly group: string
+  readonly layer: string
+  readonly operation: GroupSelectionOperationKind
+  readonly entry?: string | undefined
+  readonly effectiveMembers: readonly string[]
+  readonly selection?: GroupSelectionRecord | undefined
+  readonly rejections: readonly WriteRejection[]
+  /** Independent opaque plan base (`wbase:v1:`), never a read-face/entry/chunk ETag. */
+  readonly base: string
+  /** True only when the canonical target already equals the current effective state. */
+  readonly unchanged: boolean
+  readonly managerId?: string | undefined
+}
+
+/**
+ * Group-selection write report (#265): extends `WriteReport` with the
+ * manager's own outcome vocabulary and machine diagnostics. `results` carries
+ * only real local per-file rows (never fabricated for a manager without a
+ * path); `digests` stays `[]` because this face writes no prompt payload.
+ */
+export interface GroupSelectionWriteReport extends WriteReport {
+  readonly kind?: 'report' | undefined
+  readonly group: string
+  readonly layer: string
+  readonly operation: GroupSelectionOperationKind
+  readonly outcome: PolicyManagerOutcome
+  readonly managerId?: string | undefined
+  /** Human-readable one-line summary of the manager outcome, when known. */
+  readonly message?: string | undefined
+  /** Whether a real atomic write happened (manager reported `changed: true`). */
+  readonly changed: boolean
+  /** Truthful write-state classification after the manager answered. */
+  readonly writeState: 'written' | 'unchanged' | 'not-written' | 'unknown'
+  readonly diagnostics: readonly ManagementDiagnostic[]
+  /** Canonical target/authoritative selection when known. */
+  readonly selection?: GroupSelectionRecord | undefined
+  /** Authoritative effective members after a successful write. */
+  readonly effectiveMembers?: readonly string[] | undefined
+  /** Authoritative post-write resolution after a successful write. */
+  readonly resolution?: GroupSelectionResolution | undefined
+  /** Local file path returned by the manager, when it reported one. */
+  readonly path?: string | undefined
+  /** Present only when the target was already satisfied. */
+  readonly unchanged?: true | undefined
+}
+
+/** Domain answer of `applyGroupSelection`: stale base, plan rejection or report. */
+export type GroupSelectionApplyResult =
+  | { readonly kind: 'stale-plan' }
+  | { readonly kind: 'plan-rejected'; readonly rejections: readonly WriteRejection[] }
+  | { readonly kind: 'report'; readonly report: GroupSelectionWriteReport }
+
+/** Terminal stream result; `error` is used only when a post-write read fails. */
+export type GroupSelectionTerminalResult =
+  | GroupSelectionApplyResult
+  | { readonly kind: 'error'; readonly code: string; readonly message: string }
+
+/** First RPC stream frame: normalized scope/operation accepted before any write. */
+export interface GroupSelectionAcceptedFrame {
+  readonly kind: 'accepted'
+  readonly cwd: string | null
+  readonly group: string
+  readonly layer: string
+  readonly operation: GroupSelectionOperationKind
+  readonly entry?: string | undefined
+  readonly base?: string | undefined
+}
+
+/** Second RPC stream frame: emitted only after atomic write + post-write read succeeded. */
+export interface GroupSelectionCommittedFrame {
+  readonly kind: 'committed'
+  readonly cwd: string | null
+  readonly group: string
+  readonly layer: string
+  readonly operation: GroupSelectionOperationKind
+  readonly report: GroupSelectionWriteReport
+}
+
+/** Terminal RPC stream frame (success, unchanged, rejection, failure or read failure). */
+export interface GroupSelectionStateFrame {
+  readonly kind: 'state'
+  readonly cwd: string | null
+  readonly group: string
+  readonly layer: string
+  readonly operation: GroupSelectionOperationKind
+  readonly result: GroupSelectionTerminalResult
+  readonly report?: GroupSelectionWriteReport | undefined
+  readonly selection?: GroupSelectionRecord | undefined
+  readonly resolution?: GroupSelectionResolution | undefined
+  readonly unchanged?: boolean | undefined
+  readonly error?: { readonly code: string; readonly message: string } | undefined
+}
+
+/** One streamed RPC frame for a group-selection apply request. */
+export type GroupSelectionStreamFrame =
+  | GroupSelectionAcceptedFrame
+  | GroupSelectionCommittedFrame
+  | GroupSelectionStateFrame
 
 /** Discriminant of every registry tuning edit. */
 export type RegistryEditKind =

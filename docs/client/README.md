@@ -17,7 +17,7 @@
 ## 概念地图
 
 - **界面分层**：界面翼（client）——面板壳、页面状态机、泛 UI 与三个发布 chunk 的浏览器侧能力域。
-- **懒加载与写回**：面板 chunk（client chunk）、草稿写管线（panel write pipeline）——三个源码层各自封口、产物层可共享 `client.<name>.js` 共享 chunk 的懒加载发布产物，与统一 `/plan` → `/commit` 的草稿写路径。
+- **懒加载与写回**：面板 chunk（client chunk）、草稿写管线（panel write pipeline）——三个源码层各自封口、产物层可共享 `client.<name>.js` 共享 chunk 的懒加载发布产物，与统一 `/plan` → `/commit` 的草稿写路径；组选择写面经可选 `GroupSelectionPort` 交叉能力消费（`planGroupSelection` / `applyGroupSelection`，不扩冻结 `ControlClient`、本票不新增客户端 UI / 草稿 / 历史），RPC 可取 `accepted → committed → state` 帧回调，REST 只接受一元终态降级。
 - **译者运行时**：全局译者运行时（global translator runtime）、译者三层（`t` / `TransText` / `T`）——连接器在 `apply` 安装、按 locale revision 生成新 `t` 引用并封装 `T` 的主 bundle 翻译运行时，以及 `t` / `TransText` / `T` 三层分发；独立 chunk 仍经 `ChunkTranslator` 收当前 `t`。
 
 ## 心智模型与不变量

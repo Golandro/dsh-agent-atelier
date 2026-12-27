@@ -32,6 +32,9 @@ export type {
   EndpointChainPayload,
   EndpointCallOptions,
   EndpointComposePayload,
+  EndpointGroupSelectionApplyPayload,
+  EndpointGroupSelectionPlanPayload,
+  GroupSelectionApplyPayload,
   EndpointInvalidatePayload,
   EndpointPlanPayload,
   EndpointRead,
@@ -40,6 +43,8 @@ export type {
   PlanRejectedEndpointResult,
   ReportEndpointResult,
 } from './endpoint.ts'
+export type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient, GroupSelectionPort } from './group-selection-port.ts'
+export { isGroupSelectionCapable } from './group-selection-port.ts'
 export { isReadOnlyModelEntry } from './model-entry.ts'
 export type { AgentDocPort, ControlCore, ControlDependencies } from './core.ts'
 export { parseObservationRead } from './health-observation.ts'
@@ -181,7 +186,11 @@ export {
   CLIENT_MARKER_VALUE,
   ControlClientError,
   errorMessage,
+  foldGroupSelectionReport,
   foldWriteReport,
+  groupSelectionReportOrThrow,
+  groupSelectionResultError,
+  groupSelectionResultOrThrow,
   InvalidWriteRequestError,
   isAbortError,
   ResourceNotFoundError,
@@ -218,6 +227,17 @@ export type {
   FencedDocumentFraming,
   FrontmatterField,
   FrontmatterFieldValue,
+  GroupSelectionAcceptedFrame,
+  GroupSelectionApplyResult,
+  GroupSelectionCommittedFrame,
+  GroupSelectionOperation,
+  GroupSelectionOperationKind,
+  GroupSelectionPlan,
+  GroupSelectionRequest,
+  GroupSelectionStateFrame,
+  GroupSelectionStreamFrame,
+  GroupSelectionTerminalResult,
+  GroupSelectionWriteReport,
   ModelRegistryEditBase,
   PlainDocumentFraming,
   RegistryEdit,

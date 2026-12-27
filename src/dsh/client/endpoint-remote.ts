@@ -49,6 +49,7 @@ function descriptor(method: EndpointOperationMethod): InvocationDescriptor {
     invocation: { kind: 'direct' },
     parameters,
     ...(operation.cancellation ? { cancellation: { parameter: 'signal' as const } } : {}),
+    ...('mode' in operation && operation.mode === 'stream' ? { mode: 'stream' as const } : {}),
     result: strictCodec(`${AGENT_ATELIER_RPC_PACKAGE}#${operation.resultCodecKey}-result`),
   }
 }

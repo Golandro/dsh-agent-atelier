@@ -10,6 +10,8 @@
 
 **修订（#258 / [ADR-0015](0015-blake3-prompt-digest.md) §6）**：读/派生动作路由资源化（`agents/<provider>/<origin>/<name>/document`、`.../chain-report`、`.../prompt-previews`、`DELETE /agent-atelier/cache`）并保留旧路由为兼容 alias；RPC 仍为单一 `agent-atelier` 命名空间与现有 20 个方法名（不增删改、不按 REST 路径派生、不建映射表），结果 `etag` 仍只作数据；零抽象与 REST 薄包装决定不变。
 
+**修订（#265）**：组选择写面按显式具名方法追加两个 RPC 方法（`planGroupSelection` / `applyGroupSelection`，后者为 strict stream descriptor，可选 `mode: 'stream'` 发送 `accepted → committed → state` 帧，一元 await 仍返回终态）；REST 独立增加 `PATCH /agent-atelier/model-groups/selection` 与 `POST /agent-atelier/model-groups/selection/plan`（只接受一元终态，不建 SSE/NDJSON），不按 RPC 方法派生路径、不要求跨面同 token；客户端以可选 `GroupSelectionPort` 交叉类型实现，不扩冻结 `ControlClient` 成员表；零抽象与两面入口形状不同不变。
+
 ## 背景
 
 - 本仓要把「写与同步」从 exact HTTP 路由迁到宿主托管的 RPC，必须先回答树外 bundle 能不能挂上 Typert。宿主侧事实已核对：浏览器翼必然有 `ctx.remote`；树外可以手写 strict contribution（zod 非必需，客户端只查 `mode` 与 `result.decode`）；`readBinding` 只比 `service` / `serviceKey` / `namespace` 三项，strict 路径不需要原型 marker。

@@ -1766,6 +1766,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
 - [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+// refused_by: fail_closed · collision: ``
 
 ## ResourceOwner
 
@@ -1886,6 +1887,14 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 - 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
 - [contract README](../contract/README.md)、[control README](../control/README.md)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## GENERIC_MANAGER_ID
+
+保留给内置通用管理器的稳定 id（`generic`）；定义在 `src/contract/management.ts`，经 `src/contract/index.ts` 导出。
+
+- `PolicyManagers.genericManager.id` 恒等于它；外部注册不得使用该保留 id（注册面抛错并 abort）；组选择写面报告按该 id 识别内置通用管理器并生成本地逐文件行，不伪造外部管理器的 `file` 行。
+
+- 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)；[PolicyManagers 参考](#policymanagers)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## GroupSelectionState
 

@@ -5,7 +5,14 @@
  * share the exact class the in-memory adapter throws and the exact marker
  * value the host wire enforces.
  */
-import type { WriteRejection, WriteReport, WriteResult } from './types.ts'
+import type {
+  GroupSelectionApplyResult,
+  GroupSelectionWriteReport,
+  WriteFailure,
+  WriteRejection,
+  WriteReport,
+  WriteResult,
+} from './types.ts'
 
 /** Mutation marker header; browser clients must send it (CSRF defence in depth). */
 export const CLIENT_MARKER_HEADER = 'x-dsh-agent-atelier'
@@ -19,12 +26,17 @@ export class ControlClientError extends Error {
   readonly code: string
   readonly rejections: readonly WriteRejection[] | undefined
   readonly report: WriteReport | undefined
+  readonly cwd: string | null | undefined
 
   constructor(
     status: number,
     code: string,
     message: string,
-    extra: { readonly rejections?: readonly WriteRejection[] | undefined; readonly report?: WriteReport | undefined } = {},
+    extra: {
+      readonly rejections?: readonly WriteRejection[] | undefined
+      readonly report?: WriteReport | undefined
+      readonly cwd?: string | null | undefined
+    } = {},
   ) {
     super(message)
     this.name = 'ControlClientError'
@@ -32,6 +44,7 @@ export class ControlClientError extends Error {
     this.code = code
     this.rejections = extra.rejections
     this.report = extra.report
+    this.cwd = extra.cwd
   }
 }
 
@@ -105,6 +118,21 @@ export function foldWriteReport(report: WriteReport): WriteReportFold {
   for (const result of report.results) {
     if (!result.ok) failures.push(result)
   }
+  return foldFailureRows(failures)
+}
+
+interface FoldableFailure {
+  readonly ok: false
+  readonly file: string | undefined
+  readonly code: WriteFailure['code']
+  readonly message: string
+  readonly messageKey?: WriteFailure['messageKey']
+  readonly params?: WriteFailure['params']
+  readonly editIndices?: WriteFailure['editIndices']
+}
+
+/** Shared global-severity folding over an ordered failure list (write reports and group reports). */
+function foldFailureRows(failures: readonly FoldableFailure[]): WriteReportFold {
   if (failures.length === 0) return { status: 200, code: undefined, message: undefined, failure: undefined }
   const conflict = failures.find((failure) => failure.code === 'conflict')
   const readOnly = failures.find((failure) => failure.code === 'read-only')
@@ -116,6 +144,68 @@ export function foldWriteReport(report: WriteReport): WriteReportFold {
   /* v8 ignore next -- failures is non-empty here and every non-409/404 code is internal. */
   if (internal === undefined) return { status: 500, code: 'internal', message: undefined, failure: undefined }
   return { status: 500, code: 'internal', message: internal.message, failure: internal }
+}
+
+/** Map one policy-manager outcome onto the shared failure severity vocabulary. */
+function managerOutcomeFailure(report: GroupSelectionWriteReport): FoldableFailure | undefined {
+  if (report.outcome === 'ok') return undefined
+  const message = report.message ?? `policy manager outcome: ${report.outcome}`
+  const failureCode: WriteFailure['code'] = report.outcome === 'read-only'
+    || report.outcome === 'unlinked'
+    || report.outcome === 'host-owned'
+    || report.outcome === 'capability-missing'
+    ? 'read-only'
+    : report.outcome === 'not-found'
+      ? 'not-found'
+      : 'io-error'
+  return { ok: false, file: undefined, code: failureCode, message }
+}
+
+/**
+ * Fold a group-selection write report (#265) with the same severity priority
+ * as {@link foldWriteReport}: local per-file failures first, then the policy
+ * manager's own outcome vocabulary. A manager failure never fabricates a local
+ * `WriteResult` row; the shared fold turns it into the canonical status/code.
+ */
+export function foldGroupSelectionReport(report: GroupSelectionWriteReport): WriteReportFold {
+  const failures: FoldableFailure[] = []
+  for (const result of report.results) {
+    if (!result.ok) failures.push(result)
+  }
+  const managerFailure = managerOutcomeFailure(report)
+  if (managerFailure !== undefined) failures.push(managerFailure)
+  return foldFailureRows(failures)
+}
+
+/** Throw the deciding group-selection failure as the wire-shaped client error. */
+export function groupSelectionReportOrThrow(report: GroupSelectionWriteReport): GroupSelectionWriteReport {
+  const fold = foldGroupSelectionReport(report)
+  if (fold.status === 200) return report
+  throw new ControlClientError(fold.status, fold.code ?? 'internal', fold.message ?? 'group selection write failed', { report })
+}
+
+/** Resolve one domain apply result to its success report or the shared client error. */
+export function groupSelectionResultError(result: GroupSelectionApplyResult): ControlClientError | undefined {
+  if (result.kind === 'stale-plan') {
+    return new ControlClientError(409, 'stale-plan', 'group selection plan base is stale')
+  }
+  if (result.kind === 'plan-rejected') {
+    return new ControlClientError(400, 'edit-rejected', result.rejections[0]?.message ?? 'group selection rejected', {
+      rejections: result.rejections,
+    })
+  }
+  const fold = foldGroupSelectionReport(result.report)
+  if (fold.status === 200) return undefined
+  return new ControlClientError(fold.status, fold.code ?? 'internal', fold.message ?? 'group selection write failed', {
+    report: result.report,
+  })
+}
+
+/** Resolve one domain apply result to its success report or the shared client error. */
+export function groupSelectionResultOrThrow(result: GroupSelectionApplyResult): GroupSelectionWriteReport {
+  const error = groupSelectionResultError(result)
+  if (error !== undefined) throw error
+  return (result as Extract<GroupSelectionApplyResult, { readonly kind: 'report' }>).report
 }
 
 /** Throw the deciding failure row of a report as the wire-shaped client error. */

@@ -678,7 +678,7 @@ function selfTest() {
       ).problems.some((problem) => problem.text.includes('panel.editor.noDirty')))
       check('契约闭集读取：DiagnosticKey + ScopeNoticeKey 展开为完整键集', (() => {
         const keys = readContractKeys()
-        return keys.length === 77 && keys.includes('diagnostic.agent.invalidAgentName') && keys.includes('scopeNotice.projectRoot.path')
+        return keys.length === 91 && keys.includes('diagnostic.agent.invalidAgentName') && keys.includes('scopeNotice.projectRoot.path')
       })())
       check('字典读取：真实字典非空且键形合规', (() => {
         const keys = readDictionaryKeys()

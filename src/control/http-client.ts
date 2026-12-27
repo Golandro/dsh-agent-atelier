@@ -9,6 +9,7 @@
  * {@link ControlClientError}.
  */
 import { abortError, CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientError } from './client-errors.ts'
+import { errorMessage } from './client-errors.ts'
 import { composeControlSnapshot } from './read-resources.ts'
 
 import type { ControlClientOptions } from './client.ts'
@@ -30,11 +31,16 @@ import type {
   ControlSnapshot,
   ControlStatePayload,
   DocumentEdit,
+  GroupSelectionPlan,
+  GroupSelectionOperationKind,
+  GroupSelectionRequest,
+  GroupSelectionWriteReport,
   RegistryEdit,
   WritePlan,
   WriteRejection,
   WriteReport,
 } from './types.ts'
+import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
 import type { ChainResolutionReport, PromptPreviewResponse } from '../contract/index.ts'
 import { previewViewOf } from './preview.ts'
 
@@ -56,7 +62,7 @@ export interface HttpControlClientOptions {
 type JsonRecord = Record<string, unknown>
 
 /** The HTTP adapter: one `ControlClient` over the control routes (manifest reads, read resources, projections and mutation actions). */
-export function createHttpControlClient(options: HttpControlClientOptions = {}): ReadTokenCapableControlClient {
+export function createHttpControlClient(options: HttpControlClientOptions = {}): ReadTokenCapableControlClient & GroupSelectionCapableControlClient {
   const baseUrl = trimTrailingSlash(options.baseUrl ?? DEFAULT_BASE_URL)
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 
@@ -67,7 +73,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
 
   async function requestRaw(
     endpoint: string,
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PATCH',
     payload: JsonRecord | undefined,
     call: ControlClientOptions | undefined,
     query?: Readonly<Record<string, string | undefined>>,
@@ -86,11 +92,11 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     const serialized = search.toString()
     const url = `${baseUrl}/${endpoint}${serialized === '' ? '' : `?${serialized}`}`
     const headers: Record<string, string> = { accept: 'application/json', ...options.headers, ...extraHeaders }
-    if (method === 'POST') {
+    if (method !== 'GET') {
       headers['content-type'] = 'application/json'
       headers[CLIENT_MARKER_HEADER] = CLIENT_MARKER_VALUE
     }
-    const body = method === 'POST'
+    const body = method !== 'GET'
       ? JSON.stringify(cwd === undefined ? payload ?? {} : { ...payload, cwd })
       : undefined
     let response: Response
@@ -117,7 +123,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
 
   async function request(
     endpoint: string,
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PATCH',
     payload: JsonRecord | undefined,
     call: ControlClientOptions | undefined,
     query?: Readonly<Record<string, string | undefined>>,
@@ -257,6 +263,73 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
 
     async invalidate(call) {
       await request('invalidate', 'POST', {}, call)
+    },
+
+    async planGroupSelection(requestBody, call) {
+      const cwd = call?.cwd ?? options.cwd ?? requestBody.cwd
+      const payload = { ...groupSelectionBodyOf(requestBody), ...(cwd === undefined ? {} : { cwd }) }
+      const body = await request('model-groups/selection/plan', 'POST', payload, call)
+      const plan = body.plan
+      if (!isRecord(plan) || typeof plan['base'] !== 'string' || !Array.isArray(plan['rejections'])) {
+        throw new ControlClientError(500, 'internal', 'control route response has an invalid group selection plan')
+      }
+      return plan as unknown as GroupSelectionPlan
+    },
+
+    async applyGroupSelection(requestBody, call) {
+      const cwd = call?.cwd ?? options.cwd ?? requestBody.cwd
+      const payload = { ...groupSelectionBodyOf(requestBody), ...(cwd === undefined ? {} : { cwd }) }
+      const streamCall: GroupSelectionApplyOptions = call ?? {}
+      const wantsStream = streamCall.mode === 'stream' || requestBody.mode === 'stream'
+      const meta = groupSelectionMetaOf(requestBody)
+      try {
+        const body = await request('model-groups/selection', 'PATCH', payload, call)
+        const report = readGroupSelectionWriteReport(body['report'])
+        const responseCwd = body['cwd'] === null || typeof body['cwd'] === 'string' ? body['cwd'] as string | null : null
+        if (wantsStream) {
+          streamCall.onFrame?.({
+            kind: 'state',
+            cwd: responseCwd,
+            ...meta,
+            result: { kind: 'report', report },
+            report,
+            ...(report.selection === undefined ? {} : { selection: report.selection }),
+            ...(report.resolution === undefined ? {} : { resolution: report.resolution }),
+            ...(report.unchanged === undefined ? {} : { unchanged: true }),
+          })
+        }
+        return report
+      } catch (error) {
+        const aborted = error instanceof Error && error.name === 'AbortError'
+        if (wantsStream && !aborted) {
+          const controlled = error instanceof ControlClientError ? error : undefined
+          const code = controlled?.code ?? 'internal'
+          const message = controlled?.message ?? errorMessage(error)
+          const cwdEcho = controlled?.cwd ?? null
+          const report = controlled?.report !== undefined && isGroupSelectionReport(controlled.report)
+            ? controlled.report
+            : undefined
+          const result = code === 'stale-plan'
+            ? { kind: 'stale-plan' as const }
+            : code === 'edit-rejected'
+              ? { kind: 'plan-rejected' as const, rejections: controlled?.rejections ?? [] }
+              : report !== undefined
+                ? { kind: 'report' as const, report }
+                : { kind: 'error' as const, code, message }
+          streamCall.onFrame?.({
+            kind: 'state',
+            cwd: cwdEcho,
+            ...meta,
+            result,
+            ...(report === undefined ? {} : { report }),
+            ...(report?.selection === undefined ? {} : { selection: report.selection }),
+            ...(report?.resolution === undefined ? {} : { resolution: report.resolution }),
+            ...(report?.unchanged === undefined ? {} : { unchanged: true }),
+            error: { code, message },
+          })
+        }
+        throw error
+      }
     },
   }
 }
@@ -450,6 +523,60 @@ function readWriteDigests(value: unknown): void {
   }
 }
 
+/** Serialize one group-selection request body for the PATCH / plan routes. */
+function groupSelectionBodyOf(request: GroupSelectionRequest): JsonRecord {
+  // Preserve the caller's envelope shape so malformed extra/misplaced fields
+  // travel to the shared strict server reader instead of being silently dropped.
+  return { ...(request as unknown as JsonRecord) }
+}
+
+/** Echo metadata used when a client-side stream callback is synthesised from a unary answer. */
+function groupSelectionMetaOf(request: GroupSelectionRequest): {
+  readonly group: string
+  readonly layer: string
+  readonly operation: GroupSelectionOperationKind
+  readonly entry?: string
+} {
+  const operation: GroupSelectionOperationKind = typeof request.operation === 'string'
+    ? request.operation
+    : request.operation.kind
+  return {
+    group: request.group,
+    layer: request.layer,
+    operation,
+    ...(request.entry === undefined ? {} : { entry: request.entry }),
+  }
+}
+
+function isGroupSelectionReport(value: unknown): value is GroupSelectionWriteReport {
+  return isRecord(value) && typeof value['group'] === 'string' && typeof value['outcome'] === 'string'
+    && Array.isArray(value['results'])
+}
+
+/** Validate the group-selection report shape; malformed 2xx bodies are protocol errors. */
+function readGroupSelectionWriteReport(value: unknown): GroupSelectionWriteReport {
+  if (!isRecord(value)) throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "report"')
+  if (typeof value['group'] !== 'string' || typeof value['layer'] !== 'string' || typeof value['operation'] !== 'string') {
+    throw new ControlClientError(500, 'internal', 'control route group selection report is missing group/layer/operation')
+  }
+  if (typeof value['outcome'] !== 'string') {
+    throw new ControlClientError(500, 'internal', 'control route group selection report is missing "outcome"')
+  }
+  if (typeof value['writeState'] !== 'string') {
+    throw new ControlClientError(500, 'internal', 'control route group selection report is missing "writeState"')
+  }
+  if (typeof value['changed'] !== 'boolean') {
+    throw new ControlClientError(500, 'internal', 'control route group selection report is missing "changed"')
+  }
+  if (!Array.isArray(value['results']) || !Array.isArray(value['digests'])) {
+    throw new ControlClientError(500, 'internal', 'control route group selection report is missing results/digests arrays')
+  }
+  if (!Array.isArray(value['diagnostics'])) {
+    throw new ControlClientError(500, 'internal', 'control route group selection report is missing "diagnostics"')
+  }
+  return value as unknown as GroupSelectionWriteReport
+}
+
 /** Read and validate the shared top-level observation state of a route body. */
 function readHealthObservation(body: JsonRecord): HealthObservation {
   const raw = body.healthObservation
@@ -479,7 +606,12 @@ function errorFromBody(status: number, body: JsonRecord): ControlClientError {
   const message = typeof error.message === 'string' ? error.message : `control route failed with HTTP ${status}`
   const rejections = Array.isArray(body.rejections) ? (body.rejections as readonly WriteRejection[]) : undefined
   const report = isRecord(body.report) ? (body.report as unknown as WriteReport) : undefined
-  return new ControlClientError(status, code, message, { rejections, report })
+  const cwd = body.cwd === null || typeof body.cwd === 'string' ? body.cwd : undefined
+  return new ControlClientError(status, code, message, {
+    rejections,
+    report,
+    ...(cwd === undefined ? {} : { cwd }),
+  })
 }
 
 function defaultCode(status: number): string {

@@ -41,6 +41,8 @@
 
 ### 6. REST / RPC 分面与迁移
 
+**修订（#265）**：组选择写面是独立于统一变更集 v1 的单组资源写面——`planGroupSelection` / `applyGroupSelection` 与 REST `PATCH /agent-atelier/model-groups/selection` / `POST .../plan` 共用新的独立 `wbase:v1:` 读集 base（只覆盖作用域、层声明、E、组态解析与策略管理器结果 / 诊断，不复用读面清单令牌、entry / chunk ETag、revision 或 scanId，也不存 plan token）；apply 入口保守失效（零写拒绝 / `stale-plan` 也失效），仅真实成功写后做一次权威写后读取 / 重算，不推进任何读令牌；报告为 `GroupSelectionWriteReport`（继承 `WriteReport`，无提示词摘要载荷，`digests: []`），状态折叠 `foldGroupSelectionReport` 与 `foldWriteReport` 共用优先级；RPC 方法数增至 22（#265 两方法），stream 仅作帧视图，一元终态结果仍是权威。
+
 - REST 与 RPC 是两个独立契约面：REST 走资源语义（名词路径、HTTP 方法/状态/表示、ETag 与条件请求），RPC 保持单端点（一个 namespace）+ 方法面，结果可带 `etag` 等数据但无 HTTP 条件语义；两面共享领域实现与令牌构造，不互相派生、不要求单射、不要求跨面同 token。
 - 迁移为一次性硬切，无格式协商（兼容 alias 亦不做格式协商）；`b3s:` 前缀即版本；静态 chunk 服务不在范围。
 - 本票新增 RPC 能力按显式具名方法追加（`listAgents` / `listModels` / `listAliases` / `agentDetail` / `modelDetail` / `agentChunk` / `modelChunk` / `findings` / `assemblies` / `registryLayers`），不引入万能 `readResource`；RPC 读面 `etag` 不带引号作数据，REST 头只在传输层加引号。旧动作路由的资源化由 #258 承接（见下条）。

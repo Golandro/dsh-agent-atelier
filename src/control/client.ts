@@ -12,17 +12,33 @@
  * and an aborted call rejects with an `AbortError`.
  */
 import { planDirtyEdits, type ControlCore } from './core.ts'
-import { composeError, ControlClientError, errorMessage, reportOrThrow, throwIfAborted } from './client-errors.ts'
+import {
+  composeError,
+  ControlClientError,
+  errorMessage,
+  groupSelectionResultError,
+  groupSelectionResultOrThrow,
+  InvalidWriteRequestError,
+  isAbortError,
+  reportOrThrow,
+  throwIfAborted,
+} from './client-errors.ts'
 import { normalizeEndpointCwd } from './endpoint.ts'
+import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
 
 import type { AgentChainReport } from './session.ts'
 import type { PromptPreviewView } from '../contract/index.ts'
 import type { PromptPreviewPort } from './preview.ts'
 import type { ReadTokenCapableControlClient } from './read-token-port.ts'
+import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
 import type {
   ComposedAgentDocument,
   ControlSnapshot,
   DocumentEdit,
+  GroupSelectionOperationKind,
+  GroupSelectionRequest,
+  GroupSelectionStreamFrame,
+  GroupSelectionWriteReport,
   RegistryEdit,
   WritePlan,
   WriteReport,
@@ -82,12 +98,97 @@ function writeInternalError(error: unknown): ControlClientError {
 }
 
 /** The in-memory adapter: the control core behind the client port. */
-export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): ReadTokenCapableControlClient {
+export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): ReadTokenCapableControlClient & GroupSelectionCapableControlClient {
   // The port's absent `cwd` means user-global (ticket 37) — the same thing the
   // HTTP adapter gets by omitting the field, so both adapters agree.
   const scopeOf = (call: ControlClientOptions | undefined) => ({ cwd: normalizeEndpointCwd(call?.cwd ?? options.cwd ?? null) })
   // Injected host read face (ticket 85); absent is honest, see MemoryControlClientOptions.
   const injectedPreview = options.preview
+  const groupSelectionScopeOf = (
+    request: GroupSelectionRequest,
+    call: ControlClientOptions | GroupSelectionApplyOptions | undefined,
+  ) => ({ cwd: normalizeEndpointCwd(call?.cwd ?? options.cwd ?? request.cwd ?? null) })
+  const groupSelectionMeta = (normalized: ReturnType<typeof normalizeGroupSelectionRequest>): {
+    readonly group: string
+    readonly layer: string
+    readonly operation: GroupSelectionOperationKind
+    readonly entry?: string
+  } => ({
+    group: normalized.group,
+    layer: normalized.layer,
+    operation: normalized.operation,
+    ...(normalized.entry === undefined ? {} : { entry: normalized.entry }),
+  })
+  const groupSelectionFrames = async (
+    request: GroupSelectionRequest,
+    optionsArg: GroupSelectionApplyOptions | undefined,
+  ): Promise<GroupSelectionWriteReport> => {
+    throwIfAborted(optionsArg?.signal)
+    let normalized: ReturnType<typeof normalizeGroupSelectionRequest>
+    try {
+      normalized = normalizeGroupSelectionRequest(request)
+    } catch (error) {
+      if (error instanceof InvalidWriteRequestError) throw new ControlClientError(400, 'invalid-request', error.message)
+      throw error
+    }
+    const scope = groupSelectionScopeOf(request, optionsArg)
+    const meta = groupSelectionMeta(normalized)
+    const wantsStream = optionsArg?.mode === 'stream' || request.mode === 'stream'
+    if (wantsStream) {
+      optionsArg?.onFrame?.({
+        kind: 'accepted',
+        cwd: scope.cwd,
+        ...meta,
+        ...(normalized.entry === undefined ? {} : { entry: normalized.entry }),
+        ...(normalized.base === undefined ? {} : { base: normalized.base }),
+      })
+    }
+    let result: Awaited<ReturnType<ControlCore['applyGroupSelection']>>
+    try {
+      result = await core.applyGroupSelection(request, { cwd: scope.cwd, signal: optionsArg?.signal })
+    } catch (error) {
+      if (isAbortError(error)) throw error
+      const mapped = error instanceof InvalidWriteRequestError
+        ? new ControlClientError(400, 'invalid-request', error.message)
+        : writeInternalError(error)
+      if (wantsStream) {
+        optionsArg?.onFrame?.({
+          kind: 'state',
+          cwd: scope.cwd,
+          ...meta,
+          result: { kind: 'error', code: mapped.code, message: mapped.message },
+          error: { code: mapped.code, message: mapped.message },
+        })
+      }
+      throw mapped
+    }
+    if (wantsStream && result.kind === 'report' && result.report.changed) {
+      optionsArg?.onFrame?.({
+        kind: 'committed',
+        cwd: scope.cwd,
+        ...meta,
+        report: result.report,
+      })
+    }
+    const report = result.kind === 'report' ? result.report : undefined
+    if (wantsStream) {
+      const failure = groupSelectionResultError(result)
+      const error = failure === undefined ? undefined : { code: failure.code, message: failure.message }
+      const frame: GroupSelectionStreamFrame = {
+        kind: 'state',
+        cwd: scope.cwd,
+        ...meta,
+        result,
+        ...(report === undefined ? {} : { report }),
+        ...(report?.selection === undefined ? {} : { selection: report.selection }),
+        ...(report?.resolution === undefined ? {} : { resolution: report.resolution }),
+        ...(report?.unchanged === undefined ? {} : { unchanged: true }),
+        ...(error === undefined ? {} : { error }),
+      }
+      optionsArg?.onFrame?.(frame)
+    }
+    return groupSelectionResultOrThrow(result)
+  }
 
   return {
     async snapshot(options) {
@@ -187,6 +288,24 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
       const scope = scopeOf(options)
       const read = await core.readPromptLineage(scope)
       return { kind: 'fresh', value: read.value, token: read.token }
+    },
+
+    async planGroupSelection(request, optionsArg) {
+      throwIfAborted(optionsArg?.signal)
+      const scope = groupSelectionScopeOf(request, optionsArg)
+      try {
+        return await core.planGroupSelection(request, { cwd: scope.cwd, signal: optionsArg?.signal })
+      } catch (error) {
+        if (isAbortError(error)) throw error
+        if (error instanceof InvalidWriteRequestError) {
+          throw new ControlClientError(400, 'invalid-request', error.message)
+        }
+        throw writeInternalError(error)
+      }
+    },
+
+    async applyGroupSelection(request, optionsArg) {
+      return await groupSelectionFrames(request, optionsArg)
     },
   }
 

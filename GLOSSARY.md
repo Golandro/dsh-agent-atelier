@@ -209,6 +209,11 @@ _Avoid_: 整组开关 / 组级意图（歧义裸词，可能误指组态选择�
 _Owner_: 专题
 _Avoid_: 组态（组态是持久的组选择记录，不是随条目提交的输入通道）
 
+**组选择写面（group selection write face）**:
+独立于统一变更集 v1 的单组选择写面（#234 / #265）：只收单组 scope（软 `cwd` 边界 + 任意组键 + 目标层）与 ALL 原语 / 显式操作（`selectAll` / `clear` / `invert` / `unlink` / `deleteGroupState`），服务端按 `modelGroupOf` 从合并生效快照求 E；客户端不枚举成员、不持有复选框状态。返回规范选择 / 数据拒绝 / 独立构造的 `wbase:v1:` 读集 base（不存 plan token、无 `If-Match` / 通用幂等键），`invert` 强制 base 不符回 409 `stale-plan`；幂等操作与重复 `unlink` 收敛 `unchanged` 且不写盘；报告区分真实本地逐文件行与策略管理器结果词汇（不伪造本地 `file` 行）。REST `PATCH /agent-atelier/model-groups/selection` 接受一元终态降级，RPC 两方法可选 `mode: 'stream'` 发送 `accepted → committed → state` 帧（仅原子写成功且写后回读成功才发 `committed`）。
+_Owner_: control
+_Avoid_: 跨组 / 全局 / 当前配置 ALL 补丁、客户端枚举成员、服务端复选框字段、组可用性开关（写 `available` 是另一能力轴）、统一变更集新编辑种类
+
 **策略管理器（policy manager）**:
 管理非宿主资源配置与策略状态的逻辑实现：凭资源上的**管理归属**引用独占其承接的资源，通过显式能力声明界定可承接的管理范围；它不是与宿主交互的**连接器**，也不是模型调用提供方。无管理归属引用的非宿主资源由**内置通用管理器**承接。
 _Owner_: 专题
@@ -292,7 +297,7 @@ _Owner_: control
 _Avoid_: 把失败写成异常、客户端自算摘要、legacy 路由暴露新字段
 
 **写入拒绝（WriteRejection）**:
-计划阶段逐编辑的数据化拒绝：`code`（文档规划码与 registry 计划码 `not-found` / `read-only` / `invalid-content` / `io-error`，`conflict` 仅属提交失败）、`message`、原始输入下标 `editIndex`、可选 `messageKey` / `params` 与已解析目标 `file`；绝不 throw。信封层错误（不允许的 kind、身份失配、未知资源、超 `MAX_EDITS`）由资源 reader 抛 `InvalidWriteRequestError`（400 `invalid-request`），不是拒绝。
+计划阶段逐编辑 / 组选择操作的数据化拒绝：`code`（文档规划码、registry 计划码 `not-found` / `read-only` / `invalid-content` / `io-error`，以及组选择写面拒绝码 `invalid-group-key` / `invalid-group-entry` / `unknown-group` / `orphan-group-record` / `unknown-layer` / `unlinked` / `host-owned` / `capability-missing` / `manager-failure` / `manager-unknown` / `corrupt-group-state` / `unavailable-layer` / `invalid-selection`；`conflict` 仅属提交失败）、`message`、原始输入下标 `editIndex`（组选择为 0）、可选 `messageKey` / `params`、已解析目标 `file` 与组选择元数据 `groupKey` / `layer` / `operation` / `outcome` / `diagnostics`；绝不 throw。信封层错误（不允许的 kind、身份失配、未知资源、超 `MAX_EDITS`、跨组 / 全局组选择形状）由 reader 抛 `InvalidWriteRequestError`（400 `invalid-request`），不是拒绝。
 _Owner_: control
 _Avoid_: 把拒绝当异常、把信封错误伪装成拒绝、丢失原始 `editIndex`
 
