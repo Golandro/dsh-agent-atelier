@@ -33,11 +33,13 @@ import {
   isRecord,
   readAgentName,
   readAgentOrigin,
+  readAliasName,
   readChunkSlot,
   readCwdValue,
   readEdits,
   readModelName,
   readProviderId,
+  readRegistryEdits,
   readRegistryEdit,
 } from './wire.ts'
 
@@ -85,13 +87,16 @@ export interface AgentAtelierEditRejectedDetails {
   readonly rejections: readonly WriteRejection[]
 }
 
+const STALE_PLAN_MESSAGE = 'the write plan base does not match the current read set'
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     'agent-atelier/not-found': AgentAtelierErrorDetails
     'agent-atelier/edit-rejected': AgentAtelierEditRejectedDetails
+    'agent-atelier/invalid-request': AgentAtelierErrorDetails
+    'agent-atelier/stale-plan': AgentAtelierErrorDetails
     'agent-atelier/conflict': AgentAtelierErrorDetails
     'agent-atelier/read-only': AgentAtelierErrorDetails
-    'agent-atelier/stale-plan': AgentAtelierErrorDetails
     'agent-atelier/unavailable': AgentAtelierErrorDetails
     'agent-atelier/internal': AgentAtelierErrorDetails
   }
@@ -176,11 +181,17 @@ const cwdCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.cwd, (value) => {
   return parsed('cwd', readCwdValue(value))
 })
 const agentNameCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.agentName, (value) => parsed('agentName', readAgentName(value)))
+const aliasNameCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.aliasName, (value) => parsed('alias', readAliasName(value)))
 const modelNameCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.modelName, (value) => parsed('modelName', readModelName(value)))
 const providerIdCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.providerId, (value) => parsed('providerId', readProviderId(value)))
 const originCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.origin, (value) => parsed('origin', readAgentOrigin(value)))
 const slotCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.slot, (value) => parsed('slot', readChunkSlot(value)))
 const editsCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.edits, (value) => parsed('edits', readEdits(value)))
+const registryEditsCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.registryEdits, (value) => parsed('edits', readRegistryEdits(value)))
+const baseCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.base, (value) => {
+  if (typeof value !== 'string') throw new TypeError('base must be a string')
+  return value
+})
 const registryEditCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.edit, (value) => parsed('edit', readRegistryEdit(value)))
 const spaceCodec = strictEnum(ENDPOINT_PARAMETER_TYPE_SYMBOLS.space, 'space', REGISTRY_SPACES)
 const kindCodec = strictEnum(ENDPOINT_PARAMETER_TYPE_SYMBOLS.kind, 'kind', REGISTRY_KINDS)
@@ -306,6 +317,21 @@ const planResultCodec = strictCodec('dsh-agent-atelier#plan-result', (value) => 
   return value
 })
 
+function planWriteResultCodec(key: EndpointResultCodecKey): TypertCodec {
+  return strictCodec(`dsh-agent-atelier#${key}-result`, (value) => {
+    const result = expectRecord(value, key)
+    expectCwd(result, key)
+    const plan = expectRecord(result.plan, `${key}.plan`)
+    if (!Array.isArray(plan.entries) || !Array.isArray(plan.rejections)) {
+      throw new TypeError(`${key}.plan must carry entries and rejections arrays`)
+    }
+    if (typeof plan.base !== 'string' || plan.base.length === 0) {
+      throw new TypeError(`${key}.plan.base must be a nonempty string`)
+    }
+    return value
+  })
+}
+
 const writeResultCodec = (symbol: string, subject: string): TypertCodec => strictCodec(symbol, (value) => {
   const result = expectRecord(value, subject)
   expectCwd(result, subject)
@@ -315,6 +341,12 @@ const writeResultCodec = (symbol: string, subject: string): TypertCodec => stric
 
 const commitResultCodec = writeResultCodec('dsh-agent-atelier#commit-result', 'commit')
 const registryResultCodec = writeResultCodec('dsh-agent-atelier#registry-result', 'registry')
+const planAgentWriteResultCodec = planWriteResultCodec('planAgentWrite')
+const applyAgentWriteResultCodec = writeResultCodec('dsh-agent-atelier#applyAgentWrite-result', 'applyAgentWrite')
+const planModelWriteResultCodec = planWriteResultCodec('planModelWrite')
+const applyModelWriteResultCodec = writeResultCodec('dsh-agent-atelier#applyModelWrite-result', 'applyModelWrite')
+const planAliasWriteResultCodec = planWriteResultCodec('planAliasWrite')
+const applyAliasWriteResultCodec = writeResultCodec('dsh-agent-atelier#applyAliasWrite-result', 'applyAliasWrite')
 
 const invalidateResultCodec = strictCodec('dsh-agent-atelier#invalidate-result', (value) => {
   const result = expectRecord(value, 'invalidate')
@@ -553,11 +585,14 @@ function readGroupSelectionReportValue(value: unknown, subject: string): void {
 const parameterCodecs: Readonly<Record<EndpointParameterKind, TypertCodec>> = {
   cwd: cwdCodec,
   agentName: agentNameCodec,
+  alias: aliasNameCodec,
   modelName: modelNameCodec,
   providerId: providerIdCodec,
   origin: originCodec,
   slot: slotCodec,
   edits: editsCodec,
+  registryEdits: registryEditsCodec,
+  base: baseCodec,
   edit: registryEditCodec,
   space: spaceCodec,
   kind: kindCodec,
@@ -589,8 +624,14 @@ const resultCodecs: Readonly<Record<EndpointResultCodecKey, TypertCodec>> = {
   findings: findingsResultCodec,
   assemblies: assembliesResultCodec,
   registryLayers: registryLayersResultCodec,
+  planAgentWrite: planAgentWriteResultCodec,
+  applyAgentWrite: applyAgentWriteResultCodec,
   planGroupSelection: planGroupSelectionResultCodec,
   applyGroupSelection: applyGroupSelectionResultCodec,
+  planModelWrite: planModelWriteResultCodec,
+  applyModelWrite: applyModelWriteResultCodec,
+  planAliasWrite: planAliasWriteResultCodec,
+  applyAliasWrite: applyAliasWriteResultCodec,
 }
 
 /** One host-bound endpoint: its service binding, strict descriptors and Typert contribution. */
@@ -640,8 +681,14 @@ export interface HostEndpointService {
   findings(...args: Parameters<AgentAtelierRpcNamespace['findings']>): ReturnType<ControlHandler['findings']>
   assemblies(...args: Parameters<AgentAtelierRpcNamespace['assemblies']>): ReturnType<ControlHandler['assemblies']>
   registryLayers(...args: Parameters<AgentAtelierRpcNamespace['registryLayers']>): ReturnType<ControlHandler['registryLayers']>
+  planAgentWrite(...args: Parameters<AgentAtelierRpcNamespace['planAgentWrite']>): ReturnType<ControlHandler['planAgentWrite']>
+  applyAgentWrite(...args: Parameters<AgentAtelierRpcNamespace['applyAgentWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
   planGroupSelection(...args: Parameters<AgentAtelierRpcNamespace['planGroupSelection']>): Promise<EndpointGroupSelectionPlanPayload>
   applyGroupSelection(...args: Parameters<AgentAtelierRpcNamespace['applyGroupSelection']>): HostGroupSelectionApplyStream
+  planModelWrite(...args: Parameters<AgentAtelierRpcNamespace['planModelWrite']>): ReturnType<ControlHandler['planModelWrite']>
+  applyModelWrite(...args: Parameters<AgentAtelierRpcNamespace['applyModelWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
+  planAliasWrite(...args: Parameters<AgentAtelierRpcNamespace['planAliasWrite']>): ReturnType<ControlHandler['planAliasWrite']>
+  applyAliasWrite(...args: Parameters<AgentAtelierRpcNamespace['applyAliasWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
 }
 
 /** Structural mirror of the host `typert` service contribution contract. */
@@ -669,7 +716,7 @@ function translateError(error: unknown, cwd: string | null): unknown {
   if (remoteErrorOf(error) !== undefined) return error
   if (isAbortError(error)) return error
   if (error instanceof InvalidWriteRequestError) {
-    return new RemoteError('gateway/bad-request', error.message, {})
+    return new RemoteError('agent-atelier/invalid-request', error.message, { cwd })
   }
   if (error instanceof EndpointUnavailableError) {
     return new RemoteError('agent-atelier/unavailable', error.message, { cwd })
@@ -714,6 +761,21 @@ function assertGroupSelectionReport(cwd: string | null, report: GroupSelectionWr
     throw new RemoteError('agent-atelier/read-only', message, { cwd, report })
   }
   throw new RemoteError('agent-atelier/internal', message, { cwd, report })
+}
+
+/** Map one resource write endpoint answer onto the RPC result / RemoteError vocabulary. */
+function resourceWriteRpcResult(
+  outcome: Awaited<ReturnType<ControlHandler['applyAgentWrite']>>,
+): { readonly cwd: string | null; readonly report: WriteReport } {
+  if (outcome.kind === 'stale-plan') {
+    throw new RemoteError('agent-atelier/stale-plan', STALE_PLAN_MESSAGE, { cwd: outcome.cwd })
+  }
+  if (outcome.kind === 'plan-rejected') {
+    const message = outcome.rejections[0]?.message ?? 'edit rejected'
+    throw new RemoteError('agent-atelier/edit-rejected', message, { cwd: outcome.cwd, rejections: outcome.rejections })
+  }
+  assertWriteReport(outcome.cwd, outcome.report)
+  return { cwd: outcome.cwd, report: outcome.report }
 }
 
 /** Build the service binding, strict descriptors and contribution over one handler. */
@@ -909,6 +971,76 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
 
     async registryLayers(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['registryLayers']> {
       return await capture(cwd ?? null, () => handler.registryLayers(cwd, { signal }))
+    },
+
+    async planAgentWrite(
+      providerId: string,
+      origin: string,
+      agentName: string,
+      edits: readonly DocumentEdit[],
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): ReturnType<ControlHandler['planAgentWrite']> {
+      return await capture(cwd ?? null, () => handler.planAgentWrite(providerId, origin, agentName, edits, cwd, { signal }))
+    },
+
+    async applyAgentWrite(
+      providerId: string,
+      origin: string,
+      agentName: string,
+      edits: readonly DocumentEdit[],
+      base?: string,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): Promise<{ readonly cwd: string | null; readonly report: WriteReport }> {
+      return await capture(cwd ?? null, async () => {
+        const outcome = await handler.applyAgentWrite(providerId, origin, agentName, edits, base, cwd, { signal })
+        return resourceWriteRpcResult(outcome)
+      })
+    },
+
+    async planModelWrite(
+      modelName: string,
+      edits: readonly RegistryEdit[],
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): ReturnType<ControlHandler['planModelWrite']> {
+      return await capture(cwd ?? null, () => handler.planModelWrite(modelName, edits, cwd, { signal }))
+    },
+
+    async applyModelWrite(
+      modelName: string,
+      edits: readonly RegistryEdit[],
+      base?: string,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): Promise<{ readonly cwd: string | null; readonly report: WriteReport }> {
+      return await capture(cwd ?? null, async () => {
+        const outcome = await handler.applyModelWrite(modelName, edits, base, cwd, { signal })
+        return resourceWriteRpcResult(outcome)
+      })
+    },
+
+    async planAliasWrite(
+      alias: string,
+      edits: readonly RegistryEdit[],
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): ReturnType<ControlHandler['planAliasWrite']> {
+      return await capture(cwd ?? null, () => handler.planAliasWrite(alias, edits, cwd, { signal }))
+    },
+
+    async applyAliasWrite(
+      alias: string,
+      edits: readonly RegistryEdit[],
+      base?: string,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): Promise<{ readonly cwd: string | null; readonly report: WriteReport }> {
+      return await capture(cwd ?? null, async () => {
+        const outcome = await handler.applyAliasWrite(alias, edits, base, cwd, { signal })
+        return resourceWriteRpcResult(outcome)
+      })
     },
 
     async planGroupSelection(

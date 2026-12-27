@@ -1156,7 +1156,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     async planResource(request, options) {
       validateResourceWriteRequest(request)
       const scope = await resolveScope(dependencies, options)
-      const readSet = await readResourceWriteReadSet(resourceReadDependencies, request.resource, scopeSnapshotOf(scope))
+      const readSet = await readResourceWriteReadSet(resourceReadDependencies, request.resource, scopeSnapshotOf(scope), request.identity)
       return planResourceEdits(readSet, request.edits, { baseDigest: dependencies.writeBaseDigest })
     },
 
@@ -1164,7 +1164,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       return await withWriteLock(async (): Promise<ResourceApplyResult> => {
         validateResourceWriteRequest(request)
         const scope = await resolveScope(dependencies, options)
-        const readSet = await readResourceWriteReadSet(resourceReadDependencies, request.resource, scopeSnapshotOf(scope))
+        const readSet = await readResourceWriteReadSet(resourceReadDependencies, request.resource, scopeSnapshotOf(scope), request.identity)
         const { plan, unchanged } = planResourceEditsInternal(readSet, request.edits, {
           baseDigest: dependencies.writeBaseDigest,
         })

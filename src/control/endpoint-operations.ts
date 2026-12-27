@@ -1,7 +1,9 @@
 /**
  * Browser-safe RPC operation metadata for the agent-atelier endpoint (#212).
  *
- * This module is the single source for the twenty-two RPC method names, each
+ * This module is the single source for the twenty-eight RPC method names (the
+ * twenty legacy operations plus the two #265 group-selection methods and the
+ * six #261 resource-write methods), each
  * operation's ordered business parameters (name, optionality, parameter kind
  * and typeSymbol), its cancellation flag and its result-codec key. It is pure
  * data: no runtime import/export-from, no host package, no Node module, no
@@ -13,11 +15,14 @@
 export type EndpointParameterKind =
   | 'cwd'
   | 'agentName'
+  | 'alias'
   | 'modelName'
   | 'providerId'
   | 'origin'
   | 'slot'
   | 'edits'
+  | 'registryEdits'
+  | 'base'
   | 'edit'
   | 'space'
   | 'kind'
@@ -39,11 +44,14 @@ export interface EndpointOperationParameter {
 export const ENDPOINT_PARAMETER_TYPE_SYMBOLS = {
   cwd: 'dsh-agent-atelier#cwd',
   agentName: 'dsh-agent-atelier#agent-name',
+  aliasName: 'dsh-agent-atelier#alias-name',
   modelName: 'dsh-agent-atelier#model-name',
   providerId: 'dsh-agent-atelier#provider-id',
   origin: 'dsh-agent-atelier#agent-origin',
   slot: 'dsh-agent-atelier#chunk-slot',
   edits: 'dsh-agent-atelier#document-edits',
+  registryEdits: 'dsh-agent-atelier#registry-edits',
+  base: 'dsh-agent-atelier#write-base',
   edit: 'dsh-agent-atelier#registry-edit',
   space: 'dsh-agent-atelier#registry-space',
   kind: 'dsh-agent-atelier#registry-kind',
@@ -64,6 +72,11 @@ const agentName = {
   name: 'agentName',
   paramKind: 'agentName',
   typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.agentName,
+} as const satisfies EndpointOperationParameter
+const alias = {
+  name: 'alias',
+  paramKind: 'alias',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.aliasName,
 } as const satisfies EndpointOperationParameter
 const modelName = {
   name: 'modelName',
@@ -89,6 +102,17 @@ const edits = {
   name: 'edits',
   paramKind: 'edits',
   typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.edits,
+} as const satisfies EndpointOperationParameter
+const registryEdits = {
+  name: 'edits',
+  paramKind: 'registryEdits',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.registryEdits,
+} as const satisfies EndpointOperationParameter
+const base = {
+  name: 'base',
+  acceptsUndefined: true,
+  paramKind: 'base',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.base,
 } as const satisfies EndpointOperationParameter
 const edit = {
   name: 'edit',
@@ -236,6 +260,36 @@ export const ENDPOINT_OPERATIONS = {
     parameters: [cwd],
     cancellation: true,
     resultCodecKey: 'registryLayers',
+  },
+  planAgentWrite: {
+    parameters: [providerId, origin, agentName, edits, cwd],
+    cancellation: true,
+    resultCodecKey: 'planAgentWrite',
+  },
+  applyAgentWrite: {
+    parameters: [providerId, origin, agentName, edits, base, cwd],
+    cancellation: true,
+    resultCodecKey: 'applyAgentWrite',
+  },
+  planModelWrite: {
+    parameters: [modelName, registryEdits, cwd],
+    cancellation: true,
+    resultCodecKey: 'planModelWrite',
+  },
+  applyModelWrite: {
+    parameters: [modelName, registryEdits, base, cwd],
+    cancellation: true,
+    resultCodecKey: 'applyModelWrite',
+  },
+  planAliasWrite: {
+    parameters: [alias, registryEdits, cwd],
+    cancellation: true,
+    resultCodecKey: 'planAliasWrite',
+  },
+  applyAliasWrite: {
+    parameters: [alias, registryEdits, base, cwd],
+    cancellation: true,
+    resultCodecKey: 'applyAliasWrite',
   },
   planGroupSelection: {
     parameters: [groupSelectionRequest, cwd],

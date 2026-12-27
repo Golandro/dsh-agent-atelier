@@ -10,19 +10,24 @@
  */
 import { abortError, CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientError } from './client-errors.ts'
 import { errorMessage } from './client-errors.ts'
+import { encodeResourcePathSegment, resourceWriteMethodOf, resourceWriteStatusOf } from './resource-write-port.ts'
 import { composeControlSnapshot } from './read-resources.ts'
 
 import type { ControlClientOptions } from './client.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
 import type {
   AgentCollectionPayload,
+  AgentResource,
+  AgentResourceIdentity,
   AliasCollectionPayload,
   AssembliesPayload,
   FindingsPayload,
   ModelCollectionPayload,
+  ModelResource,
   RegistryLayersPayload,
 } from './read-resources.ts'
 import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
+import type { ResourceWriteOptions } from './resource-write-port.ts'
 import type { AgentChainReport } from './session.ts'
 import type { HealthObservation } from './health-observation.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
@@ -41,7 +46,8 @@ import type {
   WriteReport,
 } from './types.ts'
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
-import type { ChainResolutionReport, PromptPreviewResponse } from '../contract/index.ts'
+import type { ResourceWriteCapableControlClient } from './resource-write-port.ts'
+import type { AliasDefinition, ChainResolutionReport, PromptPreviewResponse } from '../contract/index.ts'
 import { previewViewOf } from './preview.ts'
 
 /** Route namespace registered by `src/dsh/host/ui-host.ts`. */
@@ -61,8 +67,11 @@ export interface HttpControlClientOptions {
 
 type JsonRecord = Record<string, unknown>
 
+type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type CwdPlacement = 'query' | 'body'
+
 /** The HTTP adapter: one `ControlClient` over the control routes (manifest reads, read resources, projections and mutation actions). */
-export function createHttpControlClient(options: HttpControlClientOptions = {}): ReadTokenCapableControlClient & GroupSelectionCapableControlClient {
+export function createHttpControlClient(options: HttpControlClientOptions = {}): ReadTokenCapableControlClient & GroupSelectionCapableControlClient & ResourceWriteCapableControlClient {
   const baseUrl = trimTrailingSlash(options.baseUrl ?? DEFAULT_BASE_URL)
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 
@@ -73,18 +82,19 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
 
   async function requestRaw(
     endpoint: string,
-    method: 'GET' | 'POST' | 'PATCH',
+    method: HttpMethod,
     payload: JsonRecord | undefined,
     call: ControlClientOptions | undefined,
     query?: Readonly<Record<string, string | undefined>>,
     extraHeaders?: Readonly<Record<string, string>>,
+    cwdPlacement: CwdPlacement = method === 'GET' ? 'query' : 'body',
   ): Promise<RawResponse> {
     const signal = call?.signal
     if (isAborted(signal)) throw abortError()
     const cwd = call?.cwd ?? options.cwd
     const search = new URLSearchParams()
-    if (method === 'GET' && cwd !== undefined) search.set('cwd', cwd)
-    if (method === 'GET' && query !== undefined) {
+    if (cwdPlacement === 'query' && cwd !== undefined) search.set('cwd', cwd)
+    if (query !== undefined) {
       for (const [key, value] of Object.entries(query)) {
         if (value !== undefined) search.set(key, value)
       }
@@ -97,7 +107,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       headers[CLIENT_MARKER_HEADER] = CLIENT_MARKER_VALUE
     }
     const body = method !== 'GET'
-      ? JSON.stringify(cwd === undefined ? payload ?? {} : { ...payload, cwd })
+      ? JSON.stringify(cwdPlacement === 'body' && cwd !== undefined ? { ...payload, cwd } : payload ?? {})
       : undefined
     let response: Response
     try {
@@ -123,14 +133,74 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
 
   async function request(
     endpoint: string,
-    method: 'GET' | 'POST' | 'PATCH',
+    method: HttpMethod,
     payload: JsonRecord | undefined,
     call: ControlClientOptions | undefined,
     query?: Readonly<Record<string, string | undefined>>,
+    cwdPlacement?: CwdPlacement,
   ): Promise<JsonRecord> {
-    const { response, parsed } = await requestRaw(endpoint, method, payload, call, query)
+    const { response, parsed } = await requestRaw(endpoint, method, payload, call, query, undefined, cwdPlacement)
     if (!response.ok) throw errorFromBody(response.status, parsed)
     return parsed
+  }
+
+  /** Send one new REST resource write (cwd travels as the strict cwd query). */
+  async function resourceWriteRequest(
+    endpoint: string,
+    method: HttpMethod,
+    payload: JsonRecord,
+    call: ControlClientOptions | undefined,
+  ): Promise<{ readonly status: number; readonly body: JsonRecord }> {
+    const { response, parsed } = await requestRaw(endpoint, method, payload, call, undefined, undefined, 'query')
+    if (!response.ok) throw errorFromBody(response.status, parsed)
+    return { status: response.status, body: parsed }
+  }
+
+  function parseResourceWriteOutcome<Resource>(
+    status: number,
+    body: JsonRecord,
+  ): { readonly status: 200 | 201 | 204; readonly resource?: Resource | undefined; readonly unchanged: boolean } {
+    if (status === 204) return { status: 204, unchanged: false }
+    if (status !== 200 && status !== 201) {
+      throw new ControlClientError(500, 'internal', `control route resource write returned unexpected status ${status}`)
+    }
+    if (body.unchanged !== undefined && typeof body.unchanged !== 'boolean') {
+      throw new ControlClientError(500, 'internal', 'control route resource write has an invalid "unchanged"')
+    }
+    const unchanged = body.unchanged === true
+    const { unchanged: _unchanged, ...resource } = body
+    return {
+      status,
+      ...(Object.keys(resource).length === 0 ? {} : { resource: resource as unknown as Resource }),
+      unchanged,
+    }
+  }
+
+  async function writePlanRequest(
+    endpoint: string,
+    edits: readonly (DocumentEdit | RegistryEdit)[],
+    call: ControlClientOptions | undefined,
+  ): Promise<WritePlan> {
+    const body = await request(endpoint, 'POST', { edits }, call, undefined, 'query')
+    if (!Array.isArray(body.entries) || !Array.isArray(body.rejections)) {
+      throw new ControlClientError(500, 'internal', 'control route write plan is missing entries or rejections')
+    }
+    if (typeof body.base !== 'string' || body.base.length === 0) {
+      throw new ControlClientError(500, 'internal', 'control route write plan is missing its base')
+    }
+    return body as unknown as WritePlan
+  }
+
+  function agentWriteEndpoint(target: AgentResourceIdentity, suffix = ''): string {
+    return `agents/${encodeResourcePathSegment(target.providerId)}/${encodeResourcePathSegment(target.origin)}/${encodeResourcePathSegment(target.agentName)}${suffix}`
+  }
+
+  function modelWriteEndpoint(modelName: string, suffix = ''): string {
+    return `models/${encodeResourcePathSegment(modelName)}${suffix}`
+  }
+
+  function aliasWriteEndpoint(alias: string, suffix = ''): string {
+    return `aliases/${encodeResourcePathSegment(alias)}${suffix}`
   }
 
   async function requestRead<Value>(
@@ -265,6 +335,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       await request('invalidate', 'POST', {}, call)
     },
 
+// refused_by: statement_fold · collision: none (1 contested hunk(s), neither side deleted the other's lines)
     async planGroupSelection(requestBody, call) {
       const cwd = call?.cwd ?? options.cwd ?? requestBody.cwd
       const payload = { ...groupSelectionBodyOf(requestBody), ...(cwd === undefined ? {} : { cwd }) }
@@ -330,6 +401,42 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
         }
         throw error
       }
+    },
+
+    async planAgentWrite(target, edits, call) {
+      return await writePlanRequest(agentWriteEndpoint(target, '/write-plans'), edits, call)
+    },
+
+    async applyAgentWrite(target, edits, call: ResourceWriteOptions | undefined) {
+      const method = resourceWriteMethodOf('agent', edits)
+      const payload: JsonRecord = { edits, ...(call?.base === undefined ? {} : { base: call.base }) }
+      const { status, body } = await resourceWriteRequest(agentWriteEndpoint(target), method, payload, call)
+      const outcome = parseResourceWriteOutcome<AgentResource>(status, body)
+      return { ...outcome, status: outcome.status === 204 ? 204 : resourceWriteStatusOf(method) }
+    },
+
+    async planModelWrite(modelName, edits, call) {
+      return await writePlanRequest(modelWriteEndpoint(modelName, '/write-plans'), edits, call)
+    },
+
+    async applyModelWrite(modelName, edits, call: ResourceWriteOptions | undefined) {
+      const method = resourceWriteMethodOf('model', edits)
+      const payload: JsonRecord = { edits, ...(call?.base === undefined ? {} : { base: call.base }) }
+      const { status, body } = await resourceWriteRequest(modelWriteEndpoint(modelName), method, payload, call)
+      const outcome = parseResourceWriteOutcome<ModelResource>(status, body)
+      return { ...outcome, status: outcome.status === 204 ? 204 : resourceWriteStatusOf(method) }
+    },
+
+    async planAliasWrite(alias, edits, call) {
+      return await writePlanRequest(aliasWriteEndpoint(alias, '/write-plans'), edits, call)
+    },
+
+    async applyAliasWrite(alias, edits, call: ResourceWriteOptions | undefined) {
+      const method = resourceWriteMethodOf('alias', edits)
+      const payload: JsonRecord = { edits, ...(call?.base === undefined ? {} : { base: call.base }) }
+      const { status, body } = await resourceWriteRequest(aliasWriteEndpoint(alias), method, payload, call)
+      const outcome = parseResourceWriteOutcome<AliasDefinition>(status, body)
+      return { ...outcome, status: outcome.status === 204 ? 204 : resourceWriteStatusOf(method) }
     },
   }
 }

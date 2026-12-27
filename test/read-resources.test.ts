@@ -125,8 +125,20 @@ function rpcRemoteOf(service: HostEndpointService): AgentAtelierRpcRemote {
       findings: (cwd, signal) => wrap(() => service.findings(cwd, signal)),
       assemblies: (cwd, signal) => wrap(() => service.assemblies(cwd, signal)),
       registryLayers: (cwd, signal) => wrap(() => service.registryLayers(cwd, signal)),
+      planAgentWrite: (providerId, origin, agentName, edits, cwd, signal) =>
+        wrap(() => service.planAgentWrite(providerId, origin, agentName, edits, cwd, signal)),
+      applyAgentWrite: (providerId, origin, agentName, edits, base, cwd, signal) =>
+        wrap(() => service.applyAgentWrite(providerId, origin, agentName, edits, base, cwd, signal)),
       planGroupSelection: (request, cwd, signal) => wrap(() => service.planGroupSelection(request, cwd, signal)),
       applyGroupSelection: (request, cwd, signal) => service.applyGroupSelection(request, cwd, signal),
+      planModelWrite: (modelName, edits, cwd, signal) =>
+        wrap(() => service.planModelWrite(modelName, edits, cwd, signal)),
+      applyModelWrite: (modelName, edits, base, cwd, signal) =>
+        wrap(() => service.applyModelWrite(modelName, edits, base, cwd, signal)),
+      planAliasWrite: (alias, edits, cwd, signal) =>
+        wrap(() => service.planAliasWrite(alias, edits, cwd, signal)),
+      applyAliasWrite: (alias, edits, base, cwd, signal) =>
+        wrap(() => service.applyAliasWrite(alias, edits, base, cwd, signal)),
     },
   }
 }
@@ -214,9 +226,9 @@ describe('read resource collections and details', () => {
       expect(post.status).toBe(405)
       expect(post.headers?.allow).toBe('GET')
     }
-    const detailPost = await read(core, `${CONTROL_BASE_PATH}/models/chat`, { method: 'POST', search: { cwd: PROJECT } })
-    expect(detailPost.status).toBe(405)
-    expect(detailPost.headers?.allow).toBe('GET')
+    const detailPut = await read(core, `${CONTROL_BASE_PATH}/models/chat`, { method: 'PUT', search: { cwd: PROJECT } })
+    expect(detailPut.status).toBe(405)
+    expect(detailPut.headers?.allow).toBe('GET, PATCH, POST, DELETE')
     expect((await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha/extra`, { search: { cwd: PROJECT } })).status).toBe(404)
     expect((await read(core, `${CONTROL_BASE_PATH}/models/chat/extra`, { search: { cwd: PROJECT } })).status).toBe(404)
   })

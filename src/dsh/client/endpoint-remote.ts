@@ -21,7 +21,7 @@ import type {
   EndpointOperationParameter,
 } from '../../control/endpoint-operations.ts'
 
-/** Names of the ten Remote methods in descriptor order. */
+/** Names of the twenty-six Remote methods in descriptor order. */
 export const ENDPOINT_REMOTE_METHODS = ENDPOINT_OPERATION_METHODS
 
 function strictCodec(typeSymbol: string): TypertCodec {

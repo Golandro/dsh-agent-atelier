@@ -20,17 +20,25 @@ import {
   groupSelectionResultOrThrow,
   InvalidWriteRequestError,
   isAbortError,
+  ResourceNotFoundError,
   reportOrThrow,
   throwIfAborted,
 } from './client-errors.ts'
 import { normalizeEndpointCwd } from './endpoint.ts'
 import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
+import {
+  resourceWriteMethodOf,
+  resourceWriteStatusOf,
+  resourceWriteUnchanged,
+  type ResourceWriteMethod,
+} from './resource-write-port.ts'
 
 import type { AgentChainReport } from './session.ts'
-import type { PromptPreviewView } from '../contract/index.ts'
+import type { AliasDefinition, PromptPreviewView } from '../contract/index.ts'
 import type { PromptPreviewPort } from './preview.ts'
 import type { ReadTokenCapableControlClient } from './read-token-port.ts'
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
+import type { AgentResource, AgentResourceIdentity, ModelResource } from './read-resources.ts'
 import type {
   ComposedAgentDocument,
   ControlSnapshot,
@@ -40,6 +48,7 @@ import type {
   GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
   RegistryEdit,
+  ResourceApplyResult,
   WritePlan,
   WriteReport,
 } from './types.ts'
@@ -94,6 +103,16 @@ export interface MemoryControlClientOptions {
 /** A post-write digest failure is an explicit internal client error, never a partial report. */
 function writeInternalError(error: unknown): ControlClientError {
   if (error instanceof ControlClientError) return error
+  return new ControlClientError(500, 'internal', errorMessage(error))
+}
+
+/** Message shared with the HTTP/RPC faces for a stale resource write plan base. */
+const STALE_PLAN_MESSAGE = 'the write plan base does not match the current read set'
+
+/** Map resource-write domain failures onto the shared client error vocabulary. */
+function resourceWriteError(error: unknown): ControlClientError {
+  if (error instanceof ControlClientError) return error
+  if (error instanceof InvalidWriteRequestError) return new ControlClientError(400, 'invalid-request', error.message)
   return new ControlClientError(500, 'internal', errorMessage(error))
 }
 
@@ -190,6 +209,105 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
     return groupSelectionResultOrThrow(result)
   }
 
+  const resourceWriteRequest = (
+    kind: 'agent' | 'model' | 'alias',
+    name: string,
+    edits: readonly (DocumentEdit | RegistryEdit)[],
+    writeOptions: { readonly cwd?: string | undefined; readonly base?: string | undefined } | undefined,
+    identity?: { readonly providerId: string; readonly origin: string },
+  ) => ({
+    resource: { kind, name },
+    edits,
+    ...(writeOptions?.base === undefined ? {} : { base: writeOptions.base }),
+    ...(identity === undefined ? {} : { identity }),
+  })
+
+  const applyResourceWrite = async (
+    kind: 'agent' | 'model' | 'alias',
+    name: string,
+    edits: readonly (DocumentEdit | RegistryEdit)[],
+    writeOptions: { readonly cwd?: string | undefined; readonly signal?: AbortSignal | undefined; readonly base?: string | undefined } | undefined,
+    identity?: { readonly providerId: string; readonly origin: string },
+  ): Promise<{ readonly method: ResourceWriteMethod; readonly report: WriteReport; readonly unchanged: boolean }> => {
+    throwIfAborted(writeOptions?.signal)
+    const method = resourceWriteMethodOf(kind, edits)
+    let result: ResourceApplyResult
+    try {
+      result = await core.applyResourcePlan(
+        resourceWriteRequest(kind, name, edits, writeOptions, identity),
+        scopeOf(writeOptions),
+      )
+    } catch (error) {
+      if (isAbortError(error)) throw error
+      throw resourceWriteError(error)
+    }
+    throwIfAborted(writeOptions?.signal)
+    if (result.kind === 'stale-plan') throw new ControlClientError(409, 'stale-plan', STALE_PLAN_MESSAGE)
+    if (result.kind === 'plan-rejected') {
+      const first = result.rejections[0]
+      throw new ControlClientError(400, 'edit-rejected', first?.message ?? 'edit rejected', { rejections: result.rejections })
+    }
+    let report: WriteReport
+    try {
+      report = reportOrThrow(result.report)
+    } catch (error) {
+      throw resourceWriteError(error)
+    }
+    return { method, report, unchanged: resourceWriteUnchanged(report) }
+  }
+
+  const planResourceWrite = async (
+    kind: 'agent' | 'model' | 'alias',
+    name: string,
+    edits: readonly (DocumentEdit | RegistryEdit)[],
+    writeOptions: { readonly cwd?: string | undefined; readonly signal?: AbortSignal | undefined } | undefined,
+    identity?: { readonly providerId: string; readonly origin: string },
+  ): Promise<WritePlan> => {
+    throwIfAborted(writeOptions?.signal)
+    try {
+      const plan = await core.planResource(
+        resourceWriteRequest(kind, name, edits, undefined, identity),
+        scopeOf(writeOptions),
+      )
+      throwIfAborted(writeOptions?.signal)
+      return plan
+    } catch (error) {
+      if (isAbortError(error)) throw error
+      throw resourceWriteError(error)
+    }
+  }
+
+  const agentRepresentation = async (target: AgentResourceIdentity, writeOptions: ControlClientOptions | undefined): Promise<AgentResource | undefined> => {
+    try {
+      const detail = await core.agentDetail(target.providerId, target.origin, target.agentName, scopeOf(writeOptions))
+      const { cwd: _cwd, scope: _scope, ...resource } = detail
+      return resource
+    } catch (error) {
+      if (error instanceof ResourceNotFoundError) return undefined
+      throw resourceWriteError(error)
+    }
+  }
+
+  const modelRepresentation = async (modelName: string, writeOptions: ControlClientOptions | undefined): Promise<ModelResource | undefined> => {
+    try {
+      const detail = await core.modelDetail(modelName, scopeOf(writeOptions))
+      const { cwd: _cwd, scope: _scope, ...resource } = detail
+      return resource
+    } catch (error) {
+      if (error instanceof ResourceNotFoundError) return undefined
+      throw resourceWriteError(error)
+    }
+  }
+
+  const aliasRepresentation = async (alias: string, writeOptions: ControlClientOptions | undefined): Promise<AliasDefinition | undefined> => {
+    try {
+      const list = await core.listAliases(scopeOf(writeOptions))
+      return list.aliases.find((candidate) => candidate.alias === alias)
+    } catch (error) {
+      throw resourceWriteError(error)
+    }
+  }
+
   return {
     async snapshot(options) {
       throwIfAborted(options?.signal)
@@ -247,6 +365,63 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
         throw writeInternalError(error)
       }
       return reportOrThrow(report)
+    },
+
+    async planAgentWrite(target, edits, options) {
+      return await planResourceWrite('agent', target.agentName, edits, options, {
+        providerId: target.providerId,
+        origin: target.origin,
+      })
+    },
+
+    async applyAgentWrite(target, edits, options) {
+      const applied = await applyResourceWrite('agent', target.agentName, edits, options, {
+        providerId: target.providerId,
+        origin: target.origin,
+      })
+      if (applied.method === 'DELETE') return { status: 204, unchanged: applied.unchanged }
+      throwIfAborted(options?.signal)
+      const resource = await agentRepresentation(target, options)
+      throwIfAborted(options?.signal)
+      return {
+        status: resourceWriteStatusOf(applied.method),
+        ...(resource === undefined ? {} : { resource }),
+        unchanged: applied.unchanged,
+      }
+    },
+
+    async planModelWrite(modelName, edits, options) {
+      return await planResourceWrite('model', modelName, edits, options)
+    },
+
+    async applyModelWrite(modelName, edits, options) {
+      const applied = await applyResourceWrite('model', modelName, edits, options)
+      if (applied.method === 'DELETE') return { status: 204, unchanged: applied.unchanged }
+      throwIfAborted(options?.signal)
+      const resource = await modelRepresentation(modelName, options)
+      throwIfAborted(options?.signal)
+      return {
+        status: resourceWriteStatusOf(applied.method),
+        ...(resource === undefined ? {} : { resource }),
+        unchanged: applied.unchanged,
+      }
+    },
+
+    async planAliasWrite(alias, edits, options) {
+      return await planResourceWrite('alias', alias, edits, options)
+    },
+
+    async applyAliasWrite(alias, edits, options) {
+      const applied = await applyResourceWrite('alias', alias, edits, options)
+      if (applied.method === 'DELETE') return { status: 204, unchanged: applied.unchanged }
+      throwIfAborted(options?.signal)
+      const resource = await aliasRepresentation(alias, options)
+      throwIfAborted(options?.signal)
+      return {
+        status: resourceWriteStatusOf(applied.method),
+        ...(resource === undefined ? {} : { resource }),
+        unchanged: applied.unchanged,
+      }
     },
 
     async invalidate(options) {

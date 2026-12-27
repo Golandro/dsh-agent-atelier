@@ -111,6 +111,15 @@ export interface ReportEndpointResult extends CommitEndpointResultBase {
 /** Commit's domain answer: planning rejections stay data; only planned commits return a report. */
 export type CommitEndpointResult = PlanRejectedEndpointResult | ReportEndpointResult
 
+/** Resource write's domain answer (#261): stale base, plan rejections or an executed report. */
+export type ResourceWriteEndpointResult = StalePlanEndpointResult | PlanRejectedEndpointResult | ReportEndpointResult
+
+/** A resource write base no longer matches the read set; nothing was written. */
+export interface StalePlanEndpointResult {
+  readonly kind: 'stale-plan'
+  readonly cwd: string | null
+}
+
 /** Payload of the `/state` read: the requested cwd plus the resolved scope. */
 export type EndpointStatePayload = ControlStatePayload
 
@@ -254,6 +263,25 @@ export interface ControlHandler {
   findings(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<FindingsPayload>
   assemblies(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<AssembliesPayload>
   registryLayers(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<RegistryLayersPayload>
+  /** Preview one agent document resource write; returns the plan with its read-set base. */
+  planAgentWrite(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    edits: readonly DocumentEdit[],
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<EndpointPlanPayload>
+  /** Apply one agent document resource write under the single write lock. */
+  applyAgentWrite(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    edits: readonly DocumentEdit[],
+    base: string | undefined,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<ResourceWriteEndpointResult>
   /** Pure group-selection plan/preview (#265). */
   planGroupSelection(
     request: GroupSelectionRequest,
@@ -266,6 +294,36 @@ export interface ControlHandler {
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
   ): Promise<EndpointGroupSelectionApplyPayload>
+  /** Preview one model-entry resource write; returns the plan with its read-set base. */
+  planModelWrite(
+    modelName: string,
+    edits: readonly RegistryEdit[],
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<EndpointPlanPayload>
+  /** Apply one model-entry resource write under the single write lock. */
+  applyModelWrite(
+    modelName: string,
+    edits: readonly RegistryEdit[],
+    base: string | undefined,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<ResourceWriteEndpointResult>
+  /** Preview one alias resource write; returns the plan with its read-set base. */
+  planAliasWrite(
+    alias: string,
+    edits: readonly RegistryEdit[],
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<EndpointPlanPayload>
+  /** Apply one alias resource write under the single write lock. */
+  applyAliasWrite(
+    alias: string,
+    edits: readonly RegistryEdit[],
+    base: string | undefined,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<ResourceWriteEndpointResult>
   /** Streamed RPC-only group-selection apply frames (accepted → committed → state). */
   streamGroupSelection(
     request: GroupSelectionRequest,
@@ -465,6 +523,71 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
       return await deps.core.registryLayers({ cwd: normalizeEndpointCwd(cwd) })
     },
 
+    async planAgentWrite(providerId, origin, agentName, edits, cwd, call) {
+      guard(call)
+      const scope = normalizeEndpointCwd(cwd)
+      const plan = await deps.core.planResource({
+        resource: { kind: 'agent', name: agentName },
+        edits,
+        identity: { providerId, origin },
+      }, { cwd: scope })
+      return { cwd: scope, plan }
+    },
+
+    async applyAgentWrite(providerId, origin, agentName, edits, base, cwd, call) {
+      guard(call)
+      const scope = normalizeEndpointCwd(cwd)
+      const outcome = await deps.core.applyResourcePlan({
+        resource: { kind: 'agent', name: agentName },
+        edits,
+        ...(base === undefined ? {} : { base }),
+        identity: { providerId, origin },
+      }, { cwd: scope })
+      return resourceWriteResultOf(scope, outcome)
+    },
+
+    async planModelWrite(modelName, edits, cwd, call) {
+      guard(call)
+      const scope = normalizeEndpointCwd(cwd)
+      const plan = await deps.core.planResource({
+        resource: { kind: 'model', name: modelName },
+        edits,
+      }, { cwd: scope })
+      return { cwd: scope, plan }
+    },
+
+    async applyModelWrite(modelName, edits, base, cwd, call) {
+      guard(call)
+      const scope = normalizeEndpointCwd(cwd)
+      const outcome = await deps.core.applyResourcePlan({
+        resource: { kind: 'model', name: modelName },
+        edits,
+        ...(base === undefined ? {} : { base }),
+      }, { cwd: scope })
+      return resourceWriteResultOf(scope, outcome)
+    },
+
+    async planAliasWrite(alias, edits, cwd, call) {
+      guard(call)
+      const scope = normalizeEndpointCwd(cwd)
+      const plan = await deps.core.planResource({
+        resource: { kind: 'alias', name: alias },
+        edits,
+      }, { cwd: scope })
+      return { cwd: scope, plan }
+    },
+
+    async applyAliasWrite(alias, edits, base, cwd, call) {
+      guard(call)
+      const scope = normalizeEndpointCwd(cwd)
+      const outcome = await deps.core.applyResourcePlan({
+        resource: { kind: 'alias', name: alias },
+        edits,
+        ...(base === undefined ? {} : { base }),
+      }, { cwd: scope })
+      return resourceWriteResultOf(scope, outcome)
+    },
+
     async planGroupSelection(request, cwd, call) {
       guard(call)
       const scope = cwd === undefined ? normalizeEndpointCwd(request.cwd) : normalizeEndpointCwd(cwd)
@@ -532,4 +655,11 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
       }
     },
   }
+}
+
+/** Normalize the core's resource apply answer into the endpoint result union. */
+function resourceWriteResultOf(scope: string | null, outcome: Awaited<ReturnType<ControlCore['applyResourcePlan']>>): ResourceWriteEndpointResult {
+  if (outcome.kind === 'stale-plan') return { kind: 'stale-plan', cwd: scope }
+  if (outcome.kind === 'plan-rejected') return { kind: 'plan-rejected', cwd: scope, rejections: outcome.rejections }
+  return { kind: 'report', cwd: scope, report: outcome.report }
 }

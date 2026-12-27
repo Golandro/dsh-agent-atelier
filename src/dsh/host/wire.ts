@@ -1,7 +1,8 @@
 /**
- * The agent-atelier wire contract (ticket 12 / #255): request validation, the
- * exact routes and the /agents + /models prefix resources, per-edit rejection
- * semantics, and the status mapping. The
+ * The agent-atelier wire contract (ticket 12 / #255 / #261): request validation,
+ * the exact routes and the /agents + /models + /aliases prefix resources,
+ * single-entity resource writes / write-plans, per-edit rejection semantics,
+ * and the status mapping. The
  * handler only validates the envelope → calls the shared control endpoint
  * handler → serializes the result; no domain rule is re-implemented here.
  *
@@ -22,6 +23,12 @@
  *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/chunks/<slot>?cwd=… → text/plain, strong ETag, exact 304/404
  *   GET  /agent-atelier/models/<modelName>?cwd=… → metadata + entryETag + chunks (no sysPrompt, no HTTP ETag)
  *   GET  /agent-atelier/models/<modelName>/chunks/<slot>?cwd=… → text/plain, strong ETag, exact 304/404
+ *   PATCH /agent-atelier/agents/<provider>/<origin>/<name> {edits[], base?} → 200 representation (+ top-level unchanged?: true)
+ *   PATCH|POST|DELETE /agent-atelier/models/<modelName> {edits[], base?} → 200 / 201 representation | 204 (no body)
+ *   PATCH|POST|DELETE /agent-atelier/aliases/<alias> {edits[], base?} → 200 / 201 representation | 204 (no body)
+ *   POST /agent-atelier/agents/<provider>/<origin>/<name>/write-plans {edits[]} → WritePlan (no {cwd, plan} wrapper)
+ *   POST /agent-atelier/models/<modelName>/write-plans {edits[]} → WritePlan
+ *   POST /agent-atelier/aliases/<alias>/write-plans {edits[]} → WritePlan
  *   DELETE /agent-atelier/cache             → 204 no body (canonical; marker header only, global, idempotent)
  *   POST /agent-atelier/compose {agentName}→ { cwd, document } (compat alias of .../document)
  *   POST /agent-atelier/chain {agentName}  → { cwd, report, exhausted } (compat alias of .../chain-report)
@@ -43,7 +50,7 @@
  *
  * Every mutation requires the `x-dsh-agent-atelier: 1` marker header and
  * (except `DELETE /cache`, which requires only the marker) a JSON
- * `content-type`; legacy body-carrying mutations also require a body. Read-only
+ * `content-type` and a body (all non-GET resource writes / write-plans included). Read-only
  * routes require neither marker, content-type, nor body. The envelope policy is
  * declared per route/subresource, never a coarse "non-mutation" check. The host
  * WebServer applies route admission (`auth`) before dispatch. The three manifest
@@ -68,13 +75,13 @@ import {
   CLIENT_MARKER_HEADER,
   CLIENT_MARKER_VALUE,
   EndpointUnavailableError,
+  InvalidWriteRequestError,
   ResourceNotFoundError,
   UnknownAgentError,
   createControlHandler,
   errorMessage,
   foldGroupSelectionReport,
   foldWriteReport,
-  InvalidWriteRequestError,
   isAbortError,
   normalizeEndpointCwd,
   throwIfAborted,
@@ -108,6 +115,8 @@ import type {
   GroupSelectionRequest,
   RegistryEdit,
   RegistryViewQuery,
+  ResourceWriteEndpointResult,
+  WriteRejection,
   WriteReport,
 } from '../../control/index.ts'
 import type { AliasRegistryLayerSource } from '../../contract/index.ts'
@@ -134,7 +143,6 @@ const EXACT_ROUTE_DECLARATIONS = [
   { path: `${CONTROL_BASE_PATH}/prompt-preview`, name: 'prompt-preview', methods: ['POST'], envelope: 'mutation' },
   { path: `${CONTROL_BASE_PATH}/registry-view`, name: 'registry-view', methods: ['GET'], envelope: 'read-only' },
   { path: `${CONTROL_BASE_PATH}/prompt-lineage`, name: 'prompt-lineage', methods: ['GET'], envelope: 'read-only' },
-  { path: `${CONTROL_BASE_PATH}/aliases`, name: 'aliases', methods: ['GET'], envelope: 'read-only' },
   { path: `${CONTROL_BASE_PATH}/findings`, name: 'findings', methods: ['GET'], envelope: 'read-only' },
   { path: `${CONTROL_BASE_PATH}/assemblies`, name: 'assemblies', methods: ['GET'], envelope: 'read-only' },
   { path: `${CONTROL_BASE_PATH}/registry-layers`, name: 'registry-layers', methods: ['GET'], envelope: 'read-only' },
@@ -144,6 +152,7 @@ const EXACT_ROUTE_DECLARATIONS = [
 const PREFIX_ROUTE_DECLARATIONS = [
   { path: `${CONTROL_BASE_PATH}/agents`, name: 'agents', methods: ['GET'] },
   { path: `${CONTROL_BASE_PATH}/models`, name: 'models', methods: ['GET'] },
+  { path: `${CONTROL_BASE_PATH}/aliases`, name: 'aliases', methods: ['GET'] },
 ] as const
 
 const ROUTE_DECLARATIONS = [...EXACT_ROUTE_DECLARATIONS, ...PREFIX_ROUTE_DECLARATIONS] as const
@@ -266,7 +275,6 @@ const ROUTE_HANDLERS: Readonly<Record<ExactRouteName, (input: ControlDispatchInp
   state: handleState,
   'registry-view': handleRegistryView,
   'prompt-lineage': handlePromptLineage,
-  aliases: handleAliases,
   findings: handleFindings,
   assemblies: handleAssemblies,
   'registry-layers': handleRegistryLayers,
@@ -285,6 +293,7 @@ const ROUTE_HANDLERS: Readonly<Record<ExactRouteName, (input: ControlDispatchInp
 const PREFIX_ROUTE_HANDLERS: Readonly<Record<PrefixRouteName, (input: ControlDispatchInput, pathname: string) => Promise<ControlDispatchResult>>> = {
   agents: handleAgentsResource,
   models: handleModelsResource,
+  aliases: handleAliasesResource,
 }
 
 interface MatchedPrefix extends PrefixRoute {
@@ -298,29 +307,58 @@ function matchPrefix(pathname: string): MatchedPrefix | undefined {
   return undefined
 }
 
-/** True only for the exact prompt-previews subresource path under /agents. */
-function isAgentPromptPreviewsPath(pathname: string): boolean {
-  const remainder = pathname.slice(`${CONTROL_BASE_PATH}/agents`.length)
-  if (!remainder.startsWith('/')) return false
-  const parts = remainder.slice(1).split('/')
-  return parts.length === 4 && parts[3] === 'prompt-previews'
-}
-
 /** Resolve one exact/prefix request to its path-specific methods and envelope policy. */
-function matchRoute(pathname: string): DispatchRoute | undefined {
+function matchRoute(pathname: string, method: string): DispatchRoute | undefined {
   const exact = ROUTES[pathname]
   if (exact !== undefined) {
     return { kind: 'exact', name: exact.name, methods: exact.methods, envelope: exact.envelope }
   }
   const prefix = matchPrefix(pathname)
   if (prefix === undefined) return undefined
-  const promptPreviews = prefix.name === 'agents' && isAgentPromptPreviewsPath(pathname)
+  const remainder = pathname.slice(prefix.base.length)
+  const rawParts = remainder === '' ? [] : remainder.slice(1).split('/')
+  const policy = prefixRoutePolicy(prefix.name, rawParts, method)
   return {
     kind: 'prefix',
     name: prefix.name,
-    methods: promptPreviews ? ['POST'] : prefix.methods,
-    envelope: promptPreviews ? 'marker-json' : 'read-only',
+    methods: policy.methods,
+    envelope: policy.envelope,
   }
+}
+
+/** Per-path method and envelope policy under the prefix resources (#252/#261). */
+function prefixRoutePolicy(
+  name: PrefixRouteName,
+  rawParts: readonly string[],
+  method: string,
+): { readonly methods: readonly string[]; readonly envelope: RouteEnvelope } {
+  const readOnly: { readonly methods: readonly string[]; readonly envelope: RouteEnvelope } = { methods: ['GET'], envelope: 'read-only' }
+  if (name === 'agents') {
+    if (rawParts.length === 0) return readOnly
+    if (rawParts.length === 3) {
+      return { methods: ['GET', 'PATCH'], envelope: method === 'GET' ? 'read-only' : 'mutation' }
+    }
+    if (rawParts.length === 4) {
+      const subresource = rawParts[3]
+      if (subresource === 'prompt-previews') return { methods: ['POST'], envelope: 'marker-json' }
+      if (subresource === 'write-plans') return { methods: ['POST'], envelope: 'mutation' }
+    }
+    return readOnly
+  }
+  if (name === 'models') {
+    if (rawParts.length === 0) return readOnly
+    if (rawParts.length === 1) {
+      return { methods: ['GET', 'PATCH', 'POST', 'DELETE'], envelope: method === 'GET' ? 'read-only' : 'mutation' }
+    }
+    if (rawParts.length === 2 && rawParts[1] === 'write-plans') {
+      return { methods: ['POST'], envelope: 'mutation' }
+    }
+    return readOnly
+  }
+  if (rawParts.length === 0) return readOnly
+  if (rawParts.length === 1) return { methods: ['PATCH', 'POST', 'DELETE'], envelope: 'mutation' }
+  if (rawParts.length === 2 && rawParts[1] === 'write-plans') return { methods: ['POST'], envelope: 'mutation' }
+  return readOnly
 }
 
 /** Validate one route's envelope before any business call. */
@@ -344,7 +382,7 @@ function checkEnvelope(input: ControlDispatchInput, envelope: RouteEnvelope): Co
 
 /** Validate, dispatch, and serialize one request; never throws for request errors. */
 export async function dispatchControlRequest(input: ControlDispatchInput): Promise<ControlDispatchResult> {
-  const route = matchRoute(input.pathname)
+  const route = matchRoute(input.pathname, input.method)
   if (route === undefined) return fail(404, 'not-found', `unknown route: ${input.pathname}`)
   if (!route.methods.includes(input.method)) {
     return fail(405, 'method-not-allowed', `method ${input.method} is not allowed on ${input.pathname}`, {}, { allow: route.methods.join(', ') })
@@ -358,7 +396,7 @@ export async function dispatchControlRequest(input: ControlDispatchInput): Promi
     return await PREFIX_ROUTE_HANDLERS[route.name as PrefixRouteName](input, input.pathname)
   } catch (error) {
     if (isAbortError(error)) return fail(499, 'aborted', 'request cancelled')
-    if (error instanceof InvalidWriteRequestError) return fail(400, 'invalid-request', error.message)
+    if (error instanceof InvalidWriteRequestError) return fail(400, 'invalid-request', errorMessage(error))
     if (error instanceof ResourceNotFoundError || error instanceof UnknownAgentError) {
       return fail(404, 'not-found', errorMessage(error))
     }
@@ -439,13 +477,6 @@ function readCwdOnlyQuery(search: URLSearchParams): ReadResult<string | null> {
   return readCwdFromSearch(search)
 }
 
-/** `GET /aliases`: merged alias collection, deterministic order, no HTTP ETag. */
-async function handleAliases(input: ControlDispatchInput): Promise<ControlDispatchResult> {
-  const cwd = readCwdOnlyQuery(input.search)
-  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
-  return { status: 200, body: await handlerOf(input).listAliases(cwd.value, callOf(input)) }
-}
-
 /** `GET /findings`: normalized findings + raw diagnostics projection, no HTTP ETag. */
 async function handleFindings(input: ControlDispatchInput): Promise<ControlDispatchResult> {
   const cwd = readCwdOnlyQuery(input.search)
@@ -508,6 +539,10 @@ export function readModelName(value: unknown): ReadResult<string> {
   return readRegistryName(value, 'modelName')
 }
 
+export function readAliasName(value: unknown): ReadResult<string> {
+  return readRegistryName(value, 'alias')
+}
+
 export function readChunkSlot(value: unknown): ReadResult<number> {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
     return { ok: false, message: 'slot must be a non-negative integer' }
@@ -521,28 +556,207 @@ function parseChunkSlotSegment(segment: string): number | undefined {
   return Number.isSafeInteger(slot) ? slot : undefined
 }
 
-/** `GET /agents`, `/agents/<provider>/<origin>/<name>` and its `/chunks/<slot>` subresource. */
-async function handleAgentsResource(input: ControlDispatchInput, pathname: string): Promise<ControlDispatchResult> {
+const STALE_PLAN_MESSAGE = 'the write plan base does not match the current read set'
+
+type ResourceWriteTargetForRepresentation =
+  | { readonly kind: 'agent'; readonly identity: { readonly providerId: string; readonly origin: string; readonly agentName: string } }
+  | { readonly kind: 'model'; readonly modelName: string }
+  | { readonly kind: 'alias'; readonly alias: string }
+
+/** Strict `cwd` query for a resource write; a body cwd is accepted only when the query omits it. */
+function readWriteCwd(search: URLSearchParams, body: Record<string, unknown>): ReadResult<string | null> {
+  const keys = readKnownQueryKeys(search, READ_QUERY_KEYS)
+  if (!keys.ok) return { ok: false, message: keys.error }
+  if (search.has('cwd')) return readCwdFromSearch(search)
+  return readCwdValue(body.cwd)
+}
+
+/** Optional opaque plan base on an apply request; plan previews never accept one. */
+function readWriteBase(value: unknown): ReadResult<string | undefined> {
+  if (value === undefined || value === null) return { ok: true, value: undefined }
+  return readString(value, 'base', MAX_TEXT_LENGTH)
+}
+
+/** Net-zero / zero-write metadata of a resource write report. */
+function resourceWriteUnchangedOf(report: WriteReport): boolean {
+  return report.results.every((row) => row.ok && row.unchanged === true)
+}
+
+/** Read the updated resource representation after a successful PATCH/POST write. */
+async function representationOf(
+  input: ControlDispatchInput,
+  target: ResourceWriteTargetForRepresentation,
+  cwd: string | null,
+): Promise<Record<string, unknown> | undefined> {
+  const handler = handlerOf(input)
+  try {
+    if (target.kind === 'agent') {
+      const { providerId, origin, agentName } = target.identity
+      const detail = await handler.agentDetail(providerId, origin, agentName, cwd, callOf(input))
+      const { cwd: _cwd, scope: _scope, ...resource } = detail
+      return resource as unknown as Record<string, unknown>
+    }
+    if (target.kind === 'model') {
+      const detail = await handler.modelDetail(target.modelName, cwd, callOf(input))
+      const { cwd: _cwd, scope: _scope, ...resource } = detail
+      return resource as unknown as Record<string, unknown>
+    }
+    const list = await handler.listAliases(cwd, callOf(input))
+    const alias = list.aliases.find((candidate) => candidate.alias === target.alias)
+    return alias as unknown as Record<string, unknown> | undefined
+  } catch (error) {
+    if (error instanceof ResourceNotFoundError) return undefined
+    throw error
+  }
+}
+
+/** Map a new REST resource write answer onto resource semantics (#228/#261). */
+async function resourceWriteResult(
+  input: ControlDispatchInput,
+  outcome: ResourceWriteEndpointResult,
+  target: ResourceWriteTargetForRepresentation,
+  cwd: string | null,
+): Promise<ControlDispatchResult> {
+  if (outcome.kind === 'stale-plan') return fail(409, 'stale-plan', STALE_PLAN_MESSAGE)
+  if (outcome.kind === 'plan-rejected') return editRejectedResult(outcome.cwd, outcome.rejections)
+  const failure = foldedReportFailure(outcome.cwd, outcome.report)
+  if (failure !== undefined) return failure
+  const method = input.method
+  if (method === 'DELETE') return { status: 204, body: undefined }
+  const unchanged = resourceWriteUnchangedOf(outcome.report)
+  const representation = await representationOf(input, target, cwd)
+  const body = representation === undefined
+    ? (unchanged ? { unchanged: true } : {})
+    : { ...representation, ...(unchanged ? { unchanged: true } : {}) }
+  return { status: method === 'POST' ? 201 : 200, body }
+}
+
+async function handleAgentWrite(
+  input: ControlDispatchInput,
+  identity: { readonly providerId: string; readonly origin: string; readonly agentName: string },
+): Promise<ControlDispatchResult> {
+  const body = parseJsonObject(input.bodyText)
+  if (!body.ok) return fail(400, 'invalid-request', body.message)
+  const edits = readEdits(body.value.edits)
+  if (!edits.ok) return fail(400, 'invalid-request', edits.message)
+  const base = readWriteBase(body.value.base)
+  if (!base.ok) return fail(400, 'invalid-request', base.message)
+  const cwd = readWriteCwd(input.search, body.value)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const outcome = await handlerOf(input).applyAgentWrite(
+    identity.providerId,
+    identity.origin,
+    identity.agentName,
+    edits.value,
+    base.value,
+    cwd.value,
+    callOf(input),
+  )
+  return await resourceWriteResult(input, outcome, { kind: 'agent', identity }, cwd.value)
+}
+
+async function handleModelWrite(input: ControlDispatchInput, modelName: string): Promise<ControlDispatchResult> {
+  const body = parseJsonObject(input.bodyText)
+  if (!body.ok) return fail(400, 'invalid-request', body.message)
+  const edits = readRegistryEdits(body.value.edits)
+  if (!edits.ok) return fail(400, 'invalid-request', edits.message)
+  const base = readWriteBase(body.value.base)
+  if (!base.ok) return fail(400, 'invalid-request', base.message)
+  const cwd = readWriteCwd(input.search, body.value)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const outcome = await handlerOf(input).applyModelWrite(modelName, edits.value, base.value, cwd.value, callOf(input))
+  return await resourceWriteResult(input, outcome, { kind: 'model', modelName }, cwd.value)
+}
+
+async function handleAliasWrite(input: ControlDispatchInput, alias: string): Promise<ControlDispatchResult> {
+  const body = parseJsonObject(input.bodyText)
+  if (!body.ok) return fail(400, 'invalid-request', body.message)
+  const edits = readRegistryEdits(body.value.edits)
+  if (!edits.ok) return fail(400, 'invalid-request', edits.message)
+  const base = readWriteBase(body.value.base)
+  if (!base.ok) return fail(400, 'invalid-request', base.message)
+  const cwd = readWriteCwd(input.search, body.value)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const outcome = await handlerOf(input).applyAliasWrite(alias, edits.value, base.value, cwd.value, callOf(input))
+  return await resourceWriteResult(input, outcome, { kind: 'alias', alias }, cwd.value)
+}
+
+async function handleAgentWritePlan(
+  input: ControlDispatchInput,
+  identity: { readonly providerId: string; readonly origin: string; readonly agentName: string },
+): Promise<ControlDispatchResult> {
   const cwd = readCwdOnlyQuery(input.search)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const body = parseJsonObject(input.bodyText)
+  if (!body.ok) return fail(400, 'invalid-request', body.message)
+  const edits = readEdits(body.value.edits)
+  if (!edits.ok) return fail(400, 'invalid-request', edits.message)
+  const payload = await handlerOf(input).planAgentWrite(
+    identity.providerId,
+    identity.origin,
+    identity.agentName,
+    edits.value,
+    cwd.value,
+    callOf(input),
+  )
+  return { status: 200, body: payload.plan }
+}
+
+async function handleModelWritePlan(input: ControlDispatchInput, modelName: string): Promise<ControlDispatchResult> {
+  const cwd = readCwdOnlyQuery(input.search)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const body = parseJsonObject(input.bodyText)
+  if (!body.ok) return fail(400, 'invalid-request', body.message)
+  const edits = readRegistryEdits(body.value.edits)
+  if (!edits.ok) return fail(400, 'invalid-request', edits.message)
+  const payload = await handlerOf(input).planModelWrite(modelName, edits.value, cwd.value, callOf(input))
+  return { status: 200, body: payload.plan }
+}
+
+async function handleAliasWritePlan(input: ControlDispatchInput, alias: string): Promise<ControlDispatchResult> {
+  const cwd = readCwdOnlyQuery(input.search)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const body = parseJsonObject(input.bodyText)
+  if (!body.ok) return fail(400, 'invalid-request', body.message)
+  const edits = readRegistryEdits(body.value.edits)
+  if (!edits.ok) return fail(400, 'invalid-request', edits.message)
+  const payload = await handlerOf(input).planAliasWrite(alias, edits.value, cwd.value, callOf(input))
+  return { status: 200, body: payload.plan }
+}
+
+/** `GET`/`PATCH /agents/<provider>/<origin>/<name>`, collection, write-plans and subresources. */
+async function handleAgentsResource(input: ControlDispatchInput, pathname: string): Promise<ControlDispatchResult> {
   const remainder = pathname.slice(`${CONTROL_BASE_PATH}/agents`.length)
   const segments = decodePathSegments(remainder)
   if (!segments.ok) return fail(400, 'invalid-request', segments.message)
   const parts = segments.value
   const handler = handlerOf(input)
   if (parts.length === 0) {
+    const cwd = readCwdOnlyQuery(input.search)
+    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
     return { status: 200, body: await handler.listAgents(cwd.value, callOf(input)) }
   }
   if (parts.length === 3) {
     const [providerId, origin, agentName] = parts
     const identity = readAgentIdentity(providerId, origin, agentName)
     if (!identity.ok) return fail(400, 'invalid-request', identity.message)
+    if (input.method === 'PATCH') return await handleAgentWrite(input, identity.value)
+    const cwd = readCwdOnlyQuery(input.search)
+    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
     return { status: 200, body: await handler.agentDetail(identity.value.providerId, identity.value.origin, identity.value.agentName, cwd.value, callOf(input)) }
+  }
+  if (parts.length === 4 && parts[3] === 'write-plans') {
+    const [providerId, origin, agentName] = parts
+    const identity = readAgentIdentity(providerId, origin, agentName)
+    if (!identity.ok) return fail(400, 'invalid-request', identity.message)
+    return await handleAgentWritePlan(input, identity.value)
   }
   if (parts.length === 4 && (parts[3] === 'document' || parts[3] === 'chain-report' || parts[3] === 'prompt-previews')) {
     const [providerId, origin, agentName, resource] = parts
     const identity = readAgentIdentity(providerId, origin, agentName)
     if (!identity.ok) return fail(400, 'invalid-request', identity.message)
+    const cwd = readCwdOnlyQuery(input.search)
+    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
     const { providerId: id, origin: source, agentName: name } = identity.value
     if (resource === 'document') {
       return { status: 200, body: await handler.agentDocument(id, source, name, cwd.value, callOf(input)) }
@@ -562,6 +776,8 @@ async function handleAgentsResource(input: ControlDispatchInput, pathname: strin
     const [providerId, origin, agentName] = parts
     const identity = readAgentIdentity(providerId, origin, agentName)
     if (!identity.ok) return fail(400, 'invalid-request', identity.message)
+    const cwd = readCwdOnlyQuery(input.search)
+    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
     const slot = parseChunkSlotSegment(parts[4] as string)
     if (slot === undefined) return fail(404, 'not-found', `unknown chunk slot: ${parts[4]}`)
     const chunk = await handler.agentChunk(identity.value.providerId, identity.value.origin, identity.value.agentName, slot, cwd.value, callOf(input))
@@ -570,29 +786,56 @@ async function handleAgentsResource(input: ControlDispatchInput, pathname: strin
   return fail(404, 'not-found', `unknown route: ${pathname}`)
 }
 
-/** `GET /models`, `/models/<modelName>` and its `/chunks/<slot>` subresource. */
+/** `GET`/`PATCH`/`POST`/`DELETE /models/<modelName>`, collection, write-plans and chunks. */
 async function handleModelsResource(input: ControlDispatchInput, pathname: string): Promise<ControlDispatchResult> {
-  const cwd = readCwdOnlyQuery(input.search)
-  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
   const remainder = pathname.slice(`${CONTROL_BASE_PATH}/models`.length)
   const segments = decodePathSegments(remainder)
   if (!segments.ok) return fail(400, 'invalid-request', segments.message)
   const parts = segments.value
   const handler = handlerOf(input)
   if (parts.length === 0) {
+    const cwd = readCwdOnlyQuery(input.search)
+    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
     return { status: 200, body: await handler.listModels(cwd.value, callOf(input)) }
   }
   const modelName = readModelName(parts[0])
   if (!modelName.ok) return fail(400, 'invalid-request', modelName.message)
   if (parts.length === 1) {
+    if (input.method !== 'GET') return await handleModelWrite(input, modelName.value)
+    const cwd = readCwdOnlyQuery(input.search)
+    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
     return { status: 200, body: await handler.modelDetail(modelName.value, cwd.value, callOf(input)) }
   }
+  if (parts.length === 2 && parts[1] === 'write-plans') {
+    return await handleModelWritePlan(input, modelName.value)
+  }
   if (parts.length === 3 && parts[1] === 'chunks') {
+    const cwd = readCwdOnlyQuery(input.search)
+    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
     const slot = parseChunkSlotSegment(parts[2] as string)
     if (slot === undefined) return fail(404, 'not-found', `unknown chunk slot: ${parts[2]}`)
     const chunk = await handler.modelChunk(modelName.value, slot, cwd.value, callOf(input))
     return chunkResult(chunk, input.headers)
   }
+  return fail(404, 'not-found', `unknown route: ${pathname}`)
+}
+
+/** `GET /aliases` collection plus the single-alias write resources. */
+async function handleAliasesResource(input: ControlDispatchInput, pathname: string): Promise<ControlDispatchResult> {
+  const remainder = pathname.slice(`${CONTROL_BASE_PATH}/aliases`.length)
+  const segments = decodePathSegments(remainder)
+  if (!segments.ok) return fail(400, 'invalid-request', segments.message)
+  const parts = segments.value
+  const handler = handlerOf(input)
+  if (parts.length === 0) {
+    const cwd = readCwdOnlyQuery(input.search)
+    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+    return { status: 200, body: await handler.listAliases(cwd.value, callOf(input)) }
+  }
+  const alias = readAliasName(parts[0])
+  if (!alias.ok) return fail(400, 'invalid-request', alias.message)
+  if (parts.length === 1) return await handleAliasWrite(input, alias.value)
+  if (parts.length === 2 && parts[1] === 'write-plans') return await handleAliasWritePlan(input, alias.value)
   return fail(404, 'not-found', `unknown route: ${pathname}`)
 }
 
@@ -679,13 +922,7 @@ async function handleCommit(input: ControlDispatchInput): Promise<ControlDispatc
   const cwd = readCwdValue(parsed.value.cwd)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
   const outcome = await handlerOf(input).commit(edits.value, cwd.value, callOf(input))
-  if (outcome.kind === 'plan-rejected') {
-    const first = outcome.rejections[0]
-    return {
-      status: 400,
-      body: { cwd: outcome.cwd, error: { code: 'edit-rejected', message: first?.message ?? 'edit rejected' }, rejections: outcome.rejections },
-    }
-  }
+  if (outcome.kind === 'plan-rejected') return editRejectedResult(outcome.cwd, outcome.rejections)
   return reportResult(outcome.cwd, outcome.report)
 }
 
@@ -763,12 +1000,26 @@ async function handleCache(input: ControlDispatchInput): Promise<ControlDispatch
 
 /** Map a write report onto the frozen status set, keeping the report in the body. */
 function reportResult(cwd: string | null, report: WriteReport): ControlDispatchResult {
+  return foldedReportFailure(cwd, report) ?? { status: 200, body: { cwd, report } }
+}
+
+/** Folded non-2xx write-report answer (full report, shared by legacy and resource writes). */
+function foldedReportFailure(cwd: string | null, report: WriteReport): ControlDispatchResult | undefined {
   const fold = foldWriteReport(report)
-  if (fold.status === 200) return { status: 200, body: { cwd, report } }
+  if (fold.status === 200) return undefined
   const message = fold.message ?? 'write failed'
   return {
     status: fold.status,
     body: { cwd, error: { code: fold.code ?? 'internal', message }, report },
+  }
+}
+
+/** 400 edit-rejected answer with the rejections data and no report (shared by legacy and resource writes). */
+function editRejectedResult(cwd: string | null, rejections: readonly WriteRejection[]): ControlDispatchResult {
+  const first = rejections[0]
+  return {
+    status: 400,
+    body: { cwd, error: { code: 'edit-rejected', message: first?.message ?? 'edit rejected' }, rejections },
   }
 }
 
@@ -991,15 +1242,24 @@ export function readCwdValue(value: unknown): ReadResult<string | null> {
 }
 
 export function readEdits(value: unknown): ReadResult<DocumentEdit[]> {
+  return readEditArray(value, readEdit)
+}
+
+function readEditArray<Edit>(value: unknown, readOne: (raw: unknown) => ReadResult<Edit>): ReadResult<Edit[]> {
   if (!Array.isArray(value)) return { ok: false, message: 'edits must be an array' }
   if (value.length > MAX_EDITS) return { ok: false, message: `edits exceeds ${MAX_EDITS} entries` }
-  const edits: DocumentEdit[] = []
+  const edits: Edit[] = []
   for (const [index, raw] of value.entries()) {
-    const edit = readEdit(raw)
+    const edit = readOne(raw)
     if (!edit.ok) return { ok: false, message: `edits[${index}]: ${edit.message}` }
     edits.push(edit.value)
   }
   return { ok: true, value: edits }
+}
+
+/** Strict wire reader for a registry-edit array (model/alias resource writes and RPC plans). */
+export function readRegistryEdits(value: unknown): ReadResult<RegistryEdit[]> {
+  return readEditArray(value, readRegistryEdit)
 }
 
 function readEdit(value: unknown): ReadResult<DocumentEdit> {

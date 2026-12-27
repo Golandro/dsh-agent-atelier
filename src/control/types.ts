@@ -249,6 +249,13 @@ export interface ResourceWriteRequest {
   readonly edits: readonly ResourceWriteEdit[]
   /** Opaque base returned by the resource plan; absent keeps the replan-at-apply semantics. */
   readonly base?: string | undefined
+  /**
+   * Optional strict agent identity (#261): when present for an agent resource
+   * the reader selects exactly this provider/origin/name triple instead of the
+   * name-only legacy lookup; an unknown or mismatched triple is an envelope
+   * `invalid-request`.
+   */
+  readonly identity?: { readonly providerId: string; readonly origin: string } | undefined
 }
 
 /** Domain answer of `applyResourcePlan`: stale base, plan rejections, or an executed report. */

@@ -42,6 +42,7 @@ export type {
   EndpointStatePayload,
   PlanRejectedEndpointResult,
   ReportEndpointResult,
+  ResourceWriteEndpointResult,
 } from './endpoint.ts'
 export type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient, GroupSelectionPort } from './group-selection-port.ts'
 export { isGroupSelectionCapable } from './group-selection-port.ts'
@@ -150,6 +151,12 @@ export { previewViewOf } from './preview.ts'
 export type { PreviewCapableControlClient, PromptPreviewPort } from './preview.ts'
 export type { RegistryViewCapableControlClient, RegistryViewPort } from './registry-view-port.ts'
 export type { PromptLineagePort } from './prompt-lineage-port.ts'
+export type {
+  ResourceWriteCapableControlClient,
+  ResourceWriteOptions,
+  ResourceWriteOutcome,
+  ResourceWritePort,
+} from './resource-write-port.ts'
 export type { HttpControlClientOptions } from './http-client.ts'
 export type {
   AgentAtelierRpcNamespace,

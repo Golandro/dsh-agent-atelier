@@ -196,14 +196,20 @@ describe('REST resource routes (#258)', () => {
 
   it('enforces per-subresource methods and Allow headers under the /agents prefix', async () => {
     const core = createCore()
+    const AGENT_PATH = `${BASE}/agents/${PROVIDER}/${ORIGIN}/${NAME}`
     const cases: readonly (readonly [string, string, string])[] = [
       [DOCUMENT_PATH, 'POST', 'GET'],
       [CHAIN_REPORT_PATH, 'DELETE', 'GET'],
       [PROMPT_PREVIEWS_PATH, 'GET', 'POST'],
-      [`${BASE}/agents/${PROVIDER}/${ORIGIN}/${NAME}`, 'PATCH', 'GET'],
+      [AGENT_PATH, 'POST', 'GET, PATCH'],
+      [`${AGENT_PATH}/write-plans`, 'GET', 'POST'],
       [`${BASE}/agents/${PROVIDER}/${ORIGIN}/${NAME}/chunks/0`, 'POST', 'GET'],
       [`${BASE}/agents`, 'POST', 'GET'],
       [`${BASE}/models`, 'POST', 'GET'],
+      [`${BASE}/models/gpt5`, 'PUT', 'GET, PATCH, POST, DELETE'],
+      [`${BASE}/models/gpt5/write-plans`, 'GET', 'POST'],
+      [`${BASE}/aliases/smart`, 'GET', 'PATCH, POST, DELETE'],
+      [`${BASE}/aliases/smart/write-plans`, 'GET', 'POST'],
     ]
     for (const [pathname, method, allow] of cases) {
       const result = await call(core, pathname, { method, search: cwdSearch() })
@@ -373,7 +379,8 @@ describe('REST resource routes (#258)', () => {
     expect(invalidate.status).toBe(200)
     expect(invalidate.body).toEqual({ ok: true, scanId: 5 })
 
-    // Legacy routes keep their existing envelopes; no new write resource is added.
+    // Legacy routes keep their existing envelopes; the new resource write routes
+    // answer invalid-request (not 405) for a body without edits.
     const plan = await call(core, `${BASE}/plan`, { body: { edits: [], cwd: PROJECT } })
     expect(plan.status).toBe(200)
     expect(Object.keys(plan.body as object).sort()).toEqual(['cwd', 'plan'])
@@ -382,10 +389,11 @@ describe('REST resource routes (#258)', () => {
       body: { description: 'x' },
       search: cwdSearch(),
     })
-    expect(patchUnknown.status).toBe(405)
+    expect(patchUnknown.status).toBe(400)
+    expect(errorCode(patchUnknown)).toBe('invalid-request')
   })
 
-  it('keeps the single RPC namespace, the twenty legacy methods and the two group-selection methods', () => {
+  it('keeps the single RPC namespace, the twenty legacy methods, the six resource-write methods and the two group-selection methods', () => {
     expect(ENDPOINT_OPERATION_METHODS).toEqual([
       'snapshot',
       'registryView',
@@ -407,10 +415,16 @@ describe('REST resource routes (#258)', () => {
       'findings',
       'assemblies',
       'registryLayers',
+      'planAgentWrite',
+      'applyAgentWrite',
+      'planModelWrite',
+      'applyModelWrite',
+      'planAliasWrite',
+      'applyAliasWrite',
       'planGroupSelection',
       'applyGroupSelection',
     ])
-    expect(ENDPOINT_OPERATION_METHODS).toHaveLength(22)
+    expect(ENDPOINT_OPERATION_METHODS).toHaveLength(28)
     for (const restDerived of ['document', 'chainReport', 'promptPreviews', 'cache', 'agentDocument', 'chain-report', 'prompt-previews']) {
       expect(ENDPOINT_OPERATION_METHODS).not.toContain(restDerived)
     }

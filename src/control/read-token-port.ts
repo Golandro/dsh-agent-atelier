@@ -15,6 +15,7 @@ import type { PreviewCapableControlClient } from './preview.ts'
 import type { PromptLineagePort } from './prompt-lineage-port.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
 import type { RegistryViewPort } from './registry-view-port.ts'
+import type { ResourceWritePort } from './resource-write-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { ControlStatePayload } from './types.ts'
 
@@ -77,10 +78,10 @@ export interface ReadTokenPort {
 /**
  * A control client carrying every optional browser-safe capability: the full
  * capability intersection (`ControlClient` plus preview, registry view, prompt
- * lineage and read tokens). This is not the structural guard; use
+ * lineage, read tokens and resource writes). This is not the structural guard; use
  * `isReadTokenCapable` to test only the `ReadTokenPort` capability.
  */
-export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort
+export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort & ResourceWritePort
 
 /**
  * Structural guard for the `ReadTokenPort` capability: true only when the three

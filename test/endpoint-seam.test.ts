@@ -338,6 +338,12 @@ describe('host endpoint factory', () => {
       'findings',
       'assemblies',
       'registryLayers',
+      'planAgentWrite',
+      'applyAgentWrite',
+      'planModelWrite',
+      'applyModelWrite',
+      'planAliasWrite',
+      'applyAliasWrite',
       'planGroupSelection',
       'applyGroupSelection',
     ])
@@ -362,6 +368,12 @@ describe('host endpoint factory', () => {
       findings: ['cwd'],
       assemblies: ['cwd'],
       registryLayers: ['cwd'],
+      planAgentWrite: ['providerId', 'origin', 'agentName', 'edits', 'cwd'],
+      applyAgentWrite: ['providerId', 'origin', 'agentName', 'edits', 'base', 'cwd'],
+      planModelWrite: ['modelName', 'edits', 'cwd'],
+      applyModelWrite: ['modelName', 'edits', 'base', 'cwd'],
+      planAliasWrite: ['alias', 'edits', 'cwd'],
+      applyAliasWrite: ['alias', 'edits', 'base', 'cwd'],
       planGroupSelection: ['request', 'cwd'],
       applyGroupSelection: ['request', 'cwd'],
     }
@@ -707,7 +719,7 @@ describe('host row: one handler, two faces', () => {
     expect(withTypert.registrations).toHaveLength(1)
     expect(withTypert.registrations[0]?.package).toBe(ENDPOINT_PACKAGE)
     expect(withTypert.registrations[0]?.face).toBe('host')
-    expect(withTypert.registrations[0]?.invocations).toHaveLength(22)
+    expect(withTypert.registrations[0]?.invocations).toHaveLength(28)
     expect(withTypert.ctx.get(AGENT_ENDPOINT_SERVICE)).toBeDefined()
     expect(withTypert.routes.size).toBe(19)
 

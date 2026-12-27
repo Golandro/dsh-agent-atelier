@@ -109,6 +109,18 @@ export function validateResourceWriteRequest(request: ResourceWriteRequest): voi
     throw new InvalidWriteRequestError('resource name must be a non-empty string')
   }
   const name = candidate.name
+  if (request.identity !== undefined) {
+    if (kind !== 'agent') throw new InvalidWriteRequestError('identity is only valid for an agent resource')
+    const identity: unknown = request.identity
+    if (typeof identity !== 'object' || identity === null) throw new InvalidWriteRequestError('identity must be an object')
+    const candidateIdentity = identity as { readonly providerId?: unknown; readonly origin?: unknown }
+    if (typeof candidateIdentity.providerId !== 'string' || candidateIdentity.providerId.length === 0) {
+      throw new InvalidWriteRequestError('identity.providerId must be a non-empty string')
+    }
+    if (typeof candidateIdentity.origin !== 'string' || candidateIdentity.origin.length === 0) {
+      throw new InvalidWriteRequestError('identity.origin must be a non-empty string')
+    }
+  }
   if (!Array.isArray(request.edits)) throw new InvalidWriteRequestError('edits must be an array')
   if (request.edits.length > MAX_EDITS) throw new InvalidWriteRequestError(`edits exceeds ${MAX_EDITS} entries`)
   const allowed = RESOURCE_EDIT_KINDS[kind]
@@ -144,8 +156,15 @@ export async function readAgentResourceWriteReadSet(
   dependencies: ResourceReadDependencies,
   name: string,
   scope: WriteScopeSnapshot,
+  identity?: { readonly providerId: string; readonly origin: string } | undefined,
 ): Promise<AgentResourceWriteReadSet> {
-  const definition: AgentDefinition | undefined = await dependencies.agentRegistry.get(name, { cwd: scope.projectRoot ?? undefined })
+  const definition: AgentDefinition | undefined = identity === undefined
+    ? await dependencies.agentRegistry.get(name, { cwd: scope.projectRoot ?? undefined })
+    : (await dependencies.agentRegistry.list({ cwd: scope.projectRoot ?? undefined })).find((candidate) => (
+      candidate.providerId === identity.providerId
+      && candidate.origin === identity.origin
+      && candidate.agentName === name
+    ))
   if (definition === undefined) throw new InvalidWriteRequestError(`unknown agent resource: "${name}"`)
   let baseText: string | undefined
   try {
@@ -190,8 +209,9 @@ export async function readResourceWriteReadSet(
   dependencies: ResourceReadDependencies,
   target: WriteResourceTarget,
   scope: WriteScopeSnapshot,
+  identity?: { readonly providerId: string; readonly origin: string } | undefined,
 ): Promise<ResourceWriteReadSet> {
-  if (target.kind === 'agent') return await readAgentResourceWriteReadSet(dependencies, target.name, scope)
+  if (target.kind === 'agent') return await readAgentResourceWriteReadSet(dependencies, target.name, scope, identity)
   return await readRegistryResourceWriteReadSet(dependencies, target.kind, target.name, scope)
 }
 

@@ -21,6 +21,11 @@ import {
 } from './client-errors.ts'
 import { previewViewOf } from './preview.ts'
 import { composeControlSnapshot } from './read-resources.ts'
+import {
+  resourceWriteMethodOf,
+  resourceWriteStatusOf,
+  resourceWriteUnchanged,
+} from './resource-write-port.ts'
 
 import type { ControlClientOptions } from './client.ts'
 import type {
@@ -37,16 +42,20 @@ import type { PromptLineageView } from './prompt-lineage.ts'
 import type {
   AgentCollectionPayload,
   AgentDetailPayload,
+  AgentResource,
+  AgentResourceIdentity,
   AliasCollectionPayload,
   AssembliesPayload,
   ChunkPayload,
   FindingsPayload,
   ModelCollectionPayload,
   ModelDetailPayload,
+  ModelResource,
   RegistryLayersPayload,
 } from './read-resources.ts'
 import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
+import type { ResourceWriteOptions } from './resource-write-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type {
   ControlSnapshot,
@@ -62,7 +71,7 @@ import type {
   WriteRejection,
   WriteReport,
 } from './types.ts'
-import type { PromptPreviewResponse } from '../contract/index.ts'
+import type { AliasDefinition, PromptPreviewResponse } from '../contract/index.ts'
 
 /** npm package owning the agent-atelier Remote methods. */
 export const AGENT_ATELIER_RPC_PACKAGE = 'dsh-agent-atelier'
@@ -181,6 +190,23 @@ export interface AgentAtelierRpcNamespace {
   findings(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<FindingsPayload>>
   assemblies(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<AssembliesPayload>>
   registryLayers(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<RegistryLayersPayload>>
+  planAgentWrite(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    edits: readonly DocumentEdit[],
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<EndpointPlanPayload>>
+  applyAgentWrite(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    edits: readonly DocumentEdit[],
+    base?: string,
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<EndpointRegistryPayload>>
   planGroupSelection(
     request: GroupSelectionRequest,
     cwd?: string | null,
@@ -195,6 +221,32 @@ export interface AgentAtelierRpcNamespace {
     | AsyncIterable<GroupSelectionStreamFrame>
     | AsyncIterable<RpcControlResult<GroupSelectionApplyPayload>>
     | AsyncIterable<GroupSelectionStreamFrame | RpcControlResult<GroupSelectionApplyPayload>>
+  planModelWrite(
+    modelName: string,
+    edits: readonly RegistryEdit[],
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<EndpointPlanPayload>>
+  applyModelWrite(
+    modelName: string,
+    edits: readonly RegistryEdit[],
+    base?: string,
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<EndpointRegistryPayload>>
+  planAliasWrite(
+    alias: string,
+    edits: readonly RegistryEdit[],
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<EndpointPlanPayload>>
+  applyAliasWrite(
+    alias: string,
+    edits: readonly RegistryEdit[],
+    base?: string,
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<EndpointRegistryPayload>>
 }
 
 /** Structural slice of the Client Remote service the connector passes in. */
@@ -555,6 +607,116 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
     }
   }
 
+  async function agentRepresentation(
+    target: AgentResourceIdentity,
+    call: ControlClientOptions | undefined,
+  ): Promise<AgentResource | undefined> {
+    try {
+      const detail = await invoke(
+        (namespace, cwd, signal) => namespace.agentDetail(target.providerId, target.origin, target.agentName, cwd, signal),
+        call,
+      )
+      const { cwd: _cwd, scope: _scope, ...resource } = detail
+      return resource
+    } catch (error) {
+      if (error instanceof ControlClientError && error.status === 404 && error.code === 'not-found') return undefined
+      throw error
+    }
+  }
+
+  async function modelRepresentation(
+    modelName: string,
+    call: ControlClientOptions | undefined,
+  ): Promise<ModelResource | undefined> {
+    try {
+      const detail = await invoke((namespace, cwd, signal) => namespace.modelDetail(modelName, cwd, signal), call)
+      const { cwd: _cwd, scope: _scope, ...resource } = detail
+      return resource
+    } catch (error) {
+      if (error instanceof ControlClientError && error.status === 404 && error.code === 'not-found') return undefined
+      throw error
+    }
+  }
+
+  async function aliasRepresentation(
+    alias: string,
+    call: ControlClientOptions | undefined,
+  ): Promise<AliasDefinition | undefined> {
+    const list = await invoke((namespace, cwd, signal) => namespace.listAliases(cwd, signal), call)
+    return list.aliases.find((candidate) => candidate.alias === alias)
+  }
+
+  async function applyAgentOutcome(
+    target: AgentResourceIdentity,
+    edits: readonly DocumentEdit[],
+    call: ResourceWriteOptions | undefined,
+  ): Promise<{ readonly status: 200 | 201 | 204; readonly resource?: AgentResource | undefined; readonly unchanged: boolean }> {
+    const method = resourceWriteMethodOf('agent', edits)
+    const result = await invoke(
+      (namespace, cwd, signal) => namespace.applyAgentWrite(
+        target.providerId,
+        target.origin,
+        target.agentName,
+        edits,
+        call?.base,
+        cwd,
+        signal,
+      ),
+      call,
+    )
+    const report = reportOrThrow(result.report)
+    const unchanged = resourceWriteUnchanged(report)
+    if (method === 'DELETE') return { status: 204, unchanged }
+    const resource = await agentRepresentation(target, call)
+    return {
+      status: resourceWriteStatusOf(method),
+      ...(resource === undefined ? {} : { resource }),
+      unchanged,
+    }
+  }
+
+  async function applyModelOutcome(
+    modelName: string,
+    edits: readonly RegistryEdit[],
+    call: ResourceWriteOptions | undefined,
+  ): Promise<{ readonly status: 200 | 201 | 204; readonly resource?: ModelResource | undefined; readonly unchanged: boolean }> {
+    const method = resourceWriteMethodOf('model', edits)
+    const result = await invoke(
+      (namespace, cwd, signal) => namespace.applyModelWrite(modelName, edits, call?.base, cwd, signal),
+      call,
+    )
+    const report = reportOrThrow(result.report)
+    const unchanged = resourceWriteUnchanged(report)
+    if (method === 'DELETE') return { status: 204, unchanged }
+    const resource = await modelRepresentation(modelName, call)
+    return {
+      status: resourceWriteStatusOf(method),
+      ...(resource === undefined ? {} : { resource }),
+      unchanged,
+    }
+  }
+
+  async function applyAliasOutcome(
+    alias: string,
+    edits: readonly RegistryEdit[],
+    call: ResourceWriteOptions | undefined,
+  ): Promise<{ readonly status: 200 | 201 | 204; readonly resource?: AliasDefinition | undefined; readonly unchanged: boolean }> {
+    const method = resourceWriteMethodOf('alias', edits)
+    const result = await invoke(
+      (namespace, cwd, signal) => namespace.applyAliasWrite(alias, edits, call?.base, cwd, signal),
+      call,
+    )
+    const report = reportOrThrow(result.report)
+    const unchanged = resourceWriteUnchanged(report)
+    if (method === 'DELETE') return { status: 204, unchanged }
+    const resource = await aliasRepresentation(alias, call)
+    return {
+      status: resourceWriteStatusOf(method),
+      ...(resource === undefined ? {} : { resource }),
+      unchanged,
+    }
+  }
+
   return {
     async snapshot(call) {
       return await composedSnapshot(call)
@@ -620,6 +782,35 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
 
     planGroupSelection,
     applyGroupSelection,
+    async planAgentWrite(target, edits, call) {
+      const result = await invoke(
+        (namespace, cwd, signal) => namespace.planAgentWrite(target.providerId, target.origin, target.agentName, edits, cwd, signal),
+        call,
+      )
+      return result.plan
+    },
+
+    async applyAgentWrite(target, edits, call) {
+      return await applyAgentOutcome(target, edits, call)
+    },
+
+    async planModelWrite(modelName, edits, call) {
+      const result = await invoke((namespace, cwd, signal) => namespace.planModelWrite(modelName, edits, cwd, signal), call)
+      return result.plan
+    },
+
+    async applyModelWrite(modelName, edits, call) {
+      return await applyModelOutcome(modelName, edits, call)
+    },
+
+    async planAliasWrite(alias, edits, call) {
+      const result = await invoke((namespace, cwd, signal) => namespace.planAliasWrite(alias, edits, cwd, signal), call)
+      return result.plan
+    },
+
+    async applyAliasWrite(alias, edits, call) {
+      return await applyAliasOutcome(alias, edits, call)
+    },
   }
 }
 
@@ -646,6 +837,8 @@ function controlErrorOf(value: unknown): Error {
       return new ControlClientError(500, 'internal', message)
     case 'agent-atelier/edit-rejected':
       return new ControlClientError(400, 'edit-rejected', message, { rejections })
+    case 'agent-atelier/invalid-request':
+      return new ControlClientError(400, 'invalid-request', message)
     case 'agent-atelier/stale-plan':
       return new ControlClientError(409, 'stale-plan', message)
     case 'agent-atelier/not-found':

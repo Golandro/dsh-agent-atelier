@@ -332,8 +332,14 @@ function createRpcNamespace(calls: string[]): Record<string, (...args: unknown[]
     findings: async () => ok(payloads['/agent-atelier/findings']),
     assemblies: async () => ok(payloads['/agent-atelier/assemblies']),
     registryLayers: async () => ok(payloads['/agent-atelier/registry-layers']),
+    planAgentWrite: async () => ok({ cwd: null, plan: { entries: [], rejections: [], base: 'wbase:v1:test' } }),
+    applyAgentWrite: async () => ok({ cwd: null, report: { results: [], digests: [] } }),
     planGroupSelection: async () => ok({ cwd: null, plan: { base: 'wbase:v1:x', rejections: [] } }),
     applyGroupSelection: async () => ok({ cwd: null, report: { results: [], digests: [] } }),
+    planModelWrite: async () => ok({ cwd: null, plan: { entries: [], rejections: [], base: 'wbase:v1:test' } }),
+    applyModelWrite: async () => ok({ cwd: null, report: { results: [], digests: [] } }),
+    planAliasWrite: async () => ok({ cwd: null, plan: { entries: [], rejections: [], base: 'wbase:v1:test' } }),
+    applyAliasWrite: async () => ok({ cwd: null, report: { results: [], digests: [] } }),
   }
 }
 
@@ -471,8 +477,14 @@ describe('注册面', () => {
       findings: async () => ({ ok: true, value: payloads['/agent-atelier/findings'] }),
       assemblies: async () => ({ ok: true, value: payloads['/agent-atelier/assemblies'] }),
       registryLayers: async () => ({ ok: true, value: payloads['/agent-atelier/registry-layers'] }),
+      planAgentWrite: async () => ({ ok: true, value: { cwd: null, plan: { entries: [], rejections: [], base: 'wbase:v1:test' } } }),
+      applyAgentWrite: async () => ({ ok: true, value: { cwd: null, report: { results: [], digests: [] } } }),
       planGroupSelection: async () => ({ ok: true, value: { cwd: null, plan: { base: 'wbase:v1:x', rejections: [] } } }),
       applyGroupSelection: async () => ({ ok: true, value: { cwd: null, report: { results: [], digests: [] } } }),
+      planModelWrite: async () => ({ ok: true, value: { cwd: null, plan: { entries: [], rejections: [], base: 'wbase:v1:test' } } }),
+      applyModelWrite: async () => ({ ok: true, value: { cwd: null, report: { results: [], digests: [] } } }),
+      planAliasWrite: async () => ({ ok: true, value: { cwd: null, plan: { entries: [], rejections: [], base: 'wbase:v1:test' } } }),
+      applyAliasWrite: async () => ({ ok: true, value: { cwd: null, report: { results: [], digests: [] } } }),
     }
     const remote: Record<string, unknown> = {
       $mount: async (contribution: unknown) => {

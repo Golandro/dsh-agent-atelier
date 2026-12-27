@@ -138,6 +138,14 @@ function rpcRemoteOf(core: ControlCore): { readonly 'agent-atelier': AgentAtelie
       findings: (cwd, signal) => wrap(() => service.findings(cwd, signal)),
       assemblies: (cwd, signal) => wrap(() => service.assemblies(cwd, signal)),
       registryLayers: (cwd, signal) => wrap(() => service.registryLayers(cwd, signal)),
+      planAgentWrite: (providerId, origin, agentName, edits, cwd, signal) =>
+        wrap(() => service.planAgentWrite(providerId, origin, agentName, edits, cwd, signal)),
+      applyAgentWrite: (providerId, origin, agentName, edits, base, cwd, signal) =>
+        wrap(() => service.applyAgentWrite(providerId, origin, agentName, edits, base, cwd, signal)),
+      planModelWrite: (modelName, edits, cwd, signal) => wrap(() => service.planModelWrite(modelName, edits, cwd, signal)),
+      applyModelWrite: (modelName, edits, base, cwd, signal) => wrap(() => service.applyModelWrite(modelName, edits, base, cwd, signal)),
+      planAliasWrite: (alias, edits, cwd, signal) => wrap(() => service.planAliasWrite(alias, edits, cwd, signal)),
+      applyAliasWrite: (alias, edits, base, cwd, signal) => wrap(() => service.applyAliasWrite(alias, edits, base, cwd, signal)),
       planGroupSelection: (req, cwd, signal) => wrap(() => service.planGroupSelection(req, cwd, signal)),
       applyGroupSelection: (req, cwd, signal) => service.applyGroupSelection(req, cwd, signal),
     },
@@ -767,10 +775,10 @@ describe('group selection write face: REST and RPC', () => {
     await expect(service.applyGroupSelection(request({ operation: 'clear', layer: 'missing' }), fixture.projectRoot)).rejects.toMatchObject({ code: 'agent-atelier/edit-rejected' })
 
     const invalid = { ...request({ operation: 'clear' }), entry: 'alpha' } as unknown as GroupSelectionRequest
-    await expect(service.applyGroupSelection(invalid, fixture.projectRoot)).rejects.toMatchObject({ code: 'gateway/bad-request' })
+    await expect(service.applyGroupSelection(invalid, fixture.projectRoot)).rejects.toMatchObject({ code: 'agent-atelier/invalid-request' })
     const iterator = service.applyGroupSelection(invalid, fixture.projectRoot)[Symbol.asyncIterator]()
-    await expect(iterator.next()).rejects.toMatchObject({ code: 'gateway/bad-request' })
-    await expect(service.planGroupSelection(invalid, fixture.projectRoot)).rejects.toMatchObject({ code: 'gateway/bad-request' })
+    await expect(iterator.next()).rejects.toMatchObject({ code: 'agent-atelier/invalid-request' })
+    await expect(service.planGroupSelection(invalid, fixture.projectRoot)).rejects.toMatchObject({ code: 'agent-atelier/invalid-request' })
 
     const rpcClient = createRpcControlClient({ remote: rpcRemoteOf(fixture.createCore()), cwd: fixture.projectRoot })
     const errorFrames: GroupSelectionStreamFrame[] = []

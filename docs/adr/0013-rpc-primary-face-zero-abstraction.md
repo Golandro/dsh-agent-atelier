@@ -11,6 +11,7 @@
 **修订（#258 / [ADR-0015](0015-blake3-prompt-digest.md) §6）**：读/派生动作路由资源化（`agents/<provider>/<origin>/<name>/document`、`.../chain-report`、`.../prompt-previews`、`DELETE /agent-atelier/cache`）并保留旧路由为兼容 alias；RPC 仍为单一 `agent-atelier` 命名空间与现有 20 个方法名（不增删改、不按 REST 路径派生、不建映射表），结果 `etag` 仍只作数据；零抽象与 REST 薄包装决定不变。
 
 **修订（#265）**：组选择写面按显式具名方法追加两个 RPC 方法（`planGroupSelection` / `applyGroupSelection`，后者为 strict stream descriptor，可选 `mode: 'stream'` 发送 `accepted → committed → state` 帧，一元 await 仍返回终态）；REST 独立增加 `PATCH /agent-atelier/model-groups/selection` 与 `POST /agent-atelier/model-groups/selection/plan`（只接受一元终态，不建 SSE/NDJSON），不按 RPC 方法派生路径、不要求跨面同 token；客户端以可选 `GroupSelectionPort` 交叉类型实现，不扩冻结 `ControlClient` 成员表；零抽象与两面入口形状不同不变。
+**修订（#261）**：REST 新增单实体资源写面 `PATCH /agent-atelier/agents/<provider>/<origin>/<name>`、`PATCH/POST/DELETE /agent-atelier/models/<modelName>`、`PATCH/POST/DELETE /agent-atelier/aliases/<alias>`，以及按 #228 例外仅按 #252 资源语义另立的只读写计划资源 `POST .../write-plans`（返回 `WritePlan` 本体，不包 `{cwd, plan}` 动作信封）；RPC 单一 `agent-atelier` 命名空间在保留旧 20 个方法名与结果的前提下追加 6 个资源写方法 `planAgentWrite` / `applyAgentWrite` / `planModelWrite` / `applyModelWrite` / `planAliasWrite` / `applyAliasWrite`（同名表派生两端的 descriptor / remote，不建跨面映射表）；两面对应同一 plan/apply handler，错误语义对齐（信封 `invalid-request`、计划拒绝 `edit-rejected`、`stale-plan`、写阶段完整 report）；不引入条件写、零抽象与两面入口形状不同的决定不变。
 
 ## 背景
 

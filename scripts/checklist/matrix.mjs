@@ -151,6 +151,7 @@ const BROWSER_NARROW_ENTRIES = [
   'src/control/read-token-port.ts',
   'src/control/endpoint-operations.ts',
   'src/control/preview.ts',
+  'src/control/resource-write-port.ts',
   'src/control/query.ts',
   'src/control/model-entry.ts',
   'src/control/diagnostic-text.ts',

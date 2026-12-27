@@ -759,7 +759,7 @@ describe('host row wiring', () => {
 
     expect([...routes.keys()].sort()).toEqual([...CONTROL_ROUTE_PATHS].sort())
     for (const [path, route] of routes) {
-      expect(route.kind, path).toBe(path === '/agent-atelier/agents' || path === '/agent-atelier/models' ? 'prefix' : 'exact')
+      expect(route.kind, path).toBe(path === '/agent-atelier/agents' || path === '/agent-atelier/models' || path === '/agent-atelier/aliases' ? 'prefix' : 'exact')
     }
     expect([...routes.values()].every((route) => route.auth === 'required')).toBe(true)
   })

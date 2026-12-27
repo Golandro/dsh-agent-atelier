@@ -125,8 +125,20 @@ function rpcRemoteOf(core: InMemoryControlCore): { readonly 'agent-atelier': Age
       findings: (cwd, signal) => wrap(() => service.findings(cwd, signal)),
       assemblies: (cwd, signal) => wrap(() => service.assemblies(cwd, signal)),
       registryLayers: (cwd, signal) => wrap(() => service.registryLayers(cwd, signal)),
+      planAgentWrite: (providerId, origin, agentName, edits, cwd, signal) =>
+        wrap(() => service.planAgentWrite(providerId, origin, agentName, edits, cwd, signal)),
+      applyAgentWrite: (providerId, origin, agentName, edits, base, cwd, signal) =>
+        wrap(() => service.applyAgentWrite(providerId, origin, agentName, edits, base, cwd, signal)),
       planGroupSelection: (request, cwd, signal) => wrap(() => service.planGroupSelection(request, cwd, signal)),
       applyGroupSelection: (request, cwd, signal) => service.applyGroupSelection(request, cwd, signal),
+      planModelWrite: (modelName, edits, cwd, signal) =>
+        wrap(() => service.planModelWrite(modelName, edits, cwd, signal)),
+      applyModelWrite: (modelName, edits, base, cwd, signal) =>
+        wrap(() => service.applyModelWrite(modelName, edits, base, cwd, signal)),
+      planAliasWrite: (alias, edits, cwd, signal) =>
+        wrap(() => service.planAliasWrite(alias, edits, cwd, signal)),
+      applyAliasWrite: (alias, edits, base, cwd, signal) =>
+        wrap(() => service.applyAliasWrite(alias, edits, base, cwd, signal)),
     },
   }
 }
