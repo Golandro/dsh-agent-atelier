@@ -560,7 +560,7 @@ describe('模型详情静态输出', () => {
     expect(en).not.toContain('删除条目')
   })
 
-  it('组折叠时只读展示组员、触发者与状态，不再提供客户端整组动作', () => {
+  it('组折叠时展示组员、触发者与状态；整组开关动作由 group.available 推导，未接入写面时禁用并说明', () => {
     const detail = detailOf(render(snapshot, { kind: 'model', selected: { kind: 'model', name: 'gpu-b' } }, WRITE_EXTRAS))
     expect(detail).toContain('组级停用')
     expect(detail).toContain('组成员（×2）')
@@ -570,30 +570,44 @@ describe('模型详情静态输出', () => {
     expect(detail).toContain('折叠触发')
     expect(detail).toContain('被组折叠')
     expect(detail).toContain('整组停用')
-    expect(detail).not.toContain('data-model-group-toggle')
-    expect(detail).not.toContain('data-model-group-action')
+    expect(detail).toContain('data-model-group-toggle="gpu"')
+    expect(detail).toContain('data-model-group-action="open"')
+    expect(detail).toContain('整组启用')
+    expect(detail).toContain('未接入整组写通道')
+    expect(tagAround(detail, 'data-model-group-toggle="gpu"')).toContain('disabled')
     expect(detail).toContain('pool-mixed-groups')
+
+    const wired = detailOf(render(snapshot, { kind: 'model', selected: { kind: 'model', name: 'gpu-b' } }, {
+      ...WRITE_EXTRAS,
+      onToggleGroup: () => {},
+    }))
+    expect(tagAround(wired, 'data-model-group-toggle="gpu"')).not.toContain('disabled')
+    expect(wired).toContain('data-model-group-action="open"')
+    expect(wired).not.toContain('未接入整组写通道')
 
     const en = detailOf(renderEn(snapshot, { kind: 'model', selected: { kind: 'model', name: 'gpu-b' } }, WRITE_EXTRAS))
     expect(en).toContain('Disabled by group')
     expect(en).toContain('Group members (×2)')
     expect(en).toContain('Fold trigger')
     expect(en).toContain('Folded by the group')
-    expect(en).not.toContain('data-model-group-toggle')
+    expect(en).toContain('Enable group')
+    expect(en).toContain('No group write channel is wired up')
     expect(en).not.toContain('组成员（×')
     expect(en).not.toContain('折叠触发')
   })
 
-  it('层空间只标注可写组员，不提供整组关闭按钮', () => {
+  it('层空间同样提供整组开关，不按空间过滤成员或禁用', () => {
     const detail = detailOf(render(snapshot, {
       space: 'user',
       kind: 'model',
       selected: { kind: 'model', name: 'cross-b' },
-    }, WRITE_EXTRAS))
+    }, { ...WRITE_EXTRAS, onToggleGroup: () => {} }))
     expect(detail).toContain('组成员（×2）')
     expect(detail).toContain('data-group-member="cross-a"')
     expect(detail).toContain('本空间不可写')
-    expect(detail).not.toContain('data-model-group-toggle')
+    expect(detail).toContain('data-model-group-toggle="cross"')
+    expect(detail).not.toContain('未接入整组写通道')
+    expect(tagAround(detail, 'data-model-group-toggle="cross"')).not.toContain('disabled')
   })
 
   it('被覆盖的层行开关禁用，并说明去合并视图编辑', () => {
@@ -699,5 +713,69 @@ describe('模型详情静态输出', () => {
     expect(failed).toContain('data-model-write="err"')
     expect(failed).toContain('（read-only）：nope')
     expect(failed).toContain('role="alert"')
+  })
+
+  it('整组写反馈：成功摘要 + skipped 结构化、unchanged、计划拒绝与写失败诊断', () => {
+    const baseExtras = { ...WRITE_EXTRAS, onToggleGroup: () => {} }
+    const selected = { kind: 'model' as const, selected: { kind: 'model' as const, name: 'gpu-b' } }
+    const skipped = detailOf(render(snapshot, selected, {
+      ...baseExtras,
+      write: {
+        status: 'done-group',
+        report: {
+          group: 'gpu',
+          action: 'close',
+          results: [{ ok: true, file: PROJECT_PATH }],
+          digests: [],
+          skipped: [{ name: 'gpu-a', reason: 'built-in' }],
+        },
+      },
+    }))
+    expect(skipped).toContain('已写入（1 笔）')
+    expect(skipped).toContain('已跳过 gpu-a：内置条目只读')
+    expect(skipped).toContain('data-model-group-write="1"')
+    expect(skipped).toContain('data-model-write="ok"')
+
+    const unchanged = detailOf(render(snapshot, selected, {
+      ...baseExtras,
+      write: {
+        status: 'done-group',
+        report: { group: 'gpu', action: 'open', results: [], digests: [], skipped: [], unchanged: true },
+      },
+    }))
+    expect(unchanged).toContain('已是目标状态（无写入）')
+
+    const rejected = detailOf(render(snapshot, selected, {
+      ...baseExtras,
+      write: {
+        status: 'error',
+        message: '成员只读',
+        rejections: [{
+          code: 'read-only',
+          message: '成员只读',
+          editIndex: 0,
+          params: {},
+          groupKey: 'gpu',
+          action: 'open',
+        }],
+      },
+    }))
+    expect(rejected).toContain('data-model-write="error"')
+    expect(rejected).toContain('写入失败：成员只读')
+    expect(rejected).toContain('model-write-lines')
+    expect(rejected).toContain('model-write-line-err')
+
+    const failed = detailOf(render(snapshot, selected, {
+      ...baseExtras,
+      write: {
+        status: 'error',
+        message: 'write failed',
+        report: {
+          results: [{ ok: false, file: PROJECT_PATH, code: 'io-error', message: 'disk full' }],
+          digests: [],
+        },
+      },
+    }))
+    expect(failed).toContain('写入失败（io-error）：disk full')
   })
 })

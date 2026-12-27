@@ -4,6 +4,11 @@
  * 把「发可中止请求 / 丢弃迟到回答 / 合并已见行缓存 / 写后刷新隐藏选中行」收在
  * 一处：页面组件只保留查询 UI 状态，不再自己拼请求形状或维护缓存失效规则。
  * 缓存按 handler（即绑定 cwd 的读面）隔离，切换工作空间不会串数据。
+ *
+ * #269：handler 返回 token 感知结果（`fresh` + 可选 etag / `not-modified`），
+ * chunk 按 handler + 查询缓存最近一次 fresh 的 etag；组可用性写成功后经
+ * `revalidate` 发一次条件回读（带上次 etag），304 / 同 token 不动视图，token
+ * 变才替换；不重试、失败静默。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
@@ -13,11 +18,24 @@ import type {
   RegistryView,
   RegistryViewQuery,
 } from '../../../control/index.ts'
-import type { RegistryViewHandler } from '../../../dsh/client/chunk-contracts.ts'
+import type { RegistryViewHandler, RegistryViewReadResult } from '../../../dsh/client/chunk-contracts.ts'
 import { registryQueryOf, selectionKey, selectionStateOf } from './model-links.ts'
 import type { RegistrySelection, RegistrySelectionState } from './model-links.ts'
 
 type RegistryKindOf = RegistryViewQuery['kind']
+
+/** Per-call options of one projection read (the handler accepts an abort signal and an optional prior token). */
+interface ProjectionReadOptions {
+  readonly signal: AbortSignal
+  readonly ifNoneMatch?: string | undefined
+}
+
+/** Last fresh token for the main query of one handler / query key. */
+interface CachedEtag {
+  readonly handler: RegistryViewHandler
+  readonly key: string
+  readonly etag: string | undefined
+}
 
 export interface RegistryViewLoad {
   readonly status: 'unavailable' | 'loading' | 'ready' | 'error'
@@ -43,14 +61,14 @@ function updateRowsCache(cache: Map<string, RegistryRow>, view: RegistryView): v
 async function readProjection(
   handler: RegistryViewHandler,
   query: RegistryViewQuery,
-  signal: AbortSignal,
+  options: ProjectionReadOptions,
   isCurrent: () => boolean,
-): Promise<RegistryView | null> {
+): Promise<RegistryViewReadResult | null> {
   try {
-    const view = await handler(query, signal)
-    return signal.aborted || !isCurrent() ? null : view
+    const result = await handler(query, options)
+    return options.signal.aborted || !isCurrent() ? null : result
   } catch (error) {
-    if (signal.aborted || isAbortError(error) || !isCurrent()) return null
+    if (options.signal.aborted || isAbortError(error) || !isCurrent()) return null
     throw error
   }
 }
@@ -79,6 +97,12 @@ export interface RegistryProjection {
     name: string,
     signal: AbortSignal,
   ) => Promise<readonly RegistryRow[]>
+  /**
+   * 组可用性写后的异步条件回读（#269）：对当前查询带上一次缓存的 etag 发一次
+   * 条件请求；`not-modified` 或同 token 不动视图，token 变才替换并更新缓存。
+   * 无缓存 etag 时降级为一次无条件重取；不重试、失败静默（当前视图保持）。
+   */
+  readonly revalidate: (signal: AbortSignal) => Promise<void>
 }
 
 const EMPTY_SELECTION_STATE: RegistrySelectionState = { allRows: [], selection: null, selectedRow: null }
@@ -93,6 +117,9 @@ export function useRegistryProjection(input: RegistryProjectionInput): RegistryP
     ? { status: 'unavailable' }
     : { status: 'loading', key: queryKey, handler })
   const requestSeqRef = useRef(0)
+  const etagRef = useRef<CachedEtag | null>(null)
+  const contextRef = useRef<{ readonly handler: RegistryViewHandler | undefined; readonly key: string }>({ handler, key: queryKey })
+  contextRef.current = { handler, key: queryKey }
 
   const cacheView = useCallback((view: RegistryView): void => {
     updateRowsCache(rowsCache, view)
@@ -116,11 +143,12 @@ export function useRegistryProjection(input: RegistryProjectionInput): RegistryP
         ? { view: previous.view }
         : {}),
     }))
-    void readProjection(handler, query, controller.signal, () => requestId === requestSeqRef.current)
-      .then((next) => {
-        if (next === null) return
-        cacheView(next)
-        setLoad({ status: 'ready', key: queryKey, handler, view: next })
+    void readProjection(handler, query, { signal: controller.signal }, () => requestId === requestSeqRef.current)
+      .then((result) => {
+        if (result === null || result.kind !== 'fresh') return
+        cacheView(result.view)
+        etagRef.current = { handler, key: queryKey, etag: result.etag }
+        setLoad({ status: 'ready', key: queryKey, handler, view: result.view })
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
@@ -181,9 +209,9 @@ export function useRegistryProjection(input: RegistryProjectionInput): RegistryP
       sort: 'name',
       direction: 'asc',
     })
-    void readProjection(handler, refreshQuery, controller.signal, () => true)
-      .then((view) => {
-        if (view !== null && !controller.signal.aborted) cacheView(view)
+    void readProjection(handler, refreshQuery, { signal: controller.signal }, () => true)
+      .then((result) => {
+        if (result !== null && result.kind === 'fresh' && !controller.signal.aborted) cacheView(result.view)
       })
       .catch(() => {
         // 选中行刷新失败保留上一帧；主查询的错误态负责反馈。
@@ -198,18 +226,47 @@ export function useRegistryProjection(input: RegistryProjectionInput): RegistryP
     signal: AbortSignal,
   ): Promise<readonly RegistryRow[]> => {
     if (handler === undefined) return []
-    const view = await readProjection(handler, registryQueryOf({
+    const result = await readProjection(handler, registryQueryOf({
       space,
       kind,
       text: name,
       onlyIssues: false,
       sort: 'name',
       direction: 'asc',
-    }), signal, () => true)
-    if (view === null) return []
-    cacheView(view)
-    return view.rows
+    }), { signal }, () => true)
+    if (result === null || result.kind !== 'fresh') return []
+    cacheView(result.view)
+    return result.view.rows
   }, [handler, cacheView])
+
+  const revalidate = useCallback(async (signal: AbortSignal): Promise<void> => {
+    if (handler === undefined) return
+    const context = contextRef.current
+    if (context.handler !== handler || context.key !== queryKey) return
+    const requestId = requestSeqRef.current
+    const cached = etagRef.current
+    const ifNoneMatch = cached !== null && cached.handler === handler && cached.key === queryKey
+      ? cached.etag
+      : undefined
+    const isCurrent = (): boolean => requestSeqRef.current === requestId
+      && contextRef.current.handler === handler
+      && contextRef.current.key === queryKey
+    try {
+      const result = await readProjection(
+        handler,
+        query,
+        { signal, ...(ifNoneMatch === undefined ? {} : { ifNoneMatch }) },
+        isCurrent,
+      )
+      if (result === null || result.kind !== 'fresh') return
+      if (ifNoneMatch !== undefined && result.etag !== undefined && result.etag === ifNoneMatch) return
+      etagRef.current = { handler, key: queryKey, etag: result.etag }
+      cacheView(result.view)
+      setLoad({ status: 'ready', key: queryKey, handler, view: result.view })
+    } catch {
+      // 写后回读失败不重试：主查询的错误态与手动重试负责反馈。
+    }
+  }, [handler, query, queryKey, cacheView])
 
   return {
     queryError,
@@ -218,5 +275,6 @@ export function useRegistryProjection(input: RegistryProjectionInput): RegistryP
     knownRows,
     selectionState,
     loadFocusRows,
+    revalidate,
   }
 }

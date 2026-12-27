@@ -40,7 +40,7 @@ describe('registry-view handler seam', () => {
     expect(hasRegistryView({ registryView: async () => VIEW })).toBe(true)
   })
 
-  it('forwards the query, signal and current cwd to the client capability', async () => {
+  it('forwards the query, options and current cwd to the client capability (no etag without the token read)', async () => {
     const calls: { query: RegistryViewQuery; cwd?: string | undefined; signal?: AbortSignal | undefined }[] = []
     const client = {
       async registryView(query: RegistryViewQuery, options?: { readonly cwd?: string | undefined; readonly signal?: AbortSignal | undefined }) {
@@ -53,9 +53,31 @@ describe('registry-view handler seam', () => {
     expect(handler).toBeDefined()
     const controller = new AbortController()
     const query: RegistryViewQuery = { space: 'project', kind: 'model', text: 'fast', onlyIssues: true, sort: 'layer', direction: 'desc' }
-    const answer = await handler!(query, controller.signal)
-    expect(answer).toBe(VIEW)
+    const answer = await handler!(query, { signal: controller.signal })
+    expect(answer).toEqual({ kind: 'fresh', view: VIEW })
     expect(calls).toEqual([{ query, cwd: '/work', signal: controller.signal }])
+  })
+
+  it('prefers ReadTokenPort.readRegistryView and forwards ifNoneMatch when the client carries it', async () => {
+    const calls: { query: RegistryViewQuery; options?: { cwd?: string; signal?: AbortSignal; ifNoneMatch?: string } }[] = []
+    const client = {
+      async registryView(): Promise<RegistryView> {
+        throw new Error('plain registryView must not be called when the token read is available')
+      },
+      async readRegistryView(query: RegistryViewQuery, options?: { cwd?: string; signal?: AbortSignal; ifNoneMatch?: string }) {
+        calls.push({ query, ...(options === undefined ? {} : { options }) })
+        return options?.ifNoneMatch === 'tok-1'
+          ? { kind: 'not-modified' as const, token: 'tok-1' }
+          : { kind: 'fresh' as const, value: VIEW, token: 'tok-2' }
+      },
+    }
+    const handler = registryViewHandlerOf(client, '/work')
+    const controller = new AbortController()
+    const query: RegistryViewQuery = { space: 'merged', kind: 'alias' }
+    expect(await handler!(query, { signal: controller.signal })).toEqual({ kind: 'fresh', view: VIEW, etag: 'tok-2' })
+    expect(await handler!(query, { signal: controller.signal, ifNoneMatch: 'tok-1' })).toEqual({ kind: 'not-modified', etag: 'tok-1' })
+    expect(calls[0]).toEqual({ query, options: { cwd: '/work', signal: controller.signal } })
+    expect(calls[1]).toEqual({ query, options: { cwd: '/work', signal: controller.signal, ifNoneMatch: 'tok-1' } })
   })
 
   it('passes undefined cwd for user-global instead of inventing a path', async () => {

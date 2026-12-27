@@ -17,7 +17,7 @@ import type {
   RegistryView,
   RegistryViewQuery,
 } from '../src/control/index.ts'
-import type { RegistryWriteOutcome } from '../src/dsh/client/chunk-contracts.ts'
+import type { RegistryViewReadOptions, RegistryViewReadResult, RegistryWriteOutcome } from '../src/dsh/client/chunk-contracts.ts'
 import type { ReactNode } from 'react'
 
 const testGlobals = globalThis as unknown as Record<string, unknown>
@@ -91,16 +91,25 @@ function snapshotWith(available: boolean, cwd = '/work'): ControlSnapshot {
 
 interface DeferredCall {
   readonly query: RegistryViewQuery
+  readonly options: RegistryViewReadOptions | undefined
   readonly signal: AbortSignal | undefined
   resolve(view: RegistryView): void
+  resolveResult(result: RegistryViewReadResult): void
   reject(error: unknown): void
 }
 
-/** A handler whose promises resolve manually; the signal is recorded, not auto-rejected. */
+/** A handler whose promises resolve manually; the options (signal / ifNoneMatch) are recorded, not auto-rejected. */
 function deferredHandler(calls: DeferredCall[]) {
-  return (query: RegistryViewQuery, signal?: AbortSignal): Promise<RegistryView> =>
-    new Promise<RegistryView>((resolve, reject) => {
-      calls.push({ query, signal, resolve, reject })
+  return (query: RegistryViewQuery, options?: RegistryViewReadOptions): Promise<RegistryViewReadResult> =>
+    new Promise<RegistryViewReadResult>((resolve, reject) => {
+      calls.push({
+        query,
+        options,
+        signal: options?.signal,
+        resolve: (view: RegistryView) => resolve({ kind: 'fresh', view }),
+        resolveResult: resolve,
+        reject,
+      })
     })
 }
 

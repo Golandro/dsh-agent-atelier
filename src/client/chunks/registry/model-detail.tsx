@@ -10,6 +10,7 @@ import type { ChangeEvent, ReactNode } from 'react'
 import { Button, Checkbox, Input, PathLabel, Pill, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PanelFocus, RegistryDestination, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type {
+  GroupAvailabilityAction,
   GroupFacts,
   GroupMemberFacts,
   ModelRow,
@@ -24,7 +25,12 @@ import { Fact } from './alias-detail.tsx'
 import {
   deleteGateOf,
   fanInOthersOf,
+  groupWriteHeadlineOf,
+  groupWriteLinesOf,
+  groupWriteToneOf,
   modelPromptOf,
+  rejectionLinesOf,
+  reportFailureLinesOf,
   writeHeadlineOf,
   writeLinesOf,
   writeToneOf,
@@ -52,6 +58,8 @@ export interface ModelDetailBodyProps {
   readonly writeBusy?: boolean | undefined
   readonly deleteConfirm: boolean
   readonly onToggleAvailable?: ((available: boolean) => void) | undefined
+  /** 整组可用性写面（#269）：缺席时整组开关禁用并显示未接入说明。 */
+  readonly onToggleGroup?: ((group: string, action: GroupAvailabilityAction) => void) | undefined
   readonly onRequestDelete?: (() => void) | undefined
   readonly onConfirmDelete?: (() => void) | undefined
   readonly onCancelDelete?: (() => void) | undefined
@@ -132,6 +140,8 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
         t={props.t}
         group={group}
         rowName={row.name}
+        writeBusy={props.writeBusy}
+        onToggleGroup={props.onToggleGroup}
       />
       <AliasesSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
       <FanInSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
@@ -226,21 +236,30 @@ function availabilityNotes(props: AvailabilitySectionProps): ReactNode {
   return <>{switches.filter((entry) => entry !== null)}</>
 }
 
-/* ── 组成员（只读事实；组可用性开关归 #240，组态归 #230） ────────────── */
+/* ── 组成员与整组可用性开关（#269；组态归 #230） ───────────────────── */
 
 interface GroupSectionProps {
   readonly t: RegistryTranslator
   readonly group: GroupFacts | undefined
   readonly rowName: string
+  readonly writeBusy?: boolean | undefined
+  readonly onToggleGroup?: ((group: string, action: GroupAvailabilityAction) => void) | undefined
 }
 
 /**
- * 组成员事实由服务端关系投影给出。客户端不再拼整组开关的多笔 setAvailable：
- * 组可用性开关归 #240，组态（策略选择）归 #230；这里只展示成员、触发者与组可用状态。
+ * 组成员事实由服务端关系投影给出。整组开关只提交 `group + action`（动作只由
+ * 服务端 DTO `group.available` 推导；不枚举成员、不拼 `edits[]`），由服务端展开
+ * 并由同一写反馈区呈现结果。
  */
 function GroupSection(props: GroupSectionProps): ReactNode {
   const group = props.group
   if (group === undefined || group.members.length <= 1) return null
+  const action: GroupAvailabilityAction = group.available ? 'close' : 'open'
+  const label = action === 'close' ? props.t('registry.group.toggleClose') : props.t('registry.group.toggleOpen')
+  const aria = action === 'close'
+    ? props.t('registry.group.toggleCloseAria', { group: group.name })
+    : props.t('registry.group.toggleOpenAria', { group: group.name })
+  const disabled = props.writeBusy === true || props.onToggleGroup === undefined
   return (
     <section className="detail-sec model-group" data-model-group={group.name}>
       <h5 className="detail-sec-title">{props.t('registry.group.title', { count: String(group.members.length) })}</h5>
@@ -254,7 +273,21 @@ function GroupSection(props: GroupSectionProps): ReactNode {
         <Tag tone={toneOf(group.available ? 'tag-ok' : 'tag-warn')}>
           {group.available ? props.t('registry.group.stateAvailable') : props.t('registry.group.stateDisabled')}
         </Tag>
+        <Button
+          size="sm"
+          variant="outline"
+          data-model-group-toggle={group.name}
+          data-model-group-action={action}
+          aria-label={aria}
+          disabled={disabled}
+          onClick={() => props.onToggleGroup?.(group.name, action)}
+        >
+          {label}
+        </Button>
       </div>
+      {props.onToggleGroup === undefined
+        ? <p className="dim model-avail-note">{props.t('registry.group.noWriteChannel')}</p>
+        : null}
     </section>
   )
 }
@@ -710,9 +743,44 @@ export function WriteFeedback(props: {
     )
   }
   if (write.status === 'error') {
+    const extraLines = [
+      ...(write.rejections === undefined ? [] : rejectionLinesOf(props.t, write.rejections)),
+      ...(write.report === undefined ? [] : reportFailureLinesOf(props.t, write.report)),
+    ]
     return (
       <div className="model-write model-write-err" role="alert" data-model-write="error">
         {props.t('registry.write.failed', { message: write.message })}
+        {extraLines.length === 0
+          ? null
+          : (
+            <ul className="model-write-lines">
+              {extraLines.map((line, index) => (
+                <li key={index} className={'model-write-line model-write-line-' + line.tone}>
+                  {line.text}
+                </li>
+              ))}
+            </ul>
+          )}
+      </div>
+    )
+  }
+  if (write.status === 'done-group') {
+    const tone = groupWriteToneOf(write.report)
+    return (
+      <div
+        className={'model-write model-write-' + tone}
+        role={tone === 'ok' ? 'status' : 'alert'}
+        data-model-write={tone}
+        data-model-group-write="1"
+      >
+        <div className="model-write-head">{groupWriteHeadlineOf(props.t, write.report)}</div>
+        <ul className="model-write-lines">
+          {groupWriteLinesOf(props.t, write.report).map((line, index) => (
+            <li key={index} className={'model-write-line model-write-line-' + line.tone}>
+              {line.text}
+            </li>
+          ))}
+        </ul>
       </div>
     )
   }

@@ -16,6 +16,7 @@ import {
   composeError,
   ControlClientError,
   errorMessage,
+  groupAvailabilityResultOrThrow,
   groupSelectionResultError,
   groupSelectionResultOrThrow,
   InvalidWriteRequestError,
@@ -37,6 +38,7 @@ import type { AgentChainReport } from './session.ts'
 import type { AliasDefinition, PromptPreviewView } from '../contract/index.ts'
 import type { PromptPreviewPort } from './preview.ts'
 import type { ReadTokenCapableControlClient } from './read-token-port.ts'
+import type { GroupAvailabilityCapableControlClient } from './group-availability-port.ts'
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
 import type { AgentResource, AgentResourceIdentity, ModelResource } from './read-resources.ts'
 import type {
@@ -117,7 +119,7 @@ function resourceWriteError(error: unknown): ControlClientError {
 }
 
 /** The in-memory adapter: the control core behind the client port. */
-export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): ReadTokenCapableControlClient & GroupSelectionCapableControlClient {
+export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): ReadTokenCapableControlClient & GroupSelectionCapableControlClient & GroupAvailabilityCapableControlClient {
   // The port's absent `cwd` means user-global (ticket 37) — the same thing the
   // HTTP adapter gets by omitting the field, so both adapters agree.
   const scopeOf = (call: ControlClientOptions | undefined) => ({ cwd: normalizeEndpointCwd(call?.cwd ?? options.cwd ?? null) })
@@ -468,6 +470,22 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
       const scope = scopeOf(options)
       const read = await core.readPromptLineage(scope)
       return { kind: 'fresh', value: read.value, token: read.token }
+    },
+
+    async applyGroupAvailability(request, optionsArg) {
+      throwIfAborted(optionsArg?.signal)
+      const scope = { cwd: normalizeEndpointCwd(optionsArg?.cwd ?? options.cwd ?? request.cwd ?? null) }
+      let result: Awaited<ReturnType<ControlCore['applyGroupAvailability']>>
+      try {
+        result = await core.applyGroupAvailability(request, { cwd: scope.cwd, signal: optionsArg?.signal })
+      } catch (error) {
+        if (isAbortError(error)) throw error
+        if (error instanceof InvalidWriteRequestError) {
+          throw new ControlClientError(400, 'invalid-request', error.message)
+        }
+        throw writeInternalError(error)
+      }
+      return groupAvailabilityResultOrThrow(result)
     },
 
     async planGroupSelection(request, optionsArg) {

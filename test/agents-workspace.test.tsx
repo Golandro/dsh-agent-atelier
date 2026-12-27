@@ -101,6 +101,7 @@ function Probe(): ReactNode {
       data-models-refresh={String(runtime.models.refreshKey)}
       data-prompts-refresh={String(runtime.prompts.refreshKey)}
       data-agent-list={runtime.prompts.onAgentList === undefined ? '' : '1'}
+      data-group-availability={runtime.models.onGroupAvailability === undefined ? '' : '1'}
     >
       <button onClick={() => runtime.agents.onSelect('alpha')}>select-alpha</button>
     </div>
@@ -227,6 +228,7 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
     expect(withoutAgentRead.getByTestId('probe').getAttribute('data-models-refresh')).toBe('0')
     expect(withoutAgentRead.getByTestId('probe').getAttribute('data-prompts-refresh')).toBe('0')
     expect(withoutAgentRead.getByTestId('probe').getAttribute('data-agent-list')).toBe('')
+    expect(withoutAgentRead.getByTestId('probe').getAttribute('data-group-availability')).toBe('')
     cleanup()
 
     const listAgents = vi.fn(async () => ({
@@ -234,10 +236,14 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
       scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' },
       agents: [],
     }))
-    const client = Object.assign(clientWith(), { listAgents }) as ControlClient
+    const applyGroupAvailability = vi.fn(async () => ({
+      group: 'gpu', action: 'open', results: [], digests: [], skipped: [], unchanged: true,
+    }))
+    const client = Object.assign(clientWith(), { listAgents, applyGroupAvailability }) as ControlClient
     const view = renderWorkspace(client)
     const probe = () => view.getByTestId('probe')
     expect(probe().getAttribute('data-agent-list')).toBe('1')
+    expect(probe().getAttribute('data-group-availability')).toBe('1')
     expect(probe().getAttribute('data-models-refresh')).toBe('0')
     expect(probe().getAttribute('data-prompts-refresh')).toBe('0')
 

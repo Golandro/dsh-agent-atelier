@@ -48,6 +48,11 @@ export type {
 } from './endpoint.ts'
 export type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient, GroupSelectionPort } from './group-selection-port.ts'
 export { isGroupSelectionCapable } from './group-selection-port.ts'
+export type {
+  GroupAvailabilityCapableControlClient,
+  GroupAvailabilityPort,
+} from './group-availability-port.ts'
+export { isGroupAvailabilityCapable } from './group-availability-port.ts'
 export { isReadOnlyModelEntry } from './model-entry.ts'
 export type { AgentDocPort, ControlCore, ControlDependencies } from './core.ts'
 export { parseObservationRead } from './health-observation.ts'
@@ -198,6 +203,7 @@ export {
   errorMessage,
   foldGroupSelectionReport,
   foldWriteReport,
+  groupAvailabilityResultOrThrow,
   groupSelectionReportOrThrow,
   groupSelectionResultError,
   groupSelectionResultOrThrow,

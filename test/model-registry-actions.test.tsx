@@ -64,15 +64,17 @@ function snapshot(): ControlSnapshot {
 }
 
 function handlerFor(snapshotValue: ControlSnapshot) {
-  return async (query: RegistryViewQuery): Promise<RegistryView> =>
-    viewOfSnapshot(snapshotValue, {
+  return async (query: RegistryViewQuery): Promise<{ readonly kind: 'fresh'; readonly view: RegistryView }> => ({
+    kind: 'fresh',
+    view: viewOfSnapshot(snapshotValue, {
       space: query.space,
       kind: query.kind,
       text: query.text,
       sort: query.sort,
       direction: query.direction,
       onlyIssues: query.onlyIssues,
-    })
+    }),
+  })
 }
 
 const originalClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard')
@@ -143,16 +145,19 @@ describe('ModelRegistryView 拆分后的交互', () => {
   it('写后回读失败（reloadError）触发本地重取投影，不依赖快照变化', async () => {
     const snapshotValue = snapshot()
     let views = 0
-    const viewHandler = async (query: RegistryViewQuery): Promise<RegistryView> => {
+    const viewHandler = async (query: RegistryViewQuery): Promise<{ readonly kind: 'fresh'; readonly view: RegistryView }> => {
       views += 1
-      return viewOfSnapshot(snapshotValue, {
-        space: query.space,
-        kind: query.kind,
-        text: query.text,
-        sort: query.sort,
-        direction: query.direction,
-        onlyIssues: query.onlyIssues,
-      })
+      return {
+        kind: 'fresh',
+        view: viewOfSnapshot(snapshotValue, {
+          space: query.space,
+          kind: query.kind,
+          text: query.text,
+          sort: query.sort,
+          direction: query.direction,
+          onlyIssues: query.onlyIssues,
+        }),
+      }
     }
     const writeHandler = vi.fn(async (): Promise<RegistryWriteOutcome> => ({
       status: 'ok',

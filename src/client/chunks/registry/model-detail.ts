@@ -7,10 +7,14 @@
 import { diagnosticText } from '../../../control/diagnostic-text.ts'
 import type {
   AliasRegistryLayerSource,
+  GroupAvailabilitySkipped,
+  GroupAvailabilityWriteReport,
   ModelRow,
   PromptLineageView,
   RegistryEdit,
   RegistrySpace,
+  WriteRejection,
+  WriteReport,
 } from '../../../control/index.ts'
 import type { RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
 import { layerSourceOfSpace, registryLayerLabel } from './registry-model.ts'
@@ -250,12 +254,22 @@ export function buildAddModelEdit(target: AddModelTarget, draft: AddModelDraft):
 
 /* ── 写结果词表 ──────────────────────────────────────────────────── */
 
-/** 模型详情 / 新增表单共用的写入状态；IO 由页面层持有。 */
+/**
+ * 模型详情 / 新增表单 / 整组开关共用的写入状态；IO 由页面层持有。
+ * `error` 可携带服务端 `edit-rejected` 的拒绝数据或写阶段失败报告，渲染点在
+ * 现有错误样式里补出逐条诊断，不把它们藏在单行 message 里。
+ */
 export type ModelWriteUi =
   | { readonly status: 'idle' }
   | { readonly status: 'writing'; readonly label: string }
   | { readonly status: 'done'; readonly outcome: RegistryWriteOutcome }
-  | { readonly status: 'error'; readonly message: string }
+  | { readonly status: 'done-group'; readonly report: GroupAvailabilityWriteReport }
+  | {
+      readonly status: 'error'
+      readonly message: string
+      readonly rejections?: readonly WriteRejection[] | undefined
+      readonly report?: WriteReport | undefined
+    }
 
 export interface ModelWriteLine {
   readonly tone: 'ok' | 'warn' | 'err'
@@ -279,6 +293,64 @@ export function writeToneOf(outcome: RegistryWriteOutcome): 'ok' | 'warn' | 'err
   if (outcome.status === 'failed' || outcome.reloadError !== undefined) return 'err'
   if (outcome.status === 'partial' || outcome.status === 'busy') return 'warn'
   return 'ok'
+}
+
+/** 整组可用性写报告的标题：幂等零写直接说已是目标状态，否则复用共享的已写入笔数。 */
+export function groupWriteHeadlineOf(t: RegistryTranslator, report: GroupAvailabilityWriteReport): string {
+  if (report.unchanged === true) return t('registry.group.write.headlineUnchanged')
+  return t('registry.write.headline.ok', { count: String(report.results.filter((row) => row.ok).length) })
+}
+
+/** 只读成员被跳过的原因词（闭集走 switch，键是字面量）。 */
+function groupSkippedReasonOf(t: RegistryTranslator, reason: GroupAvailabilitySkipped['reason']): string {
+  switch (reason) {
+    case 'built-in':
+      return t('registry.group.write.reason.builtIn')
+    case 'missing-path':
+      return t('registry.group.write.reason.missingPath')
+  }
+}
+
+/** 整组写报告（#269）的反馈行：结果行 + `skipped` 结构化成员名与原因 + unchanged。 */
+export function groupWriteLinesOf(t: RegistryTranslator, report: GroupAvailabilityWriteReport): readonly ModelWriteLine[] {
+  const noFile = t('registry.write.rowNoFile')
+  const lines: ModelWriteLine[] = []
+  for (const row of report.results) {
+    if (row.ok) lines.push({ tone: 'ok', text: t('registry.write.rowOk', { file: row.file ?? noFile }) })
+    else {
+      lines.push({ tone: 'err', text: t('registry.write.rowFailed', { code: row.code, message: diagnosticText(t, row, row.message) }) })
+    }
+  }
+  for (const skipped of report.skipped) {
+    lines.push({
+      tone: 'warn',
+      text: t('registry.group.write.skipped', { name: skipped.name, reason: groupSkippedReasonOf(t, skipped.reason) }),
+    })
+  }
+  return lines
+}
+
+/** 整组写报告的反馈语气：全成功（含幂等 unchanged）为 ok，含失败行为 err。 */
+export function groupWriteToneOf(report: GroupAvailabilityWriteReport): 'ok' | 'warn' | 'err' {
+  return report.results.some((row) => !row.ok) ? 'err' : 'ok'
+}
+
+/** 计划拒绝逐条诊断（服务端 `edit-rejected` 数据），键缺失时退回宿主原文。 */
+export function rejectionLinesOf(t: RegistryTranslator, rejections: readonly WriteRejection[]): readonly ModelWriteLine[] {
+  return rejections.map((rejection) => ({
+    tone: 'err' as const,
+    text: diagnosticText(t, rejection, rejection.message),
+  }))
+}
+
+/** 写阶段失败报告的失败行（服务端非 2xx 带回的报告），只列未成功的行。 */
+export function reportFailureLinesOf(t: RegistryTranslator, report: WriteReport): readonly ModelWriteLine[] {
+  return report.results
+    .filter((row) => !row.ok)
+    .map((row) => ({
+      tone: 'err' as const,
+      text: t('registry.write.rowFailed', { code: row.code, message: diagnosticText(t, row, row.message) }),
+    }))
 }
 
 /** 成功行、失败行与回读结果各占一行；宿主消息原样展示。 */

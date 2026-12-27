@@ -35,6 +35,8 @@ import type {
   AgentChainReport,
   AgentCollectionPayload,
   ControlSnapshot,
+  GroupAvailabilityRequest,
+  GroupAvailabilityWriteReport,
   PromptLineageView,
   RegistryEdit,
   RegistryView,
@@ -216,15 +218,40 @@ export type RegistryChainHandler = (
 ) => Promise<AgentChainReport>
 
 /**
- * One projected relation-list read (ticket #196): the page binds the control
- * client's `registryView` capability to the current cwd; the chunk keeps the
- * query UI state and passes an abort signal for superseded requests. The DTO
- * types stay owned by `src/control/index.ts` (type-only import, no re-export).
+ * One projected relation-list read (ticket #196 / #269): the page binds the
+ * control client's token-aware read (preferring `ReadTokenPort.readRegistryView`,
+ * falling back to `registryView` without an etag) to the current cwd; the chunk
+ * keeps the query UI state and passes an abort signal for superseded requests
+ * plus the last seen token for a conditional read. The DTO types stay owned by
+ * `src/control/index.ts` (type-only import, no re-export).
  */
 export type RegistryViewHandler = (
   query: RegistryViewQuery,
+  options?: RegistryViewReadOptions,
+) => Promise<RegistryViewReadResult>
+
+/** Per-call options of one relation-projection read (#269). */
+export interface RegistryViewReadOptions {
+  readonly signal?: AbortSignal | undefined
+  /** Last seen server content token; forwarded as a conditional read when supported. */
+  readonly ifNoneMatch?: string | undefined
+}
+
+/** One token-aware relation-projection answer (#269). */
+export type RegistryViewReadResult =
+  | { readonly kind: 'fresh'; readonly view: RegistryView; readonly etag?: string | undefined }
+  | { readonly kind: 'not-modified'; readonly etag: string }
+
+/**
+ * One whole-group availability write (#269): the page binds the control client's
+ * optional `GroupAvailabilityPort` to the current cwd; the chunk submits only
+ * `group + action` and renders the server report. The DTO stays owned by
+ * `src/control/index.ts` (type-only import, no re-export).
+ */
+export type GroupAvailabilityHandler = (
+  request: GroupAvailabilityRequest,
   signal?: AbortSignal,
-) => Promise<RegistryView>
+) => Promise<GroupAvailabilityWriteReport>
 
 /**
  * One projected prompt-inheritance read (#216): the page binds the control
@@ -310,6 +337,14 @@ export interface RegistryViewProps {
    * through this handler; absent means the projection read face is not wired.
    */
   readonly onRegistryView?: RegistryViewHandler | undefined
+  /**
+   * Whole-group availability write (`PATCH /agent-atelier/model-groups/availability`,
+   * #266 / #269): the models page's group section derives the action from the
+   * server `RegistryView` group fact and submits only `group + action`; absent
+   * means the whole-group toggle is disabled and says the write channel is not
+   * wired (layout kept).
+   */
+  readonly onGroupAvailability?: GroupAvailabilityHandler | undefined
   /**
    * On-demand prompt inheritance projection (`GET /agent-atelier/prompt-lineage`,
    * #216). The prompts page renders cards from it and the models page reads the

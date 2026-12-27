@@ -219,6 +219,7 @@ export function ModelsPageViewLayout(props: ModelsPageViewLayoutProps): ReactNod
                onRetryChain={props.onRetryChain}
                onRemapTarget={(name: string) => props.onState({ remapTarget: name })}
                onToggleAvailable={props.onToggleAvailable}
+               onToggleGroup={props.onToggleGroup}
                onDeleteModel={props.onDeleteModel}
                onAddModel={props.onAddModel}
                onRequestFocus={props.onRequestFocus}

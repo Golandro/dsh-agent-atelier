@@ -99,6 +99,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
     registryWriteBusy,
     handleChainReport,
     handleRegistryView,
+    handleGroupAvailability,
     handlePromptLineage,
     handleAgentList,
     handlePreviewRequest,
@@ -140,6 +141,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
       registryWriteBusy,
       onChainReport: handleChainReport,
       onRegistryView: handleRegistryView,
+      onGroupAvailability: handleGroupAvailability,
       onPromptLineage: handlePromptLineage,
     },
     prompts: {

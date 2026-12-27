@@ -69,7 +69,7 @@ describe('registry chunk 视图', () => {
   })
 
   it('模型关联视图：接入 handler 后首帧是投影读取态', () => {
-    const handler = async () => viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias' })
+    const handler = async () => ({ kind: 'fresh' as const, view: viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias' }) })
     const html = renderToStaticMarkup(h(ModelRegistryView, { t: testT, refreshKey: 0, onRegistryView: handler }))
     expect(html).toContain('正在读取模型关联…')
     const en = renderToStaticMarkup(h(ModelRegistryView, { t: testTEn, refreshKey: 0, onRegistryView: handler }))

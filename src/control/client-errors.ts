@@ -6,6 +6,8 @@
  * value the host wire enforces.
  */
 import type {
+  GroupAvailabilityApplyResult,
+  GroupAvailabilityWriteReport,
   GroupSelectionApplyResult,
   GroupSelectionWriteReport,
   WriteFailure,
@@ -206,6 +208,26 @@ export function groupSelectionResultOrThrow(result: GroupSelectionApplyResult): 
   const error = groupSelectionResultError(result)
   if (error !== undefined) throw error
   return (result as Extract<GroupSelectionApplyResult, { readonly kind: 'report' }>).report
+}
+
+/**
+ * Resolve one group-availability apply result (#266 / #269) to its success
+ * report or the shared wire-shaped client error (plan rejection or folded
+ * write-stage failure report).
+ */
+export function groupAvailabilityResultOrThrow(result: GroupAvailabilityApplyResult): GroupAvailabilityWriteReport {
+  if (result.kind === 'plan-rejected') {
+    throw new ControlClientError(400, 'edit-rejected', result.rejections[0]?.message ?? 'group availability rejected', {
+      rejections: result.rejections,
+    })
+  }
+  const fold = foldWriteReport(result.report)
+  if (fold.status !== 200) {
+    throw new ControlClientError(fold.status, fold.code ?? 'internal', fold.message ?? 'group availability write failed', {
+      report: result.report,
+    })
+  }
+  return result.report
 }
 
 /** Throw the deciding failure row of a report as the wire-shaped client error. */

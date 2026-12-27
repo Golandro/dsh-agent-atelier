@@ -408,7 +408,12 @@ describe('面板壳：宿主 hook 数据链', () => {
           }
           break
       }
-      return { ok: true, status: 200, text: async () => JSON.stringify(payload) } as unknown as Response
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ etag: '"tok-1"' }),
+        text: async () => JSON.stringify(payload),
+      } as unknown as Response
     }) as typeof fetch
 
     const hasPath = (pathname: string): boolean => requests.some((request) => request.url.pathname === pathname)

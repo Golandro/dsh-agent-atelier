@@ -5,8 +5,8 @@
  * 仍来自服务端 RegistryView 投影（useRegistryProjection），本 hook 只保留页面
  * 状态的组合与写后刷新，不重算服务端关系规则。
  */
-import { useEffect, useMemo, useState } from 'react'
-import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ControlClientError, errorMessage, isAbortError } from '../../../control/client-errors.ts'
 import {
   EMPTY_ADD_MODEL_DRAFT,
   addModelCheckOf,
@@ -22,7 +22,7 @@ import { useRegistryProjection } from './registry-view-read.ts'
 import { usePromptLineage } from './use-prompt-lineage.ts'
 import { INITIAL_MODELS_PAGE_STATE } from './models-page-state.ts'
 
-import type { ModelRow, RegistryEdit, RegistrySpace, RegistryViewQuery } from '../../../control/index.ts'
+import type { GroupAvailabilityAction, ModelRow, RegistryEdit, RegistrySpace, RegistryViewQuery } from '../../../control/index.ts'
 import type { RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
 import type { AliasChainState, AliasCopyStatus } from './alias-detail.ts'
 import type { AddModelDraft, ModelWriteUi } from './model-detail.ts'
@@ -90,6 +90,7 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
     knownRows,
     selectionState,
     loadFocusRows,
+    revalidate,
   } = useRegistryProjection({
     handler,
     query,
@@ -173,6 +174,41 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
           return
         }
         setWrite({ status: 'error', message: errorMessage(error) })
+      })
+  }
+
+  // 整组可用性写面（#269）：只提交 group + action，成功（含 unchanged）后异步
+  // 条件回读一次投影；写与回读随卸载中止，不阻塞反馈。
+  const groupAbortRef = useRef<AbortController | null>(null)
+  useEffect(() => () => {
+    groupAbortRef.current?.abort()
+  }, [])
+  const toggleGroup = (group: string, action: GroupAvailabilityAction): void => {
+    const groupHandler = props.onGroupAvailability
+    if (groupHandler === undefined) return
+    groupAbortRef.current?.abort()
+    const controller = new AbortController()
+    groupAbortRef.current = controller
+    const verb = action === 'close' ? props.t('registry.group.toggleClose') : props.t('registry.group.toggleOpen')
+    setWrite({ status: 'writing', label: verb + ' · ' + group })
+    void groupHandler({ group, action }, controller.signal)
+      .then((report) => {
+        if (controller.signal.aborted) return
+        setWrite({ status: 'done-group', report })
+        void revalidate(controller.signal)
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || isAbortError(error)) {
+          setWrite({ status: 'idle' })
+          return
+        }
+        const controlled = error instanceof ControlClientError ? error : undefined
+        setWrite({
+          status: 'error',
+          message: errorMessage(error),
+          ...(controlled?.rejections === undefined ? {} : { rejections: controlled.rejections }),
+          ...(controlled?.report === undefined ? {} : { report: controlled.report }),
+        })
       })
   }
 
@@ -261,6 +297,7 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
       write,
       writeBusy: props.registryWriteBusy === true || write.status === 'writing',
       onToggleAvailable: props.onRegistryWrite === undefined ? undefined : toggleAvailable,
+      onToggleGroup: props.onGroupAvailability === undefined ? undefined : toggleGroup,
       onDeleteModel: props.onRegistryWrite === undefined ? undefined : deleteModel,
       onAddModel: props.onRegistryWrite === undefined ? undefined : addModel,
       onRequestFocus: props.onRequestFocus,

@@ -1136,6 +1136,48 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [AgentCollectionPayload 参考](./control.md#agentcollectionpayload)、[PromptLineagePort 参考](./control.md#promptlineageport)、[RegistryViewPort 参考](./control.md#registryviewport)、[control README](../control/README.md)、[client README](../client/README.md)
+
+## GroupAvailabilityPort
+
+### 1. 一句话职责
+
+`GroupAvailabilityPort` 是控制客户端上的可选组可用性写能力（#269）：`applyGroupAvailability(request, options?)` 只提交 `group + action`（`open` / `close`），成功 / 幂等未变解析为 `GroupAvailabilityWriteReport`；它不扩冻结的 `ControlClient`，也不在客户端展开成员或拼 `edits[]`。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/group-availability-port.ts`（`GroupAvailabilityPort` / `GroupAvailabilityCapableControlClient`）；经 `src/control/index.ts` type-only 导出；结构守卫 `isGroupAvailabilityCapable`（入参 `unknown`，谓词 `GroupAvailabilityPort`）与结果折叠 helper `groupAvailabilityResultOrThrow` 为值导出。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果，`ReadTokenCapableControlClient` 也包含它；三适配器跑同一契约测试。
+- **对端**：`ControlHandler.applyGroupAvailability`；REST `PATCH /agent-atelier/model-groups/availability`（body `{ group, action }`、软 `cwd` 入 body，响应 `{ cwd, report }`）与 RPC 一元 `agent-atelier/applyGroupAvailability(request, cwd?, signal?)`。
+- **UI 消费**：主壳 `src/client/ui-core/group-availability-request.ts` 的 `groupAvailabilityHandlerOf` 把当前 `cwd` 与调用 `signal` 绑定到可选端口，生成 `RegistryViewProps.onGroupAvailability`（只注入 models slice）。
+
+### 3. 行为契约
+
+- 不修改冻结的 `ControlClient` 成员表；请求只含 `group` + `action`（不枚举成员、不拼 `edits[]`、无 `plan` / `stream` / `base`）；调用语义与 `ControlClientOptions` 一致（预取消检查、`cwd` 覆盖、错误映射）。
+- 成功 / 幂等未变 resolve `GroupAvailabilityWriteReport`：顶层 `skipped`（只读成员 + `built-in` / `missing-path`）与可选 `unchanged`，`digests` 恒为 `[]`。
+- 计划拒绝 400 `edit-rejected`（带 `rejections`），写阶段失败经 `foldWriteReport` 折叠为带完整 `report` 的 404 / 409 / 500 `ControlClientError`；信封非法 400 `invalid-request`；取消为 `AbortError`。
+- 内存适配器委托 `ControlCore.applyGroupAvailability`；HTTP 走 `PATCH model-groups/availability`（marker + JSON content-type、响应校验 `group` / `action` / `results` / `digests` / `skipped` / `unchanged` 形状）；RPC 调一元命名空间方法并校验报告。
+
+### 4. 不变量与状态 / 生命周期
+
+- 可选能力、无内部缓存；每次调用独立请求，可中止；`cwd` 缺失沿用客户端构造默认值，不编造路径；不改 `available` 写入语义与组态。
+
+### 5. 错误与失败语义
+
+- 计划拒绝与写阶段失败都 reject `ControlClientError`（携带 `rejections` 或 `report`）；chunk 渲染在现有错误样式并列出逐条诊断；拒绝 / 失败不触发写后回读。
+
+### 6. 扩展点
+
+- 新的整组写能力先扩本端口、三适配器与端口契约测试，再同步 `GroupAvailabilityHandler` / 页面 binder 与 chunk 消费；不要在客户端枚举成员或按空间过滤。
+
+### 7. 示例或测试指针
+
+- 测试：`test/group-availability-port.test.ts`（三适配器同值、只发 `{ cwd, group, action }`、HTTP PATCH 与 mutation 头、计划拒绝 / 写失败 / abort / 非法信封）、`test/group-availability-request.test.ts`（页面 handler 注入与透传）、`test/registry-group-availability.test.tsx`（整组开关、写反馈与条件回读）、`test/control-group-availability.test.ts`（服务端写面）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [GroupAvailabilityWriteReport 参考](./control.md#groupavailabilitywritereport)、[ControlClient 参考](./control.md#controlclient)、[ReadTokenCapableControlClient 参考](./control.md#readtokencapablecontrolclient)、[control README](../control/README.md)、[client README](../client/README.md)、[dsh README](../dsh/README.md)
+
 ## ObservationResolver
 
 ### 1. 一句话职责
@@ -1284,6 +1326,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - **可选提示词继承能力**：`PromptLineagePort`（`promptLineage(options?)`，`src/control/prompt-lineage-port.ts`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
 - **可选读面令牌能力**：`ReadTokenPort`（`src/control/read-token-port.ts`）提供 `readSnapshot` / `readRegistryView` / `readPromptLineage`；值为不透明内容清单令牌，HTTP 按 `ifNoneMatch` 发带引号条件请求，RPC 透传服务端 `etag` 数据字段，内存直接委托 core 返回 fresh + token，跨面同内容同值。
 - **可选组选择写能力**：`GroupSelectionPort`（`src/control/group-selection-port.ts`）提供 `planGroupSelection(request, options?)` 与 `applyGroupSelection(request, options?)`（成功返回 `GroupSelectionWriteReport`、非成功按共享映射抛 `ControlClientError`）；三个适配器都实现，`isGroupSelectionCapable` 结构判定；不扩冻结 `ControlClient` 成员表。HTTP 走 `PATCH model-groups/selection` 与 `POST model-groups/selection/plan`，`mode: 'stream'` 一元降级；内存 / RPC 支持 `onFrame` 帧回调，RPC 走 strict stream descriptor（`accepted → committed → state`）。
+- **可选组可用性写能力（#269）**：`GroupAvailabilityPort`（`src/control/group-availability-port.ts`）提供 `applyGroupAvailability(request, options?)`（成功 / 未变返回 `GroupAvailabilityWriteReport`；计划拒绝 400 `edit-rejected` + `rejections`、写阶段失败带 `report` 的 `ControlClientError`）；三个适配器都实现，`isGroupAvailabilityCapable` 结构判定；不扩冻结 `ControlClient` 成员表。HTTP 走 `PATCH model-groups/availability`，RPC 调一元 `applyGroupAvailability`，内存委托 core。
 - **可选资源写能力（#261）**：`ResourceWritePort`（`src/control/resource-write-port.ts`）提供 `planAgentWrite` / `applyAgentWrite`、`planModelWrite` / `applyModelWrite`、`planAliasWrite` / `applyAliasWrite` 六个显式方法；`ResourceWriteOutcome<Resource>` 把 REST 资源表示与 RPC `WriteReport` 归一为 `{ status, resource?, unchanged }`（status 为 200 / 201 / 204；204 无 resource），不扩冻结的 `ControlClient` 成员表。
 - **wire 对端**：`src/dsh/host/wire.ts` 的精确路由；路径清单以 `CONTROL_ROUTE_PATHS` 为准。
 
@@ -1300,6 +1343,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 | `invalidate(options?)` | 清缓存，使下一次读取重扫；HTTP 走 `POST invalidate`；不推进任何内容清单令牌。 |
 | `planGroupSelection(request, options?)` | 组选择计划（可选能力，见 `GroupSelectionPort`）：返回 `GroupSelectionPlan`（`selection?` / `effectiveMembers` / `rejections` / `base` / `unchanged`）；HTTP 走 `POST model-groups/selection/plan`，RPC 调 `planGroupSelection`，内存委托 core。 |
 | `applyGroupSelection(request, options?)` | 组选择 apply（可选能力）：成功 / 未变返回 `GroupSelectionWriteReport`；`stale-plan` 409、计划拒绝 400 `edit-rejected`（带 `rejections`）、管理器失败经共享折叠映射；RPC / 内存 `mode: 'stream'` 逐帧回调 `accepted → committed → state`（仅原子写成功 + 写后回读成功才发 `committed`），REST 只回终态结果。 |
+| `applyGroupAvailability(request, options?)` | 组可用性 apply（可选能力，见 `GroupAvailabilityPort`）：只提交 `{ group, action }`（`open` / `close`，不枚举成员、不拼 `edits[]`）；成功 / 幂等未变返回 `GroupAvailabilityWriteReport`（顶层 `skipped` / `unchanged`、`digests: []`）；计划拒绝 400 `edit-rejected` + `rejections`、写阶段失败带完整 `report` 的折叠错误；RPC 调一元 `applyGroupAvailability`，HTTP 走 `PATCH model-groups/availability`，内存委托 core。 |
 
 可选 `ResourceWritePort`（三适配器共同实现）：`planAgentWrite(target, edits, options?)` / `applyAgentWrite(target, edits, options?)`、`planModelWrite(modelName, edits, options?)` / `applyModelWrite(...)`、`planAliasWrite(alias, edits, options?)` / `applyAliasWrite(...)`；`target` 为 `{ providerId, origin, agentName }`。`plan*` 调只读写计划资源（HTTP `POST .../write-plans`）或 RPC plan 方法，返回带 `base` 的 `WritePlan`，不接收 / 不校验 `base`（options 的 base 被忽略）；`apply*` 校验 `options.base`（由 `ResourceWriteOptions` 携带），成功返回 `ResourceWriteOutcome`。HTTP 适配器按资源与编辑种类派生方法：agent 恒 PATCH；model / alias 含删除编辑走 DELETE、含新增编辑走 POST、否则 PATCH，响应状态与结果一致。
 
@@ -1310,6 +1354,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - 资源写：三个适配器共享同一契约（`test/resource-write-port-contract.test.ts`）；内存适配器把 `InvalidWriteRequestError` 映射为 400 `invalid-request`、把 `stale-plan` 映射为 409 `stale-plan`、把 `plan-rejected` 映射为 400 `edit-rejected` + `rejections`、写阶段失败经 `foldWriteReport` / `reportOrThrow` 映射为带 `report` 的 `ControlClientError`；HTTP 适配器在 204 返回无 resource 的结果，在 200 / 201 解析表示并剥离顶层 `unchanged`，通过 marker / content-type 围栏覆盖 PATCH/DELETE；RPC 适配器调 `plan*/apply*Write`，成功后经 `agentDetail` / `modelDetail` / `listAliases` 读取服务端表示（不计算摘要），`reportOrThrow` 校验成功报告，并映射 `agent-atelier/stale-plan` / `invalid-request` 错误码。
 - 预览：内存适配器仅当注入 `preview` 回调时提供 `promptPreview()`，否则抛 503 `unavailable`；HTTP 适配器走 `POST prompt-preview` 并用 `previewViewOf` 搬入渲染信封。
 - 关系投影：内存适配器调用 `ControlCore.registryView(query, scopeOf(options))`（已预取消检查）；HTTP 适配器走 `GET registry-view`，严格序列化 `cwd` / `space` / `kind` / 可选 `text` / `onlyIssues` / `sort` / `direction` 查询串，不带 mutation marker / content-type / body，回答直接作为 `RegistryView` 返回。
+- 组可用性写：三适配器只提交 `{ group, action }`（不枚举成员、不拼 `edits[]`）；内存把 `InvalidWriteRequestError` 映射为 400 `invalid-request`、`plan-rejected` 映射为 400 `edit-rejected` + `rejections`、写阶段失败经 `foldWriteReport` 映射为带 `report` 的 `ControlClientError`；HTTP 走 `PATCH /agent-atelier/model-groups/availability`（marker + JSON content-type、`cwd` 入 body，响应 `{ cwd, report }` 并校验报告形状）；RPC 调 `applyGroupAvailability(request, cwd, signal)`，服务端把计划拒绝 / 写阶段失败翻成 `RemoteError`。
 - 提示词继承投影：三个适配器都实现 `promptLineage(options?)`；内存适配器直接委托 core，HTTP 适配器走 `GET prompt-lineage`（只附 `cwd`，不带 mutation marker / content-type / body），RPC 适配器调命名空间 `promptLineage(cwd, signal)`；令牌读统一走 `readPromptLineage`。
 - 读资源组合：HTTP 走 `GET /agents`、`/models`、`/aliases`、`/findings`、`/assemblies`、`/registry-layers`；RPC 调同名命名空间方法；`composeControlSnapshot` 用服务端 `entryETag` / `chunks` 与 `prompt-lineage` 的 `sysPrompt` 组合 `ControlSnapshot`。
 
@@ -1317,13 +1362,13 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 - 三个适配器是同一个契约的三实现：同一输入应在状态码、错误码、报告与拒绝列表上给出相同结果（契约套件 `test/control-client.test.ts` 同时跑内存 / HTTP / RPC）。
 - 客户端不计算 BLAKE3、不组装 entry ETag、不补造摘要；`WriteReport.digests` 只原样透传服务端值。
-- `ControlClient` 成员表冻结为七个；新增能力（如预览、关系投影、提示词继承投影、`GroupSelectionPort` 与 #261 的 `ResourceWritePort`）通过交叉类型 / 可选方法扩展，不往接口里加成员；#265 新增可选 `GroupSelectionPort`，`ResourceWritePort` 由三个适配器实现并纳入 `ReadTokenCapableControlClient` 全能力交集。客户端不计算摘要、不组装 entry，也不使用 `If-Match` 或条件写。
+- `ControlClient` 成员表冻结为七个；新增能力（如预览、关系投影、提示词继承投影、`GroupSelectionPort`、`GroupAvailabilityPort` 与 #261 的 `ResourceWritePort`）通过交叉类型 / 可选方法扩展，不往接口里加成员；#265 新增可选 `GroupSelectionPort`，#269 新增可选 `GroupAvailabilityPort`，`ResourceWritePort` 与 `GroupAvailabilityPort` 由三个适配器实现并纳入 `ReadTokenCapableControlClient` 全能力交集。客户端不计算摘要、不组装 entry，也不使用 `If-Match` 或条件写。
 - 读操作不写盘；`plan` 不写盘；`commit` 遇拒绝整体不写。
 - 适配器均 Node-free（`client-errors.ts`、`http-client.ts` 与 `read-resources.ts` 不 import `node:*`），浏览器 bundle 与 `test/` 可共用；`invalidate` 后下一次读才重扫。
 
 ### 5. 错误与失败语义
 
-- 失败提交、失败 registry 编辑、组选择失败、失败资源写与协议错误 reject 为 `ControlClientError`：带 `status`、`code`、`message`（由 `foldWriteReport` / `foldGroupSelectionReport` 的全局严重度与决定层首条失败行给出），可选 `rejections`（commit / 组选择 / 资源计划拒绝）与 `report`（写回报告）；组选择 `stale-plan` 为 409 `stale-plan`（无 report）；资源写额外有 400 `invalid-request`、409 `stale-plan`（零写无 report）与 400 `edit-rejected`。
+- 失败提交、失败 registry 编辑、组选择失败、组可用性失败、失败资源写与协议错误 reject 为 `ControlClientError`：带 `status`、`code`、`message`（由 `foldWriteReport` / `foldGroupSelectionReport` 的全局严重度与决定层首条失败行给出），可选 `rejections`（commit / 组选择 / 组可用性 / 资源计划拒绝）与 `report`（写回报告）；组选择 `stale-plan` 为 409 `stale-plan`（无 report）；组可用性计划拒绝为 400 `edit-rejected` + `rejections`，写阶段失败为带完整 `report` 的 404 / 409 / 500；资源写额外有 400 `invalid-request`、409 `stale-plan`（零写无 report）与 400 `edit-rejected`。
 - 写后摘要读取/重算失败是显式内部错误：直接调用 core 时 reject 原始内部错误；经 wire 为 500 `internal`（无 report）；经 RPC 为 `agent-atelier/internal`（details 无 report）；经内存 / HTTP / RPC 客户端折为 `ControlClientError(500, 'internal')` 且 `report` 缺席，绝不返回带残缺摘要的 200 报告。
 - `compose` / `chainReport` 的未知 agent 经三适配器统一为 404 `not-found`（客户端仍走旧兼容路由；服务端规范资源的严格三元身份未知同样 404）；`plan` 的未知 agent 是 `WritePlan.rejections` 数据；链耗尽在 `chainReport` 是 200 数据；abort 是独立 `AbortError`，不属于 `ControlClientError`。
 - HTTP 2xx 但响应体缺 `snapshot` / `document` / `report` / `plan` / `exhausted` 字段或类型不符 → `ControlClientError(500, 'internal')`；非 2xx 的 `code` 默认表：400 `invalid-request`、401 `unauthorized`、403 `forbidden`、404 `not-found`、409 `conflict`、413 `payload-too-large`、415 `unsupported-media-type`、499 `aborted`、其余 `internal`。
@@ -2345,12 +2390,12 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ### 1. 一句话职责
 
-`ReadTokenCapableControlClient` 是控制客户端全部可选能力的组合类型（全可选能力交集）：冻结的 `ControlClient` 加上预览、关系投影、提示词继承投影、读面令牌与 #261 资源写能力；它不新增运行时行为，也不是结构守卫（不要与 `ReadTokenPort` 守卫混淆）。
+`ReadTokenCapableControlClient` 是控制客户端全部可选能力的组合类型（全可选能力交集）：冻结的 `ControlClient` 加上预览、关系投影、提示词继承投影、agent 读取、读面令牌、组可用性与 #261 资源写能力；它不新增运行时行为，也不是结构守卫（不要与 `ReadTokenPort` 守卫混淆）。
 
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/read-token-port.ts`；经 `src/control/index.ts` type-only 导出。
-- **组成**：`PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort & ResourceWritePort`。
+- **组成**：`PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & AgentReadPort & ReadTokenPort & GroupAvailabilityPort & ResourceWritePort`。
 - **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回该类型。
 
 ### 3. 行为契约

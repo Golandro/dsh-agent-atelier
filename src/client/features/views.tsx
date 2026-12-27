@@ -26,6 +26,7 @@ import { OperationHistory } from './operation-history.tsx'
 import type { ComposedAgentDocument, ControlSnapshot, WritePlan } from '../../control/index.ts'
 import type {
   AgentListHandler,
+  GroupAvailabilityHandler,
   PanelFocus,
   PromptLineageHandler,
   PromptPreviewHandler,
@@ -93,6 +94,8 @@ export interface RegistryBaseViewProps {
 export interface ModelsViewProps extends RegistryBaseViewProps {
   readonly activeViewId: string
   readonly onRegistryView?: RegistryViewHandler | undefined
+  /** 整组可用性写面（PATCH `model-groups/availability`）；缺席时整组开关只读。 */
+  readonly onGroupAvailability?: GroupAvailabilityHandler | undefined
 }
 
 /** 系统提示词视图的纯 props。 */
@@ -267,6 +270,7 @@ export function ModelsView(props: ModelsViewProps): ReactNode {
         registryWriteBusy={props.registryWriteBusy}
         onChainReport={props.onChainReport}
         onRegistryView={props.onRegistryView}
+        onGroupAvailability={props.onGroupAvailability}
         onPromptLineage={props.onPromptLineage}
       />
     </section>

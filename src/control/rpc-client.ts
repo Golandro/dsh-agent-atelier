@@ -13,6 +13,7 @@ import {
   abortError,
   ControlClientError,
   errorMessage,
+  groupAvailabilityResultOrThrow,
   groupSelectionResultError,
   groupSelectionResultOrThrow,
   isAbortError,
@@ -55,6 +56,7 @@ import type {
   RegistryLayersPayload,
 } from './read-resources.ts'
 import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
+import type { GroupAvailabilityCapableControlClient } from './group-availability-port.ts'
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
 import type { ResourceWriteOptions } from './resource-write-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
@@ -63,6 +65,7 @@ import type {
   ControlStatePayload,
   DocumentEdit,
   GroupAvailabilityRequest,
+  GroupAvailabilityWriteReport,
   GroupSelectionApplyResult,
   GroupSelectionOperationKind,
   GroupSelectionPlan,
@@ -272,7 +275,7 @@ export interface RpcControlClientOptions {
 type JsonRecord = Record<string, unknown>
 
 /** The RPC adapter: one `ControlClient` over the shared endpoint handler. */
-export function createRpcControlClient(options: RpcControlClientOptions): ReadTokenCapableControlClient & GroupSelectionCapableControlClient {
+export function createRpcControlClient(options: RpcControlClientOptions): ReadTokenCapableControlClient & GroupSelectionCapableControlClient & GroupAvailabilityCapableControlClient {
   const scopeOf = (call: ControlClientOptions | undefined): string | undefined => call?.cwd ?? options.cwd
 
   async function invoke<Value>(
@@ -724,6 +727,22 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
     }
   }
 
+  async function applyGroupAvailability(
+    request: GroupAvailabilityRequest,
+    call?: ControlClientOptions,
+  ): Promise<GroupAvailabilityWriteReport> {
+    const cwd = call?.cwd ?? options.cwd ?? request.cwd
+    const payload = await invoke(
+      (namespace, mountedCwd, signal) => namespace.applyGroupAvailability(request, cwd ?? mountedCwd, signal),
+      call,
+    )
+    if (!isRecord(payload) || !isRecord(payload['report'])) {
+      throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid payload')
+    }
+    const report = readGroupAvailabilityReport(payload['report'])
+    return groupAvailabilityResultOrThrow({ kind: 'report', report })
+  }
+
   return {
     async snapshot(call) {
       return await composedSnapshot(call)
@@ -793,6 +812,7 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
 
     planGroupSelection,
     applyGroupSelection,
+    applyGroupAvailability,
     async planAgentWrite(target, edits, call) {
       const result = await invoke(
         (namespace, cwd, signal) => namespace.planAgentWrite(target.providerId, target.origin, target.agentName, edits, cwd, signal),
@@ -890,6 +910,27 @@ function isValidGroupSelectionReport(value: GroupSelectionWriteReport): boolean 
     && typeof value.writeState === 'string'
     && Array.isArray(value.digests)
     && Array.isArray(value.diagnostics)
+}
+
+function readGroupAvailabilityReport(value: unknown): GroupAvailabilityWriteReport {
+  if (!isRecord(value) || typeof value['group'] !== 'string') {
+    throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report')
+  }
+  if (value['action'] !== 'open' && value['action'] !== 'close') {
+    throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report action')
+  }
+  if (!Array.isArray(value['results']) || !Array.isArray(value['digests']) || !Array.isArray(value['skipped'])) {
+    throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report')
+  }
+  for (const [index, raw] of value['skipped'].entries()) {
+    if (!isRecord(raw) || typeof raw['name'] !== 'string' || (raw['reason'] !== 'built-in' && raw['reason'] !== 'missing-path')) {
+      throw new ControlClientError(500, 'internal', `control RPC applyGroupAvailability returned an invalid report skipped[${index}]`)
+    }
+  }
+  if (value['unchanged'] !== undefined && value['unchanged'] !== true) {
+    throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report unchanged')
+  }
+  return value as unknown as GroupAvailabilityWriteReport
 }
 
 function isRecord(value: unknown): value is JsonRecord {

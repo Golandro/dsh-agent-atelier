@@ -36,6 +36,7 @@ import type {
   ControlSnapshot,
   ControlStatePayload,
   DocumentEdit,
+  GroupAvailabilityWriteReport,
   GroupSelectionPlan,
   GroupSelectionOperationKind,
   GroupSelectionRequest,
@@ -45,6 +46,7 @@ import type {
   WriteRejection,
   WriteReport,
 } from './types.ts'
+import type { GroupAvailabilityCapableControlClient } from './group-availability-port.ts'
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
 import type { ResourceWriteCapableControlClient } from './resource-write-port.ts'
 import type { AliasDefinition, ChainResolutionReport, PromptPreviewResponse } from '../contract/index.ts'
@@ -71,7 +73,7 @@ type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 type CwdPlacement = 'query' | 'body'
 
 /** The HTTP adapter: one `ControlClient` over the control routes (manifest reads, read resources, projections and mutation actions). */
-export function createHttpControlClient(options: HttpControlClientOptions = {}): ReadTokenCapableControlClient & GroupSelectionCapableControlClient & ResourceWriteCapableControlClient {
+export function createHttpControlClient(options: HttpControlClientOptions = {}): ReadTokenCapableControlClient & GroupSelectionCapableControlClient & ResourceWriteCapableControlClient & GroupAvailabilityCapableControlClient {
   const baseUrl = trimTrailingSlash(options.baseUrl ?? DEFAULT_BASE_URL)
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 
@@ -408,6 +410,13 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       }
     },
 
+    async applyGroupAvailability(requestBody, call) {
+      const cwd = call?.cwd ?? options.cwd ?? requestBody.cwd
+      const payload = { ...(requestBody as unknown as JsonRecord), ...(cwd === undefined ? {} : { cwd }) }
+      const body = await request('model-groups/availability', 'PATCH', payload, call)
+      return readGroupAvailabilityWriteReport(body['report'])
+    },
+
     async planAgentWrite(target, edits, call) {
       return await writePlanRequest(agentWriteEndpoint(target, '/write-plans'), edits, call)
     },
@@ -687,6 +696,36 @@ function readGroupSelectionWriteReport(value: unknown): GroupSelectionWriteRepor
     throw new ControlClientError(500, 'internal', 'control route group selection report is missing "diagnostics"')
   }
   return value as unknown as GroupSelectionWriteReport
+}
+
+/** Validate the group-availability report shape; malformed 2xx bodies are protocol errors. */
+function readGroupAvailabilityWriteReport(value: unknown): GroupAvailabilityWriteReport {
+  if (!isRecord(value)) throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "report"')
+  if (typeof value['group'] !== 'string') {
+    throw new ControlClientError(500, 'internal', 'control route group availability report is missing "group"')
+  }
+  const action = value['action']
+  if (action !== 'open' && action !== 'close') {
+    throw new ControlClientError(500, 'internal', 'control route group availability report has an invalid "action"')
+  }
+  if (!Array.isArray(value['results'])) {
+    throw new ControlClientError(500, 'internal', 'control route group availability report is missing its "results" array')
+  }
+  if (!Array.isArray(value['digests'])) {
+    throw new ControlClientError(500, 'internal', 'control route group availability report is missing its "digests" array')
+  }
+  if (!Array.isArray(value['skipped'])) {
+    throw new ControlClientError(500, 'internal', 'control route group availability report is missing its "skipped" array')
+  }
+  for (const [index, raw] of value['skipped'].entries()) {
+    if (!isRecord(raw) || typeof raw['name'] !== 'string' || (raw['reason'] !== 'built-in' && raw['reason'] !== 'missing-path')) {
+      throw new ControlClientError(500, 'internal', `control route group availability report skipped[${index}] is invalid`)
+    }
+  }
+  if (value['unchanged'] !== undefined && value['unchanged'] !== true) {
+    throw new ControlClientError(500, 'internal', 'control route group availability report has an invalid "unchanged"')
+  }
+  return value as unknown as GroupAvailabilityWriteReport
 }
 
 /** Read and validate the shared top-level observation state of a route body. */

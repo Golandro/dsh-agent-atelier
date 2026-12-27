@@ -12,6 +12,7 @@
  */
 import type { AgentReadPort } from './agent-read-port.ts'
 import type { ControlClientOptions } from './client.ts'
+import type { GroupAvailabilityPort } from './group-availability-port.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
 import type { PromptLineagePort } from './prompt-lineage-port.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
@@ -79,11 +80,11 @@ export interface ReadTokenPort {
 /**
  * A control client carrying every optional browser-safe capability: the full
  * capability intersection (`ControlClient` plus preview, registry view, prompt
- * lineage, agent reads, read tokens and resource writes). This is not the
+ * lineage, agent reads, read tokens, group availability and resource writes). This is not the
  * structural guard; use `isReadTokenCapable` to test only the `ReadTokenPort`
  * capability.
  */
-export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & AgentReadPort & ReadTokenPort & ResourceWritePort
+export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & AgentReadPort & ReadTokenPort & GroupAvailabilityPort & ResourceWritePort
 
 /**
  * Structural guard for the `ReadTokenPort` capability: true only when the three

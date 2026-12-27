@@ -6,6 +6,7 @@
  */
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { agentListHandlerOf } from '../ui-core/agent-list-request.ts'
+import { groupAvailabilityHandlerOf } from '../ui-core/group-availability-request.ts'
 import { routeFocusRequest } from '../ui-core/panel-focus.ts'
 import { previewHandlerOf } from '../ui-core/preview-request.ts'
 import { promptLineageHandlerOf } from '../ui-core/prompt-lineage-request.ts'
@@ -37,6 +38,7 @@ import type {
 } from '../../control/index.ts'
 import type {
   AgentListHandler,
+  GroupAvailabilityHandler,
   PanelFocus,
   PromptPreviewHandler,
   PromptLineageHandler,
@@ -105,6 +107,7 @@ export interface AgentsWorkspaceController {
   readonly registryWriteBusy: boolean
   readonly handleChainReport: (agentName: string, signal?: AbortSignal) => ReturnType<ControlClient['chainReport']>
   readonly handleRegistryView: RegistryViewHandler | undefined
+  readonly handleGroupAvailability: GroupAvailabilityHandler | undefined
   readonly handlePromptLineage: PromptLineageHandler | undefined
   readonly handleAgentList: AgentListHandler | undefined
   readonly handlePreviewRequest: PromptPreviewHandler | undefined
@@ -251,6 +254,12 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     [props.client, cwd],
   )
 
+  /** 整组可用性写面：只提交 group + action，cwd 跟随当前工作空间。 */
+  const handleGroupAvailability = useMemo<GroupAvailabilityHandler | undefined>(
+    () => groupAvailabilityHandlerOf(props.client, cwd),
+    [props.client, cwd],
+  )
+
   /** 提示词继承投影读面：cwd 跟随当前工作空间，signal 让切换范围中止旧请求。 */
   const handlePromptLineage = useMemo<PromptLineageHandler | undefined>(
     () => promptLineageHandlerOf(props.client, cwd),
@@ -327,6 +336,7 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     registryWriteBusy,
     handleChainReport,
     handleRegistryView,
+    handleGroupAvailability,
     handlePromptLineage,
     handleAgentList,
     handlePreviewRequest,

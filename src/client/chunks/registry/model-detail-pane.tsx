@@ -22,7 +22,7 @@ import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'
 import { toneOf } from './tag-tone.ts'
 
 import type { ReactNode } from 'react'
-import type { ModelRow, PromptLineageView, RegistryRow, RegistrySpace, RegistryView } from '../../../control/index.ts'
+import type { GroupAvailabilityAction, ModelRow, PromptLineageView, RegistryRow, RegistrySpace, RegistryView } from '../../../control/index.ts'
 import type { PanelFocus, RegistryDestination, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type { AliasChainState, AliasCopyStatus } from './alias-detail.ts'
 import type { AddModelDraft, ModelWriteUi } from './model-detail.ts'
@@ -50,6 +50,7 @@ export interface ModelDetailPaneProps {
   readonly onRetryChain?: (() => void) | undefined
   readonly onRemapTarget?: ((name: string) => void) | undefined
   readonly onToggleAvailable?: ((row: ModelRow, available: boolean) => void) | undefined
+  readonly onToggleGroup?: ((group: string, action: GroupAvailabilityAction) => void) | undefined
   readonly onDeleteModel?: ((row: ModelRow) => void) | undefined
   readonly onAddModel?: ((draft: AddModelDraft) => void) | undefined
   readonly onRequestFocus?: ((focus: PanelFocus, destination?: RegistryDestination) => void) | undefined
@@ -176,6 +177,7 @@ export function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
                   onToggleAvailable={props.onToggleAvailable === undefined
                     ? undefined
                     : (available: boolean) => props.onToggleAvailable?.(row, available)}
+                  onToggleGroup={props.onToggleGroup}
                   onRequestDelete={props.onDeleteModel === undefined
                     ? undefined
                     : () => props.onState({ deleteConfirm: true })}

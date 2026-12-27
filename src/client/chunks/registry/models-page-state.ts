@@ -6,7 +6,7 @@
  */
 import { EMPTY_ADD_MODEL_DRAFT } from './model-detail.ts'
 
-import type { ModelRow, PromptLineageView, RegistryKind, RegistryRow, RegistrySpace, RegistryView, RegistryViewQuery } from '../../../control/index.ts'
+import type { GroupAvailabilityAction, ModelRow, PromptLineageView, RegistryKind, RegistryRow, RegistrySpace, RegistryView, RegistryViewQuery } from '../../../control/index.ts'
 import type { PanelFocus, RegistryDestination, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type { AliasChainState, AliasCopyStatus } from './alias-detail.ts'
 import type { AddModelDraft, ModelWriteUi } from './model-detail.ts'
@@ -76,6 +76,8 @@ export interface ModelsPageViewProps {
   /** 写通道在途：禁用开关 / 删除 / 新增提交。 */
   readonly writeBusy?: boolean | undefined
   readonly onToggleAvailable?: ((row: ModelRow, available: boolean) => void) | undefined
+  /** 整组可用性写面（#269）；缺席时整组开关禁用并显示未接入说明。 */
+  readonly onToggleGroup?: ((group: string, action: GroupAvailabilityAction) => void) | undefined
   readonly onDeleteModel?: ((row: ModelRow) => void) | undefined
   readonly onAddModel?: ((draft: AddModelDraft) => void) | undefined
 }

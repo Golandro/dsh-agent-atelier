@@ -665,26 +665,27 @@
 ### 2. 定义 / 入口
 
 - **定义**：`src/dsh/client/chunk-contracts.ts` 的窄子入口导出；`RegistryMount`（`src/client/ui-react/registry-mount.tsx`）只补当前 `t` 座位再交给 `ModelRegistryView` / `PromptRegistryView`。
-- **页面装配**：`src/client/features/page.tsx` 的 models / prompts slice 只下传 `refreshKey`（prompts 另带 `onAgentList`）；`use-agents-workspace.ts` 用 `agentListHandlerOf` 把 `ControlClient` 的可选 `AgentReadPort` 绑定为 `onAgentList`，`views.tsx` 与挂载器只做纯透传。
-- **字段**：必填 `t` 与 `refreshKey: number`；可选 `focus` / `onFocusConsumed` / `onRequestFocus`、`onRegistryWrite` / `registryWriteBusy`、`onChainReport`、`onRegistryView`、`onPromptLineage`、`onAgentList`、`onPreviewRequest`。DTO 全部从 `src/control/index.ts` type-only 引用（含 `AgentCollectionPayload`），不在本文件重导出或复制。
+- **页面装配**：`src/client/features/page.tsx` 的 models / prompts slice 只下传 `refreshKey`（prompts 另带 `onAgentList`，models 另带 `onRegistryView` / `onGroupAvailability`）；`use-agents-workspace.ts` 用 `agentListHandlerOf` / `registryViewHandlerOf` / `groupAvailabilityHandlerOf` 把 `ControlClient` 的可选 `AgentReadPort` / token 感知投影读 / `GroupAvailabilityPort` 绑定为对应 handler，`views.tsx` 与挂载器只做纯透传。
+- **字段**：必填 `t` 与 `refreshKey: number`；可选 `focus` / `onFocusConsumed` / `onRequestFocus`、`onRegistryWrite` / `registryWriteBusy`、`onChainReport`、`onRegistryView`、`onGroupAvailability`、`onPromptLineage`、`onAgentList`、`onPreviewRequest`。DTO 全部从 `src/control/index.ts` type-only 引用（含 `AgentCollectionPayload` / `GroupAvailabilityRequest` / `GroupAvailabilityWriteReport`），不在本文件重导出或复制。
 - **边界**：`AgentListViewProps.snapshot`、`AgentsView`、顾问、编辑器与 `panel-focus` 仍以 `ControlSnapshot` 为实现主读路径，不在此接口上。
 
 ### 3. 行为契约
 
 - `refreshKey` 是显式刷新信号（初值 0）：`useWorkspaceReload` 仅在一次成功回读替换快照后递增一次，刷新目录、切空间与写后回读共用同一 `reloadSnapshot`；失败 / 拒绝 / 零写不推进。模型关联页据此重取投影 / 隐藏选中行 / 别名链，提示词页据此重取继承投影与预览 agent 名单。
 - 写后回读成功推进 `refreshKey` 触发重取；回读失败时 `RegistryWriteOutcome.reloadError` 在场，两页各自推进本地 `retryTick` 触发重取，`RegistryWriteOutcome` 不再携带快照。
-- handler 只在对应读面接线时存在：缺席时各页如实呈现未接线说明；`onAgentList` 只注入 prompts slice，预览名单来自 `/agents` 集合的 `agents[].agentName`，不从 `ControlSnapshot` 推导；`onRegistryView` / `onPromptLineage` 分别驱动模型关联投影与提示词继承投影。
+- handler 只在对应读面接线时存在：缺席时各页如实呈现未接线说明；`onAgentList` 只注入 prompts slice，预览名单来自 `/agents` 集合的 `agents[].agentName`，不从 `ControlSnapshot` 推导；`onRegistryView`（token 感知结果，`fresh` 可带 `etag` / `not-modified`）与 `onPromptLineage` 分别驱动模型关联投影与提示词继承投影。
+- `onGroupAvailability` 只注入 models slice：整组开关只提交 `group + action`（服务端展开成员），缺席时按钮禁用并显示未接入说明；写成功（含 `unchanged`）后由 chunk 发一次异步条件回读（带上次 etag），token 未变不动视图、变化才替换，不重试，拒绝 / 失败不回读。
 - 聚焦回调由主壳路由：`focus` 由目的页消费后调用 `onFocusConsumed()`；跨页跳转经 `onRequestFocus(focus, destination?)` 回传目标，页内找不到目标时等待下一次投影 / 快照，不伪造。
 
 ### 4. 不变量与状态 / 生命周期
 
-- 纯 props、无内部生命周期；请求取消、迟到回答丢弃、已见行缓存隔离与重试状态留在 registry chunk 私有 hook（`useModelRegistryView` / `usePromptLineage` / `usePreviewAgentList`）。
-- 契约不加回 `snapshot`，不声明 `ControlSnapshot` 字段，不镜像 `RegistryView.groups` / `AgentCollectionPayload` 等 DTO 字段，不新增运行期窄入口。
+- 纯 props、无内部生命周期；请求取消、迟到回答丢弃、已见行缓存隔离、etag 缓存（按 handler + 查询隔离）与重试状态留在 registry chunk 私有 hook（`useModelRegistryView` / `useRegistryProjection` / `usePromptLineage` / `usePreviewAgentList`）。
+- 契约不加回 `snapshot`，不声明 `ControlSnapshot` 字段，不镜像 `RegistryView.groups` / `AgentCollectionPayload` / `GroupAvailability*` 等 DTO 字段，不新增运行期窄入口。
 
 ### 5. 错误与失败语义
 
 - handler Promise reject 由各 chunk 渲染为错误态与重试（abort 不算错误）；缺 handler 时显示未接线说明并禁用对应操作，不静默回落快照或伪造空列表。
-- 写失败行与 `reloadError` 作为数据进入 `RegistryWriteOutcome`，由页面 / chunk 渲染写反馈与重试，不抛出 DOM 或 IO 异常。
+- 写失败行与 `reloadError` 作为数据进入 `RegistryWriteOutcome`，由页面 / chunk 渲染写反馈与重试，不抛出 DOM 或 IO 异常；`onGroupAvailability` 的计划拒绝（`edit-rejected` + `rejections`）与写阶段失败（`report`）经 `ControlClientError` 在现有错误样式里列出逐条诊断。
 
 ### 6. 扩展点
 
@@ -693,50 +694,51 @@
 
 ### 7. 示例或测试指针
 
-- 测试：`test/agent-list-request.test.ts`（页面 slice 只向 prompts 注入 `onAgentList`、views / mount 透传、契约无 snapshot 字段）、`test/agents-workspace.test.tsx`（成功回读推进 `refreshKey`、失败不推进、`onAgentList` 接线）、`test/registry-model-view.test.tsx` 与 `test/registry-prompts-view.test.tsx`（`refreshKey` 重取 / 写后刷新 / 名单四态）、`test/agent-control-page.test.tsx`（座位与 HTTP 回退经页面透传）。
+- 测试：`test/agent-list-request.test.ts`（页面 slice 只向 prompts 注入 `onAgentList`、views / mount 透传、契约无 snapshot 字段）、`test/group-availability-request.test.ts`（页面 slice 只向 models 注入 `onGroupAvailability`、views / mount 透传）、`test/agents-workspace.test.tsx`（成功回读推进 `refreshKey`、失败不推进、`onAgentList` / `onGroupAvailability` 接线）、`test/registry-model-view.test.tsx` 与 `test/registry-prompts-view.test.tsx`（`refreshKey` 重取 / 写后刷新 / 名单四态）、`test/registry-group-availability.test.tsx`（整组开关、写反馈与条件回读）、`test/agent-control-page.test.tsx`（座位与 HTTP 回退经页面透传）。
 
 ### 8. 相关链接
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
-- [client README](../client/README.md)、[RegistryViewHandler 参考](./dsh.md#registryviewhandler)、[AgentListHandler 参考](./dsh.md#agentlisthandler)、[PromptLineageHandler 参考](./dsh.md#promptlineagehandler)、[AgentCollectionPayload 参考](./control.md#agentcollectionpayload)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+- [client README](../client/README.md)、[RegistryViewHandler 参考](./dsh.md#registryviewhandler)、[GroupAvailabilityHandler 参考](./dsh.md#groupavailabilityhandler)、[AgentListHandler 参考](./dsh.md#agentlisthandler)、[PromptLineageHandler 参考](./dsh.md#promptlineagehandler)、[AgentCollectionPayload 参考](./control.md#agentcollectionpayload)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
 ## RegistryViewHandler
 
 ### 1. 一句话职责
 
-`RegistryViewHandler` 是 registry chunk 向主壳发起关系投影查询的纯回调座位：接收 `RegistryViewQuery` 与可选 `AbortSignal`，返回服务端 `RegistryView`；它不持有 client、不重算投影。
+`RegistryViewHandler` 是 registry chunk 向主壳发起关系投影查询的纯回调座位（#196 / #269）：接收 `RegistryViewQuery` 与可选的 `{ signal?, ifNoneMatch? }` 选项，返回 token 感知的结果（`fresh` + 视图 + 可选 `etag`，或 `not-modified` + `etag`）；它不持有 client、不重算投影。
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/dsh/client/chunk-contracts.ts`；类型只从该窄子入口导出，不进入 `src/dsh/client/index.ts` 或 `src/index.ts`。
+- **定义**：`src/dsh/client/chunk-contracts.ts`（`RegistryViewHandler` / `RegistryViewReadOptions` / `RegistryViewReadResult`）；类型只从该窄子入口导出，不进入 `src/dsh/client/index.ts` 或 `src/index.ts`。
 - **类型来源**：`RegistryView` / `RegistryViewQuery` 由 `src/control/index.ts` type-only 引用，不在 `chunk-contracts` 重导出或复制。
-- **接线**：`RegistryViewProps.onRegistryView`；主壳 `src/client/features/page.tsx` 经 `src/client/ui-core/registry-view-request.ts` 把当前 `cwd` 与调用 `signal` 绑定到 `ControlClient` 的可选 `RegistryViewPort`。
+- **接线**：`RegistryViewProps.onRegistryView`；主壳 `src/client/features/page.tsx` 经 `src/client/ui-core/registry-view-request.ts` 的 `registryViewHandlerOf` 把当前 `cwd` 与调用 `signal` / `ifNoneMatch` 绑定到 `ControlClient`：优先用 `ReadTokenPort.readRegistryView`（`fresh` → `{ kind: 'fresh', view, etag }`、`not-modified` → `{ kind: 'not-modified', etag }`），缺该能力时回退 `RegistryViewPort.registryView` 且结果无 etag。
 
 ### 3. 行为契约
 
-- 调用方（模型关联 chunk）保留查询 UI 状态，每次变化发新请求并中止旧请求；迟到回答不得覆盖新结果。
+- 调用方（模型关联 chunk）保留查询 UI 状态，每次变化发新请求并中止旧请求；迟到回答不得覆盖新结果；主查询不发 `ifNoneMatch`。
+- chunk 按 handler + 查询缓存最近一次 fresh 的 etag；组可用性写成功（含 `unchanged`）后经 `revalidate` 对当前查询发一次异步条件回读（带上次 etag）：`not-modified` 或同 token 不动视图，token 变才替换并更新缓存；无 etag 时降级为一次无条件重取；不重试、失败静默、拒绝 / 失败不触发回读。
 - handler 缺席表示投影读面未接线，chunk 如实显示未接线说明；不在客户端从 `ControlSnapshot` 重算行或查询。
-- HTTP 适配走 `GET /agent-atelier/registry-view` 严格查询串；内存适配走 `ControlCore.registryView`；两者返回同一 DTO。
+- HTTP 适配走 `GET /agent-atelier/registry-view` 严格查询串（`readRegistryView` 另带带引号 `If-None-Match`）；内存适配走 `ControlCore.registryView` / `readRegistryView`；两者返回同一 DTO。
 
 ### 4. 不变量与状态 / 生命周期
 
-- 纯回调、无内部状态；handler 身份随 `client` 与当前 `cwd` 变化，query 变化由 chunk 的 AbortController / 请求序号处理。
+- 纯回调、无内部状态；handler 身份随 `client` 与当前 `cwd` 变化，query 变化由 chunk 的 AbortController / 请求序号处理；条件回读的结果只在 handler / 查询仍未变化且没有更新主请求时落地。
 
 ### 5. 错误与失败语义
 
-- 失败由 handler 返回的 Promise reject 表达（`ControlClientError` / 网络错误）；abort 为 `AbortError`，chunk 不把它渲染成错误态。
+- 失败由 handler 返回的 Promise reject 表达（`ControlClientError` / 网络错误）；abort 为 `AbortError`，chunk 不把它渲染成错误态；写后条件回读失败被静默吞掉、保留当前视图，不重试。
 
 ### 6. 扩展点
 
-- 新增投影读取能力时同步 `RegistryViewPort`、两个控制适配器、本 handler 形状与 chunk 查询状态；不要在 chunk 内直接构造 HTTP 请求。
+- 新增投影读取能力时同步 `RegistryViewPort` / `ReadTokenPort`、三个控制适配器、本 handler 形状与 chunk 查询状态；不要在 chunk 内直接构造 HTTP 请求。
 
 ### 7. 示例或测试指针
 
-- 测试：`test/registry-view-request.test.ts`（handler 绑定 cwd/signal、缺省能力返回 undefined、页面 / 挂载器透传）、`test/registry-model-view.test.tsx`（中止、迟到回答、重试、缓存按 cwd 隔离与写后 `refreshKey` 重取隐藏选中行）、`test/registry-view-port.test.ts`（适配器契约、错误映射与进行中 abort）。
+- 测试：`test/registry-view-request.test.ts`（handler 绑定 cwd / options、优先 `readRegistryView` 并转发 `ifNoneMatch`、缺能力回退无 etag、页面 / 挂载器透传）、`test/registry-group-availability.test.tsx`（条件回读、304 / 同 token 不动、token 变替换、无 etag 降级、不重试）、`test/registry-model-view.test.tsx`（中止、迟到回答、重试、缓存按 cwd 隔离与写后 `refreshKey` 重取隐藏选中行）、`test/registry-view-port.test.ts`（适配器契约、错误映射与进行中 abort）。
 
 ### 8. 相关链接
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
-- [client README](../client/README.md)、[RegistryView 参考](./control.md#registryview)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+- [client README](../client/README.md)、[RegistryView 参考](./control.md#registryview)、[ReadTokenPort 参考](./control.md#readtokenport)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
 
 ## AgentListViewProps
 
@@ -858,3 +860,44 @@
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [client README](../client/README.md)、[AgentCollectionPayload 参考](./control.md#agentcollectionpayload)、[AgentReadPort 参考](./control.md#agentreadport)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## GroupAvailabilityHandler
+
+### 1. 一句话职责
+
+`GroupAvailabilityHandler` 是 registry chunk 向主壳提交整组可用性写的纯回调座位（#269）：接收 `GroupAvailabilityRequest`（只含 `group` + `action`）与可选 `AbortSignal`，返回服务端 `GroupAvailabilityWriteReport`；它不持有 client、不枚举成员、不拼 `edits[]`。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/dsh/client/chunk-contracts.ts`；类型只从该窄子入口导出，不进入 `src/dsh/client/index.ts` 或 `src/index.ts`。
+- **类型来源**：`GroupAvailabilityRequest` / `GroupAvailabilityWriteReport` 由 `src/control/index.ts` type-only 引用，不在 `chunk-contracts` 重导出或复制。
+- **接线**：`RegistryViewProps.onGroupAvailability`；主壳 `src/client/features/page.tsx` 经 `src/client/ui-core/group-availability-request.ts` 的 `groupAvailabilityHandlerOf` 把当前 `cwd` 与调用 `signal` 绑定到 `ControlClient` 的可选 `GroupAvailabilityPort`，只经 models slice、`views.tsx` 与 `registry-mount.tsx` 下传到模型关联页。
+
+### 3. 行为契约
+
+- 调用方只提交 `group + action`（动作由服务端 `RegistryView` 组事实 `group.available` 推导：`true → close`，否则 `open`）；不枚举成员、不拼 `edits[]`、不按空间过滤、不做客户端只读判定。
+- 成功 / 幂等未变 resolve 报告：chunk 在现有写反馈区显示写入摘要、结构化 `skipped`（成员名 + 原因）与 `unchanged`（已是目标状态（无写入））；计划拒绝与写阶段失败在现有错误样式里列出服务端逐条诊断。
+- 成功（含 `unchanged`）后 chunk 异步发一次条件回读（带缓存 etag）；拒绝 / 失败不触发回读；回读不阻塞反馈。
+- handler 缺席表示整组写面未接线：整组按钮禁用并显示未接入说明，布局保持。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯回调、无内部状态；写与回读的生命周期（中止、迟到丢弃、卸载取消）收在 `useModelRegistryView` 与 `useRegistryProjection`；handler 身份随 `client` 与当前 `cwd` 变化。
+
+### 5. 错误与失败语义
+
+- 计划拒绝 / 写阶段失败由 Promise reject 表达为 `ControlClientError`（带 `rejections` 或 `report`）；abort 为 `AbortError`，chunk 不渲染成错误态。
+
+### 6. 扩展点
+
+- 新增整组写能力先扩 `GroupAvailabilityPort`、三适配器与端口契约测试，再同步本 handler 形状、页面接线与 chunk 写反馈；不要在客户端枚举成员或直接构造 HTTP 请求。
+
+### 7. 示例或测试指针
+
+- 测试：`test/group-availability-request.test.ts`（handler 绑定 `cwd` / `signal`、缺省能力返回 `undefined`、页面 / 挂载器透传）、`test/registry-group-availability.test.tsx`（整组开关动作推导、写反馈、条件回读与不重试）、`test/group-availability-port.test.ts` 与 `test/control-group-availability.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [client README](../client/README.md)、[GroupAvailabilityPort 参考](./control.md#groupavailabilityport)、[GroupAvailabilityWriteReport 参考](./control.md#groupavailabilitywritereport)、[RegistryViewProps 参考](./dsh.md#registryviewprops)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
