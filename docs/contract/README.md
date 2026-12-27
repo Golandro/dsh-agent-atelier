@@ -20,7 +20,7 @@
 - **服务 key 即安装面**：服务 key 与既有读面形状冻结；`agentRegistry` 刻意不叫 `agents`，避免遮蔽宿主原生服务。两个读面（`AgentRegistry` / `AliasRegistry`）以形状本身为契约；当前只有 `agentProviders` 与 provider 对象带 `SERVICE_API_VERSION`，版本不匹配按能力缺失处理。
 - **单向依赖**：实现域依赖 contract，contract 永不反向依赖实现域；跨域读取只准落在 `src/contract/index.ts`。
 - **环境中立**：没有 `node:*`、`@deepseek-ai/*` 或 React / DOM，浏览器翼可以安全引用契约类型。
-- **提示词摘要契约**：`src/contract/digests.ts` 冻结提示词摘要的类型与常量（`DIGEST_ETAG_PREFIX`、`DIGEST_BYTE_LENGTH`、`PROMPT_CHUNK_SLOT`、`PromptChunkDigest`、`PromptDigests`），并把 `digests` 挂在 `AgentDefinition`（恒有）与 `ModelDefinition`（生效 `sysPrompt` 存在时）上；计算与状态归 catalog，其他域只读结果（[ADR-0015](../adr/0015-blake3-prompt-digest.md)）。
+- **提示词摘要契约**：`src/contract/digests.ts` 冻结提示词摘要的类型与常量（`DIGEST_ETAG_PREFIX`、`DIGEST_BYTE_LENGTH`、`PROMPT_CHUNK_SLOT`、`PromptChunkDigest`、`PromptDigests`、`PromptResourceId`、`WriteReportDigest`），并把 `digests` 挂在 `AgentDefinition`（恒有）与 `ModelDefinition`（生效 `sysPrompt` 存在时）上；`WriteReportDigest` 是 RPC / 旧兼容写方法 `WriteReport.digests` 的共享条目形状（REST 资源写按 #228 返回资源表示/状态，不套 `WriteReport`）；计算与状态归 catalog、写后投影归 control，其他域只读结果（[ADR-0015](../adr/0015-blake3-prompt-digest.md)）。
 
 ## 何时用 / 何时不用
 

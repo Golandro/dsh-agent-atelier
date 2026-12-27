@@ -278,7 +278,7 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
       const scope = normalizeEndpointCwd(cwd)
       const plan = await planDirtyEdits(deps.core, edits, { cwd: scope })
       if (plan.rejections.length > 0) return { kind: 'plan-rejected', cwd: scope, rejections: plan.rejections }
-      const report = await deps.core.commit(plan)
+      const report = await deps.core.commit(plan, { cwd: scope })
       return { kind: 'report', cwd: scope, report }
     },
 

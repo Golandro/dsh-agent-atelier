@@ -3,7 +3,7 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 75,
-    "urls": 2110,
+    "urls": 2111,
     "redirects": 0,
     "aliases": 27
   },
@@ -261,6 +261,7 @@
     "docs/adr/0015-blake3-prompt-digest.md#相关指针",
     "docs/agents/digest-verification.md",
     "docs/agents/digest-verification.md#位一致平台与-node-矩阵",
+    "docs/agents/digest-verification.md#写路径与写后重算256",
     "docs/agents/digest-verification.md#基准结果250-参考与压力夹具",
     "docs/agents/digest-verification.md#复现命令",
     "docs/agents/digest-verification.md#实测环境",

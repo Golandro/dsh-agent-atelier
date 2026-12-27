@@ -261,9 +261,14 @@ _Owner_: control
 _Avoid_: 切片 / section（v1 不存在，归 14 票再议）
 
 **写入计划（WritePlan）**:
-`plan(doc, edits)` 的纯函数输出：逐文件 `{ file, content, blockIds, baseText }` ＋ 数据化拒绝（rejection，带 `editIndex`，永不 throw）。`commit` 逐条目原子落盘（temp ＋ rename、`0600`）、写后重读验证、覆盖冲突拒绝；所有失败都是 `WriteReport` 里的行，不是异常。0600 私密保证仅 POSIX 成立；Windows 不承诺位模式。
+`plan(doc, edits)` 的纯函数输出：逐文件 `{ agentName, file, content, blockIds, baseText }` ＋ 数据化拒绝（rejection，带 `editIndex`，永不 throw）；`agentName` 保留文档身份映射供 `/commit` 写后摘要读取，计划本身不带摘要元数据（`/plan` 无 `digests`）。`commit` 逐条目原子落盘（temp ＋ rename、`0600`）、写后重读验证、覆盖冲突拒绝；所有失败都是 `WriteReport` 里的行，不是异常。0600 私密保证仅 POSIX 成立；Windows 不承诺位模式。
 _Owner_: control
 _Avoid_: 伪造行数 / 占位文件名（原型的 bug 面，禁止回归）
+
+**写报告摘要（WriteReport.digests）**:
+RPC / 旧兼容写方法 `WriteReport` 的必填摘要元数据：只为成功写目标给一条 `{ resourceId, entryETag, chunks }`，`resourceId` 为 `agent:<name>` 或 `model:<name>`；`entryETag` 为 `b3s:…` 或 `null`（为 `null` 时 `chunks: []`，模型缺 `sysPrompt` 或空串即此边界），`chunks` 按 slot 升序、条目按 `resourceId` 升序；Agent 空正文仍是 0 字节单 chunk 的 entry。写成功后 `core.invalidate()` 再经一次权威写后 registry 读取/重算，不自行散列落盘字节；`/commit` 计划保留 `agentName` 映射，`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑有条目，`deleteModel` 无墓碑，`setAvailable` 与别名编辑无条目；部分失败只列成功者、失败/拒绝写为 `[]`；读取/重算失败显式内部错误，绝不返回 200 + 残缺摘要。`/plan` 无摘要元数据；REST 资源写按 #228 返回更新后的资源表示/状态，不套 `WriteReport`（新资源写路由/表示接线归 #259）；客户端不计算摘要。
+_Owner_: control
+_Avoid_: 读面清单令牌（读面内容令牌，不是写报告）、chunk ETag 充当 entry ETag、墓碑条目、客户端自算摘要
 
 **模型关系投影（model relation projection）**:
 控制核心从同代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断与注入观测计算出的只读 DTO：三空间两类别行、层关系、池与 fan-in / 触达、组折叠事实、计数、可用性与查询结果；健康只在就绪观测轴上给逐条目最终值，不写回配置、不缓存、不重跑层合并。

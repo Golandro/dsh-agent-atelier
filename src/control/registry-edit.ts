@@ -23,7 +23,7 @@ import { errorMessage } from './client-errors.ts'
 import { modelLandingOf } from './model-entry.ts'
 import { serializeFrontmatterScalar } from './frontmatter-edit.ts'
 import { atomicWriteFile } from './writes.ts'
-import type { RegistryEdit, WriteReport, WriteResult } from './types.ts'
+import type { RegistryEdit, WriteResult } from './types.ts'
 
 /** Everything a registry edit needs from the control core. */
 export interface RegistryEditContext {
@@ -40,11 +40,12 @@ export interface RegistryEditContext {
 }
 
 /**
- * Apply one registry edit and return its single-row report. The alias registry
- * is invalidated after a successful write, so the next query re-reads the
- * layers; a refused edit changes nothing.
+ * Apply one registry edit and return its single result row. A refused edit
+ * changes nothing; the control core invalidates both registries after a
+ * successful write and attaches the required `WriteReport.digests` from one
+ * authoritative post-write read.
  */
-export async function applyRegistryEdit(edit: RegistryEdit, context: RegistryEditContext): Promise<WriteReport> {
+export async function applyRegistryEdit(edit: RegistryEdit, context: RegistryEditContext): Promise<{ readonly results: readonly WriteResult[] }> {
   const projectRoot = context.resolveProjectRoot()
   const resolved = await resolveEditFile(edit, context, projectRoot)
   if (resolved.ok === false) return { results: [resolved.result] }
@@ -74,7 +75,6 @@ export async function applyRegistryEdit(edit: RegistryEdit, context: RegistryEdi
     return refusal(context, file, 'invalid-content', `edit would produce an invalid layer: ${describe(after)}`)
   }
   const written = await atomicWriteFile(file, spliced.text, context.fileSystem)
-  if (written.ok) context.aliasRegistry.invalidate()
   return { results: [written] }
 }
 
@@ -97,7 +97,7 @@ function refusal(
   code: 'invalid-content' | 'invalid-edit',
   message: string,
   wire?: RefusalWire,
-): WriteReport {
+): { readonly results: readonly WriteResult[] } {
   context.warn?.(`registry edit refused (${code}) at ${file}: ${message}`)
   const result: WriteResult = { ok: false, file, code, message, ...wire }
   return { results: [result] }

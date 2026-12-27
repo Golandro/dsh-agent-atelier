@@ -87,11 +87,11 @@ const SEAT_DOC: ComposedAgentDocument = {
 }
 
 const SEAT_PLAN: WritePlan = {
-  entries: [{ file: '/work/alpha/alpha.agent.md', content: 'changed', blockIds: ['prose'], baseText: 'original' }],
+  entries: [{ agentName: 'alpha', file: '/work/alpha/alpha.agent.md', content: 'changed', blockIds: ['prose'], baseText: 'original' }],
   rejections: [],
 }
 
-const SEAT_REPORT: WriteReport = { results: [{ ok: true, file: '/work/alpha/alpha.agent.md' }] }
+const SEAT_REPORT: WriteReport = { results: [{ ok: true, file: '/work/alpha/alpha.agent.md' }], digests: [] }
 
 function hookOver<T>(value: T | undefined): SnapshotSelectorHook<T> {
   return <S,>(selector: (snapshot: T) => S): S => selector(value as T)

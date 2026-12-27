@@ -71,10 +71,10 @@ const DOC: ComposedAgentDocument = {
   blocks: [{ id: 'prose', kind: 'prose', file: '/work/alpha/alpha.agent.md', text: 'original' }],
 }
 const PLAN: WritePlan = {
-  entries: [{ file: '/work/alpha/alpha.agent.md', content: 'changed', blockIds: ['prose'], baseText: 'original' }],
+  entries: [{ agentName: 'alpha', file: '/work/alpha/alpha.agent.md', content: 'changed', blockIds: ['prose'], baseText: 'original' }],
   rejections: [],
 }
-const REPORT: WriteReport = { results: [{ ok: true, file: '/work/alpha/alpha.agent.md' }] }
+const REPORT: WriteReport = { results: [{ ok: true, file: '/work/alpha/alpha.agent.md' }], digests: [] }
 
 function snapshotAt(cwd: string | undefined, agents: readonly AgentDefinition[] = [AGENT]): ControlSnapshot {
   return {

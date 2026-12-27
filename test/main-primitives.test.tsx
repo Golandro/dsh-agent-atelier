@@ -242,7 +242,7 @@ describe('编辑器工具条与计划预览', () => {
     let confirmed = 0
     const planned: SaveState = {
       status: 'planned',
-      plan: { entries: [{ file: '/tmp/a.agent.md', content: 'x', blockIds: ['prose'], baseText: 'x' }], rejections: [] },
+      plan: { entries: [{ agentName: 'alpha', file: '/tmp/a.agent.md', content: 'x', blockIds: ['prose'], baseText: 'x' }], rejections: [] },
       edits: [],
     }
     withTranslator(testT, () => {
@@ -320,6 +320,7 @@ describe('操作历史：标签走宿主 Tag', () => {
           { ok: true, file: '/tmp/a.agent.md' },
           { ok: false, file: '/tmp/b.agent.md', code: 'io-error' as const, message: 'denied' },
         ],
+        digests: [],
       },
       workspace: 'Alpha 工作区',
     }]

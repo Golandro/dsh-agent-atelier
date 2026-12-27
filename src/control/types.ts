@@ -22,6 +22,7 @@ import type {
   AssemblyPlan,
   DiagnosticWire,
   ModelDefinition,
+  WriteReportDigest,
   WriteDiagnosticKey,
 } from '../contract/index.ts'
 
@@ -119,6 +120,13 @@ export type DocumentEdit = SetBlockTextEdit | SetFrontmatterFieldEdit
 
 /** One per-file write: what to write, which blocks it covers, and what it was based on. */
 export interface WritePlanEntry {
+  /**
+   * Agent identity this file was planned for (the document's `agentName`).
+   * Kept so a commit can map successful file writes back to their Agent
+   * resource for the post-write digest read (#249) without re-deriving it
+   * from the path.
+   */
+  readonly agentName: string
   readonly file: string
   readonly content: string
   readonly blockIds: readonly BlockId[]
@@ -176,9 +184,22 @@ export interface WriteFailure extends WriteResultBase, DiagnosticWire<WriteDiagn
 /** One file's commit result. */
 export type WriteResult = WriteSuccess | WriteFailure
 
-/** Commit never throws: every failure is one result row. */
+/**
+ * Commit reports write failures as data; only a post-write digest read or
+ * recompute failure throws an explicit internal error (never a 200 with a
+ * partial digest list).
+ *
+ * `digests` is required on every report (RPC + legacy compatible write
+ * methods): one entry per successfully written prompt-bearing target, sorted
+ * by `resourceId` ascending; it is `[]` when nothing succeeded or no target
+ * carries a prompt digest. New REST resource writes do NOT use `WriteReport`:
+ * per #228 they return the updated resource representation/status directly,
+ * and that routing/representation wiring belongs to #259.
+ */
 export interface WriteReport {
   readonly results: readonly WriteResult[]
+  /** Prompt digest metadata for successful write targets only. */
+  readonly digests: readonly WriteReportDigest[]
 }
 
 /** Discriminant of every registry tuning edit. */

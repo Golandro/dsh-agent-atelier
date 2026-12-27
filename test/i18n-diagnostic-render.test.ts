@@ -222,6 +222,7 @@ describe('操作历史：写失败行按渲染点翻译', () => {
       messageKey: 'diagnostic.write.conflict.changedOnDisk' as const,
       params: { file: '/fixtures/registry.yaml' },
     }],
+    digests: [],
   }
 
   function renderHistory(t: typeof testT): string {
@@ -252,6 +253,7 @@ describe('操作历史：写失败行按渲染点翻译', () => {
         code: 'io-error' as const,
         message: 'EACCES: permission denied',
       }],
+      digests: [],
     }
     const html = withTranslator(testTEn, () => renderToStaticMarkup(h(OperationHistory, {
       plan: null, reports: [{ report: plain, workspace: 'Alpha' }],
@@ -512,6 +514,7 @@ describe('写通道把 messageKey 透传到 UI 行', () => {
           messageKey: 'diagnostic.write.invalidEdit.modelNotInFile' as const,
           params: { modelName: 'ghost', file: '/fixtures/registry.yaml' },
         }],
+        digests: [],
       }),
       reloadAfterWrite: async () => { throw new Error('must not reload') },
     })

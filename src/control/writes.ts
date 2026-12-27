@@ -27,7 +27,6 @@ import type {
   WritePlanEntry,
   WriteRejection,
   WriteRejectionCode,
-  WriteReport,
   WriteResult,
 } from './types.ts'
 
@@ -121,7 +120,7 @@ export function planDocumentEdits(doc: ComposedAgentDocument, edits: readonly Do
       const blockIds: BlockId[] = []
       if (frontmatterText !== doc.frontmatterText) blockIds.push('frontmatter')
       if (bodyText !== doc.bodyText) blockIds.push('prose')
-      entries.push({ file: doc.path, content, blockIds, baseText: doc.baseText })
+      entries.push({ agentName: doc.agentName, file: doc.path, content, blockIds, baseText: doc.baseText })
     }
   }
   return { entries, rejections }
@@ -131,7 +130,7 @@ export function planDocumentEdits(doc: ComposedAgentDocument, edits: readonly Do
  * Commit a plan: per entry, pre-validate, refuse an overwritten change, then
  * write atomically. Every outcome is a result row; this never throws.
  */
-export async function commitPlan(plan: WritePlan, fileSystem: ControlFileSystem): Promise<WriteReport> {
+export async function commitPlan(plan: WritePlan, fileSystem: ControlFileSystem): Promise<{ readonly results: readonly WriteResult[] }> {
   const results: WriteResult[] = []
   for (const entry of plan.entries) {
     results.push(await commitEntry(entry, fileSystem))

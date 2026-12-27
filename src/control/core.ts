@@ -51,6 +51,12 @@ import { sessionChainContext } from './resolve.ts'
 import type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, ComposedAgentSession } from './session.ts'
 import { ChainExhaustedError, chainInputOf, composeSessionOf } from './session-agent.ts'
 import { commitPlan, planDocumentEdits } from './writes.ts'
+import {
+  commitDigestTargets,
+  computeWriteDigests,
+  registryEditDigestTargets,
+  type WriteDigestTarget,
+} from './write-digests.ts'
 import type {
   ComposedAgentDocument,
   ControlFinding,
@@ -62,6 +68,7 @@ import type {
   WritePlanEntry,
   WriteReport,
   WriteRejection,
+  WriteResult,
 } from './types.ts'
 import type {
   AgentCollectionPayload,
@@ -143,8 +150,12 @@ export interface ControlCore {
   compose(agentName: string, options?: { readonly cwd?: string | null | undefined }): Promise<ComposedAgentDocument>
   /** Pure: edits → per-file write plan plus rejections. No I/O. */
   plan(doc: ComposedAgentDocument, edits: readonly DocumentEdit[]): WritePlan
-  /** Atomic commit of a plan; never throws, one result row per file. */
-  commit(plan: WritePlan): Promise<WriteReport>
+  /**
+   * Atomic commit of a plan; one result row per file. Write failures stay as
+   * data rows, while a post-write digest read/recompute failure rejects with
+   * an explicit internal error (never a report with partial digests).
+   */
+  commit(plan: WritePlan, options?: { readonly cwd?: string | null | undefined }): Promise<WriteReport>
   /**
    * One registry tuning edit, landed in exactly one layer file. `cwd` picks the
    * workspace whose `project-dsh` layer is meant (ticket 37); `null` means
@@ -340,6 +351,36 @@ async function promptLineageOf(
 export function createControlCore(dependencies: ControlDependencies): ControlCore {
   const resolveProjectRoot = (): string | undefined => dependencies.resolveProjectRoot?.()
 
+  const invalidateRegistries = (): void => {
+    dependencies.agentRegistry.invalidate()
+    dependencies.aliasRegistry.invalidate()
+  }
+
+  /**
+   * Attach post-write digest metadata (#249/#256). Only a successful write
+   * enters a new generation: invalidate both registries, then read back each
+   * successful target once from the authoritative catalog state. Failures stay
+   * data rows with `digests: []`; a read/digest failure throws and never
+   * returns a 200-style report with incomplete digests.
+   */
+  const attachWriteDigests = async (
+    rows: readonly WriteResult[],
+    targetsOf: () => readonly WriteDigestTarget[],
+    options: { readonly cwd?: string | null | undefined } | undefined,
+  ): Promise<WriteReport> => {
+    if (!rows.some((row) => row.ok)) return { results: rows, digests: [] }
+    invalidateRegistries()
+    const targets = targetsOf()
+    if (targets.length === 0) return { results: rows, digests: [] }
+    const scope = await resolveScope(dependencies, options)
+    const digests = await computeWriteDigests({
+      agentRegistry: dependencies.agentRegistry,
+      aliasRegistry: dependencies.aliasRegistry,
+      projectRoot: scope.projectRoot ?? undefined,
+    }, targets)
+    return { results: rows, digests }
+  }
+
   return {
     async snapshot(options) {
       const { scope, agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics } = await readControlInputs(dependencies, options)
@@ -379,8 +420,13 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       return planDocumentEdits(doc, edits)
     },
 
-    commit(plan) {
-      return commitPlan(plan, dependencies.fileSystem)
+    async commit(plan, options) {
+      const rows = await commitPlan(plan, dependencies.fileSystem)
+      return await attachWriteDigests(
+        rows.results,
+        () => commitDigestTargets(plan.entries, rows.results),
+        options,
+      )
     },
 
     async applyRegistryEdit(edit, options) {
@@ -398,12 +444,12 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         dshHome: dependencies.resolveDshHome(),
         warn: dependencies.warn,
       }
-      return applyRegistryEdit(edit, context)
+      const rows = await applyRegistryEdit(edit, context)
+      return await attachWriteDigests(rows.results, () => registryEditDigestTargets(edit), options)
     },
 
     invalidate() {
-      dependencies.agentRegistry.invalidate()
-      dependencies.aliasRegistry.invalidate()
+      invalidateRegistries()
     },
 
     composeSession(agentName, options) {
@@ -783,7 +829,7 @@ export function createAgentDocPort(core: ControlCore, options: { readonly cwd?: 
   return {
     read: (agentName) => core.compose(agentName, options),
     async commit(dirty) {
-      return await core.commit(await planDirtyEdits(core, dirty, options))
+      return await core.commit(await planDirtyEdits(core, dirty, options), options)
     },
     invalidate: () => core.invalidate(),
   }

@@ -325,7 +325,7 @@ describe('wire dispatcher', () => {
     const conflicting: ControlCore = {
       ...base,
       async commit() {
-        return { results: [{ ok: false, file: DOC, code: 'conflict', message: 'file changed on disk' }] }
+        return { results: [{ ok: false, file: DOC, code: 'conflict', message: 'file changed on disk' }], digests: [] }
       },
     }
     const result = await call(conflicting, '/agent-atelier/commit', { body: { edits: [DESCRIPTION_EDIT], cwd: PROJECT } })
@@ -339,7 +339,7 @@ describe('wire dispatcher', () => {
     const readOnly: ControlCore = {
       ...base,
       async commit() {
-        return { results: [{ ok: false, file: DOC, code: 'read-only', message: 'file is read-only' }] }
+        return { results: [{ ok: false, file: DOC, code: 'read-only', message: 'file is read-only' }], digests: [] }
       },
     }
     const result = await call(readOnly, '/agent-atelier/commit', { body: { edits: [DESCRIPTION_EDIT], cwd: PROJECT } })

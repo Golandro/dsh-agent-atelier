@@ -49,7 +49,7 @@ interface WriterHarness {
 
 const OK_REPLY: WireReply = {
   status: 200,
-  body: { cwd: PROJECT, report: { results: [{ ok: true, file: REGISTRY }] } },
+  body: { cwd: PROJECT, report: { results: [{ ok: true, file: REGISTRY }], digests: [] } },
 }
 
 /** A fetch double returning the queued wire replies in order (the last one repeats). */
@@ -127,7 +127,7 @@ describe('registry writes: single edit', () => {
 
   it('does not reload when every result row failed', async () => {
     const h = harness([
-      { status: 200, body: { cwd: PROJECT, report: { results: [{ ok: false, file: REGISTRY, code: 'io-error', message: 'disk gone' }] } } },
+      { status: 200, body: { cwd: PROJECT, report: { results: [{ ok: false, file: REGISTRY, code: 'io-error', message: 'disk gone' }], digests: [] } } },
     ])
     const outcome = await h.writer.run([EDIT], { cwd: PROJECT, signal: signal() })
 
@@ -138,7 +138,7 @@ describe('registry writes: single edit', () => {
   })
 
   it('a 200 report with no rows fails without fabricating a row', async () => {
-    const h = harness([{ status: 200, body: { cwd: PROJECT, report: { results: [] } } }])
+    const h = harness([{ status: 200, body: { cwd: PROJECT, report: { results: [], digests: [] } } }])
     const outcome = await h.writer.run([EDIT], { cwd: PROJECT, signal: signal() })
 
     expect(outcome.status).toBe('failed')
@@ -177,7 +177,7 @@ describe('registry writes: host result vocabulary', () => {
         status: 404,
         body: {
           error: { code: 'not-found', message: 'registry has no entry named "ghost"' },
-          report: { results: [{ ok: false, file: undefined, code: 'not-found', message: 'registry has no entry named "ghost"' }] },
+          report: { results: [{ ok: false, file: undefined, code: 'not-found', message: 'registry has no entry named "ghost"' }], digests: [] },
         },
       },
       code: 'not-found',
@@ -189,7 +189,7 @@ describe('registry writes: host result vocabulary', () => {
         status: 404,
         body: {
           error: { code: 'not-found', message: 'missing entry' },
-          report: { results: [{ ok: false, file: REGISTRY, code: 'invalid-content', message: 'drifted row' }] },
+          report: { results: [{ ok: false, file: REGISTRY, code: 'invalid-content', message: 'drifted row' }], digests: [] },
         },
       },
       code: 'not-found',
@@ -201,7 +201,7 @@ describe('registry writes: host result vocabulary', () => {
         status: 409,
         body: {
           error: { code: 'conflict', message: 'registry.yaml is overridden' },
-          report: { results: [{ ok: false, file: REGISTRY, code: 'conflict', message: 'registry.yaml is overridden' }] },
+          report: { results: [{ ok: false, file: REGISTRY, code: 'conflict', message: 'registry.yaml is overridden' }], digests: [] },
         },
       },
       code: 'conflict',
@@ -214,7 +214,7 @@ describe('registry writes: host result vocabulary', () => {
         status: 409,
         body: {
           error: { code: 'read-only', message: 'built-in entries are not user-editable' },
-          report: { results: [{ ok: false, file: undefined, code: 'read-only', message: 'built-in entries are not user-editable' }] },
+          report: { results: [{ ok: false, file: undefined, code: 'read-only', message: 'built-in entries are not user-editable' }], digests: [] },
         },
       },
       code: 'read-only',
@@ -244,7 +244,7 @@ describe('registry writes: host result vocabulary', () => {
         status: 500,
         body: {
           error: { code: 'internal', message: 'layer file does not parse' },
-          report: { results: [{ ok: false, file: REGISTRY, code: 'invalid-content', message: 'layer file does not parse' }] },
+          report: { results: [{ ok: false, file: REGISTRY, code: 'invalid-content', message: 'layer file does not parse' }], digests: [] },
         },
       },
       code: 'invalid-content',
@@ -292,7 +292,7 @@ describe('registry writes: host result vocabulary', () => {
         report: { results: [
           { ok: true, file: REGISTRY },
           { ok: false, file: REGISTRY, code: 'conflict', message: 'mixed report' },
-        ] },
+        ], digests: [] },
       },
     }])
     const outcome = await h.writer.run([EDIT], { cwd: PROJECT, signal: signal() })
@@ -313,7 +313,7 @@ describe('registry writes: batch', () => {
         status: 409,
         body: {
           error: { code: 'conflict', message: 'second failed' },
-          report: { results: [{ ok: false, file: REGISTRY, code: 'conflict', message: 'second failed' }] },
+          report: { results: [{ ok: false, file: REGISTRY, code: 'conflict', message: 'second failed' }], digests: [] },
         },
       },
       OK_REPLY,
@@ -440,7 +440,7 @@ describe('registry writes: abort and reload failure', () => {
       applyRegistryEdit: async () => {
         applied += 1
         if (applied === 1) controller.abort()
-        return { results: [{ ok: true, file: REGISTRY }] }
+        return { results: [{ ok: true, file: REGISTRY }], digests: [] }
       },
       reloadAfterWrite: async (options) => {
         reloads.push(options)

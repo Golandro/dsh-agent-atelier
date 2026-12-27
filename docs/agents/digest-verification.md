@@ -8,7 +8,7 @@
 - 主机：`Linux 6.18.33.2-microsoft-standard-WSL2 x86_64`，AMD Ryzen 9 7945HX with Radeon Graphics，16 CPU，内存 15,992 MiB，loadavg 1.06 / 1.66 / 1.82
 - Node：`v24.24.0`（主硬门）；另在本机 `v26.15.1` 复跑同一摘要测试
 - 依赖：`@napi-rs/blake-hash` 精确 pin `1.4.0`（`package.json` dependencies；`pnpm-lock.yaml` specifier `1.4.0`）
-- 基准入口：`node scripts/bench-digest.mjs --json`（`pnpm run bench:digest`，不进入 `pnpm run check`）
+- 基准入口：`node scripts/bench-digest.mjs --json`（`pnpm run bench:digest`，不进入 `pnpm run check`）；写路径与写后重算另见本页「写路径与写后重算（#256）」与 `node scripts/bench-write-digests.mjs --json`（`pnpm run bench:write`）
 
 ## 基准结果（#250 参考与压力夹具）
 
@@ -53,8 +53,30 @@ OS 缓存冷的第一次启动单独记录在 JSON `startup.coldFirstRun`（增�
 
 其余上游预编译目标（Android arm64、FreeBSD x64、Linux armv7 gnueabihf、Linux ppc64le gnu、Linux s390x gnu、Linux x64 musl、Windows arm64/ia32）同样**项目未验证位一致**；它们仅由上游 `@napi-rs/blake-hash` 1.4.0 的预编译目标声明支持，不能当成已在本仓实跑。未来新 Node 主版本须先跑同一向量与金标才能宣称已验证；失败关闭要求对所有目标始终适用。
 
+## 写路径与写后重算（#256）
+
+状态：**实测记录（2026-12-27）**，与上表同一主机 / Node / 依赖；机器可读原始记录见 [write-digest-benchmark.json](write-digest-benchmark.json)。入口 `node scripts/bench-write-digests.mjs --json`（`pnpm run bench:write`），**不进入** `pnpm run check`。测量使用真实 control core、providers、两个 catalog 注册表与进程内摘要状态，不落盘、不加生产计时/日志/计数。
+
+固定夹具：参考夹具 50 agent × 8 KiB 正文 + 50 model × 4 KiB `sysPrompt`（约 600 KiB）；压力夹具 499 个小 agent × 1 KiB + 1 个大 agent × 8 MiB + 500 个 model × 1 KiB（1,000 个小载荷 + 1 个 8 MiB，共约 9.0 MiB）。每项至少 5 轮（warm-up 排除），先交错重置文件与加载代际；写成功总耗时包含写文件、`core.invalidate()` 与一次权威写后 registry 读取/重算；写后重算单列 `invalidate()` + 权威目标读取。错误计数 **0**。
+
+| 夹具 | 路径 / 指标 | p50 | 区间（min–max） | 摘要条数 | 结果 |
+| --- | --- | --- | --- | --- | --- |
+| 参考 | `/commit` 总耗时（写 + 写后重算） | 1.83 ms | 0.90–3.06 ms | 1（成功 agent） | 记录 |
+| 参考 | `/registry` `setSysPrompt` 总耗时 | 6.70 ms | 6.02–7.49 ms | 1（`model:<name>`） | 记录 |
+| 参考 | 冲突失败 `/commit`（无重算） | 0.03 ms | 0.02–0.04 ms | 0 | 通过（不重算） |
+| 参考 | 写后 `/commit` 权威读取/重算 | 1.02 ms | 0.91–3.56 ms | — | 记录 |
+| 参考 | 写后 `/registry` 权威读取/重算 | 2.44 ms | 2.12–2.57 ms | — | 记录 |
+| 压力 | `/commit` 总耗时（写 + 写后重算） | 9.68 ms | 9.43–22.05 ms | 1（成功 agent） | 记录 |
+| 压力 | `/registry` `setSysPrompt` 总耗时 | 6.72 ms | 5.89–8.95 ms | 1（`model:<name>`） | 记录 |
+| 压力 | 冲突失败 `/commit`（无重算） | 0.03 ms | 0.02–0.05 ms | 0 | 通过（不重算） |
+| 压力 | 写后 `/commit` 权威读取/重算 | 9.80 ms | 9.63–15.58 ms | — | 记录 |
+| 压力 | 写后 `/registry` 权威读取/重算 | 1.43 ms | 1.08–5.43 ms | — | 记录 |
+
+校验项全部通过：成功 `/commit` 与 `/registry` 响应各只含成功目标 1 条摘要；冲突失败 `/commit` 为 0 条且不触发重算；错误计数 0。写路径只对成功目标产出摘要条目、通过 `core.invalidate()` 进入新代取权威摘要（不自行散列、不跨代复用旧值、不重复哈希——同代读同一载荷复用摘要状态），不新增生产计时/日志/计数。上表只记录写路径与写后重算的实测值，不设跨硬件绝对毫秒 SLA；内容/公式/状态边界变化时按 #250 重跑同一脚本并归档新 JSON。
+
 ## 复现命令
 
 - `pnpm run check`（Linux x64 / Node 24.x 硬门）
 - `node scripts/bench-digest.mjs --json`（独立基准；预算未达标或出现错误时退出非零）
+- `node scripts/bench-write-digests.mjs --json`（写路径与写后重算基准；摘要条数/错误计数不通过时退出非零）
 - Node 26 复跑：以 Node 26 可执行文件直接运行 `node_modules/vitest/vitest.mjs run test/catalog-digest.test.ts`（本机用 nvm 的 v26.15.1）

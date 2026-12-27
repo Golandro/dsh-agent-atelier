@@ -291,7 +291,7 @@ describe('编辑器外壳三块接缝（#102）', () => {
   })
 
   it('计划预览：待写入与拒绝两档都走字典', () => {
-    const entries = [{ file: '/tmp/a.agent.md', content: 'x', blockIds: ['prose' as const], baseText: 'x' }]
+    const entries = [{ agentName: 'alpha', file: '/tmp/a.agent.md', content: 'x', blockIds: ['prose' as const], baseText: 'x' }]
     const planned = { status: 'planned' as const, plan: { entries, rejections: [] }, edits: [] }
     expect(withTranslator(testT, () => renderToStaticMarkup(h(PlanPreview, { save: planned, onCancel: noop, onConfirm: noop }))))
       .toContain('确认写入（1 文件）')

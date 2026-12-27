@@ -37,6 +37,7 @@
 
 - 写成功 → `core.invalidate()` → 一次权威写后 registry 读取/重算，使用同一合并与生效赢家 `sysPrompt`；只对成功目标产出；失败显式错误，不产出部分摘要或空 ETag。
 - `WriteReport.digests` 仅用于 RPC / 旧兼容写方法；REST 资源写按 #228 的形状。客户端不计算摘要、不组装 entry，只把 ETag 当不透明字符串。
+- 本仓实现（#256）：共享条目类型 `WriteReportDigest` / `PromptResourceId` 在 `src/contract/digests.ts`，写后目标映射/权威读取/排序与 `WriteDigestError` 在 `src/control/write-digests.ts`（内部 seam）；`/commit` 计划条目携带 `agentName` 身份映射；摘要/写后读取失败在 wire / RPC / 客户端显式内部错误（不返回 200 + 残缺摘要）。新 REST 资源写路由与资源表示接线由 #259 承接，本票只落共享类型、规则与旧兼容信封验证。
 
 ### 6. REST / RPC 分面与迁移
 
@@ -54,6 +55,7 @@
 
 - 性能在声明参考环境验收，不设跨硬件绝对毫秒 SLA：参考夹具 50 agent × 8 KiB + 50 model × 4 KiB（约 600 KiB）；压力夹具 1,000 × 1 KiB + 8 MiB。预算见 #250：冷/失效后全量摘要增量 p50 ≤10 ms；单条 ≤512 KiB chunk p50 ≤2 ms；启动静态导入相对基线 p50 ≤20 ms、最大 ≤50 ms；首个 hash ≤1 ms；加载后 RSS 增量 ≤32 MiB；同代热读复用摘要与清单；8 MiB 单载荷按线性时间完成。v1 不流式、不新增文件大小上限；额外瞬时内存上界为单条最大载荷 UTF-8 字节加常数，不保留正文副本。
 - 基准入口是 `scripts/bench-digest.mjs`（`pnpm run bench:digest`），**不进** `pnpm run check`；至少 5 次交错测量并记录环境、p50/min/max、错误计数与预算判定。功能性官方向量、提示词金标、失败关闭与依赖守卫仍在 `pnpm run check`。
+- 写路径与写后重算基准入口是 `scripts/bench-write-digests.mjs`（`pnpm run bench:write`，同样不进 check），记录见 [docs/agents/digest-verification.md](../agents/digest-verification.md) 与 `docs/agents/write-digest-benchmark.json`。
 - 读面基准入口是 `scripts/bench-read.mjs`（`pnpm run bench:read`），**不进** `pnpm run check`；同样至少 5 次交错测量并记录环境、p50/min/max、错误计数与预算判定，覆盖同代热读清单序列化 + BLAKE3 增量相对同夹具基线读路径（预算 `max(5 ms, baseline p50 × 10%)`）、直接 handler / dispatcher 与真实 HTTP 层 200 / 304 的 TTFB、总耗时与 body bytes，以及 chunk 200 / 304；证据记录在 [读面验证记录](../agents/read-verification.md) 与 `docs/agents/read-benchmark.json`。
 - 验收证据：官方 BLAKE3 35 组已知答案向量（32 字节输出）+ 本仓提示词金标（空/缺席、单块、合成多块组装、重复块、顺序敏感、UTF-8 多字节与 CRLF、base64url 规范）+ 缺失平台二进制/加载失败/不支持平台的失败关闭负向测试 + 依赖守卫测试。硬门为 Linux x64 / Node 24.x 的 `pnpm run check`；其他平台与可用 Node ≥24 主版本实跑记录，未跑目标明确标为未验证（见 [docs/agents/digest-verification.md](../agents/digest-verification.md) 与 `docs/agents/digest-benchmark.json`）。
 - 指标观测只存在于基准脚本、测试与证据记录；生产代码不新增计时器、计数器、日志、特性开关或运行时遥测。正确性/位一致/失败关闭不通过直接拒绝；参考夹具预算未达标判为优化未达标，继续优化或另开后续票，不得静默跳过摘要、弱化 ETag、退回旧 revision 令牌或加运行时降级开关。仅超约定范围超大载荷或非常规硬件超标记录为已知边界，依赖/哈希失败仍显式报错。

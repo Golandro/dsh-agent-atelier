@@ -151,12 +151,14 @@ const TWO_AGENT_FIXTURE = createControlFixture({
 })
 
 const ALPHA_PLAN_ENTRY = {
+  agentName: 'alpha',
   file: DOC,
   content: '---\nname: Alpha\ndescription: second\n---\nAlpha body\n',
   blockIds: ['frontmatter'],
   baseText: DOC_TEXT,
 }
 const BETA_PLAN_ENTRY = {
+  agentName: 'beta',
   file: BETA_DOC,
   content: '---\nname: Beta\ndescription: beta second\n---\nBeta body\n',
   blockIds: ['frontmatter'],
@@ -443,7 +445,7 @@ describe('control client adapters', () => {
   })
 
   it('maps a read-only refusal to the same 409 code through both adapters', async () => {
-    const readOnly: ControlCore['commit'] = async () => ({ results: [{ ok: false, file: DOC, code: 'read-only', message: 'file is read-only' }] })
+    const readOnly: ControlCore['commit'] = async () => ({ results: [{ ok: false, file: DOC, code: 'read-only', message: 'file is read-only' }], digests: [] })
     const memory = createMemoryControlClient({ ...createCore(), commit: readOnly }, { cwd: PROJECT })
     const http = createHttpControlClient({
       baseUrl: 'http://host/agent-atelier',

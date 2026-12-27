@@ -147,7 +147,7 @@
 | [governance.md](agents/governance.md) | Agent 配置与治理：权威根、历史 / 现状分层、生命周期、剪枝边界与技能路由 |
 | [harness-facts.md](agents/harness-facts.md) | 宿主事实与路径；参考库，按节选读 |
 | [dsh-upgrade.md](agents/dsh-upgrade.md) | DSH 升版 SOP：pin 真相源、验收口径与配套记录 |
-| [digest-verification.md](agents/digest-verification.md) | 提示词摘要内核验证记录：官方向量/金标、依赖守卫、基准与平台/Node 矩阵 |
+| [digest-verification.md](agents/digest-verification.md) | 提示词摘要验证记录：官方向量/金标、依赖守卫、内核与写路径/写后重算基准、平台/Node 矩阵 |
 | [read-verification.md](agents/read-verification.md) | 读面内容清单与读资源验证记录：清单预算、真实 HTTP 200/304 证据、资源语义与回路 |
 
 同目录的 `workspace.*`、`label-colors.*` 是工具配对数据，不是独立规范文档。
@@ -345,6 +345,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-27：大型 UI 入口组件拆分（W5 / #217）——`AgentsWorkspace`、`AdvisorPanel`、模型关联页（`ModelsPageView` / `ModelRegistryView`）与 `AgentListView` 入口改为薄容器，状态 / effect / 读写管线进入 `features/use-*.ts` 与 chunk 私有 hook，无 React 派生进入 `advisor-model.ts` / `models-page-state.ts` 等纯助手，纯视图组件只收纯 props；旧入口保留单一定义的 re-export / 薄容器，新增组件拆分与 hooks 落点约定、回归测试与文档同步；补齐新进 Tier B 的 `RegistryKind` / `AgentListViewProps` Reference 条目并重写文档守卫基线。
 - 2026-12-27：ControlClient.plan 三适配器语义统一（#218）——内存适配器改用共享 `planDirtyEdits`，计划目标只由 `edits[].agentName` 决定，未知 agent 作为 `WritePlan.rejections` 数据返回（不再 404）；首参 `agentName` 保留为冻结签名的兼容位并在 JSDoc 标明待退役；三适配器参数化契约补齐未知 agent、首参失配与跨 agent 混合编辑；文档、Reference 与模块指南同步。
 - 2026-12-27：健康观测形状解析单一来源（#214）——control 公共入口值导出 `parseObservationRead`，宿主 `observation-reader` 删除本地副本并复用同一解析器，错误态仍映射为 `observation-invalid-shape` / `observation-read-failed`；共享 fixture 测试覆盖正常形状、缺失字段、坏 `observedAt` 与非法 route；Reference、README、模块指南与守卫基线同步。
+- 2026-12-27：写面摘要元数据与写后重算（#256）——`WriteReport.digests` 成为必填字段（`agent:<name>` / `model:<name>`，条目按 `resourceId` 升序、`chunks` 按 slot 升序、`entryETag: null` 时 `[]`）；`WritePlanEntry` 增加 `agentName` 身份映射供 `/commit` 成功行回读摘要；成功写后 `core.invalidate()` 再经一次权威写后 registry 读取/重算产出摘要（仅成功目标，`/registry` 仅 `setSysPrompt`/`addModel`，`deleteModel` 无墓碑、`setAvailable`/别名无条目，部分失败只列成功者，全失败/拒绝写 `[]`），写后读取/摘要失败显式内部错误（wire 500 `internal` / RPC `agent-atelier/internal` / 客户端 500，不返回 200 + 残缺摘要）；`/plan` 保持无摘要元数据；旧兼容 REST 写路由只保留既有 `{cwd, report}` / `{cwd, error, report}` 信封（不附带读面令牌或读面体），RPC strict result codec 校验必填 `digests`，客户端只透传不计算；新增 `src/control/write-digests.ts`、写路径/失败/哈希复用测试与独立基准 `scripts/bench-write-digests.mjs`（`pnpm run bench:write`，不进 `check`）；文档、Reference、GLOSSARY、模块指南与守卫基线同步；新 REST 资源写路由与资源表示接线按 #228 明确转交 #259。
 - 2026-12-27：BLAKE3 提示词摘要内核、依赖与位一致基线（#254）——`@napi-rs/blake-hash` 精确 pin 1.4.0 仅由 catalog 私有 helper `src/catalog/digest.ts` 静态导入（矩阵与 self-test 收窄放行，浏览器不可达）；`chunkDigest = BLAKE3(payload)` / `entryDigest = BLAKE3(concat(raw32(chunkDigest)))` 投影为 `AgentDefinition.digests` 与 `ModelDefinition.digests`，摘要状态随两注册表加载代际保存在进程内；新增 [ADR-0015](adr/0015-blake3-prompt-digest.md) 并更新 ADR-0014/0013/0006/0009 指针；新增官方向量/金标/失败关闭/守卫测试、独立基准 `scripts/bench-digest.mjs` 与验证记录；文档、contract/catalog 模块指南与守卫基线同步。
 
 ## 本页不做的事

@@ -281,9 +281,9 @@
 | `GET agents/<providerId>/<origin>/<agentName>/chunks/<slot>` / `GET models/<modelName>/chunks/<slot>` | 纯派生分块：`text/plain; charset=utf-8`，强 `ETag: "<chunk etag>"`，`Cache-Control: no-store`；精确 `If-None-Match` 304 无 body；槽位不存在 / 条目未知 404；旧 / 未知令牌、`*`、列表、无引号、`W/` 均 200 新内容。 |
 | `POST compose` | 返回 `{ cwd, document }`；`UnknownAgentError` → 404 `not-found`。 |
 | `POST chain` | 返回 `{ cwd, report, exhausted, healthObservation }`；观测面 `ready`（含空台账）时把当前观测与同一 `observedAt` 传给链解析，候选带 `health`；`unavailable` / `error`（`observation-read-failed` / `observation-invalid-shape`）时候选不带 `health` 且仍为 200，不转 503；链耗尽仍是 200 数据；未知 agent → 404。 |
-| `POST plan` | `planDirtyEdits` 的逐条拒绝作为 `{ cwd, plan }` 的 200 数据返回，不写入。 |
-| `POST commit` | 先 `planDirtyEdits`；有 rejections 时返回 400，`error.code` 为 `edit-rejected` 并附 `rejections`，不写入。无拒绝时调用 `control.commit`，经 `reportResult` 映射为 200/404/409/500。 |
-| `POST registry` | 读取一条 `RegistryEdit` 后调用 `control.applyRegistryEdit`，同样经 `reportResult`。 |
+| `POST plan` | `planDirtyEdits` 的逐条拒绝作为 `{ cwd, plan }` 的 200 数据返回，不写入；计划条目携带 `agentName` 身份映射，不携带任何摘要元数据（`/plan` 无 `digests`）。 |
+| `POST commit` | 先 `planDirtyEdits`；有 rejections 时返回 400，`error.code` 为 `edit-rejected` 并附 `rejections`，不写入。无拒绝时调用 `control.commit`（同一 scope），经 `reportResult` 映射为 200/404/409/500；报告含必填 `digests`（仅成功 agent，按 `resourceId` 升序）。写后摘要/读取失败映射 500 `internal` 且不带 report。 |
+| `POST registry` | 读取一条 `RegistryEdit` 后调用 `control.applyRegistryEdit`，同样经 `reportResult`；报告含必填 `digests`（仅 `setSysPrompt`/`addModel` 等提示词编辑的目标，`deleteModel` 无墓碑、`setAvailable`/别名编辑无条目）；写后摘要失败同 `commit` 映射 500 `internal` 且不带残缺 report。 |
 | `POST invalidate` | 调用 `control.invalidate()`，返回 `{ ok: true, scanId }`。 |
 | `POST prompt-preview` | 校验 `agentName` 与 `cwd`；`preview` 未挂载 → 503 `unavailable`；调用 `preview.preview` 成功返回 200 的原始预览响应；`UnknownAgentError` → 404；其余错误走外层 500。 |
 
@@ -291,18 +291,20 @@
 
 - `statusForWriteReport` 把 `WriteReport` 映射为 200/404/409/500：`conflict` 与 `read-only` 归 409，`not-found` 归 404，`invalid-content` / `invalid-edit` / `io-error` 归 500，全部成功为 200。
 - 200 时响应为 `{ cwd, report }`；非 200 时响应为 `{ cwd, error: { code, message }, report }`，`code` 由 `codeForReport` 给出（404 → `not-found`；409 有 conflict 行 → `conflict`，否则 `read-only`；其余 → `internal`），`message` 取第一条失败行的消息。
+- 写报告 `report` 带必填 `digests`（RPC / 旧兼容写方法语义，见 [Control 核心接口参考 · WriteReport](./control.md#writereport)）；旧 REST 写响应不附带读面令牌、ETag 头或读面体。写后摘要/读取失败是显式内部错误：wire 返回 500 `{ error: { code: 'internal', message } }`，绝不返回 200 + 残缺摘要，也不伪造 report。
+- REST 资源写按 #228 返回更新后的资源表示/状态、不套 `WriteReport`；新 REST 资源写路由与资源表示接线由 #259 承接，本 wire 不新增 PATCH/POST/DELETE 资源写路由。
 
 ### 4. 不变量与状态 / 生命周期
 
 - **纯分发且先信封后业务**：本函数不读写 `req` / `res`、不发网络、不访问文件系统；路由、方法、mutation 围栏、`content-type`、请求体存在性/大小先于 JSON 解析与业务调用，错误路径不触碰 control。同一输入（含 `scanId` 与 `signal`）产生同一状态/响应对象，唯一外部副作用来自 control / preview 服务。
 - **scanId 只回显**：`scanId` 不再进入 `/state` 响应；分发器只把它原样放进 `invalidate` / `prompt-preview` 响应；单调计数与每个宿主行的生命周期由 `applyUiHost` 持有。
-- **无写入的 plan 与拒绝 commit**：`plan` 永远只返回计划；`commit` 存在拒绝时先返回 400，绝不调用 `control.commit`。
+- **无写入的 plan 与拒绝 commit**：`plan` 永远只返回计划且无摘要元数据；`commit` 存在拒绝时先返回 400，绝不调用 `control.commit`；成功 commit / registry 后由 core 完成 `invalidate()` + 一次权威重读/重算，wire 只原样序列化必填 `WriteReport.digests`，不二次散列。
 - **取消与路由同步**：`signal` 传入 control 与 `preview.preview`，response close 由 `ui-host` 触发 abort；`CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` / `ROUTES` / `READ_ONLY_ROUTES` 与分发 handler map 由 `EXACT_ROUTE_DECLARATIONS` + `PREFIX_ROUTE_DECLARATIONS` 派生，`applyUiHost` 按路径清单注册 exact / prefix，测试对齐数量与集合；分发查穷举 `ROUTE_HANDLERS` / `PREFIX_ROUTE_HANDLERS`（`invalidate` 独立 handler，不读 body）；三条 GET 读面共用 `readResult` 的带引号强 ETag / 精确 304 投影，304 仍执行 handler（重算清单）只省 body。
 
 ### 5. 错误与失败语义
 
 - **请求错误不 throw**：格式、路由、围栏、限制、未知 agent 与未知读资源等请求类问题都转成 `ControlDispatchResult` 状态；业务调用抛出的非 abort 异常在 catch 中变成 500 `internal`（消息经 `errorMessage` 规整），abort 变 499 `aborted`。状态集合为 404 `not-found`、405 `method-not-allowed`、403 `forbidden`、415 `unsupported-media-type`、400 `invalid-request`（含 commit 编辑被拒）、413 `payload-too-large`、503 `unavailable`、499 `aborted`、500 `internal`。
-- **写报告与预览降级不是异常**：commit / registry 的宿主失败以 report 结果返回，按 404 / 409 / 500 映射并携带 `report`；预览读面的缺服务、缺会话、缺模型选择、装配失败等降级档由 `preview.preview` 自答为 200 响应中的 `degraded` 数据，分发器只额外把未知 agent 映射为 404、读面未挂载映射为 503；`/chain` 的观测面未挂载 / 读取失败也是 200 数据中的 `healthObservation` 状态，不映射 503。
+- **写报告与预览降级不是异常**：commit / registry 的写失败以 report 结果返回，按 404 / 409 / 500 映射并携带 `report`；写后摘要/读取失败是显式内部错误（500 `internal` 无 report，绝不 200 + 残缺摘要）；预览读面的缺服务、缺会话、缺模型选择、装配失败等降级档由 `preview.preview` 自答为 200 响应中的 `degraded` 数据，分发器只额外把未知 agent 映射为 404、读面未挂载映射为 503；`/chain` 的观测面未挂载 / 读取失败也是 200 数据中的 `healthObservation` 状态，不映射 503。
 - **路由准入**：控制路由在注册时声明宿主 WebServer 的 `auth` 策略——有 `connection` 服务时 `required`、完全缺席时 `anonymous`。准入集中在宿主 WebServer 的 `webserver/authorize`：拒绝时返回 401/403/503 且在进入本分发器前结束，只有获准的请求（连同选定的 Peer）到达 handler；旧形状 `connection` 没有授权决策时按 `required` 返回 503。请求体在传输层先做有界读取，超限和 abort 也可在进分发器前返回 413 / 499。
 
 ### 6. 扩展点
@@ -314,7 +316,7 @@
 
 ### 7. 示例或测试指针
 
-- **传输与测试**：传输与挂载见 `src/dsh/host/ui-host.ts` 的 `applyUiHost` / `handleControlRequest` 与 `src/dsh/host/plugin.ts`。测试：`test/host-wiring.test.ts`（路由集合、prefix/exact 注册、宿主 `auth` 声明、字段校验、状态映射、`cwd` 回退、投影端点）；`test/registry-view-route.test.ts`（GET `/registry-view` 查询校验、坏 cwd、只读、内容清单 ETag / `observedAt` 剔除与 `/state` 回归）；`test/prompt-lineage-route.test.ts`（GET `/prompt-lineage` 严格查询、坏 cwd、只读、强 ETag / 304、写后变化与不触达预览 / 装配 / 观测）；`test/read-resources.test.ts`（集合 / 详情 / chunk 200/304/404 / 纯派生 / RPC 镜像 / 304 仍重算清单）；`test/read-manifest.test.ts`（清单守恒与代位守卫）；`test/health-observation.test.ts`（`/chain` 顶层观测状态与 `/state` 形状回归）；`test/prompt-preview-route/wire.test.ts`（预览路由与活表接线）；`test/prompt-preview-port.test.ts`（读面端口）；`test/i18n-diagnostic-emit.test.ts`（tier A 诊断消息键经 `/findings` 透传）；`test/control-client.test.ts`（HTTP 适配器与服务端契约一致）。
+- **传输与测试**：传输与挂载见 `src/dsh/host/ui-host.ts` 的 `applyUiHost` / `handleControlRequest` 与 `src/dsh/host/plugin.ts`。测试：`test/host-wiring.test.ts`（路由集合、prefix/exact 注册、宿主 `auth` 声明、字段校验、状态映射、`cwd` 回退、投影端点）；`test/control-write-digests.test.ts`（旧兼容写信封只含 `cwd`/`report` 与必填 `digests`、`/plan` 无摘要、RPC descriptor 校验 digests）；`test/control-write-digest-failures.test.ts`（wire 写后摘要失败映射 500 `internal` 且无 report）；`test/registry-view-route.test.ts`（GET `/registry-view` 查询校验、坏 cwd、只读、内容清单 ETag / `observedAt` 剔除与 `/state` 回归）；`test/prompt-lineage-route.test.ts`（GET `/prompt-lineage` 严格查询、坏 cwd、只读、强 ETag / 304、写后变化与不触达预览 / 装配 / 观测）；`test/read-resources.test.ts`（集合 / 详情 / chunk 200/304/404 / 纯派生 / RPC 镜像 / 304 仍重算清单）；`test/read-manifest.test.ts`（清单守恒与代位守卫）；`test/health-observation.test.ts`（`/chain` 顶层观测状态与 `/state` 形状回归）；`test/prompt-preview-route/wire.test.ts`（预览路由与活表接线）；`test/prompt-preview-port.test.ts`（读面端口）；`test/i18n-diagnostic-emit.test.ts`（tier A 诊断消息键经 `/findings` 透传）；`test/control-client.test.ts`（HTTP 适配器与服务端契约一致）。
 
 ### 8. 相关链接
 

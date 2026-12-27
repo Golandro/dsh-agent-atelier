@@ -278,7 +278,7 @@ describe('RPC and REST read tokens', () => {
     const client = createRpcControlClient({ remote, cwd: PROJECT })
     await expect(client.promptPreview('alpha')).rejects.toMatchObject({ status: 503, code: 'unavailable' })
 
-    const report = { results: [{ ok: false, file: '/surface-proj/agent.md', code: 'conflict', message: 'conflict' }] }
+    const report = { results: [{ ok: false, file: '/surface-proj/agent.md', code: 'conflict', message: 'conflict' }], digests: [] }
     const conflict = createRpcControlClient({
       remote: {
         'agent-atelier': {

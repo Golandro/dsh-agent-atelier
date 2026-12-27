@@ -21,7 +21,7 @@
 | `src/contract/service-keys.ts` | 四个服务 key 常量 |
 | `src/contract/locale.ts` | 翻译座位 / 字典的泛型形状（无运行时值） |
 | `src/contract/diagnostics.ts` | 诊断键闭集与 wire 键化载荷形状 |
-| `src/contract/digests.ts` | 提示词摘要契约：`DIGEST_ETAG_PREFIX` / `DIGEST_BYTE_LENGTH` / `PROMPT_CHUNK_SLOT` 与 `PromptChunkDigest` / `PromptDigests`（`AgentDefinition.digests` 恒有、`ModelDefinition.digests` 仅在生效 `sysPrompt` 存在时；计算归 catalog，见 ADR-0015） |
+| `src/contract/digests.ts` | 提示词摘要契约：`DIGEST_ETAG_PREFIX` / `DIGEST_BYTE_LENGTH` / `PROMPT_CHUNK_SLOT` 与 `PromptChunkDigest` / `PromptDigests` / `PromptResourceId` / `WriteReportDigest`（`AgentDefinition.digests` 恒有、`ModelDefinition.digests` 仅在生效 `sysPrompt` 存在时；计算归 catalog，写报告摘要投影归 control，见 ADR-0015） |
 
 ## 常用命令
 
@@ -40,7 +40,7 @@
 | registry 层来源 | `src/contract/registry-layers.ts` | `ALIAS_REGISTRY_LAYER_SOURCES`、`ALIAS_REGISTRY_SOURCE_ORDER`、`AliasRegistryLayerSource`、`AliasRegistrySource`（catalog / control / wire / client 共用） |
 | 查询值域 | `src/contract/registry-query.ts` | `REGISTRY_SPACES`、`REGISTRY_KINDS`、`REGISTRY_VIEW_SORTS`、`REGISTRY_VIEW_DIRECTIONS`（control / dsh 共用，类型在 `src/control/registry-view.ts` 从表派生） |
 | alias / model 读面 | `src/contract/types.ts` | `AliasRegistry`、`AliasRegistrySnapshot`、`AliasRegistrySourceRef`、`AliasRegistryLayerRef`、`ModelDefinition`、`AliasDefinition`、`AliasFinding` |
-| 提示词摘要契约 | `src/contract/digests.ts` | `DIGEST_ETAG_PREFIX`、`DIGEST_BYTE_LENGTH`、`PROMPT_CHUNK_SLOT`、`PromptChunkDigest`、`PromptDigests`（`b3s:` 线格式；HTTP 加引号只在传输层） |
+| 提示词摘要契约 | `src/contract/digests.ts` | `DIGEST_ETAG_PREFIX`、`DIGEST_BYTE_LENGTH`、`PROMPT_CHUNK_SLOT`、`PromptChunkDigest`、`PromptDigests`、`PromptResourceId`、`WriteReportDigest`（`b3s:` 线格式；HTTP 加引号只在传输层；`WriteReportDigest` 仅用于 RPC/旧兼容 `WriteReport.digests`） |
 | 模型链与台账 | `src/contract/types.ts` | `ChainResolutionInput`、`ChainResolutionReport`、`ChainResolution`、`ModelRoute`、`RouteObservation`、`RouteHealth` |
 | 组装面 | `src/contract/assembly.ts` | `AssemblyPlan`、`AssemblySection`、`AssemblySession`、`AgentAssembly`、`PromptSection`、`SystemPrompt` |
 | 预览分段视图 | `src/contract/prompt-preview.ts` | `PromptSourceId`、`PROMPT_SOURCE_ORDER`、`PromptSegment`、`PromptSourceGroup`、`PromptSegmentsView`、`PromptShadow`、`PromptPart`、`PromptSegmentParts` |

@@ -1,0 +1,225 @@
+{
+  "measurement": {
+    "tool": "scripts/bench-write-digests.mjs",
+    "date": "2026-12-27T01:28:53.550Z",
+    "environment": {
+      "node": "v24.24.0",
+      "platform": "linux",
+      "arch": "x64",
+      "release": "6.18.33.2-microsoft-standard-WSL2",
+      "cpu": "AMD Ryzen 9 7945HX with Radeon Graphics",
+      "cpuCount": 16,
+      "loadavg": [
+        0.46,
+        0.49,
+        0.43
+      ],
+      "totalMemoryMiB": 15991.6484375,
+      "freeMemoryMiB": 9530.4296875,
+      "dependency": "@napi-rs/blake-hash",
+      "dependencyVersion": "1.4.0"
+    },
+    "rounds": 5,
+    "fixtures": {
+      "reference": {
+        "agents": 50,
+        "agentBytes": 8192,
+        "models": 50,
+        "modelBytes": 4096,
+        "totalPromptBytes": 614400
+      },
+      "stress": {
+        "smallAgents": 499,
+        "largeAgents": 1,
+        "models": 500,
+        "smallBytes": 1024,
+        "largeBytes": 8388608,
+        "totalPromptBytes": 9411584
+      }
+    },
+    "results": {
+      "reference": {
+        "fixture": {
+          "agents": 50,
+          "agentBytes": 8192,
+          "models": 50,
+          "modelBytes": 4096,
+          "agentName": "agent-0",
+          "modelName": "model-0",
+          "oldPromptBytes": 4096
+        },
+        "writePath": {
+          "commit": {
+            "p50": 1.8311419999999998,
+            "min": 0.9037579999999821,
+            "max": 3.0618379999999945,
+            "samples": [
+              3.0618379999999945,
+              2.2716529999999864,
+              0.9037579999999821,
+              1.1453150000000107,
+              1.8311419999999998
+            ]
+          },
+          "registry": {
+            "p50": 6.695897000000002,
+            "min": 6.023735000000016,
+            "max": 7.4861099999999965,
+            "samples": [
+              6.09160399999999,
+              6.695897000000002,
+              7.4861099999999965,
+              7.344101999999992,
+              6.023735000000016
+            ]
+          },
+          "failedCommit": {
+            "p50": 0.02695099999999684,
+            "min": 0.022803000000010343,
+            "max": 0.03768099999999208,
+            "samples": [
+              0.02695099999999684,
+              0.029875999999973146,
+              0.026090000000010605,
+              0.022803000000010343,
+              0.03768099999999208
+            ]
+          }
+        },
+        "postWriteRecompute": {
+          "commitAuthoritativeRead": {
+            "p50": 1.015248999999983,
+            "min": 0.909087999999997,
+            "max": 3.5646079999999927,
+            "samples": [
+              3.5646079999999927,
+              0.909087999999997,
+              1.015248999999983,
+              0.9487839999999892,
+              1.8219839999999863
+            ]
+          },
+          "registryAuthoritativeRead": {
+            "p50": 2.437888000000015,
+            "min": 2.1194260000000043,
+            "max": 2.57279299999999,
+            "samples": [
+              2.437888000000015,
+              2.57279299999999,
+              2.1194260000000043,
+              2.553225999999995,
+              2.18951899999999
+            ]
+          }
+        },
+        "digestCounts": {
+          "commit": [
+            1
+          ],
+          "registry": [
+            1
+          ],
+          "failedCommit": [
+            0
+          ]
+        }
+      },
+      "stress": {
+        "fixture": {
+          "smallAgents": 499,
+          "largeAgents": 1,
+          "models": 500,
+          "smallBytes": 1024,
+          "largeBytes": 8388608,
+          "agentName": "agent-small-0",
+          "modelName": "model-0",
+          "oldPromptBytes": 0
+        },
+        "writePath": {
+          "commit": {
+            "p50": 9.677620000000047,
+            "min": 9.432005000000004,
+            "max": 22.046673,
+            "samples": [
+              22.046673,
+              13.13825300000002,
+              9.677620000000047,
+              9.623866999999905,
+              9.432005000000004
+            ]
+          },
+          "registry": {
+            "p50": 6.723567000000003,
+            "min": 5.886282000000051,
+            "max": 8.949525999999992,
+            "samples": [
+              6.057981000000041,
+              8.949525999999992,
+              8.031449000000066,
+              5.886282000000051,
+              6.723567000000003
+            ]
+          },
+          "failedCommit": {
+            "p50": 0.02901499999995849,
+            "min": 0.02422599999999875,
+            "max": 0.046218000000010306,
+            "samples": [
+              0.046218000000010306,
+              0.025087000000041826,
+              0.03196000000002641,
+              0.02422599999999875,
+              0.02901499999995849
+            ]
+          }
+        },
+        "postWriteRecompute": {
+          "commitAuthoritativeRead": {
+            "p50": 9.801583999999934,
+            "min": 9.62632300000007,
+            "max": 15.581522000000007,
+            "samples": [
+              15.270604999999989,
+              15.581522000000007,
+              9.801583999999934,
+              9.730088000000023,
+              9.62632300000007
+            ]
+          },
+          "registryAuthoritativeRead": {
+            "p50": 1.432848999999976,
+            "min": 1.0798099999999522,
+            "max": 5.429401000000098,
+            "samples": [
+              1.432848999999976,
+              2.941660000000013,
+              5.429401000000098,
+              1.3052470000000085,
+              1.0798099999999522
+            ]
+          }
+        },
+        "digestCounts": {
+          "commit": [
+            1
+          ],
+          "registry": [
+            1
+          ],
+          "failedCommit": [
+            0
+          ]
+        }
+      }
+    }
+  },
+  "checks": {
+    "referenceCommitDigestCount": true,
+    "referenceRegistryDigestCount": true,
+    "stressCommitDigestCount": true,
+    "stressRegistryDigestCount": true,
+    "failedCommitNoDigests": true,
+    "noErrors": true
+  },
+  "errors": []
+}

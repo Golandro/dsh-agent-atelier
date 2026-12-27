@@ -12,7 +12,7 @@
  * and an aborted call rejects with an `AbortError`.
  */
 import { planDirtyEdits, type ControlCore } from './core.ts'
-import { composeError, ControlClientError, reportOrThrow, throwIfAborted } from './client-errors.ts'
+import { composeError, ControlClientError, errorMessage, reportOrThrow, throwIfAborted } from './client-errors.ts'
 import { normalizeEndpointCwd } from './endpoint.ts'
 
 import type { AgentChainReport } from './session.ts'
@@ -75,6 +75,12 @@ export interface MemoryControlClientOptions {
   readonly preview?: PromptPreviewPort['promptPreview'] | undefined
 }
 
+/** A post-write digest failure is an explicit internal client error, never a partial report. */
+function writeInternalError(error: unknown): ControlClientError {
+  if (error instanceof ControlClientError) return error
+  return new ControlClientError(500, 'internal', errorMessage(error))
+}
+
 /** The in-memory adapter: the control core behind the client port. */
 export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): ReadTokenCapableControlClient {
   // The port's absent `cwd` means user-global (ticket 37) — the same thing the
@@ -122,13 +128,23 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
         const first = plan.rejections[0]
         throw new ControlClientError(400, 'edit-rejected', first?.message ?? 'edit rejected', { rejections: plan.rejections })
       }
-      const report = await core.commit(plan)
+      let report: WriteReport
+      try {
+        report = await core.commit(plan, scopeOf(options))
+      } catch (error) {
+        throw writeInternalError(error)
+      }
       return reportOrThrow(report)
     },
 
     async applyRegistryEdit(edit, options) {
       throwIfAborted(options?.signal)
-      const report = await core.applyRegistryEdit(edit, scopeOf(options))
+      let report: WriteReport
+      try {
+        report = await core.applyRegistryEdit(edit, scopeOf(options))
+      } catch (error) {
+        throw writeInternalError(error)
+      }
       return reportOrThrow(report)
     },
 

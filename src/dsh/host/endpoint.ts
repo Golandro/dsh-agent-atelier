@@ -12,6 +12,8 @@ import {
   ResourceNotFoundError,
   UnknownAgentError,
   codeForReport,
+  errorMessage,
+  isAbortError,
   statusForWriteReport,
 } from '../../control/index.ts'
 import {
@@ -193,6 +195,47 @@ function expectCwd(result: Record<string, unknown>, subject: string): void {
 function expectReport(result: Record<string, unknown>, subject: string): void {
   const report = expectRecord(result.report, `${subject}.report`)
   if (!Array.isArray(report.results)) throw new TypeError(`${subject}.report.results must be an array`)
+  expectReportDigests(report.digests, `${subject}.report.digests`)
+}
+
+/** Validate the required write-report digest metadata (#249/#256) at the RPC boundary. */
+function expectReportDigests(value: unknown, subject: string): void {
+  if (!Array.isArray(value)) throw new TypeError(`${subject} must be an array`)
+  let previousResourceId: string | undefined
+  for (const [index, raw] of value.entries()) {
+    const entry = expectRecord(raw, `${subject}[${index}]`)
+    const resourceId = entry.resourceId
+    if (typeof resourceId !== 'string' || !/^(?:agent|model):.+$/u.test(resourceId)) {
+      throw new TypeError(`${subject}[${index}].resourceId must be agent:<name> or model:<name>`)
+    }
+    if (previousResourceId !== undefined && !(previousResourceId < resourceId)) {
+      throw new TypeError(`${subject} must be sorted by resourceId ascending`)
+    }
+    previousResourceId = resourceId
+    const entryETag = entry.entryETag
+    if (entryETag !== null && (typeof entryETag !== 'string' || entryETag.length === 0)) {
+      throw new TypeError(`${subject}[${index}].entryETag must be a nonempty string or null`)
+    }
+    if (!Array.isArray(entry.chunks)) throw new TypeError(`${subject}[${index}].chunks must be an array`)
+    if (entryETag === null && entry.chunks.length !== 0) {
+      throw new TypeError(`${subject}[${index}].chunks must be empty when entryETag is null`)
+    }
+    if (entryETag !== null && entry.chunks.length === 0) {
+      throw new TypeError(`${subject}[${index}].chunks must not be empty when entryETag is present`)
+    }
+    let previousSlot = -1
+    for (const [chunkIndex, rawChunk] of entry.chunks.entries()) {
+      const chunk = expectRecord(rawChunk, `${subject}[${index}].chunks[${chunkIndex}]`)
+      if (typeof chunk.slot !== 'number' || !Number.isInteger(chunk.slot) || chunk.slot < 0) {
+        throw new TypeError(`${subject}[${index}].chunks[${chunkIndex}].slot must be a nonnegative integer`)
+      }
+      if (chunk.slot <= previousSlot) throw new TypeError(`${subject}[${index}].chunks must be sorted by slot ascending`)
+      previousSlot = chunk.slot
+      if (typeof chunk.etag !== 'string' || chunk.etag.length === 0) {
+        throw new TypeError(`${subject}[${index}].chunks[${chunkIndex}].etag must be a nonempty string`)
+      }
+    }
+  }
 }
 
 function expectReadResult(value: unknown, subject: string): void {
@@ -452,6 +495,7 @@ export interface HostEndpointOptions {
 /** Translate a hard control-domain failure into the Remote failure vocabulary. */
 function translateError(error: unknown, cwd: string | null): unknown {
   if (remoteErrorOf(error) !== undefined) return error
+  if (isAbortError(error)) return error
   if (error instanceof EndpointUnavailableError) {
     return new RemoteError('agent-atelier/unavailable', error.message, { cwd })
   }
@@ -461,7 +505,7 @@ function translateError(error: unknown, cwd: string | null): unknown {
   if (error instanceof ResourceNotFoundError) {
     return new RemoteError('agent-atelier/not-found', error.message, { cwd })
   }
-  return error
+  return new RemoteError('agent-atelier/internal', errorMessage(error), { cwd })
 }
 
 async function capture<T>(cwd: string | null, action: () => Promise<T>): Promise<T> {

@@ -219,12 +219,12 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
 
     async commit(edits: readonly DocumentEdit[], call) {
       const body = await request('commit', 'POST', { edits }, call)
-      return readField<WriteReport>(body, 'report')
+      return readWriteReport(body)
     },
 
     async applyRegistryEdit(edit: RegistryEdit, call) {
       const body = await request('registry', 'POST', { edit }, call)
-      return readField<WriteReport>(body, 'report')
+      return readWriteReport(body)
     },
 
     /**
@@ -397,6 +397,57 @@ function readField<T>(body: JsonRecord, field: string): T {
   const value = body[field]
   if (value === undefined) throw new ControlClientError(500, 'internal', `control route response is missing "${field}"`)
   return value as T
+}
+
+/**
+ * Read a legacy write response's report. `WriteReport.digests` is required
+ * (#249/#256); the client only checks the opaque metadata's shape and never
+ * computes or re-orders digests.
+ */
+function readWriteReport(body: JsonRecord): WriteReport {
+  const report = body.report
+  if (!isRecord(report)) throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "report"')
+  if (!Array.isArray(report.results)) throw new ControlClientError(500, 'internal', 'control route report is missing its "results" array')
+  readWriteDigests(report.digests)
+  return report as unknown as WriteReport
+}
+
+function readWriteDigests(value: unknown): void {
+  if (!Array.isArray(value)) throw new ControlClientError(500, 'internal', 'control route report is missing its "digests" array')
+  let previousResourceId: string | undefined
+  for (const [index, raw] of value.entries()) {
+    if (!isRecord(raw)) throw new ControlClientError(500, 'internal', `control route report digests[${index}] must be an object`)
+    const resourceId = raw.resourceId
+    if (typeof resourceId !== 'string' || !/^(?:agent|model):.+$/u.test(resourceId)) {
+      throw new ControlClientError(500, 'internal', `control route report digests[${index}].resourceId must be agent:<name> or model:<name>`)
+    }
+    if (previousResourceId !== undefined && !(previousResourceId < resourceId)) {
+      throw new ControlClientError(500, 'internal', 'control route report digests must be sorted by resourceId ascending')
+    }
+    previousResourceId = resourceId
+    const entryETag = raw.entryETag
+    if (entryETag !== null && (typeof entryETag !== 'string' || entryETag.length === 0)) {
+      throw new ControlClientError(500, 'internal', `control route report digests[${index}].entryETag must be a nonempty string or null`)
+    }
+    if (!Array.isArray(raw.chunks)) throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks must be an array`)
+    if ((entryETag === null) !== (raw.chunks.length === 0)) {
+      throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks must be empty exactly when entryETag is null`)
+    }
+    let previousSlot = -1
+    for (const [chunkIndex, rawChunk] of raw.chunks.entries()) {
+      if (!isRecord(rawChunk)) throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks[${chunkIndex}] must be an object`)
+      if (typeof rawChunk.slot !== 'number' || !Number.isInteger(rawChunk.slot) || rawChunk.slot < 0) {
+        throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks[${chunkIndex}].slot must be a nonnegative integer`)
+      }
+      if (rawChunk.slot <= previousSlot) {
+        throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks must be sorted by slot ascending`)
+      }
+      previousSlot = rawChunk.slot
+      if (typeof rawChunk.etag !== 'string' || rawChunk.etag.length === 0) {
+        throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks[${chunkIndex}].etag must be a nonempty string`)
+      }
+    }
+  }
 }
 
 /** Read and validate the shared top-level observation state of a route body. */

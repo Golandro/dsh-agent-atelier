@@ -227,10 +227,10 @@ describe('control handler (host-agnostic seam)', () => {
     const failingCore: ControlCore = {
       ...createCore(),
       async commit() {
-        return { results: [{ ok: false, file: DOC, code: 'conflict', message: 'file changed on disk' }] }
+        return { results: [{ ok: false, file: DOC, code: 'conflict', message: 'file changed on disk' }], digests: [] }
       },
       async applyRegistryEdit() {
-        return { results: [{ ok: false, file: REGISTRY, code: 'not-found', message: 'no such model' }] }
+        return { results: [{ ok: false, file: REGISTRY, code: 'not-found', message: 'no such model' }], digests: [] }
       },
     }
     const failing = createControlHandler({ core: failingCore })
@@ -572,7 +572,7 @@ describe('host endpoint factory', () => {
     const core: ControlCore = {
       ...createCore(),
       async commit() {
-        return { results: [{ ok: false, file: DOC, code, message: `${code} failure` }] }
+        return { results: [{ ok: false, file: DOC, code, message: `${code} failure` }], digests: [] }
       },
     }
     const endpoint = createHostEndpoint(createControlHandler({ core }))

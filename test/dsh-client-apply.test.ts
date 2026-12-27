@@ -314,8 +314,8 @@ function createRpcNamespace(calls: string[]): Record<string, (...args: unknown[]
     compose: async () => ok({ cwd: null, document: {} }),
     chain: async () => ok({ cwd: null, report: {}, exhausted: false, healthObservation: { state: 'unavailable' } }),
     plan: async () => ok({ cwd: null, plan: { entries: [], rejections: [] } }),
-    commit: async () => ok({ cwd: null, report: { results: [] } }),
-    applyRegistryEdit: async () => ok({ cwd: null, report: { results: [] } }),
+    commit: async () => ok({ cwd: null, report: { results: [], digests: [] } }),
+    applyRegistryEdit: async () => ok({ cwd: null, report: { results: [], digests: [] } }),
     invalidate: async () => {
       calls.push('rpc:invalidate')
       return ok({ ok: true, scanId: 1 })
@@ -454,8 +454,8 @@ describe('注册面', () => {
       compose: async () => ({ ok: true, value: { cwd: null, document: {} } }),
       chain: async () => ({ ok: true, value: { cwd: null, report: {}, exhausted: false, healthObservation: { state: 'unavailable' } } }),
       plan: async () => ({ ok: true, value: { cwd: null, plan: { entries: [], rejections: [] } } }),
-      commit: async () => ({ ok: true, value: { cwd: null, report: { results: [] } } }),
-      applyRegistryEdit: async () => ({ ok: true, value: { cwd: null, report: { results: [] } } }),
+      commit: async () => ({ ok: true, value: { cwd: null, report: { results: [], digests: [] } } }),
+      applyRegistryEdit: async () => ({ ok: true, value: { cwd: null, report: { results: [], digests: [] } } }),
       invalidate: async () => ({ ok: true, value: { ok: true, scanId: 1 } }),
       promptPreview: async () => ({ ok: true, value: {} }),
       promptLineage: async () => ({ ok: true, value: { value: payloads['/agent-atelier/prompt-lineage'], etag: 'b3s:lineage' } }),
