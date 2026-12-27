@@ -214,12 +214,20 @@ export function declaredGroupOf(declaration: ModelDeclaration | undefined): stri
   return declaration?.modelGroup
 }
 
-/** Effective availability / group facts for one merged model entry. */
-export function modelGroupStateOf(context: RegistryRelationContext, model: ModelDefinition): ModelGroupState {
-  const winner = context.modelRefsByName.get(model.modelName)?.[0]
-  const declaredAvailable = winner?.declaration.available
-  const declaredGroup = declaredGroupOf(winner?.declaration)
-  const effectiveDisabledBy = effectiveDisabledByOf(model.available, declaredAvailable)
+/**
+ * Build the shared model-group / disabled facts. `declared` supplies the raw
+ * declaration fields (the effective winner for the merged face, the row's own
+ * declaration for a layer row); disabled attribution always compares the
+ * effective winner declaration with the effective availability.
+ */
+function modelGroupFactsFrom(
+  model: ModelDefinition,
+  declared: ModelDeclaration | undefined,
+  winner: ModelDeclaration | undefined,
+): ModelGroupState {
+  const declaredAvailable = declared?.available
+  const declaredGroup = declaredGroupOf(declared)
+  const effectiveDisabledBy = effectiveDisabledByOf(model.available, winner?.available)
   return {
     ...(declaredAvailable === undefined ? {} : { declaredAvailable }),
     ...(declaredGroup === undefined ? {} : { declaredGroup }),
@@ -227,6 +235,20 @@ export function modelGroupStateOf(context: RegistryRelationContext, model: Model
     folded: effectiveDisabledBy === 'group',
     effectiveDisabledBy,
   }
+}
+
+/**
+ * Effective availability / group facts for one merged model entry, optionally
+ * replacing the declaration face with a layer row's own declaration. Model
+ * rows, group member facts and prompt lineage all read this one computation.
+ */
+export function modelGroupStateOf(
+  context: RegistryRelationContext,
+  model: ModelDefinition,
+  declared?: ModelDeclaration,
+): ModelGroupState {
+  const winner = context.modelRefsByName.get(model.modelName)?.[0]
+  return modelGroupFactsFrom(model, declared ?? winner?.declaration, winner?.declaration)
 }
 
 /** Agents whose `modelOrder` reaches any of the given aliases. */
@@ -301,9 +323,8 @@ function groupMemberOf(
   spaceSource: AliasRegistryLayerSource | undefined,
 ): GroupMemberFacts {
   const winner = context.modelRefsByName.get(model.modelName)?.[0]
-  const declaredAvailable = winner?.declaration.available
+  const { declaredAvailable, folded, effectiveDisabledBy } = modelGroupStateOf(context, model)
   const readOnly = isReadOnlyModelEntry(model)
-  const effectiveDisabledBy = effectiveDisabledByOf(model.available, declaredAvailable)
   return {
     name: model.modelName,
     route: { provider: model.provider, model: model.model },
@@ -315,7 +336,7 @@ function groupMemberOf(
     readOnly,
     editable: !readOnly && (spaceSource === undefined || model.source === spaceSource),
     trigger: declaredAvailable === false,
-    folded: effectiveDisabledBy === 'group',
+    folded,
     effectiveDisabledBy,
   }
 }

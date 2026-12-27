@@ -293,6 +293,89 @@ describe('control registryView relation core', () => {
     expect(builtIn.group).toBe('dsh-default')
   })
 
+  it('derives model row, group member and prompt lineage facts from one shared computation', async () => {
+    const core = createViewCore()
+    const [merged, project, user, lineage] = await Promise.all([
+      core.registryView({ space: 'merged', kind: 'model' }),
+      core.registryView({ space: 'project', kind: 'model' }),
+      core.registryView({ space: 'user', kind: 'model' }),
+      core.promptLineage(),
+    ])
+    const groups = merged.groups ?? {}
+    expect(lineage.models.some((model) => model.name === 'dsh-default' && model.synthesized)).toBe(true)
+
+    for (const model of lineage.models) {
+      const row = modelRow(merged, model.name)
+      expect(row.available).toBe(model.available)
+      expect(row.declaredAvailable).toBe(model.declaredAvailable)
+      expect('declaredAvailable' in row).toBe('declaredAvailable' in model)
+      expect(row.declaredGroup).toBe(model.declaredGroup)
+      expect('declaredGroup' in row).toBe('declaredGroup' in model)
+      expect(row.group).toBe(model.group)
+      expect(row.folded).toBe(model.folded)
+      expect(row.effectiveDisabledBy).toBe(model.effectiveDisabledBy)
+
+      const member = groups[row.group]?.members.find((candidate) => candidate.name === row.name)
+      expect(member).toBeDefined()
+      if (member === undefined) continue
+      expect(member.available).toBe(model.available)
+      expect(member.declaredAvailable).toBe(model.declaredAvailable)
+      expect('declaredAvailable' in member).toBe('declaredAvailable' in model)
+      expect(member.folded).toBe(model.folded)
+      expect(member.effectiveDisabledBy).toBe(model.effectiveDisabledBy)
+    }
+
+    for (const view of [project, user]) {
+      for (const row of view.rows) {
+        if (row.kind !== 'model') continue
+        const effective = modelRow(merged, row.name)
+        expect(row.declaredAvailable).toBe(row.declaration.available)
+        expect('declaredAvailable' in row).toBe(row.declaration.available !== undefined)
+        expect(row.declaredGroup).toBe(row.declaration.modelGroup)
+        expect('declaredGroup' in row).toBe(row.declaration.modelGroup !== undefined)
+        expect(row.group).toBe(effective.group)
+        expect(row.folded).toBe(effective.folded)
+        expect(row.effectiveDisabledBy).toBe(effective.effectiveDisabledBy)
+      }
+    }
+
+    expect(modelRow(merged, 'trigger')).toMatchObject({
+      declaredAvailable: false,
+      declaredGroup: 'switchable',
+      effectiveDisabledBy: 'declaration',
+      folded: false,
+    })
+    expect(modelRow(merged, 'folded')).toMatchObject({
+      declaredAvailable: true,
+      declaredGroup: 'switchable',
+      effectiveDisabledBy: 'group',
+      folded: true,
+    })
+    expect(modelRow(project, 'folded')).toMatchObject({
+      declaredAvailable: true,
+      declaredGroup: 'switchable',
+      effectiveDisabledBy: 'group',
+      folded: true,
+    })
+    expect(modelRow(user, 'chat')).toMatchObject({
+      declaredAvailable: true,
+      declaredGroup: 'legacy-group',
+      group: 'family',
+      effectiveDisabledBy: null,
+      folded: false,
+    })
+    expect('declaredGroup' in modelRow(merged, 'local')).toBe(false)
+    expect(modelRow(merged, 'dsh-default')).toMatchObject({
+      group: 'dsh-default',
+      available: false,
+      effectiveDisabledBy: 'group',
+      folded: true,
+      synthesized: true,
+    })
+    expect('declaredAvailable' in modelRow(merged, 'dsh-default')).toBe(false)
+    expect('declaredGroup' in modelRow(merged, 'dsh-default')).toBe(false)
+  })
+
   it('projects merged alias rows with effective pools, relations and fan-in', async () => {
     const core = createViewCore()
     const view = await core.registryView({ space: 'merged', kind: 'alias' })

@@ -5,7 +5,6 @@
  * availability fact and query result once; catalog owns merging and folding,
  * resolve owns the health thresholds. No I/O, no clock, no caching.
  */
-import { modelGroupOf } from '../catalog/index.ts'
 import { routeKey, withAvailability } from '../resolve/index.ts'
 import {
   ALIAS_REGISTRY_SOURCE_ORDER,
@@ -37,9 +36,8 @@ import {
   buildGroups,
   compareName,
   createRegistryRelationContext,
-  declaredGroupOf,
-  effectiveDisabledByOf,
   layerFactsOf,
+  modelGroupStateOf,
   modelRelationOf,
 } from './registry-relation.ts'
 import type {
@@ -427,13 +425,12 @@ function buildModelRow(
   refs: readonly DeclaredEntry<ModelDeclaration>[],
 ): ModelRow {
   const name = effective.modelName
-  const winner = refs[0]
-  const winnerDeclaredAvailable = winner?.declaration.available
-  const declaredAvailable = space === 'merged' ? winnerDeclaredAvailable : declaration.available
-  const declaredGroup = declaredGroupOf(space === 'merged' ? winner?.declaration : declaration)
   const readOnly = isReadOnlyModelEntry(effective)
   const effectiveDeclaration = space === 'merged' || source === effective.source
-  const effectiveDisabledBy = effectiveDisabledByOf(effective.available, winnerDeclaredAvailable)
+  const groupState = space === 'merged'
+    ? modelGroupStateOf(context, effective)
+    : modelGroupStateOf(context, effective, declaration)
+  const { declaredAvailable, declaredGroup, group, folded, effectiveDisabledBy } = groupState
   const route: ModelRoute = { provider: declaration.provider, model: declaration.model }
   const effectiveRoute: ModelRoute = { provider: effective.provider, model: effective.model }
   const relation = modelRelationOf(context, effective)
@@ -460,10 +457,10 @@ function buildModelRow(
     available: effective.available,
     ...(declaredAvailable === undefined ? {} : { declaredAvailable }),
     ...(declaredGroup === undefined ? {} : { declaredGroup }),
-    group: modelGroupOf(effective),
+    group,
     effectiveDeclaration,
     editable: !readOnly && effectiveDeclaration,
-    folded: effectiveDisabledBy === 'group',
+    folded,
     effectiveDisabledBy,
     synthesized: effective.synthesized === true,
     aliases: relation.aliases,
