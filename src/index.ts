@@ -5,7 +5,7 @@
  * re-exported from the public layer entries; no implementation lives in this
  * file.
  */
-export { AGENT_ASSEMBLY_SERVICE, AGENT_CONTROL_SERVICE, AGENT_PROVIDERS_SERVICE, AGENT_REGISTRY_SERVICE, ALIAS_REGISTRY_SERVICE } from './contract/index.ts'
+export { AGENT_ASSEMBLY_SERVICE, AGENT_CONTROL_SERVICE, AGENT_PROVIDERS_SERVICE, AGENT_REGISTRY_SERVICE, ALIAS_REGISTRY_SERVICE, POLICY_MANAGERS_SERVICE } from './contract/index.ts'
 export { createAgentRegistry, createAgentRegistryService, createAliasRegistryService, inspectAliasRegistry } from './catalog/index.ts'
 export {
   createAgentDocPort,

@@ -11,10 +11,10 @@ import { resolve } from 'node:path'
 
 import type { Context } from '@deepseek-ai/cordis'
 
-import { AGENT_ASSEMBLY_SERVICE, AGENT_CONTROL_SERVICE, AGENT_PROVIDERS_SERVICE, AGENT_REGISTRY_SERVICE, ALIAS_REGISTRY_SERVICE } from '../../contract/index.ts'
+import { AGENT_ASSEMBLY_SERVICE, AGENT_CONTROL_SERVICE, AGENT_PROVIDERS_SERVICE, AGENT_REGISTRY_SERVICE, ALIAS_REGISTRY_SERVICE, POLICY_MANAGERS_SERVICE } from '../../contract/index.ts'
 import { createAgentRegistryService, createAliasRegistryService, findProjectRoot, resolveDshHome } from '../../catalog/index.ts'
 import { createAgentProviders } from '../../providers/index.ts'
-import { createControlCore } from '../../control/index.ts'
+import { createControlCore, createGenericPolicyManager, createPolicyManagers } from '../../control/index.ts'
 import { createNodeControlFileSystem, createNodeFileSystem } from '../../providers/fs/index.ts'
 import { installAgentCatalog } from './catalog.ts'
 import { optionalFileSystem } from './fs.ts'
@@ -34,6 +34,15 @@ export function applyCore(ctx: Context): { readonly providers: AgentProviders } 
 
   const providers = createAgentProviders()
   ctx.effect(() => ctx.provide(AGENT_PROVIDERS_SERVICE, providers))
+
+  // Policy managers (#262): a plain-object atelier service holding external
+  // managers plus the implicit built-in generic manager. ALL IN stays a service
+  // construction switch (`createPolicyManagers(..., { allIn })`), never a mode
+  // or a write/read field.
+  const controlFileSystem = createNodeControlFileSystem()
+  const genericPolicyManager = createGenericPolicyManager({ fileSystem: controlFileSystem })
+  const policyManagers = createPolicyManagers(genericPolicyManager)
+  ctx.effect(() => ctx.provide(POLICY_MANAGERS_SERVICE, policyManagers))
 
   // The project-root walk resolves the host `fs` service per scan, not captured
   // here: the native loader reads `optionalFileSystem(ctx)` at use time
@@ -74,7 +83,7 @@ export function applyCore(ctx: Context): { readonly providers: AgentProviders } 
   const control: ControlCore = createControlCore({
     agentRegistry: registry,
     aliasRegistry,
-    fileSystem: createNodeControlFileSystem(),
+    fileSystem: controlFileSystem,
     resolveProjectRoot: () => process.cwd(),
     // Ticket 37: report the project root a selected workspace actually maps to,
     // using the registries' own walk (same fs port, same marker). A directory

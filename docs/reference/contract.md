@@ -1724,4 +1724,251 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 - 概念：[组装与提示词 · 来源](../learn/composition.md#来源)
 - [prompt-preview 专题](prompt-preview.md)、[i18n 索引](i18n.md)
+- [ADR-0009 预览数据来源](../adr/0009-prompt-preview-data-source.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)- [prompt-preview 专题](prompt-preview.md)、[i18n 索引](i18n.md)
 - [ADR-0009 预览数据来源](../adr/0009-prompt-preview-data-source.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
+
+
+## ResourceIdentity
+
+### 1. 一句话职责
+
+管理归属原语的资源身份：稳定种类、资源键与作用域的只读三元组；外部只能声明 `RESOURCE_KINDS` 已登记的种类。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/contract/management.ts`（`ResourceIdentity`、`RESOURCE_KINDS`、`RESOURCE_SCOPES`）；经 `src/contract/index.ts` 导出。
+- **消费者**：`src/control/policy-managers.ts` 的归属解析与 `src/control/generic-policy-manager.ts` 的层/组键寻址。
+
+### 3. 行为契约
+
+- `kind` 取 `RESOURCE_KINDS` 之一（v1：`agent-definition`、`alias`、`model-entry`、`model-prompt-group-selection`）；新增种类必须改契约表。
+- `key` 为该种类内原样资源键（模型组态为 `modelGroupOf` 原始字符串，可以是任意文本）；`scope` 取 `RESOURCE_SCOPES` 之一：`project`（项目根）、`user`（用户 home）、`host`（宿主全局）。
+- 资源实例与可选 owner 标签组成 `ResourceDeclaration`；标签随资源存储，不另设绑定表。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据、无方法；相同三元组即同一资源实例，批量解析时重复身份按错误诊断拒绝。
+- `host` 作用域的无标签资源按宿主所有处理，不归内置通用管理器。
+
+### 5. 错误与失败语义
+
+- 本形状不校验；未知 `kind` 在实现域按契约外输入拒绝。重复键与冲突 owner 由 `resolveResourceOwnerships` 数据化诊断（`duplicate-resource-key` / `owner-conflict`）。
+
+### 6. 扩展点
+
+- 新增资源种类只加 `RESOURCE_KINDS` 表并同步协议/文档；不要在调用方保留第二份字面量联合。
+
+### 7. 示例或测试指针
+
+- 测试：`test/policy-managers.test.ts`、`test/generic-policy-manager.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## ResourceOwner
+
+### 1. 一句话职责
+
+资源实例的 owner 标签：对策略管理器的引用（只能由 Provider 指定）或宿主所有； distinguishes linked、`unlinked` 与宿主只读/宿主状态。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/contract/management.ts`（`ResourceOwner`、`ProviderResourceOwner`、`HostResourceOwner`、`PolicyManagerRef`、`HostResourceState`）；经 `src/contract/index.ts` 导出。
+- **解析**：`resolveResourceOwnership`（`src/control/policy-managers.ts`）返回 `ResourceOwnershipResolution`。
+
+### 3. 行为契约
+
+- `ownerKind: 'provider'` 携带 `ref: PolicyManagerRef`（`id` + `apiVersion`），不是裸 ID 字符串；只有 Provider 可挂该标签。
+- `ownerKind: 'host'` 标记宿主资源，可选 `state: 'host-owned' | 'host-readonly' | 'host-limited-write'`（缺省 `host-owned`）；宿主资源永不归内置通用管理器、不进策略管理写路由。
+- 无 owner 标签的非宿主资源归隐式内置通用管理器；Provider 不自动认领无标签资源。
+
+### 4. 不变量与状态 / 生命周期
+
+- `unlinked` 是读时派生、不持久化：owner 引用存在但管理器未注册、版本不匹配、缺 `manageConfig`、不覆盖该 `kind`/`scope` 或注册表不可用时得到；旧状态保留不生效、写拒绝、不自动清理/迁移/重绑，也不回落内置通用管理器。
+- 同一实例只允许一个 owner；重复身份 / 冲突 owner 由批量解析拒绝并诊断。
+
+### 5. 错误与失败语义
+
+- 归属解析不抛错；失败以 `state: 'unlinked'` + `unlinkedCause` + 机器诊断返回。宿主写路由返回 `host-owned`，不调用任何策略管理器。
+
+### 6. 扩展点
+
+- 宿主连接器通过 `ownerKind: 'host'` 的 `state` 标注宿主能力范围；新增 `UnlinkedCause` 需同步诊断与读面。
+
+### 7. 示例或测试指针
+
+- 测试：`test/policy-managers.test.ts`（`unlinked` 各原因、冲突 owner、宿主只读、写拒绝）、`test/generic-policy-manager.test.ts`（旧状态保留、文件不改写）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## PolicyManager
+
+### 1. 一句话职责
+
+策略管理器协议：显式能力位、声明的资源种类与作用域、默认选择模式、动态层声明与组态读写/清理/摘除操作；消费者按能力位判断，不做方法探测。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/contract/management.ts`（`PolicyManager`、`PolicyManagerCapabilities`、`PolicyManagerContext`、`PolicyManagerLayer`、`PolicyManagerResult`、`PolicyManagerOutcome`、`POLICY_MANAGER_REQUIRED_CAPABILITIES`）；经 `src/contract/index.ts` 导出。
+- **内置实现**：`createGenericPolicyManager`（`src/control/generic-policy-manager.ts`）；**注册服务**：`PolicyManagers` / `POLICY_MANAGERS_SERVICE`（`src/control/policy-managers.ts`）。
+
+### 3. 行为契约
+
+- 能力位：`manageConfig`（硬门禁）、`atomicApply`、`revision`、`unlink`、可选 `stream`；操作所需能力表为只读数据：`read → manageConfig`、`apply → manageConfig + atomicApply`、`unlink → manageConfig + atomicApply + unlink`、`delete → manageConfig + atomicApply`。声明缺失/不足以数据化 `capability-missing` 拒绝，不按方法是否存在推断，不静默降级；`stream` 缺席显式降级为一元终态响应。
+- `resources` / `scopes` 声明可管理范围；`defaultSelectionMode` 声明缺失记录的默认模式（`all` 或 `none`，内置通用管理器为 `all`）；`listLayers(context)` 按管理器自身顺序声明动态层（名称、可选映射源、路径、可写性）。
+- 结果统一为 `PolicyManagerResult<Value>`（`outcome` 为 `ok` / `capability-missing` / `unlinked` / `host-owned` / `read-only` / `unavailable` / `corrupt` / `not-found` / `invalid-input` / `failure` / `unknown`）；失败与未知如实回传，不伪装成功、不回落本地副本或内置通用管理器。
+- 四个操作：`readGroupSelection`、`applyGroupSelection`、`deleteGroupSelection`（显式孤儿清理）、`unlinkGroupSelection`（单条摘除）。
+
+### 4. 不变量与状态 / 生命周期
+
+- 管理器经 `registerPolicyManager` 注册时创建 `AbortController` 与 `PolicyManagerControl`（`signal` / `invalidate()`）；注销时移除、abort 并 `notify()`，重复调用幂等。
+- `apiVersion` 与 `MANAGEMENT_API_VERSION` 不一致按缺失能力处理（归属解析得到 `unlinked` 的 `api-version-mismatch`）。
+
+### 5. 错误与失败语义
+
+- 注册时重复/保留 `id` 或空 `id` 抛错且不部分注册；所有者归属解析不抛错，失败数据化。
+- 调用抛错折为 `failure`；返回非法 outcome 形状折为 `unknown`；能力缺失在调用前拒绝（不探测方法）。
+
+### 6. 扩展点
+
+- 外部策略管理器经 `ctx.get(POLICY_MANAGERS_SERVICE)` 注册，并自行用 `ctx.effect` 回收 disposer；不可用管理器不影响其他管理器，其承接资源进入 `unlinked`。
+- 实现落点：`src/contract/management.ts`、`src/control/policy-managers.ts`、`src/control/generic-policy-manager.ts`、`src/control/group-state-file.ts`、`src/dsh/host/core.ts`。
+
+### 7. 示例或测试指针
+
+- 测试：`test/policy-managers.test.ts`、`test/generic-policy-manager.test.ts`、`test/group-selection.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
+- [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## PolicyManagers
+
+### 1. 一句话职责
+
+策略管理器注册面（plain-object atelier 服务，服务键 `policyManagers`）：外部管理器注册/注销/变更订阅、隐式内置通用管理器与 registry 级 ALL IN 内部开关。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/contract/management.ts`（`PolicyManagers`、`POLICY_MANAGERS_SERVICE = 'policyManagers'`、`GENERIC_MANAGER_ID`、`MANAGEMENT_API_VERSION`）；经 `src/contract/index.ts` 导出。
+- **实现**：`createPolicyManagers`（`src/control/policy-managers.ts`）；宿主接线 `src/dsh/host/core.ts` 的 core 行 `ctx.provide(POLICY_MANAGERS_SERVICE, ...)`。
+
+### 3. 行为契约
+
+- 对象字段：`apiVersion`（恒为 `MANAGEMENT_API_VERSION`）、`genericManager`（始终存在的内置通用管理器）、`allIn`（registry 级内部强制有效开关，仅服务构造配置/测试入口）、`registerPolicyManager(create)`、`listPolicyManagers()`、`onChange(listener)`。
+- `listPolicyManagers()` 只返回外部注册的管理器（按注册序）；内置通用管理器经 `genericManager` 访问，不重复计入，也不能被外部以同一 id 注册。
+- `registerPolicyManager(create)` 返回幂等 disposer；注册/注销/`control.invalidate()` 都触发 `onChange`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 服务是普通对象（非 Cordis `Service`），宿主以 `ctx.effect(() => ctx.provide(...))` 挂载；外部行通过 `inject`/`ctx.get` 读取。
+- `allIn` 不是选择模式、不进写面、不进任何持久组态；开启后 `readGroupSelection` 的 `activeMembers` 被强制为全部有效成员，同时保留持久 `mode` / `configured` 回显与状态诊断（宿主资源不强制）。
+
+### 5. 错误与失败语义
+
+- 重复 id、保留 id（`generic`）、空 id 抛错并 abort 新 control，不部分注册；管理器版本/能力/范围不符不阻止注册，在归属解析时按 `unlinked` 原因暴露。
+
+### 6. 扩展点
+
+- 外部插件注册策略管理器时提供显式能力位与协议方法；宿主行只负责提供注册面与隐式内置通用管理器。
+
+### 7. 示例或测试指针
+
+- 测试：`test/policy-managers.test.ts`（注册生命周期、重复 id、版本/能力/失败/未知、ALL IN、宿主接线）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
+- [contract README](../contract/README.md)、[control README](../control/README.md)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## GroupSelectionState
+
+### 1. 一句话职责
+
+一个模型组组态的读时状态判别联合：显式记录、缺失按管理器默认、损坏、不生效的 `unlinked` 旧状态或宿主所有；损坏与 `unlinked` 绝不静默回退默认。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/contract/management.ts`（`GroupSelectionState`、`GroupSelectionRecord`、`GroupSelectionSource`、`GroupSelectionMode`、`GroupSelectionDefaultMode`、`UnlinkedCause`、`ManagementDiagnostic`）；经 `src/contract/index.ts` 导出。
+- **消费**：`resolveGroupSelection`（`src/control/group-selection.ts`）把它与有效成员 E 合成为 `GroupSelectionResolution`；`src/control/generic-policy-manager.ts` 从层文件读出该状态。
+
+### 3. 行为契约
+
+- `kind` 判别：`explicit`（带 `record` 与 `source`）、`missing`（无显式记录，按管理器声明的默认解析）、`corrupt`（解析/模式错误，可带 `source` 与诊断）、`unlinked`（带 `owner`、`unlinkedCause`，可带旧 `record` 作历史展示）、`host`（宿主所有，不进入组态语义）。
+- 逻辑记录为 `{ mode: 'all' | 'none' | 'custom', active: string[] }`，`active` 仅在 `custom` 有意义；`all` 激活全部有效成员，`none` 无人激活，`custom` 仅激活显式有效名单（覆盖全部有效成员也保留 `custom`）；空 `custom` 归一为 `none`。
+- 缺失与显式分开：`resolveGroupSelection` 输出 `configured: false` + 管理器默认 `mode` 与 `configured: true` + 显式 `mode`；`source` 指出管理器与层（缺失时无来源层）。
+- 诊断码为无 CJK 的机器码：`corrupt-group-state`、`duplicate-group-key`、`empty-group`、`orphan-group-record`、`stale-active-entry`、`unlinked-owner`、`host-resource` 等。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据、无方法；`unlinked` 只在读时派生，不写回、不持久化标记；旧状态保留但不生效、不自动清理/迁移/重绑。
+- 有效条目 E 含 `available: false`、组折叠、只读与内置/合成成员；状态不按这些轴过滤（E 由调用方从合并生效快照按 `modelGroupOf` 求出）。
+
+### 5. 错误与失败语义
+
+- 损坏状态不得按默认 `all` 回退：`resolveGroupSelection` 返回 `status: 'corrupt'`、无 `mode`、`activeMembers: []` 并保留诊断；写面拒绝且不改写原文件。
+- 缺失记录不是错误，按当前管理器默认解析；管理器读取失败或未知结果在路由层形成 `failed` 状态并保留机器诊断。
+
+### 6. 扩展点
+
+- 组态物理存储形状由各策略管理器决定；内置通用管理器把每层记录存为同目录 `model-groups.yaml`（`upsertGroupStateFile` / `deleteGroupStateFile` 只改单行、保留其余行）且不触碰 `registry.yaml`。
+- `resolveGroupSelection` 是唯一组态解析核心（`src/control/group-selection.ts`）；读面投影在 #264 接入，写面基线与 ALL 原语在 #265 接入。
+
+### 7. 示例或测试指针
+
+- 测试：`test/group-selection.test.ts`（all/none/custom、失效项、孤儿、E===0、损坏、unlinked、ALL IN）、`test/generic-policy-manager.test.ts`（层序、任意组键、重复键损坏、只读/不可用层）、`test/policy-managers.test.ts`（路由与宿主接线）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## GroupSelectionResolution
+
+### 1. 一句话职责
+
+一个模型组按「有效成员 E + 组态状态 + 管理器默认模式 + registry ALL IN 开关」求值后的统一读结果：有效模式、`configured`、E、激活成员 A、失效名单项、孤儿标记、来源指针与机器诊断。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/contract/management.ts`（`GroupSelectionResolution`、`GroupSelectionResolutionStatus`、`GroupSelectionResolutionInput`）；经 `src/contract/index.ts` 导出。
+- **核心**：`resolveGroupSelection` / `normalizeSelectionRecord`（`src/control/group-selection.ts`）；经 `src/control/index.ts` 导出，作为读面（#264）与写面（#265）共用实现。
+
+### 3. 行为契约
+
+- `status`：`resolved`（含缺失按默认与显式）、`unlinked`、`corrupt`、`host`、`failed`；对应 `configured`、可选 `mode`、`active`（持久显式名单，仅 `custom`）、`effectiveMembers`（E）、`activeMembers`（A，始终按 E 顺序）、`staleActive`、`orphan`、`source`、`managerId`、`allIn`、`unlinkedCause`、`diagnostics`。
+- 缺失：`configured: false`、`mode` 为管理器默认（`all` / `none`），`all` 时 A=E；显式：`configured: true`、规范化后 `mode` 生效，`custom` 只激活 `active ∩ E`。
+- 孤儿记录（E=0 且有显式记录）：`orphan: true`、A=[]、诊断 `orphan-group-record` + `empty-group`；失效名单项逐个产生 `stale-active-entry` 诊断并保留在 `staleActive`。
+- `unlinked`：旧记录可作为 `mode`/`active` 历史展示，但 A=[]（`allIn` 时 A=E）、不回落默认、不回落内置通用管理器；`corrupt`：无 `mode`、A=[]（`allIn` 时 A=E）、诊断 `corrupt-group-state`；`host`：A=[]，不受 ALL IN 强制。
+- ALL IN 只影响 A，不改变持久 `mode` / `configured` / `active`，也不是一种 `mode`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数、确定性、无 I/O / 时钟 / 缓存；同一输入同结果；E 的顺序决定 A 与 `activeMembers` 顺序。
+- `resolveGroupSelection` 不读管理器、不调用 I/O；不会自行合并层或改选层（层解析归管理器）。
+
+### 5. 错误与失败语义
+
+- 不抛错；损坏 / `unlinked` / `host` / 读取失败都是数据状态与诊断；`allIn` 是显式逃生口，不代表损坏被当作缺失。
+- 写面拒绝条件（E=0 不新建组态、只读/不可用层、损坏组态）由写面在调用管理器前判定；本核心提供状态与诊断依据。
+
+### 6. 扩展点
+
+- 读面（#264）应把本结果作为 `RegistryView.groups` 的选择事实来源；写面（#265）应复用它求有效模式与规范化记录，不在客户端重写求值。
+- 组键用 catalog 的 `modelGroupOf`；层与默认模式由管理器声明，不在解析核心硬编码。
+
+### 7. 示例或测试指针
+
+- 测试：`test/group-selection.test.ts`、`test/policy-managers.test.ts`（路由读结果）、`test/generic-policy-manager.test.ts`（层序首声明胜出）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+

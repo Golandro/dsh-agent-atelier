@@ -6,7 +6,7 @@
 
 ## 职责
 
-control 是写作核心域：把一份 agent 文档的原始字节组成编辑器可读的块（compose），把编辑计划成逐文件写入并原子落盘（plan / commit），并承载 frontmatter 与 `registry.yaml` 的行级编辑、列表查询求值、会话启动的模型链投影、服务端关系投影与提示词继承投影、读面内容清单令牌与资源读取投影、健康观测装饰、summon 启动决策与运行时失败台账折叠。它只回答「怎么读、怎么写、怎么解释快照与关系」，不注册 HTTP 路由，也不持有 UI 状态。
+control 是写作核心域：把一份 agent 文档的原始字节组成编辑器可读的块（compose），把编辑计划成逐文件写入并原子落盘（plan / commit），并承载 frontmatter 与 `registry.yaml` 的行级编辑、列表查询求值、会话启动的模型链投影、服务端关系投影与提示词继承投影、读面内容清单令牌与资源读取投影、健康观测装饰、summon 启动决策与运行时失败台账折叠，以及资源管理归属原语、策略管理器注册/协议、内置通用管理器与模型提示词组态核心（#262）。它只回答「怎么读、怎么写、怎么解释快照与关系」，不注册 HTTP 路由，也不持有 UI 状态；组选择读面字段（#264）与 REST/RPC 写面（#265）不在本域已落地范围内。
 
 ## 概念地图
 
@@ -36,10 +36,14 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 - **类型命名与层权威**：层来源类型由 contract 的 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER` 数据表派生；本域公共联合（`RegistryEdit`、`DocumentEdit`、`WriteResult`、`ControlFinding`、`DocumentFraming`、端点结果与读令牌结果）均为显式命名基面 + 字面量判别字段的判别联合，不再用匿名内联对象 / 联合充当公共类型，也不使用 TS `enum`。
 - **健康观测三态门控**：`healthObservation` 与 `/chain` 共用 `ready` / `unavailable` / `error`；只有 `ready`（含空台账）才输出逐条目最终 `health`（先判 `available:false`→`disabled`，再复用 resolve 阈值），未就绪全部缺席且配置轴照常；失败带受控错误码、warn 一次、不变 503；不写回 `available`，summon 内部路径保持空台账 pre-R2 形状；观测形状解析器 `parseObservationRead` 从公共入口值导出，是 control 与宿主 `observation-reader` 共用的唯一实现（宿主不保留本地副本）。
 - **不自造 HTTP 与 UI**：control 不注册路由、不做 CSRF / origin 校验，也不持有 UI 状态；这些分别归 dsh/host 与 client。
+- **管理归属只派生不回落**：资源身份为 `{kind, key, scope}`，owner 标签随资源存储（不设第二份绑定表）；无标签的非宿主资源归隐式内置通用管理器，带引用但管理器未注册 / 版本不符 / 缺 `manageConfig` / 不覆盖 kind 或 scope / 注册表不可用时读时派生 `unlinked`，旧状态保留但不生效、写拒绝、不自动清理/迁移/重绑，也不回落内置通用管理器或本地副本；重复管理器 id 注册拒绝，同实例冲突 owner / 重复资源键以诊断拒绝且不择一；宿主资源永不归内置通用管理器、不进策略写路由。
+- **策略管理器显式能力、不探测**：`policyManagers` 是 plain-object atelier 服务（effect-scoped 注册 + disposer、`onChange`、`apiVersion`），协议声明 `manageConfig`（硬门禁）/ `atomicApply` / `revision` / `unlink` / 可选 `stream` 与 `resources` / `scopes`；操作所需能力由 contract 只读表给出，缺能力在调用前数据化拒绝，不按方法是否存在推断、不静默降级、不回落；失败 / 未知如实回传，抛错折为 `failure`、非法结果形状折为 `unknown`。
+- **组态缺失按管理器默认，损坏不静默回退**：组态逻辑记录为 `selection: { mode: 'all' | 'none' | 'custom', active }`（`active` 仅 `custom` 有意义，空 `custom` 归一 `none`）；缺失记录按当前管理器声明的默认模式解析并标 `configured: false`，显式记录标 `configured: true`；E 为同组键全部生效模型条目（含内置 / 合成 / 只读，不按 available / 健康过滤），A 按 E 顺序求值；失效名单项与孤儿记录以机器诊断暴露，损坏 / `unlinked` 不回落默认；层由管理器声明并按序首个声明组键的层整条胜出（内置通用管理器 v1 映射现有 `project-dsh` / `user-dsh`，不改 catalog 层来源模型）。
+- **ALL IN 是内部逃生口**：`PolicyManagers.allIn` 仅服务构造配置 / 测试入口，开启时 `readGroupSelection` 强制 `activeMembers = E`，但不是组态 `mode`、不进写面、不改写或伪造持久组态，并保留状态诊断与持久 `mode` / `configured` 回显；宿主资源不受强制。
 
 ## 何时用 / 何时不用
 
-- **何时用**：改动 agent 文档 compose / 编辑 / 提交、frontmatter 与 registry 行级编辑、列表查询求值、会话模型链投影、summon 启动决策或运行时失败记录时。
+- **何时用**：改动 agent 文档 compose / 编辑 / 提交、frontmatter 与 registry 行级编辑、列表查询求值、会话模型链投影、summon 启动决策或运行时失败记录时；改动资源管理归属、策略管理器注册/能力协议、内置通用管理器或模型提示词组态核心（`src/control/policy-managers.ts`、`generic-policy-manager.ts`、`group-selection.ts`、`group-state-file.ts`）时。
 - **何时不用**：HTTP 信封、路由与宿主生命周期归 dsh/host；YAML 行 / 标量规则归 yaml；registry schema 与层语义归 catalog；链与健康度纯计算归 resolve；浏览器面板状态归 client。去哪找细节：公共子入口与内部 seam 见 [src/control/AGENTS.md](../../src/control/AGENTS.md)。
 
 ## 公共入口与链接
@@ -47,6 +51,9 @@ control 是写作核心域：把一份 agent 文档的原始字节组成编辑�
 - `src/control/index.ts`：公共入口，re-export control core、session / summon / resolve 的纯决策、failure recorder、健康观测形状解析器 `parseObservationRead`、两种 client 适配器、query 求值器与全部域类型（含 `RegistryView`、`PromptLineageView` 等 DTO、可选能力端口 `RegistryViewPort` / `RegistryViewCapableControlClient` / `PromptLineagePort` 与 `ObservationResolver` 的 type-only 导出）。跨包读取可经此入口；浏览器主壳与发布 chunk 的运行期值只走下列浏览器安全窄子入口，避免构建图经 barrel 拉起服务端模块。
 - `src/control/endpoint.ts`（经公共入口导出）：双兼容 handler `createControlHandler`、`normalizeEndpointCwd` 与 `EndpointUnavailableError` / `ControlHandler` / `EndpointCallOptions` / `EndpointRead`（`{ value, etag }`）/ `ControlPreviewPort` 等类型；宿主无关，只依赖 core 公共面、contract 类型与 `node:path`，不 import 宿主包。宿主 RPC 与 REST wrapper 共享同一 handler 实例与同一读面 token；当前二十个操作，含三读面与读资源方法；字符串 cwd 软规则只保留 `normalizeEndpointCwd` 一份实现，REST 的 `readCwdValue` 与宿主 strict codec 共用它。
 - `src/control/endpoint-operations.ts`：浏览器安全窄模块（零运行期 import / export-from）。`ENDPOINT_OPERATIONS` 纯数据表是二十个 RPC 方法名、业务参数顺序 / 可选性 / 参数种类 / 参数 `typeSymbol`、`cancellation` 与结果 codec 键的单一来源；宿主 strict descriptor、客户端 `DESCRIPTORS` 与 `ENDPOINT_REMOTE_METHODS` 由它派生，codec 实例映射留在宿主 / 客户端各自层；REST exact / prefix 路由不从该表派生，也不建 endpoint ↔ path 映射表。
+- `src/control/group-selection.ts`（经公共入口导出）：组态核心纯函数 `normalizeSelectionRecord` / `resolveGroupSelection` / `unlinkSelectionEntry`；有效模式、`configured`、E / A、失效项、孤儿、损坏、`unlinked` 与 ALL IN 求值，无 I/O。
+- `src/control/policy-managers.ts`（经公共入口导出）：`createPolicyManagers` 注册服务、`resolveResourceOwnership` / `resolveResourceOwnerships` 归属派生与冲突诊断、`createPolicyManagement` 路由（含能力位前置校验、失败/未知如实回传、不回落）。
+- `src/control/generic-policy-manager.ts` / `src/control/group-state-file.ts`（`createGenericPolicyManager` 与文件名常量经公共入口导出）：内置通用管理器与 `model-groups.yaml` 严格解析 / 单行手术；动态层 v1 复用 `aliasRegistryLayers` 映射现有层，写经共享 `atomicWriteFile`，不触碰模型条目文件。
 - `src/control/read-resources.ts`（内部纯模块）：读资源 DTO（`AgentResource` / `ModelResource` / 集合与详情 payload / `ChunkPayload` / 三个投影 payload）与 `agentResourceOf` / `modelResourceOf` 映射、`composeControlSnapshot` 客户端聚合；浏览器安全，类型与纯函数不依赖 Node。
 - `src/control/read-manifest.ts`（内部纯模块，仅 core 与测试消费）：三读面的字段分类表、守恒校验（`ManifestFieldClassificationError`）、提示词代位与 `b3s:` 内容清单令牌构造；只经 catalog 的 `contentTokenOf` 做 BLAKE3，不自行散列。
 - `src/control/registry-view-port.ts`：可选关系投影读取端口的交叉类型定义（不单独作为包 exports 子入口，经公共入口 type-only 导出）；三个适配器都实现它，不扩冻结的 `ControlClient` 成员表。

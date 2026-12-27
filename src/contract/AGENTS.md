@@ -22,6 +22,7 @@
 | `src/contract/locale.ts` | 翻译座位 / 字典的泛型形状（无运行时值） |
 | `src/contract/diagnostics.ts` | 诊断键闭集与 wire 键化载荷形状 |
 | `src/contract/digests.ts` | 提示词摘要契约：`DIGEST_ETAG_PREFIX` / `DIGEST_BYTE_LENGTH` / `PROMPT_CHUNK_SLOT` 与 `PromptChunkDigest` / `PromptDigests` / `PromptResourceId` / `WriteReportDigest`（`AgentDefinition.digests` 恒有、`ModelDefinition.digests` 仅在生效 `sysPrompt` 存在时；计算归 catalog，写报告摘要投影归 control，见 ADR-0015） |
+| `src/contract/management.ts` | 资源管理归属与组态契约：`RESOURCE_KINDS` / `RESOURCE_SCOPES` / `OWNER_KINDS`、`ResourceIdentity` / `ResourceOwner` / `ResourceDeclaration`、`PolicyManager` / `PolicyManagers` / `POLICY_MANAGERS_SERVICE` / `MANAGEMENT_API_VERSION` / 能力位与操作要求表、`GroupSelectionRecord` / `GroupSelectionState` / `GroupSelectionResolution`、`PolicyManagerResult` 与 `ManagementDiagnostic`（纯类型与数据表，无实现） |
 
 ## 常用命令
 
@@ -41,6 +42,7 @@
 | 查询值域 | `src/contract/registry-query.ts` | `REGISTRY_SPACES`、`REGISTRY_KINDS`、`REGISTRY_VIEW_SORTS`、`REGISTRY_VIEW_DIRECTIONS`（control / dsh 共用，类型在 `src/control/registry-view.ts` 从表派生） |
 | alias / model 读面 | `src/contract/types.ts` | `AliasRegistry`、`AliasRegistrySnapshot`、`AliasRegistrySourceRef`、`AliasRegistryLayerRef`、`ModelDefinition`、`AliasDefinition`、`AliasFinding` |
 | 提示词摘要契约 | `src/contract/digests.ts` | `DIGEST_ETAG_PREFIX`、`DIGEST_BYTE_LENGTH`、`PROMPT_CHUNK_SLOT`、`PromptChunkDigest`、`PromptDigests`、`PromptResourceId`、`WriteReportDigest`（`b3s:` 线格式；HTTP 加引号只在传输层；`WriteReportDigest` 仅用于 RPC/旧兼容 `WriteReport.digests`） |
+| 资源管理归属与组态 | `src/contract/management.ts` | `ResourceIdentity`、`ResourceOwner`、`ResourceDeclaration`、`PolicyManagerRef`、`HostResourceState`、`RESOURCE_KINDS`、`RESOURCE_SCOPES`、`OWNER_KINDS`、`PolicyManager`、`PolicyManagerCapabilities`、`PolicyManagers`、`POLICY_MANAGERS_SERVICE`、`MANAGEMENT_API_VERSION`、`GENERIC_MANAGER_ID`、`POLICY_MANAGER_REQUIRED_CAPABILITIES`、`GroupSelectionMode`、`GroupSelectionDefaultMode`、`GroupSelectionRecord`、`GroupSelectionState`、`GroupSelectionResolution`、`PolicyManagerResult`、`ManagementDiagnostic`、`UnlinkedCause` |
 | 模型链与台账 | `src/contract/types.ts` | `ChainResolutionInput`、`ChainResolutionReport`、`ChainResolution`、`ModelRoute`、`RouteObservation`、`RouteHealth` |
 | 组装面 | `src/contract/assembly.ts` | `AssemblyPlan`、`AssemblySection`、`AssemblySession`、`AgentAssembly`、`PromptSection`、`SystemPrompt` |
 | 预览分段视图 | `src/contract/prompt-preview.ts` | `PromptSourceId`、`PROMPT_SOURCE_ORDER`、`PromptSegment`、`PromptSourceGroup`、`PromptSegmentsView`、`PromptShadow`、`PromptPart`、`PromptSegmentParts` |
@@ -66,6 +68,7 @@
 - `test/host-wiring.test.ts`：用 `AGENT_CONTROL_SERVICE` 注入测试 core 并驱动 wire 路由，证明常量就是宿主的查找 key。
 - `test/providers-registry.test.ts`：独立验证 `SERVICE_API_VERSION` 与 `AgentProviders` 的成员面。
 - `test/contract-layers.test.ts`：钉住 registry 层来源表与查询值域表的顺序与运行时冻结；`test/discovery.test.ts` 钉住 `AGENT_SOURCE_RANK` 的顺序、唯一性与保留槽。
+- `test/group-selection.test.ts`、`test/policy-managers.test.ts`、`test/generic-policy-manager.test.ts`：钉住管理归属 / 组态解析结果形状、策略管理器注册面与内置通用管理器持久化契约。
 - 全仓 import：各域都从 contract 取形状，`pnpm run typecheck` 把任何签名漂移暴露在编译期；矩阵把深路径绕过暴露在静态检查期。
 
 ## 不做的事
@@ -75,7 +78,7 @@
 - **不 import 宿主**：不出现 Cordis、DSH 类型、`node:*`；宿主事实只按结构化切片进入实现域。
 - **不重复定义 DTO**：实现域不得为同一协议保留第二份副本；需要扩展时在拥有该语义的域加字段，再决定是否提升为跨域契约。
 - **不改名兼容**：服务 key 与既有读面形状冻结；破坏性变更用新 key / 新 ADR，不做静默改名。
-- **不承载实现**：没有函数、没有环境读取；字面量常量仅限服务 key、apiVersion、`DIGEST_ETAG_PREFIX` / `DIGEST_BYTE_LENGTH` / `PROMPT_CHUNK_SLOT` 提示词摘要格式常量、`AGENT_SOURCE_RANK` 这张发现根优先级表、registry 层来源的两张有序表 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`、关系投影查询值域的四张表 `REGISTRY_SPACES` / `REGISTRY_KINDS` / `REGISTRY_VIEW_SORTS` / `REGISTRY_VIEW_DIRECTIONS`（成员、先后与 rank 的唯一权威；类型从表派生，不用 TS `enum`），以及预览视图的三份数据表 `PROMPT_SOURCE_ORDER` / `PROMPT_PREVIEW_TIERS`（档位名以该常量为准，含末尾 `plan-failed`） / `PROMPT_PREVIEW_SIDE_EFFECTS`（都是数据，不是逻辑：顺序、档位名、副作用声明本身就是跨域承诺，谁都不该自己抄一份）。
+- **不承载实现**：没有函数、没有环境读取；字面量常量仅限服务 key、apiVersion、`DIGEST_ETAG_PREFIX` / `DIGEST_BYTE_LENGTH` / `PROMPT_CHUNK_SLOT` 提示词摘要格式常量、`AGENT_SOURCE_RANK` 这张发现根优先级表、registry 层来源的两张有序表 `ALIAS_REGISTRY_LAYER_SOURCES` / `ALIAS_REGISTRY_SOURCE_ORDER`、关系投影查询值域的四张表 `REGISTRY_SPACES` / `REGISTRY_KINDS` / `REGISTRY_VIEW_SORTS` / `REGISTRY_VIEW_DIRECTIONS`（成员、先后与 rank 的唯一权威；类型从表派生，不用 TS `enum`），以及预览视图的三份数据表 `PROMPT_SOURCE_ORDER` / `PROMPT_PREVIEW_TIERS`（档位名以该常量为准，含末尾 `plan-failed`） / `PROMPT_PREVIEW_SIDE_EFFECTS`（都是数据，不是逻辑：顺序、档位名、副作用声明本身就是跨域承诺，谁都不该自己抄一份），以及管理归属与组态的数据表 `RESOURCE_KINDS` / `RESOURCE_SCOPES` / `OWNER_KINDS` / `GROUP_SELECTION_MODES` / `POLICY_MANAGER_OPERATIONS` / `POLICY_MANAGER_REQUIRED_CAPABILITIES` 与常量 `MANAGEMENT_API_VERSION` / `POLICY_MANAGERS_SERVICE` / `GENERIC_MANAGER_ID`。
 
 ## 改动时同提交更新的文档
 

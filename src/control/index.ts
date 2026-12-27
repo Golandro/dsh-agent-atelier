@@ -6,6 +6,20 @@
  * in-memory test adapter stay internal — tests import their modules directly.
  */
 export { createAgentDocPort, createControlCore, planDirtyEdits } from './core.ts'
+export { createGenericPolicyManager, MODEL_GROUP_STATE_FILE_NAME } from './generic-policy-manager.ts'
+export type { GenericPolicyManagerDependencies } from './generic-policy-manager.ts'
+export { normalizeSelectionRecord, resolveGroupSelection, unlinkSelectionEntry } from './group-selection.ts'
+export type { GroupSelectionResolutionInput, UnlinkSelectionOutcome } from './group-selection.ts'
+export { createPolicyManagement, createPolicyManagers, resolveResourceOwnership, resolveResourceOwnerships } from './policy-managers.ts'
+export type {
+  CreatePolicyManagersOptions,
+  GroupSelectionRouteApplyInput,
+  GroupSelectionRouteBase,
+  GroupSelectionRouteDeleteInput,
+  GroupSelectionRouteReadInput,
+  GroupSelectionRouteUnlinkInput,
+  PolicyManagement,
+} from './policy-managers.ts'
 export { createControlHandler, EndpointUnavailableError, MAX_CWD_LENGTH, normalizeEndpointCwd } from './endpoint.ts'
 export type {
   CommitEndpointResult,

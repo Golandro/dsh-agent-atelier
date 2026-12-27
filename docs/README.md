@@ -126,7 +126,7 @@
 | [i18n.md](reference/i18n.md) | 现行专题 | i18n：翻译键、字典与守卫 |
 | [tsx.md](reference/tsx.md) | 现行专题 | TSX 写法规范 |
 | [control.md](reference/control.md) | 现行专题（2026-12-20） | Control 核心接口参考：`ControlSnapshot` 样板与全部 Tier A/B 条目（Tier A 详写、Tier B 紧凑；条目数与清单以 `docs/reference/control.md` 及文档覆盖守卫为准） |
-| [contract.md](reference/contract.md) | 现行专题（2026-12-17） | Contract 核心接口参考：30 个主条目与 Tier B 子条目（八项模板） |
+| [contract.md](reference/contract.md) | 现行专题（2026-12-17） | Contract 核心接口参考：主条目与 Tier B 子条目（八项模板；含资源管理归属与组态契约条目） |
 | [assembly.md](reference/assembly.md) | 现行专题（2026-12-17） | Assembly 核心接口参考：Tier A/B 主条目与分段投影常用符号 |
 | [resolve.md](reference/resolve.md) | 现行专题（2026-12-17） | Resolve 核心接口参考：Tier A/B 主条目、模型链上下文与观测投影 |
 | [catalog.md](reference/catalog.md) | 现行专题（2026-12-17） | Catalog 核心接口参考：读面端口、agent 文档解析、registry.yaml、别名与 roots |
@@ -347,6 +347,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - 2026-12-27：健康观测形状解析单一来源（#214）——control 公共入口值导出 `parseObservationRead`，宿主 `observation-reader` 删除本地副本并复用同一解析器，错误态仍映射为 `observation-invalid-shape` / `observation-read-failed`；共享 fixture 测试覆盖正常形状、缺失字段、坏 `observedAt` 与非法 route；Reference、README、模块指南与守卫基线同步。
 - 2026-12-27：写面摘要元数据与写后重算（#256）——`WriteReport.digests` 成为必填字段（`agent:<name>` / `model:<name>`，条目按 `resourceId` 升序、`chunks` 按 slot 升序、`entryETag: null` 时 `[]`）；`WritePlanEntry` 增加 `agentName` 身份映射供 `/commit` 成功行回读摘要；成功写后 `core.invalidate()` 再经一次权威写后 registry 读取/重算产出摘要（仅成功目标，`/registry` 仅 `setSysPrompt`/`addModel`，`deleteModel` 无墓碑、`setAvailable`/别名无条目，部分失败只列成功者，全失败/拒绝写 `[]`），写后读取/摘要失败显式内部错误（wire 500 `internal` / RPC `agent-atelier/internal` / 客户端 500，不返回 200 + 残缺摘要）；`/plan` 保持无摘要元数据；旧兼容 REST 写路由只保留既有 `{cwd, report}` / `{cwd, error, report}` 信封（不附带读面令牌或读面体），RPC strict result codec 校验必填 `digests`，客户端只透传不计算；新增 `src/control/write-digests.ts`、写路径/失败/哈希复用测试与独立基准 `scripts/bench-write-digests.mjs`（`pnpm run bench:write`，不进 `check`）；文档、Reference、GLOSSARY、模块指南与守卫基线同步；新 REST 资源写路由与资源表示接线按 #228 明确转交 #259。
 - 2026-12-27：BLAKE3 提示词摘要内核、依赖与位一致基线（#254）——`@napi-rs/blake-hash` 精确 pin 1.4.0 仅由 catalog 私有 helper `src/catalog/digest.ts` 静态导入（矩阵与 self-test 收窄放行，浏览器不可达）；`chunkDigest = BLAKE3(payload)` / `entryDigest = BLAKE3(concat(raw32(chunkDigest)))` 投影为 `AgentDefinition.digests` 与 `ModelDefinition.digests`，摘要状态随两注册表加载代际保存在进程内；新增 [ADR-0015](adr/0015-blake3-prompt-digest.md) 并更新 ADR-0014/0013/0006/0009 指针；新增官方向量/金标/失败关闭/守卫测试、独立基准 `scripts/bench-digest.mjs` 与验证记录；文档、contract/catalog 模块指南与守卫基线同步。
+- 2026-12-27：资源管理归属原语与策略管理器协议（#262）——contract 新增 `src/contract/management.ts`（资源身份 `{kind,key,scope}` 与 `RESOURCE_KINDS` 表、owner 引用 / 宿主标签、显式能力位 `PolicyManager` 协议与 `policyManagers` plain-object 服务契约、组态逻辑记录与解析结果、机器诊断）；control 新增纯组态核心 `group-selection.ts`、注册面 / 归属派生 / 路由 `policy-managers.ts`、内置通用管理器 `generic-policy-manager.ts` 与严格单行手术的 `group-state-file.ts`（动态层 v1 映射现有 `project-dsh` / `user-dsh`，组态存同层 `model-groups.yaml`，写不触碰模型条目文件，`unlinked` 读时派生不回落，重复 key / 冲突 owner / 损坏 / 只读 / 不可用均数据化诊断）；dsh/host core 行 provide `policyManagers`；ALL IN 作为 registry 级内部强制有效开关只落服务构造配置 / 测试入口（非 mode、不进写面、不改写或伪造持久组态）；#264 读面字段与 #265 写面不在本票；补 `test/group-selection.test.ts` / `test/policy-managers.test.ts` / `test/generic-policy-manager.test.ts`，更新 GLOSSARY、Reference、各域 README / 模块 AGENTS 与守卫基线。
 
 ## 本页不做的事
 
