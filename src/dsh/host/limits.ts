@@ -4,12 +4,10 @@
  * The cwd cap lives with the control seam because `cwd` normalization is
  * part of the soft workspace boundary (#37).
  */
-export { MAX_CWD_LENGTH } from '../../control/index.ts'
+export { MAX_CWD_LENGTH, MAX_EDITS } from '../../control/index.ts'
 
 /** Largest JSON request body accepted (bytes). */
 export const MAX_BODY_BYTES = 1024 * 1024
-/** Largest number of document edits accepted in one plan/commit request. */
-export const MAX_EDITS = 200
 /** Largest agent name accepted. */
 export const MAX_AGENT_NAME_LENGTH = 128
 /** Largest raw text value (block / system prompt) accepted. */

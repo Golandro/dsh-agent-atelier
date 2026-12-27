@@ -126,12 +126,20 @@ export interface WritePlanEntry {
    * resource for the post-write digest read (#249) without re-deriving it
    * from the path.
    */
-  readonly agentName: string
+  readonly agentName?: string | undefined
+  /** Resource kind this entry was planned for (new resource write kernel; legacy doc plans omit it). */
+  readonly resourceKind?: WriteResourceKind | undefined
+  /** Resource identity this entry was planned for (new resource write kernel; legacy doc plans omit it). */
+  readonly resourceName?: string | undefined
   readonly file: string
   readonly content: string
   readonly blockIds: readonly BlockId[]
   /** Document text as it was when composed; commit refuses to overwrite a different disk state. */
   readonly baseText: string
+  /** Registry layer file did not exist at plan time; commit may create it at baseText `''`. */
+  readonly createFile?: true | undefined
+  /** Original input indices of the edits merged into this entry (resource write kernel only). */
+  readonly editIndices?: readonly number[] | undefined
 }
 
 /** Why one edit produced no write. */
@@ -141,6 +149,10 @@ export type WriteRejectionCode =
   | 'invalid-field'
   | 'unparseable-frontmatter'
   | 'invalid-edit'
+  | 'not-found'
+  | 'read-only'
+  | 'invalid-content'
+  | 'io-error'
 
 /** One edit that planning refused; data, never a throw. */
 export interface WriteRejection extends DiagnosticWire<WriteDiagnosticKey> {
@@ -149,12 +161,16 @@ export interface WriteRejection extends DiagnosticWire<WriteDiagnosticKey> {
   readonly message: string
   /** Index of the refused edit in the caller's edit list. */
   readonly editIndex: number
+  /** Target layer file, when planning had resolved one before refusing the edit. */
+  readonly file?: string | undefined
 }
 
 /** The result of planning edits: pure — same document and edits, same plan; no I/O. */
 export interface WritePlan {
   readonly entries: readonly WritePlanEntry[]
   readonly rejections: readonly WriteRejection[]
+  /** Opaque read-set base produced by the resource write kernel (legacy projections omit it). */
+  readonly base?: string | undefined
 }
 
 /** Why one file write failed. */
@@ -163,12 +179,16 @@ export type WriteFailureCode = 'conflict' | 'invalid-content' | 'io-error' | 'in
 /** Shared base of a per-file commit result: the success discriminant. */
 export interface WriteResultBase {
   readonly ok: boolean
+  /** Original input indices of the edits merged into this file row (resource write kernel only). */
+  readonly editIndices?: readonly number[] | undefined
 }
 
 /** One file's successful commit result. */
 export interface WriteSuccess extends WriteResultBase {
   readonly ok: true
   readonly file: string
+  /** Net-zero plan: the file already holds the target bytes and was not rewritten. */
+  readonly unchanged?: true | undefined
 }
 
 /** One file's failed commit result, carrying the keyed wire fields when present. */
@@ -183,6 +203,32 @@ export interface WriteFailure extends WriteResultBase, DiagnosticWire<WriteDiagn
 
 /** One file's commit result. */
 export type WriteResult = WriteSuccess | WriteFailure
+
+/** The three single-entity resources the unified write kernel serves (#226/#228). */
+export type WriteResourceKind = 'agent' | 'model' | 'alias'
+
+/** One resource write target: the entity kind and its stable name. */
+export interface WriteResourceTarget {
+  readonly kind: WriteResourceKind
+  readonly name: string
+}
+
+/** One edit accepted by a resource adapter: the existing document or registry edit vocabulary. */
+export type ResourceWriteEdit = DocumentEdit | RegistryEdit
+
+/** One single-entity resource write request (#228): target, patches, optional plan base. */
+export interface ResourceWriteRequest {
+  readonly resource: WriteResourceTarget
+  readonly edits: readonly ResourceWriteEdit[]
+  /** Opaque base returned by the resource plan; absent keeps the replan-at-apply semantics. */
+  readonly base?: string | undefined
+}
+
+/** Domain answer of `applyResourcePlan`: stale base, plan rejections, or an executed report. */
+export type ResourceApplyResult =
+  | { readonly kind: 'stale-plan' }
+  | { readonly kind: 'plan-rejected'; readonly rejections: readonly WriteRejection[] }
+  | { readonly kind: 'report'; readonly report: WriteReport }
 
 /**
  * Commit reports write failures as data; only a post-write digest read or

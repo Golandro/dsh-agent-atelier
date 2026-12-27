@@ -51,6 +51,16 @@ export class ResourceNotFoundError extends Error {
   }
 }
 
+/** Envelope-level refusal of a resource write request (400 `invalid-request`); never a WriteRejection. */
+export class InvalidWriteRequestError extends Error {
+  readonly code = 'invalid-request' as const
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'InvalidWriteRequestError'
+  }
+}
+
 /** An abort that both browser `fetch` and the memory adapter can raise. */
 export function abortError(): Error {
   const error = new Error('The operation was aborted')
@@ -73,47 +83,46 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** The HTTP status a write report maps to; shared by both adapters. */
-export function statusForWriteReport(report: WriteReport): 200 | 404 | 409 | 500 {
+/** Folded status/code/message of one write report, shared by REST, RPC and the client adapters. */
+export interface WriteReportFold {
+  readonly status: 200 | 404 | 409 | 500
+  /** `undefined` only for the all-success 200 answer. */
+  readonly code: 'conflict' | 'read-only' | 'not-found' | 'internal' | undefined
+  readonly message: string | undefined
+  /** Deciding failure row in report order (the first failure of the deciding severity layer). */
+  readonly failure: Extract<WriteResult, { ok: false }> | undefined
+}
+
+/**
+ * The single state-folding helper (#227/#228). Global severity order:
+ * any `conflict`/`read-only` → 409 (preferring `conflict`), else any
+ * `not-found` → 404, else any `invalid-content`/`invalid-edit`/`io-error` →
+ * 500 internal, else 200. The message comes from the first failure row in
+ * report order within that deciding layer, not from the first failure overall.
+ */
+export function foldWriteReport(report: WriteReport): WriteReportFold {
+  const failures: Extract<WriteResult, { ok: false }>[] = []
   for (const result of report.results) {
-    if (result.ok) continue
-    switch (result.code) {
-      case 'conflict':
-      case 'read-only':
-        return 409
-      case 'not-found':
-        return 404
-      case 'invalid-content':
-      case 'invalid-edit':
-      case 'io-error':
-        return 500
-    }
+    if (!result.ok) failures.push(result)
   }
-  return 200
+  if (failures.length === 0) return { status: 200, code: undefined, message: undefined, failure: undefined }
+  const conflict = failures.find((failure) => failure.code === 'conflict')
+  const readOnly = failures.find((failure) => failure.code === 'read-only')
+  if (conflict !== undefined) return { status: 409, code: 'conflict', message: conflict.message, failure: conflict }
+  if (readOnly !== undefined) return { status: 409, code: 'read-only', message: readOnly.message, failure: readOnly }
+  const notFound = failures.find((failure) => failure.code === 'not-found')
+  if (notFound !== undefined) return { status: 404, code: 'not-found', message: notFound.message, failure: notFound }
+  const internal = failures[0]
+  /* v8 ignore next -- failures is non-empty here and every non-409/404 code is internal. */
+  if (internal === undefined) return { status: 500, code: 'internal', message: undefined, failure: undefined }
+  return { status: 500, code: 'internal', message: internal.message, failure: internal }
 }
 
-/** The code a non-2xx write report carries on the client error. */
-export function codeForReport(report: WriteReport): string {
-  const status = statusForWriteReport(report)
-  if (status === 404) return 'not-found'
-  if (status === 409) {
-    const conflict = report.results.some((result) => !result.ok && result.code === 'conflict')
-    return conflict ? 'conflict' : 'read-only'
-  }
-  return 'internal'
-}
-
-/** Throw the failure row of a report as the wire-shaped client error. */
+/** Throw the deciding failure row of a report as the wire-shaped client error. */
 export function reportOrThrow(report: WriteReport): WriteReport {
-  let failure: Extract<WriteResult, { ok: false }> | undefined
-  for (const result of report.results) {
-    if (!result.ok) {
-      failure = result
-      break
-    }
-  }
-  if (failure === undefined) return report
-  throw new ControlClientError(statusForWriteReport(report), codeForReport(report), failure.message, { report })
+  const fold = foldWriteReport(report)
+  if (fold.status === 200) return report
+  throw new ControlClientError(fold.status, fold.code ?? 'internal', fold.message ?? 'write failed', { report })
 }
 
 /** Map a compose failure onto the wire-shaped error the HTTP adapter produces. */

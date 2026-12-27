@@ -68,12 +68,11 @@ import {
   EndpointUnavailableError,
   ResourceNotFoundError,
   UnknownAgentError,
-  codeForReport,
   createControlHandler,
   errorMessage,
+  foldWriteReport,
   isAbortError,
   normalizeEndpointCwd,
-  statusForWriteReport,
   throwIfAborted,
 } from '../../control/index.ts'
 import { ENDPOINT_OPERATIONS } from '../../control/endpoint-operations.ts'
@@ -706,12 +705,13 @@ async function handleCache(input: ControlDispatchInput): Promise<ControlDispatch
 
 /** Map a write report onto the frozen status set, keeping the report in the body. */
 function reportResult(cwd: string | null, report: WriteReport): ControlDispatchResult {
-  const status = statusForWriteReport(report)
-  if (status === 200) return { status, body: { cwd, report } }
-  const failure = report.results.find((result) => !result.ok)
-  const message = failure !== undefined && !failure.ok ? failure.message : 'write failed'
-  const code = codeForReport(report)
-  return { status, body: { cwd, error: { code, message }, report } }
+  const fold = foldWriteReport(report)
+  if (fold.status === 200) return { status: 200, body: { cwd, report } }
+  const message = fold.message ?? 'write failed'
+  return {
+    status: fold.status,
+    body: { cwd, error: { code: fold.code ?? 'internal', message }, report },
+  }
 }
 
 /** One dispatched error body: `{ error: { code, message }, …details }`. */

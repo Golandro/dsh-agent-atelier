@@ -348,6 +348,107 @@ describe('wire dispatcher', () => {
     expect(errorCode(result)).toBe('read-only')
   })
 
+
+  const MIXED_COMMIT_CASES: readonly {
+    readonly label: string
+    readonly results: readonly { readonly ok: false; readonly file: string; readonly code: string; readonly message: string }[]
+    readonly status: number
+    readonly code: string
+    readonly message: string
+  }[] = [
+    {
+      label: '409 conflict wins over every other severity',
+      results: [
+        { ok: false, file: DOC, code: 'invalid-content', message: 'bad content' },
+        { ok: false, file: DOC, code: 'not-found', message: 'file gone' },
+        { ok: false, file: DOC, code: 'read-only', message: 'read only' },
+        { ok: false, file: DOC, code: 'conflict', message: 'changed on disk' },
+      ],
+      status: 409,
+      code: 'conflict',
+      message: 'changed on disk',
+    },
+    {
+      label: '409 read-only wins over not-found and internal',
+      results: [
+        { ok: false, file: DOC, code: 'io-error', message: 'disk broke' },
+        { ok: false, file: DOC, code: 'not-found', message: 'file gone' },
+        { ok: false, file: DOC, code: 'read-only', message: 'read only' },
+      ],
+      status: 409,
+      code: 'read-only',
+      message: 'read only',
+    },
+    {
+      label: '404 not-found wins over internal and takes its own message',
+      results: [
+        { ok: false, file: DOC, code: 'io-error', message: 'disk broke' },
+        { ok: false, file: DOC, code: 'not-found', message: 'file gone' },
+      ],
+      status: 404,
+      code: 'not-found',
+      message: 'file gone',
+    },
+    {
+      label: '500 internal takes the first failure row in report order',
+      results: [
+        { ok: false, file: DOC, code: 'invalid-content', message: 'bad content' },
+        { ok: false, file: DOC, code: 'io-error', message: 'disk broke' },
+      ],
+      status: 500,
+      code: 'internal',
+      message: 'bad content',
+    },
+  ]
+
+  it.each(MIXED_COMMIT_CASES)('POST /commit folds mixed failures: $label', async ({ results, status, code, message }) => {
+    const base = createCore()
+    const mixed: ControlCore = {
+      ...base,
+      async commit() {
+        return { results: results as never, digests: [] }
+      },
+    }
+    const result = await call(mixed, '/agent-atelier/commit', { body: { edits: [DESCRIPTION_EDIT], cwd: PROJECT } })
+
+    expect(result.status).toBe(status)
+    const body = result.body as { error: { code: string; message: string }; report: { results: unknown[] } }
+    expect(body.error).toEqual({ code, message })
+    expect(body.report.results).toHaveLength(results.length)
+  })
+
+  it('POST /plan keeps the legacy projection: no base, no file on rejections, no editIndices', async () => {
+    const core = createCore()
+    const result = await call(core, '/agent-atelier/plan', {
+      body: { edits: [{ ...DESCRIPTION_EDIT, agentName: 'ghost' }], cwd: PROJECT },
+    })
+
+    expect(result.status).toBe(200)
+    const plan = (result.body as { plan: Record<string, unknown> & { rejections: Record<string, unknown>[] } }).plan
+    expect(Object.keys(plan).sort()).toEqual(['entries', 'rejections'])
+    expect('base' in plan).toBe(false)
+    expect(plan.rejections[0]?.code).toBe('unknown-agent')
+    expect('file' in (plan.rejections[0] ?? {})).toBe(false)
+  })
+
+  it('POST /registry never exposes 400 edit-rejected for a plan rejection row', async () => {
+    const core = createCore()
+    const result = await call(core, '/agent-atelier/registry', {
+      body: { edit: { kind: 'addAlias', alias: 'fast', target: 'ghost', source: 'project-dsh' }, cwd: PROJECT },
+    })
+
+    expect(result.status).toBe(500)
+    const body = result.body as { error: { code: string }; report: { results: Record<string, unknown>[] }; rejections?: unknown }
+    expect(body.error.code).toBe('internal')
+    expect(body.rejections).toBeUndefined()
+    expect(body.report.results[0]).toMatchObject({
+      ok: false,
+      code: 'invalid-edit',
+      messageKey: 'diagnostic.write.invalidEdit.aliasTargetUnknown',
+    })
+    expect(core.files.get(REGISTRY)).toBe(REGISTRY_TEXT)
+  })
+
   it('POST /registry applies a tuning edit and maps unknown models to 404', async () => {
     const core = createCore()
     const ok = await call(core, '/agent-atelier/registry', {

@@ -11,10 +11,9 @@ import {
   EndpointUnavailableError,
   ResourceNotFoundError,
   UnknownAgentError,
-  codeForReport,
   errorMessage,
+  foldWriteReport,
   isAbortError,
-  statusForWriteReport,
 } from '../../control/index.ts'
 import {
   ENDPOINT_OPERATION_METHODS,
@@ -517,13 +516,12 @@ async function capture<T>(cwd: string | null, action: () => Promise<T>): Promise
 }
 
 function assertWriteReport(cwd: string | null, report: WriteReport): void {
-  const status = statusForWriteReport(report)
-  if (status === 200) return
-  const failure = report.results.find((result) => !result.ok)
-  const message = failure !== undefined && !failure.ok ? failure.message : 'write failed'
-  if (status === 404) throw new RemoteError('agent-atelier/not-found', message, { cwd, report })
-  if (status === 409) {
-    if (codeForReport(report) === 'conflict') throw new RemoteError('agent-atelier/conflict', message, { cwd, report })
+  const fold = foldWriteReport(report)
+  if (fold.status === 200) return
+  const message = fold.message ?? 'write failed'
+  if (fold.status === 404) throw new RemoteError('agent-atelier/not-found', message, { cwd, report })
+  if (fold.status === 409) {
+    if (fold.code === 'conflict') throw new RemoteError('agent-atelier/conflict', message, { cwd, report })
     throw new RemoteError('agent-atelier/read-only', message, { cwd, report })
   }
   throw new RemoteError('agent-atelier/internal', message, { cwd, report })

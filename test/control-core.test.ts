@@ -349,13 +349,13 @@ describe('control core over the in-memory adapter', () => {
     const core = createCore({
       files: { [REGISTRY_PROJECT]: 'models:\n  gpt5:\n    provider: openai\n    model: gpt-5\naliases:\n  smart:\n    - gpt5\n' },
     })
-    const report = await core.applyRegistryEdit({ kind: 'remapAlias', alias: 'smart', target: 'kimi' })
+    const report = await core.applyRegistryEdit({ kind: 'remapAlias', alias: 'smart', target: 'gpt5' })
     expect(report.results).toEqual([{ ok: true, file: REGISTRY_PROJECT }])
     expect(core.files.get(REGISTRY_PROJECT)).toBe(
-      'models:\n  gpt5:\n    provider: openai\n    model: gpt-5\naliases:\n  smart: [kimi]\n',
+      'models:\n  gpt5:\n    provider: openai\n    model: gpt-5\naliases:\n  smart: [gpt5]\n',
     )
     const snapshot = await core.snapshot({ cwd: PROJECT })
-    expect(snapshot.aliases[0]).toMatchObject({ alias: 'smart', targets: ['kimi'] })
+    expect(snapshot.aliases[0]).toMatchObject({ alias: 'smart', targets: ['gpt5'] })
   })
 
   it('refuses registry edits that would corrupt or duplicate', async () => {

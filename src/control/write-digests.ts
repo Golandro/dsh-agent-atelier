@@ -164,7 +164,7 @@ export async function computeWriteDigests(
  * an internal error, never a silently omitted digest.
  */
 export function commitDigestTargets(
-  entries: readonly { readonly agentName: string; readonly file: string }[],
+  entries: readonly { readonly agentName?: string | undefined; readonly file: string }[],
   results: readonly WriteResult[],
 ): readonly WriteDigestTarget[] {
   const targets: WriteDigestTarget[] = []

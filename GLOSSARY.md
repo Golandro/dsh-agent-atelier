@@ -277,12 +277,37 @@ _Owner_: control
 _Avoid_: 切片 / section（v1 不存在，归 14 票再议）
 
 **写入计划（WritePlan）**:
-`plan(doc, edits)` 的纯函数输出：逐文件 `{ agentName, file, content, blockIds, baseText }` ＋ 数据化拒绝（rejection，带 `editIndex`，永不 throw）；`agentName` 保留文档身份映射供 `/commit` 写后摘要读取，计划本身不带摘要元数据（`/plan` 无 `digests`）。`commit` 逐条目原子落盘（temp ＋ rename、`0600`）、写后重读验证、覆盖冲突拒绝；所有失败都是 `WriteReport` 里的行，不是异常。0600 私密保证仅 POSIX 成立；Windows 不承诺位模式。
+纯规划的输出：逐文件条目 `{ agentName?, resourceKind?, resourceName?, file, content, blockIds, baseText, editIndices?, createFile? }` ＋ 数据化拒绝（rejection，带 `editIndex` 与可选的已解析目标 `file`，永不 throw）；`agentName` 保留文档身份映射供 legacy `/commit` 写后摘要读取，资源内核计划另带不透明读集 `base`，计划本身不带摘要元数据（`/plan` 无 `digests`）。`commit` 逐条目原子落盘（temp ＋ rename、`0600`）、写后重读验证、覆盖冲突拒绝；所有失败都是 `WriteReport` 里的行，不是异常。0600 私密保证仅 POSIX 成立；Windows 不承诺位模式。旧 `/plan` 的 legacy 投影只保留 `entries` / `rejections`，不输出 `base`、`editIndices` 或拒绝 `file`。
 _Owner_: control
 _Avoid_: 伪造行数 / 占位文件名（原型的 bug 面，禁止回归）
 
+**写入报告（WriteReport）**:
+一次写回的汇总结果：逐文件 `WriteResult` 行（成功 `{ok,file}`，失败 `{ok:false,file,code,message,messageKey?,params?}`；资源内核行另带 `editIndices` 与净零 `unchanged: true`，旧兼容投影剥离）+ 必填 `digests`（只列成功写目标的提示词摘要，见**写报告摘要**）；写失败行数据化返回，写后摘要读取/重算失败显式抛内部错误。
+_Owner_: control
+_Avoid_: 把失败写成异常、客户端自算摘要、legacy 路由暴露新字段
+
+**写入拒绝（WriteRejection）**:
+计划阶段逐编辑的数据化拒绝：`code`（文档规划码与 registry 计划码 `not-found` / `read-only` / `invalid-content` / `io-error`，`conflict` 仅属提交失败）、`message`、原始输入下标 `editIndex`、可选 `messageKey` / `params` 与已解析目标 `file`；绝不 throw。信封层错误（不允许的 kind、身份失配、未知资源、超 `MAX_EDITS`）由资源 reader 抛 `InvalidWriteRequestError`（400 `invalid-request`），不是拒绝。
+_Owner_: control
+_Avoid_: 把拒绝当异常、把信封错误伪装成拒绝、丢失原始 `editIndex`
+
+**统一写内核（resource write kernel）**:
+资源无关的 `plan → apply` 写接缝：`planResourceEdits` 纯计划与 `applyResourcePlan`（单写临界区重读重计划 → base 校验 → 逐文件原子写 → 写后失效与权威摘要重算），由 agent 文档、模型条目、别名三类单实体资源 adapter 共用；资源内多笔补丁按输入顺序在虚拟状态求值并合并为单文件一次原子写，任一计划拒绝整集零写，净零目标不重写磁盘并报 `unchanged`。资源 reader 严格限制允许的编辑 kind 与身份一致，非法 kind / 身份失配 / 未知资源（无 add 创建）/ 超 `MAX_EDITS` 走信封 `InvalidWriteRequestError`（400 `invalid-request`），不产生 `WriteRejection`。旧 `/plan` `/commit` `/registry` 与旧 RPC 写方法委托同一内核并走 legacy 投影，保持旧响应形状与状态语义。
+_Owner_: control
+_Avoid_: 两套独立写路径、资源包装层 / 通用幂等键、跨文件事务、条件写（`If-Match`）
+
+**计划基线（plan base / stale-plan）**:
+资源计划随 `WritePlan.base` 返回的不透明、可重现读集值（`wbase:v1:` 前缀；默认对读集规范 JSON 做 BLAKE3，摘要函数可经 core 注入），覆盖实际读取的文档 / registry 层原文与存在性、作用域及影响解析的快照输入；不复用读面清单令牌、entry ETag、chunk ETag、revision 或 scanId，也不存服务端计划缓存。`applyResourcePlan` 带 base 且不符时在计划拒绝判定前返回 `stale-plan`（409 语义、零写、无 report）；不带 base 按当前盘面重新计划；不新增条件写。
+_Owner_: control
+_Avoid_: 读面内容清单令牌 / entry ETag 充当 base、服务端 plan token、`If-Match`
+
+**写报告状态折叠（foldWriteReport）**:
+把 `WriteReport` 折叠为唯一 HTTP 状态 / 客户端错误码 / 决定消息的 helper：任一 `conflict` / `read-only` → 409（有 `conflict` 取 `conflict`，否则 `read-only`）；否则任一 `not-found` → 404；否则任一 `invalid-content` / `invalid-edit` / `io-error` → 500 `internal`；全成功 → 200。`message` 取决定状态的严重度层中报告顺序第一条失败行；wire、RPC 边界与客户端 `reportOrThrow` 共用同一实现，取代旧 `statusForWriteReport` / `codeForReport` 分叉，旧 `/commit` 多文件混合失败按全局优先级有意变更。
+_Owner_: control
+_Avoid_: 首失败行定状态、两套并行状态映射
+
 **写报告摘要（WriteReport.digests）**:
-RPC / 旧兼容写方法 `WriteReport` 的必填摘要元数据：只为成功写目标给一条 `{ resourceId, entryETag, chunks }`，`resourceId` 为 `agent:<name>` 或 `model:<name>`；`entryETag` 为 `b3s:…` 或 `null`（为 `null` 时 `chunks: []`，模型缺 `sysPrompt` 或空串即此边界），`chunks` 按 slot 升序、条目按 `resourceId` 升序；Agent 空正文仍是 0 字节单 chunk 的 entry。写成功后 `core.invalidate()` 再经一次权威写后 registry 读取/重算，不自行散列落盘字节；`/commit` 计划保留 `agentName` 映射，`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑有条目，`deleteModel` 无墓碑，`setAvailable` 与别名编辑无条目；部分失败只列成功者、失败/拒绝写为 `[]`；读取/重算失败显式内部错误，绝不返回 200 + 残缺摘要。`/plan` 无摘要元数据；REST 资源写按 #228 返回更新后的资源表示/状态，不套 `WriteReport`（新资源写路由/表示接线归 #259）；客户端不计算摘要。
+RPC / 旧兼容写方法 `WriteReport` 的必填摘要元数据：只为成功写目标给一条 `{ resourceId, entryETag, chunks }`，`resourceId` 为 `agent:<name>` 或 `model:<name>`；`entryETag` 为 `b3s:…` 或 `null`（为 `null` 时 `chunks: []`，模型缺 `sysPrompt` 或空串即此边界），`chunks` 按 slot 升序、条目按 `resourceId` 升序；Agent 空正文仍是 0 字节单 chunk 的 entry。写成功后 `core.invalidate()` 再经一次权威写后 registry 读取/重算，不自行散列落盘字节；`/commit` 计划保留 `agentName` 映射，`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑有条目，`deleteModel` 无墓碑，`setAvailable` 与别名编辑无条目；部分失败只列成功者、失败/拒绝写为 `[]`；读取/重算失败显式内部错误，绝不返回 200 + 残缺摘要。`/plan` 无摘要元数据；REST 资源写按 #228 返回更新后的资源表示/状态，不套 `WriteReport`（新资源写路由/表示接线归 #261）；客户端不计算摘要。
 _Owner_: control
 _Avoid_: 读面清单令牌（读面内容令牌，不是写报告）、chunk ETag 充当 entry ETag、墓碑条目、客户端自算摘要
 
@@ -302,7 +327,7 @@ _Owner_: control
 _Avoid_: 生效声明（赢家那一条）、双读回退
 
 **可写落点（write landing）**:
-既有模型条目唯一的可写目标 `{ source, path }`，由 `modelLandingOf` 从生效条目解析并与写面 `resolveEditFile` 共用；仅当条目有 registry 层文件时存在（`writeTarget`），内置 / 合成 / 无 `path` 条目只读且不伪造落点，只读原因区分为 `built-in` 或 `missing-path`。
+既有模型条目唯一的可写目标 `{ source, path }`，由 `modelLandingOf` 从生效条目解析并与写面 registry 资源 adapter 共用；仅当条目有 registry 层文件时存在（`writeTarget`），内置 / 合成 / 无 `path` 条目只读且不伪造落点，只读原因区分为 `built-in` 或 `missing-path`。
 _Owner_: control
 _Avoid_: 项目根 / 扫描 cwd（目录不是条目落点）、损坏层的写拒绝（由写报告给出，层本身不另给 writable）
 

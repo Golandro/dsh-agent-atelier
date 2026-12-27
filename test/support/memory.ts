@@ -56,6 +56,8 @@ export interface InMemoryControlOptions {
   readonly walkProjectRoot?: boolean | undefined
   /** The runtime health observation surface (ticket #194); absent means unavailable. */
   readonly resolveObservations?: ObservationResolver | undefined
+  /** Injectable resource-plan base digest (#227); absent uses the catalog canonical-JSON BLAKE3 token. */
+  readonly writeBaseDigest?: ((manifest: unknown) => string) | undefined
 }
 
 /** The in-memory core, plus direct access to its files for test assertions. */
@@ -184,6 +186,7 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
     resolveSelectionPolicy: () => options.selectionPolicy,
     resolveAssembly: () => options.assembly,
     resolveObservations: options.resolveObservations,
+    writeBaseDigest: options.writeBaseDigest,
   })
 
   const injected = options.agentDiagnostics ?? []

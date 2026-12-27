@@ -95,7 +95,7 @@
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/client-errors.ts`，经窄子入口 `src/control/client-errors.ts` 与域公共入口 `src/control/index.ts` 导出；不进入 `src/index.ts` bundle 兼容入口。
-- **调用方**：`src/control/writes.ts`（commit / 写结果行）、`src/control/registry-edit.ts`、`src/control/core.ts`（`planDirtyEdits` 的拒绝行）、`src/dsh/host/wire.ts`（500 错误体）。
+ - **调用方**：`src/control/writes.ts`（commit / 写结果行）、`src/control/resource-writes.ts`（读集错误）、`src/control/core.ts`（`planDirtyEdits` 的拒绝行）、`src/dsh/host/wire.ts`（500 错误体）。
 - **同类错误工具**：`composeError`、`reportOrThrow` 同文件；模块整体 browser-safe，不 import `node:*`。
 
 ### 3. 行为契约
@@ -139,8 +139,8 @@
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/types.ts`（`RegistryEdit`、`RegistryEditBase`、`ModelRegistryEditBase`、`AliasRegistryEditBase`、`RegistryAddEditBase` 与七个具名变体接口）；经 `src/control/index.ts` 导出，`RegistryEdit` 也经 `src/index.ts`（bundle 兼容入口）导出。
-- **执行入口**：`ControlCore.applyRegistryEdit()`（`src/control/core.ts`）委托 `applyRegistryEdit()`（`src/control/registry-edit.ts`，内部实现）；客户端 `ControlClient.applyRegistryEdit()`；wire `POST /agent-atelier/registry`（`src/dsh/host/wire.ts`）。
-- **关联形状**：结果为单行 `WriteReport`；层解析依赖 `AliasRegistry` 与 `aliasRegistryLayers`（catalog 域）。
+ - **执行入口**：统一写内核（`src/control/resource-writes.ts` 与 `src/control/registry-edit.ts` 的纯虚拟状态规划）按单实体资源 adapter 组织；旧兼容 `ControlCore.applyRegistryEdit()`（`src/control/core.ts`）+ `ControlClient.applyRegistryEdit()` + wire `POST /agent-atelier/registry` 委托同一内核并投影回单行 `WriteReport`（旧响应形状与状态语义不回退）；模型 / 别名资源分别只收 `setSysPrompt` / `setAvailable` / `addModel` / `deleteModel` 与 `remapAlias` / `addAlias` / `deleteAlias`。
+ - **关联形状**：结果为单行 `WriteReport`（旧）或资源写报告；层解析依赖 `AliasRegistry` 与 `aliasRegistryLayers`（catalog 域）。
 
 ### 3. 行为契约
 
@@ -150,29 +150,30 @@
 | --- | --- | --- |
 | `setAvailable` | `modelName`、`available` | 解析生效 model 定义，写它声明所在的层文件；`available` 写成布尔字面量。 |
 | `setSysPrompt` | `modelName`、`sysPrompt` | 同上；`sysPrompt` 为 `''` 或 `undefined` 时删除该行，非空时按标量序列化写入。 |
-| `remapAlias` | `alias`、`target` | 在生效 alias 所在文件把该条目整块替换为单元素列表 `[target]`（含块序列旧值一并替换）。 |
+ | `remapAlias` | `alias`、`target` | 在生效 alias 所在文件把该条目整块替换为单元素列表 `[target]`（含块序列旧值一并替换）；`target` 非空且必须是 registry 已知 model（未知目标拒绝 `invalid-edit` / `aliasTargetUnknown`，同 `addAlias`）。 |
 | `deleteAlias` | `alias` | 在生效 alias 所在文件删除整个条目块。 |
 | `deleteModel` | `modelName` | 在生效 model 所在文件删除整个条目块。 |
 | `addAlias` | `alias`、`target`、`source: AliasRegistryLayerSource` | 按 `source` 从 `aliasRegistryLayers(projectRoot, dshHome)` 取层文件；要求 `target` 非空且是 registry 已知 model，别名不重名。 |
 | `addModel` | `modelName`、`provider`、`model`、`sysPrompt?`、`available?`、`source: AliasRegistryLayerSource` | 同上取显式层；`provider` / `model` 非空；`sysPrompt` 非空才写行；`available` 缺省表示可用，只有显式 `false` 才写 `available: false` 行。 |
 
 - `RegistryEdit` 是命名判别联合：共享基面 `RegistryEditBase`（`kind`）加字面量判别字段；`ModelRegistryEditBase` / `AliasRegistryEditBase` / `RegistryAddEditBase` 分别收拢公共字段，七个变体接口（`SetAvailableRegistryEdit`、`SetSysPromptRegistryEdit`、`RemapAliasRegistryEdit`、`DeleteAliasRegistryEdit`、`DeleteModelRegistryEdit`、`AddAliasRegistryEdit`、`AddModelRegistryEdit`）不重复形状；`add*` 的 `source` 是 contract 派生的 `AliasRegistryLayerSource`（唯一权威 `ALIAS_REGISTRY_LAYER_SOURCES`）。
-- 非 `add*` 编辑先经 `AliasRegistry.getModel` / `getAlias` 找到**生效条目**再写其 `path`；`add*` 条目名受保留名（`dsh-default`）与 `KEY_NAME_RE` 约束。
-- `add*` 目标层缺失（例如 `cwd: null` 或目录不存在没有项目根却选 `project-dsh`）被拒为 `invalid-edit`（`layerUnavailable`）；`add*` 的选层与落点使用与读面相同的走查后项目根（子目录 cwd 落到项目根层，不在不存在路径建目录 / 写文件），`setAvailable` 等既有条目仍以生效条目路径为唯一落点。
+ - 资源内多笔编辑按输入顺序在虚拟层状态逐笔求值（复用 `readRegistryLayer` 行级手术与整层校验）：先查虚拟层声明、首层胜出，内置 / 未改层的快照回退只在未编辑层生效；被拒编辑只回滚自己、后续编辑继续求值；同一资源落在同一文件的已接受编辑合并为唯一 `WritePlanEntry` 一次原子写。
+ - `add*` 条目名受保留名（`dsh-default`）与 `KEY_NAME_RE` 约束；`remapAlias` / `addAlias` 的目标校验同源；`add*` 目标层缺失（例如 `cwd: null` 或目录不存在没有项目根却选 `project-dsh`）被拒为 `invalid-edit`（`layerUnavailable`）；落点使用与读面相同的走查后项目根（子目录 cwd 落到项目根层，不在不存在路径建目录 / 写文件）。
+ - 资源内核计划产出 `base`；`applyResourcePlan` 在单写临界区重读重计划，带 `base` 不符时先回 `stale-plan`（零写无 report），任一计划拒绝零写。终态与 base 字节相同的文件不重写，只报 `unchanged: true`。旧 `/registry` 不带 base 按当前盘面重新计划并投影回 legacy 单行报告（无 `unchanged` / `editIndices`）。
 
 ### 4. 不变量与状态 / 生命周期
 
-- 一次编辑只落在一个层文件；不跨文件改写。
-- 层文件「整层编辑或整层拒绝」：splice 前用 `readRegistryLayer` 校验当前层（坏层直接拒绝），splice 后再校验一次，最后经共享原子写 `atomicWriteFile` 写回。
+ - 资源内多笔编辑最终合并落在声明所在层（典型单文件）；不跨文件事务、不回滚已写文件。
+ - 层文件「整层编辑或整层拒绝」：splice 前用 `readRegistryLayer` 校验当前层（坏层直接拒绝），splice 后再校验一次，最后经共享原子写 `atomicWriteFile` 写回；目标层文件不存在时 `add*` 可按 baseText `''` 创建。
 - 只改目标行 / 条目块；注释、未知键与兄弟条目原样保留；`add*` 自动补齐缺失 section 并把内联空 `aliases: {}` / `models: {}` 规范化为 `aliases:` / `models:`。
-- 成功写入后调用 `aliasRegistry.invalidate()`，下一次查询重读层；被拒绝的编辑不改动文件。
+ - 任一成功写后由 core 调用 `invalidate()` 进入新代并按 #256 规则做一次权威写后摘要读取/重算；被拒绝的编辑不改动文件。
 
 ### 5. 错误与失败语义
 
-- 领域拒绝一律数据化返回单行 `WriteReport`，不抛：`not-found`（`entryMissing`）、`read-only`（`notUserEditable`，与 `isReadOnlyModelEntry` 同源）、`invalid-edit`（保留名 / 非法名、空或未知 target、缺 provider/model、层不可用、section / 条目缺失、重名）、`invalid-content`（当前层解析失败或 splice 结果非法）、`io-error`（读 / 写失败）。
-- 在确定文件前被拒时失败行 `file` 为 `undefined`；`refusal` 会经注入的 `warn` 记录一行日志。
-- 结构化拒绝附 `messageKey` / `params`（`invalid-content` 的解析拼接文案不键化）。
-- 客户端经 `reportOrThrow` 把失败行转为 `ControlClientError`（`read-only` 409、`not-found` 404，其余 500）；wire 按 `statusForWriteReport` / `codeForReport` 映射状态并保留 `report`。
+ - 计划拒绝数据化：`not-found`（`entryMissing`）、`read-only`（`notUserEditable`，与 `isReadOnlyModelEntry` 同源）、`invalid-edit`（保留名 / 非法名、空或未知 target、缺 provider/model、层不可用、section / 条目缺失、重名、splice 失败）、`invalid-content`（当前层解析失败或 splice 结果非法）、`io-error`（读 / 写失败）；在不允许的编辑 kind / 身份失配 / 未知资源（无 add 创建）/ 超 `MAX_EDITS` 时由资源 reader 抛 `InvalidWriteRequestError`（400 `invalid-request`），不产生拒绝。
+ - 在确定文件前被拒时拒绝 / 失败行 `file` 为 `undefined`；已解析目标文件时拒绝带 `file`，旧 `/plan` legacy 投影不输出该字段；旧 `/registry` 报告行保留既有 `file` 语义并只映射 404 / 409 / 500，绝不暴露 400 `edit-rejected`。
+ - 结构化拒绝附 `messageKey` / `params`（`invalid-content` 的解析拼接文案不键化）。
+ - 客户端经 `reportOrThrow` 按唯一 `foldWriteReport` 把失败行转为 `ControlClientError`（409 conflict / read-only、404 not-found，其余 500）；wire 与 RPC 边界使用同一折叠并保留 `report`。
 
 ### 6. 扩展点
 
@@ -182,8 +183,8 @@
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/client/ui-core/registry-writes.ts`（经 HTTP client 发编辑）、`src/dsh/host/wire.ts`。
-- 测试：`test/control-core.test.ts`（各 kind、只读、坏层、not-found、层选择）、`test/registry-writes.test.ts`（七种编辑经 registry route、abort 与 reload）、`test/control-node-write.test.ts`、`test/control-scope.test.ts`。
+ - 调用方：`src/client/ui-core/registry-writes.ts`（经 HTTP client 发编辑）、`src/dsh/host/wire.ts`、资源写内核（`#261` 的对外写面接线）。
+ - 测试：`test/control-core.test.ts`（各 kind、只读、坏层、not-found、层选择）、`test/control-resource-writes.test.ts`（虚拟状态多笔合并、`remapAlias` 未知目标、资源计划码与 base / unchanged）、`test/registry-writes.test.ts`（七种编辑经 registry route、abort 与 reload）、`test/control-node-write.test.ts`、`test/control-scope.test.ts`、`test/host-wiring.test.ts`（legacy 单行投影不暴露 400）。
 
 ### 8. 相关链接
 
@@ -202,23 +203,23 @@
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
-- **生产者**：`ControlCore.commit()`（`src/control/writes.ts` 的 `commitPlan` 按 `WritePlan.entries` 顺序逐项写，核心再挂上写后摘要）、`ControlCore.applyRegistryEdit()`（`src/control/registry-edit.ts` 单行，核心再挂上写后摘要）、`src/control/write-digests.ts`（成功目标到摘要条目的权威投影与排序）、客户端适配器（`src/control/client.ts`、`src/control/http-client.ts`、`src/control/rpc-client.ts`）、wire `POST /agent-atelier/commit` 与 `/registry`。
+ - **生产者**：`ControlCore.commit()` 与 `applyRegistryEdit()`（旧兼容 adapter；实际规划与落盘经 `src/control/resource-writes.ts` 的统一写内核 / `src/control/writes.ts` 的条目提交）、`ControlCore.applyResourcePlan()`（单实体资源写内核，成功后返回含归属下标的报告）、`src/control/write-digests.ts`（成功目标到摘要条目的权威投影与排序）、客户端适配器（`src/control/client.ts`、`src/control/http-client.ts`、`src/control/rpc-client.ts`）、wire `POST /agent-atelier/commit` 与 `/registry`。
 - **消费方**：客户端写路径、`src/client` 设置页与测试。
 
 ### 3. 行为契约
 
 - 形状为 `results` + 必填 `digests`：commit 时每个 entry 恰好一行、顺序与 entries 一致；registry 编辑一行；空计划得到 `{ results: [], digests: [] }`。`digests` 条目为 `{ resourceId, entryETag, chunks }`，`resourceId` 为 `agent:<name>` 或 `model:<name>`；`entryETag` 为 `b3s:…` 或 `null`；`chunks` 为 `[{ slot, etag }]`，按 slot 升序，`entryETag` 为 `null` 时必须是 `[]`（Agent 空正文仍是 0 字节单 chunk 的 entry，模型缺 `sysPrompt` 或空串得到 `entryETag: null, chunks: []`）；条目按 `resourceId` 升序。
+ - **资源写内核报告**：`ControlCore.applyResourcePlan()` 的 `report.results` 行带 `editIndices`（归属的原始输入下标）与净零行的 `unchanged: true`；旧兼容 `commit` / `applyRegistryEdit` / wire `/plan` `/commit` `/registry` 经 legacy 投影只保留旧字段，不新增可见 `editIndices` / `unchanged` / `file` 拒绝字段 / `base`。
 - **摘要领域规则**：只列成功写目标。`/commit` 计划条目携带 `agentName` 身份映射，报告按成功结果行映射到对应 agent；`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑产生 model 条目，`deleteModel` 无墓碑、`setAvailable` 与别名编辑无条目；部分失败只列成功者，全失败或拒绝写得到 `digests: []`。
-- **写后重算**：任一成功写后核心调用 `core.invalidate()` 进入新加载代际，再由一次权威写后 registry 读取/重算投影成功目标的摘要（同一合并/生效赢家 `sysPrompt` 语义）；写路径不自行散列落盘字节、不新增客户端自算摘要、`/plan` 不带摘要元数据。REST 资源写按 #228 返回更新后的资源表示/状态，不套用 `WriteReport`（新 REST 资源写路由/表示接线归 #259）；旧兼容 REST 写响应只保留既有 `{ cwd, report }` / `{ cwd, error, report }` 信封，不附带读面令牌或读面体。
-- 全成功 → wire 200；失败行按 `statusForWriteReport` 映射：`conflict` / `read-only` → 409，`not-found` → 404，`invalid-content` / `invalid-edit` / `io-error` → 500。
-- `codeForReport` 为失败报告给出客户端错误码：404 → `not-found`；409 → 有 `conflict` 行则 `conflict`，否则 `read-only`；其余 `internal`。
-- wire 响应：200 为 `{ cwd, report }`；非 200 为 `{ cwd, error: { code, message }, report }`。客户端 `reportOrThrow` 在第一行失败时抛 `ControlClientError(status, code, message, { report })`。
+- **写后重算**：任一成功写后核心调用 `core.invalidate()` 进入新加载代际，再由一次权威写后 registry 读取/重算投影成功目标的摘要（同一合并/生效赢家 `sysPrompt` 语义）；写路径不自行散列落盘字节、不新增客户端自算摘要、`/plan` 不带摘要元数据。REST 资源写按 #228 返回更新后的资源表示/状态，不套用 `WriteReport`（新 REST 资源写路由/表示接线归 #261）；旧兼容 REST 写响应只保留既有 `{ cwd, report }` / `{ cwd, error, report }` 信封，不附带读面令牌或读面体。
+ - 全成功 → 200；失败行由唯一 `foldWriteReport` 折叠：任一 `conflict` / `read-only` → 409（有 `conflict` 取 `conflict`，否则 `read-only`），否则任一 `not-found` → 404，否则任一 `invalid-content` / `invalid-edit` / `io-error` → 500 `internal`；错误 `message` 取决定状态的严重度层中报告顺序第一条失败行（旧 `/commit` 多文件混合失败按此有意变更）。
+ - wire 响应：200 为 `{ cwd, report }`；非 200 为 `{ cwd, error: { code, message }, report }`。客户端 `reportOrThrow` 用同一折叠结果抛 `ControlClientError(status, code, message, { report })`。
 
 ### 4. 不变量与状态 / 生命周期
 
 - 行数固定对应被规划的文件 / 单次 registry 编辑；不合并、不重排。
 - 报告是写完那一刻的冻结数据：`WriteReport` 本身无缓存、无失效逻辑；`digests` 来自写后权威代际，不跨失效代际复用旧摘要。
-- 状态码只由 `statusForWriteReport` / `codeForReport` 派生，wire 与客户端共用同一份映射，不各自计算。
+ - 状态码、错误码与决定消息只由 `foldWriteReport` 派生，wire、RPC 边界与客户端共用这一份映射，不各自计算。
 
 ### 5. 错误与失败语义
 
@@ -228,13 +229,13 @@
 
 ### 6. 扩展点
 
-- 新增 `WriteFailureCode` 需同步 `src/control/types.ts`、`statusForWriteReport` / `codeForReport`（`src/control/client-errors.ts`）、wire `reportResult` 与 HTTP 客户端的默认码映射；摘要条目形状在 `src/contract/digests.ts` 的 `WriteReportDigest`，目标映射与权威读取在 `src/control/write-digests.ts`，RPC strict result codec 的 `expectReportDigests` 与 HTTP 客户端的 `readWriteReport` 同票更新。
+ - 新增 `WriteFailureCode` 需同步 `src/control/types.ts`、`foldWriteReport`（`src/control/client-errors.ts`）、wire `reportResult`、RPC `assertWriteReport` 与 HTTP 客户端的默认码映射；摘要条目形状在 `src/contract/digests.ts` 的 `WriteReportDigest`，目标映射与权威读取在 `src/control/write-digests.ts`，RPC strict result codec 的 `expectReportDigests` 与 HTTP 客户端的 `readWriteReport` 同票更新。
 - 新失败行应携带 `messageKey` / `params`（ADR-0010）而不是只给自由文本；不可键化的拼接文案保留显式 `message`。
 - 不要在 `commit` / registry 写路径上改为抛异常。
 
 ### 7. 示例或测试指针
 
-- 测试：`test/control-core.test.ts`（原子写、冲突、no-op、失败行）、`test/control-write-digests.test.ts`（多 agent 映射、空/缺席/重复、各 RegistryEdit 类别、`/plan` 无摘要、旧 REST 信封、RPC result codec、HTTP 适配器）、`test/control-write-digest-failures.test.ts`（摘要失败显式内部错误、写后只读成功目标、代际隔离）、`test/control-write-digest-hash.test.ts`（不重复哈希/同代复用、只刷新受影响 registry）、`test/control-client.test.ts`（报告→客户端错误、409 / 404）、`test/control-node-write.test.ts`、`test/registry-writes.test.ts`、`test/host-wiring.test.ts`。
+ - 测试：`test/control-core.test.ts`（原子写、冲突、no-op、失败行）、`test/control-resource-writes.test.ts`（资源内核报告、fold 优先级与 message 选取、净零 `unchanged`、旧 legacy 投影）、`test/control-write-digests.test.ts`（多 agent 映射、空/缺席/重复、各 RegistryEdit 类别、`/plan` 无摘要、旧 REST 信封、RPC result codec、HTTP 适配器）、`test/control-write-digest-failures.test.ts`（摘要失败显式内部错误、写后只读成功目标、代际隔离）、`test/control-write-digest-hash.test.ts`（不重复哈希/同代复用、只刷新受影响 registry）、`test/control-client.test.ts`（报告→客户端错误、409 / 404）、`test/control-node-write.test.ts`、`test/registry-writes.test.ts`、`test/host-wiring.test.ts`（混合失败折叠与 legacy 投影）。
 
 ### 8. 相关链接
 
@@ -343,20 +344,21 @@
 
 ### 1. 一句话职责
 
-纯规划的结果：把一组 `DocumentEdit` 变成「要写的文件条目 + 被拒绝的编辑」；没有 I/O，也不写盘。
+纯规划的结果：把一组编辑变成「要写的文件条目 + 被拒绝的编辑 +（资源内核）读集 base」；没有写 I/O，也不写盘。
 
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
-- **生产者**：`ControlCore.plan()`（同步纯函数 `planDocumentEdits`，`src/control/writes.ts`）、`planDirtyEdits()`（`src/control/core.ts`，按 agent 分组先 compose 再 plan）、客户端 `ControlClient.plan()`、wire `POST /agent-atelier/plan`（`handlePlan` 调 `planDirtyEdits`）。
-- **条目形状**：`WritePlanEntry`（`agentName`、`file`、`content`、`blockIds`、`baseText`）在同一文件；`agentName` 是计划文件的 agent 身份映射，供 commit 在成功写后回读该 agent 的摘要；计划不携带摘要元数据（`/plan` 无 `digests`）。
+ - **生产者**：`ControlCore.plan()`（旧兼容：同步纯函数 `planDocumentEdits`，`src/control/writes.ts`，经 legacy 投影）、`planDirtyEdits()`（`src/control/core.ts`，按 agent 分组先 compose 再 plan）、`ControlCore.planResource()`（单实体资源内核，读集捕获后调用 `src/control/resource-writes.ts` 的纯 `planResourceEdits`）、客户端 `ControlClient.plan()`、wire `POST /agent-atelier/plan`（`handlePlan` 调 `planDirtyEdits`）。
+ - **条目形状**：`WritePlanEntry`（`file`、`content`、`blockIds`、`baseText`，文档条目带 `agentName`，资源条目带 `resourceKind` / `resourceName` 与 `editIndices` / 可选 `createFile`）在同一文件；`agentName` 是计划文件的 agent 身份映射，供 commit 在成功写后回读该 agent 的摘要；计划不携带摘要元数据（`/plan` 无 `digests`）。资源内核计划另带 `base`（不透明读集 base，`wbase:v1:` 前缀），旧 `/plan` 经 legacy 投影不带 `base` / `editIndices` / `file`。
 
 ### 3. 行为契约
 
 - `entries`：每个实际变化的文档一条；`agentName` 保留文档的 agent 身份（`/commit` 成功结果行按索引映射回它做写后摘要读取）；`content` 是拼装后的完整文件文本；`blockIds` 只列真正变化的块（`frontmatter` / `prose`）；`baseText` 保留 compose 时的原始文件文本，供 commit 检测冲突。
 - `rejections`：每条被拒编辑一行 `WriteRejection`，`editIndex` 指向调用方原始列表下标。
-- `planDirtyEdits` 按 `agentName` 分组（保留每组首个 `firstIndex`）：compose 失败（未知 agent 或文档不可读）生成 `unknown-agent` 拒绝并携带 `errorMessage(error)`；成功则调用 `core.plan(doc, group.edits)` 并聚合 entries / rejections。
-- 无净变化的计划为 `{ entries: [], rejections: [] }`；相同文档与编辑恒得到相同计划。
+ - `planDirtyEdits` 按 `agentName` 分组：compose 失败（未知 agent 或文档不可读）对**该组每一笔**编辑各生成一条 `unknown-agent` 拒绝（携带该笔原始下标与 `errorMessage(error)`）；成功则调用 `core.plan(doc, group.edits)` 并把组内拒绝下标映射回原输入下标，拒绝按原下标保序。
+ - 无净变化的计划为 `{ entries: [], rejections: [] }`（资源内核的 apply 对净零目标报 `unchanged: true`，不重写磁盘）；相同文档 / 读集与编辑恒得到相同计划；资源内核计划每次得到相同 `base`。
+ - 资源内核的 `base` 由读集规范 JSON 摘要构成（默认 `contentTokenOf` → `wbase:v1:b3s:…`，摘要函数可经 `ControlDependencies.writeBaseDigest` 注入），覆盖读到的文档 / 全部 registry 层原文与存在性 / 作用域 / 影响解析的快照输入；不复用读面清单令牌、entry ETag、chunk ETag、revision 或 scanId。`planResource` / `applyResourcePlan` 在读取前校验信封：非法 kind、身份失配、超 `MAX_EDITS` 与未知资源抛 `InvalidWriteRequestError`（400 `invalid-request`），不产生 `WriteRejection`。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -379,7 +381,7 @@
 
 ### 7. 示例或测试指针
 
-- 测试：`test/control-core.test.ts`（纯规划、拒绝与 index、no-op、CRLF）、`test/control-write-digests.test.ts`（计划携带 `agentName`、`/plan` 无摘要元数据）、`test/control-client.test.ts`（三适配器 plan 一致：未知 agent、首参与编辑失配、跨 agent 混合编辑，拒绝作为数据）、`test/host-wiring.test.ts`（`/plan` 响应）、`test/control-compose.test.ts`（字节往返）。
+ - 测试：`test/control-core.test.ts`（纯规划、拒绝与 index、no-op、CRLF）、`test/control-resource-writes.test.ts`（纯 `planResourceEdits` 确定性、`editIndices`、base 注入与格式、信封拒绝、`planDirtyEdits` 组内下标与未知 agent 逐笔拒绝）、`test/control-write-digests.test.ts`（计划携带 `agentName`、`/plan` 无摘要元数据）、`test/control-client.test.ts`（三适配器 plan 一致：未知 agent、首参与编辑失配、跨 agent 混合编辑，拒绝作为数据）、`test/host-wiring.test.ts`（`/plan` legacy 响应）、`test/control-compose.test.ts`（字节往返）。
 
 ### 8. 相关链接
 
@@ -447,19 +449,21 @@
 - **接口与依赖**：`src/control/core.ts`（`ControlCore`、`ControlDependencies`）；实现由同文件 `createControlCore()` 返回。
 - **出口**：`src/control/index.ts` 与 `src/index.ts`（`ControlCore`、`createControlCore`、`ControlDependencies` 等）。
 - **消费者**：`createMemoryControlClient`（`src/control/client.ts`）、`src/dsh/host/wire.ts` 的 dispatcher、`src/dsh/host/ui-host.ts` 的宿主装配、`createAgentDocPort`（`src/control/core.ts`）。
-- **子实现**：`src/control/compose.ts`、`writes.ts`、`registry-edit.ts`、`session-agent.ts`、`resolve.ts` 均为内部实现（不在公共入口导出）。
+ - **子实现**：`src/control/compose.ts`、`writes.ts`、`resource-writes.ts`、`registry-edit.ts`、`limits.ts`、`session-agent.ts`、`resolve.ts` 均为内部实现（不在公共入口导出；`MAX_EDITS` 经公共入口 re-export）。
 
 ### 3. 行为契约
 
-接口当前有二十三个方法（原子快照与读写面 + 会话启动 / 链报告 + 三读面 token 读 + 读资源与投影）：
+接口方法（原子快照与读写面 + 三读面 token 读 + 新读资源与投影 + 统一资源写内核入口）：
 
 | 方法 | 输入 / 输出与语义 |
 | --- | --- |
 | `snapshot` | 可选 `cwd`（`null` 显式 user-global；`undefined` 回退宿主默认；字符串向上找项目根，目录不存在则无项目根）；返回完整 `ControlSnapshot`，并行读取 agents / alias snapshot / layers / 两类诊断并归一化 findings；`assemblies` 经与会话相同的链解析投影。内存适配器直接用此值；HTTP/RPC 适配器改由读资源 / 投影端点组合。 |
 | `compose` | 读一个 agent 文档为 `ComposedAgentDocument`；传可选 `identity: { providerId, origin }`（资源路由用）时按严格三元身份解析，未知身份抛 `ResourceNotFoundError`；旧路径按 `agentName` 查无此 agent 抛 `UnknownAgentError`，文档文件读不到抛 `agent document is unreadable: <path>`。 |
-| `plan` | 同步纯函数，转调 `planDocumentEdits(doc, edits)`；无 I/O。 |
-| `commit` | 接收 `WritePlan` 与可选 `{ cwd }`（scope 共用 `resolveScope`）；异步转调 `commitPlan(plan, fileSystem)` 得到逐文件结果行，任一成功行触发 `core.invalidate()` 再经一次权威写后 registry 读取/重算为成功 agent 附加 `WriteReport.digests`（按 `plan.entries[].agentName` 与成功行索引映射）；写失败行仍数据化，摘要读取/重算失败抛显式内部错误。 |
-| `applyRegistryEdit` | 按同一 scope 解析后的项目根（`null` 即无项目层）构造 `RegistryEditContext`（`resolveProjectRoot` 返回走查后的项目根、`resolveDshHome()`、`warn`）后委托 `applyRegistryEdit`；成功后 `core.invalidate()` 再读回成功写目标的摘要（仅 `setSysPrompt` / `addModel` 等影响提示词的编辑产出 model 条目），返回带必填 `digests` 的单行 `WriteReport`；失败/拒绝写不产出条目。 |
+| `plan` | 旧兼容同步纯函数，转调 `planDocumentEdits(doc, edits)` 并做 legacy 投影（无 `base`、`editIndices`、拒绝 `file`）；无 I/O。 |
+| `commit` | 旧兼容入口：在单一写临界区内转调 `commitPlan(plan, fileSystem)` 得到逐文件结果行，任一成功行触发 `core.invalidate()` 再经一次权威写后 registry 读取/重算为成功 agent 附加 `WriteReport.digests`（按 `plan.entries[].agentName` 与成功行索引映射），返回 legacy 投影报告（不新增 `editIndices` / `unchanged`）；写失败行仍数据化，摘要读取/重算失败抛显式内部错误。 |
+| `applyRegistryEdit` | 旧兼容单笔 adapter：在单一写临界区内按 `(target.kind, target.name)` 读取 registry 写读集，调用统一内核 `planResourceEditsInternal(..., { allowUnknownResource: true, includeBase: false })` 规划，拒绝/成功都投影回既有单行 `WriteReport`（不新增可见字段、不暴露 400 `edit-rejected`）；成功后 `core.invalidate()` 再按 `setSysPrompt` / `addModel` 等提示词目标读回摘要；未知目标保持 `not-found` 拒绝行。 |
+| `planResource` | 单实体资源纯计划入口（agent / model / alias）：先经资源 reader 校验信封（非法 kind / 身份失配 / 超 `MAX_EDITS` / 未知资源抛 `InvalidWriteRequestError`），再读取读集并调用纯 `planResourceEdits`；返回带 `base` 的 `WritePlan`，可注入 `ControlDependencies.writeBaseDigest`；不写盘、不入写锁。 |
+| `applyResourcePlan` | 单实体资源写入口：在进程内单一写临界区内重读读集并重新计划；带 `base` 不符时在计划拒绝判定前返回 `{ kind: 'stale-plan' }`（零写、无 report）；否则计划有拒绝返回 `{ kind: 'plan-rejected', rejections }`（零写），否则逐文件原子提交（净零目标报 `unchanged: true`）并在任一成功后 `invalidate()` + 一次权威摘要读取/重算，返回 `{ kind: 'report', report }`；写后摘要失败显式抛错。 |
 | `invalidate` | 同时清 `agentRegistry` 与 `aliasRegistry` 的 memoise 缓存；无返回值，不推进任何令牌。 |
 | `composeSession` | 按 `ComposeSessionOptions` 解析链；成功返回 `ComposedAgentSession`，链耗尽抛 `ChainExhaustedError`，未知 agent 抛 `UnknownAgentError`；可带 `identity`（严格 `providerId` + `origin` + name 三元身份，供资源路由 / 预览使用，未知身份抛 `ResourceNotFoundError`）。 |
 | `chainReport` | 与 `composeSession` 相同的读取与引擎调用，但链耗尽作为 `exhausted: true` 数据返回；未知 agent 仍抛；可带 `identity` 走严格三元身份解析（未知身份抛 `ResourceNotFoundError`）。 |
@@ -476,7 +480,8 @@
 ### 4. 不变量与状态 / 生命周期
 
 - **同一代读取**：`composeSession` 与 `chainReport` 共用 `resolveAgentChain`，并行读取文档定义（旧路径 `agentRegistry.get`，严格 `identity` 路径经同代扫描的 `findAgentDefinition`）与 `aliasRegistry.snapshot`；同一范围下文档与快照来自同一代 memoised 读取，不会拼出半刷新结果。
-- **唯一解析路径**：会话解析、链报告、`snapshot().assemblies` 都走同一个 `resolveModelChain` 调用；`planDirtyEdits` 是「edits → plan」的唯一分组实现，wire 不得另写分组。
+- **唯一解析路径**：会话解析、链报告、`snapshot().assemblies` 都走同一个 `resolveModelChain` 调用；`planDirtyEdits` 是「edits → plan」的唯一分组实现（组内拒绝与未知 agent 都映射回原输入下标、逐笔保序），wire 不得另写分组。
+- **单一写临界区**：`commit` / `applyRegistryEdit` / `applyResourcePlan` 共用同一个进程内 Promise 链互斥锁，串行化读 → 计划 → base 校验 → 逐文件写 → 失效 / 摘要；跨进程 last-writer-wins、无 lockfile；纯 `planResource` 不入锁。
 - **缓存失效**：没有文件 watcher；读取靠 registry 的按项目根 memoise，`invalidate()` 清两个 registry，下一次调用重扫。成功写后由核心调用同一 `invalidate()` 进入新代并做一次权威重读/重算，不为摘要另起散列或跨代复用旧摘要。
 - **按需读依赖**：`resolveProjectRoot`、`resolveSelectionPolicy`、`resolveAssembly` 与 `resolveObservations` 都在调用时读取，不在 `createControlCore` 时捕获；观测闭包每次 projection / chainReport 调用最多求值一次。
 - **同代读面**：`snapshot`、`registryView`、`promptLineage`、`readState` / `readRegistryView` / `readPromptLineage` 与投影端点共用 scope / `readControlInputs` 路径，一次并行读取同一 scope 的 agents / alias snapshot / layers / 两类诊断；`registryView` 跳过 findings 与 assemblies 投影，`promptLineage` 还跳过观测读取；读资源直接消费同一扫描 / 合并结果，不重算摘要。
@@ -495,14 +500,14 @@
 
 ### 6. 扩展点
 
-- `ControlDependencies` 可注入：两个 registry、`fileSystem`、`resolveProjectRoot` / `resolveProjectRootFor`、`resolveDshHome`、`warn`、`resolveSelectionPolicy`、`resolveAssembly`、`resolveObservations`；宿主装配入口是 `src/dsh/host/core.ts` 与 `src/dsh/host/ui-host.ts`，观测闭包由 `src/dsh/host/observation-reader.ts` 构造并读时解析 summon 行的内部只读服务。
+ - `ControlDependencies` 可注入：两个 registry、`fileSystem`、`resolveProjectRoot` / `resolveProjectRootFor`、`resolveDshHome`、`warn`、`resolveSelectionPolicy`、`resolveAssembly`、`resolveObservations` 与资源计划 base 的 `writeBaseDigest`（默认 catalog 规范 JSON BLAKE3 token；`wbase:v1:` 前缀不随注入变化）；宿主装配入口是 `src/dsh/host/core.ts` 与 `src/dsh/host/ui-host.ts`，观测闭包由 `src/dsh/host/observation-reader.ts` 构造并读时解析 summon 行的内部只读服务。
 - 新控制能力应加在 `ControlCore` 接口并由实现内部完成，再同步两个客户端适配器与 wire 路由 / 校验；不要把领域规则上移到 wire 或 UI。写后摘要元数据形状在 `src/contract/digests.ts`，目标映射/排序/失败在 `src/control/write-digests.ts`（内部 seam，不进公共入口）；新增影响提示词的 `RegistryEdit` kind 时同步 `PROMPT_AFFECTING_EDIT_KINDS`。
 - 会话选项由 `ComposeSessionOptions` 传入（`flavor`、`policy`、`itemEffort`、`observations`、`now`，以及资源路由用的严格 `identity`）；新增字段应来自引擎 / 解析层合同，不在 core 重新推导。
 
 ### 7. 示例或测试指针
 
 - 调用方：`src/control/client.ts`（内存适配器）、`src/dsh/host/wire.ts`、`src/dsh/host/ui-host.ts`。
-- 测试：`test/control-core.test.ts`、`test/control-scope.test.ts`、`test/control-write-digests.test.ts`、`test/control-write-digest-failures.test.ts`、`test/control-write-digest-hash.test.ts`、`test/control-session.test.ts`、`test/control-assemblies.test.ts`、`test/control-node-write.test.ts`、`test/control-registry-view.test.ts`、`test/control-prompt-lineage.test.ts`、`test/read-manifest.test.ts`、`test/read-resources.test.ts`、`test/health-observation.test.ts`。
+ - 测试：`test/control-core.test.ts`、`test/control-resource-writes.test.ts`（资源计划 / 应用、base 与 stale-plan、单写锁、未知资源 / 上限 envelope 错误）、`test/control-scope.test.ts`、`test/control-write-digests.test.ts`、`test/control-write-digest-failures.test.ts`、`test/control-write-digest-hash.test.ts`、`test/control-session.test.ts`、`test/control-assemblies.test.ts`、`test/control-node-write.test.ts`、`test/control-registry-view.test.ts`、`test/control-prompt-lineage.test.ts`、`test/read-manifest.test.ts`、`test/read-resources.test.ts`、`test/health-observation.test.ts`。
 
 ### 8. 相关链接
 
@@ -674,15 +679,15 @@
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/types.ts`（含 `WriteFailureCode`、`WriteResultBase`、`WriteSuccess`、`WriteFailure`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
-- **生产者**：`commitEntry` / `atomicWriteFile`（`src/control/writes.ts`）、`applyRegistryEdit`（`src/control/registry-edit.ts`）；汇总进 `WriteReport`。
-- **消费方**：`statusForWriteReport` / `codeForReport`（`src/control/client-errors.ts`）、wire `reportResult`、客户端 `reportOrThrow`。
+ - **生产者**：`commitEntry` / `atomicWriteFile`（`src/control/writes.ts`）、`planResourceEditsInternal` + `commitResourceRows`（`src/control/resource-writes.ts` / `core.ts`）；汇总进 `WriteReport`。
+ - **消费方**：`foldWriteReport`（`src/control/client-errors.ts`）、wire `reportResult`、RPC `assertWriteReport`、客户端 `reportOrThrow`。
 
 ### 3. 行为契约
 
-- 成功行 `WriteSuccess`：`ok: true`，带 `file`。
-- 失败行 `WriteFailure`（继承 `DiagnosticWire<WriteDiagnosticKey>`）：`ok: false`，`file: string | undefined`（在确定目标文件前被拒的 registry 编辑为 `undefined`），`code` 为 `WriteFailureCode` 六选一：`conflict`、`invalid-content`、`invalid-edit`、`io-error`、`not-found`、`read-only`；`message` 为一行可读文案；可选 `messageKey` / `params`（`DiagnosticWire<WriteDiagnosticKey>`）。
+ - 成功行 `WriteSuccess`：`ok: true`，带 `file`；资源内核净零行带 `unchanged: true`，资源内核行可带 `editIndices`（旧兼容投影不含这两个字段）。
+ - 失败行 `WriteFailure`（继承 `DiagnosticWire<WriteDiagnosticKey>`）：`ok: false`，`file: string | undefined`（在确定目标文件前被拒的 registry 编辑为 `undefined`），`code` 为 `WriteFailureCode` 六选一：`conflict`、`invalid-content`、`invalid-edit`、`io-error`、`not-found`、`read-only`；`message` 为一行可读文案；可选 `messageKey` / `params`（`DiagnosticWire<WriteDiagnosticKey>`）；资源内核行可带 `editIndices`（旧兼容投影剥离）。
 - 各失败码的触发：`conflict` 磁盘文本既不等于 `baseText` 也不等于待写内容；`invalid-content` 计划内容解析失败、registry 现有层损坏或 splice 后层非法；`invalid-edit` registry 编辑落在层上时的名称 / 目标 / section / 重名 / 层不可用问题；`io-error` 读写异常或写后校验 `post-write verification failed: <file>`；`not-found` 文件消失（`file disappeared since it was composed: <file>`）或 registry 条目缺失；`read-only` 条目无用户可写文件（与 `isReadOnlyModelEntry` 同源）。
-- 失败行按 `statusForWriteReport` 映射 404 / 409 / 500（见 `WriteReport`）。
+ - 失败行按 `foldWriteReport` 的全局严重度映射 404 / 409 / 500（见 `WriteReport`）：409 conflict/read-only 优先于 404 not-found，404 优先于 500；决定层的报告顺序第一条失败行同时决定错误 `message`。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -698,13 +703,13 @@
 
 ### 6. 扩展点
 
-- 新增失败码需同步 `WriteFailureCode`、发射站点、`statusForWriteReport` / `codeForReport`、HTTP 默认码与相关测试。
+ - 新增失败码需同步 `WriteFailureCode`、发射站点、`foldWriteReport`、HTTP 默认码与相关测试。
 - 新诊断文案应带 `messageKey` / `params` 并在 `DiagnosticKey` 闭集与字典中登记。
 - 不要在写路径把单文件失败改为抛出。
 
 ### 7. 示例或测试指针
 
-- 测试：`test/control-core.test.ts`（冲突、not-found、invalid-content、原子写）、`test/control-node-write.test.ts`（写后校验与清理）、`test/registry-writes.test.ts`（各失败码）、`test/control-client.test.ts`。
+ - 测试：`test/control-core.test.ts`（冲突、not-found、invalid-content、原子写）、`test/control-resource-writes.test.ts`（`unchanged` / `editIndices`、折叠优先级与消息选择）、`test/control-node-write.test.ts`（写后校验与清理）、`test/registry-writes.test.ts`（各失败码）、`test/control-client.test.ts`。
 
 ### 8. 相关链接
 
@@ -761,12 +766,12 @@
 
 ### 1. 一句话职责
 
-解析既有模型条目的唯一写入落点：返回可写层文件 `{ source, path }` 或机器只读原因（`built-in` / `missing-path`）。写面 `resolveEditFile` 与提示词继承投影共用它，避免「可编辑徽标 / 写目标 / 宿主拒绝」三处各判一次。
+解析既有模型 / 别名条目的唯一写入落点：返回可写层文件 `{ source, path }` 或机器只读原因（`built-in` / `missing-path`）。写面 registry 资源规划器与提示词继承投影共用它，避免「可编辑徽标 / 写目标 / 宿主拒绝」三处各判一次。
 
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/model-entry.ts`（浏览器安全窄子入口）；与 `isReadOnlyModelEntry` 同模块；类型为 `ModelLanding`、`ModelLandingBase`、`WritableModelLanding`、`ReadOnlyModelLanding`、`ModelLandingReadOnlyReason`。
-- **调用方**：`src/control/registry-edit.ts` 的 `resolveEditFile`（只读 → 既有 `read-only` 拒绝；可写 → `landing.path`）、`src/control/prompt-lineage.ts`（模型的 `readOnly` / `writeTarget` 与声明的 `editable` / `readOnlyReason`）、`src/control/model-entry.ts` 自身的 `isReadOnlyModelEntry`。
+- **调用方**：`src/control/registry-edit.ts` 的既有条目落点解析（只读 → 既有 `read-only` 拒绝；可写 → `landing.path`）、`src/control/prompt-lineage.ts`（模型的 `readOnly` / `writeTarget` 与声明的 `editable` / `readOnlyReason`）、`src/control/model-entry.ts` 自身的 `isReadOnlyModelEntry`。
 - **输入**：只需 `ModelDefinition` 的 `source` 与 `path`（结构上 `Pick`）。
 
 ### 3. 行为契约
@@ -774,7 +779,7 @@
 - `source === 'built-in'` → `{ kind: 'read-only', reason: 'built-in' }`，即使条目意外带 `path` 也不伪造落点。
 - `source` 为 `project-dsh` / `user-dsh` 且 `path === undefined` → `{ kind: 'read-only', reason: 'missing-path' }`。
 - 文件层条目带 `path` → `{ kind: 'writable', source, path }`；落点直接取生效条目自身的 `source` / `path`，不从 `scope` 或层表重新推导路径。
-- `isReadOnlyModelEntry(entry)` 返回 `modelLandingOf(entry).kind === 'read-only'`；`resolveEditFile` 的拒绝码与文案不变，仍为 `read-only` / `notUserEditable`。
+- `isReadOnlyModelEntry(entry)` 返回 `modelLandingOf(entry).kind === 'read-only'`；registry 资源规划器的拒绝码与文案不变，仍为 `read-only` / `notUserEditable`。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -1155,9 +1160,9 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 | `snapshot(options?)` | 返回 `ControlSnapshot`；内存直接取 core 快照，HTTP/RPC 组合 `state`、`agents`、`models`、`aliases`、`findings`、`assemblies`、`registry-layers`、`prompt-lineage` 八个读面（不取 agent 正文，不算摘要、不组装 entry）。 |
 | `compose(agentName, options?)` | 返回 `ComposedAgentDocument`；HTTP 走 `POST compose`。 |
 | `chainReport(agentName, options?)` | 返回 `AgentChainReport`；链耗尽是数据，永不 404；HTTP 走 `POST chain`。 |
-| `plan(agentName, edits, options?)` | 返回 `WritePlan`，目标文档只由 `edits[].agentName` 决定，未知 agent 等拒绝是数据，不写盘；`agentName` 是冻结签名的兼容位（忽略、待退役）；HTTP 走 `POST plan`。 |
-| `commit(edits, options?)` | 返回带必填 `WriteReport.digests` 的报告；计划含任何 rejection 时以 `edit-rejected` 拒绝；HTTP 走 `POST commit`。 |
-| `applyRegistryEdit(edit, options?)` | 返回带必填 `WriteReport.digests` 的报告；HTTP 走 `POST registry`。 |
+| `plan(agentName, edits, options?)` | 返回 legacy `WritePlan`（无 `base` / `editIndices` / 拒绝 `file`），目标文档只由 `edits[].agentName` 决定，未知 agent 等拒绝是数据（组内原下标、未知 agent 逐笔），不写盘；`agentName` 是冻结签名的兼容位（忽略、待退役）；HTTP 走 `POST plan`。 |
+| `commit(edits, options?)` | 返回 legacy 投影的带必填 `WriteReport.digests` 报告（不新增 `editIndices` / `unchanged`）；计划含任何 rejection 时以 `edit-rejected` 拒绝；HTTP 走 `POST commit`；状态折叠与 `reportOrThrow` 使用 `foldWriteReport`。 |
+| `applyRegistryEdit(edit, options?)` | 返回 legacy 单行带必填 `WriteReport.digests` 的报告；委托统一内核但保留旧投影（`remapAlias` 未知目标为 `invalid-edit` 拒绝行，绝不暴露 400 `edit-rejected`）；HTTP 走 `POST registry`。 |
 | `invalidate(options?)` | 清缓存，使下一次读取重扫；HTTP 走 `POST invalidate`；不推进任何内容清单令牌。 |
 
 - `ControlClientOptions`：`cwd?`、`signal?`。内存适配器 scope 取「调用 `cwd` → 构造选项 `cwd` → `null`（user-global）」；HTTP 适配器取「调用 `cwd` → 构造选项 `cwd`」，`GET state` 仅在 `cwd !== undefined` 时带查询参数，POST 在 `cwd` 已定义时把 `cwd` 合并进 body（未定义则省略，由宿主默认处理）。
@@ -1173,13 +1178,13 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 - 三个适配器是同一个契约的三实现：同一输入应在状态码、错误码、报告与拒绝列表上给出相同结果（契约套件 `test/control-client.test.ts` 同时跑内存 / HTTP / RPC）。
 - 客户端不计算 BLAKE3、不组装 entry ETag、不补造摘要；`WriteReport.digests` 只原样透传服务端值。
-- `ControlClient` 成员表冻结为七个；新增能力（如预览、关系投影与提示词继承投影）通过交叉类型 / 可选方法扩展，不往接口里加成员。
+- `ControlClient` 成员表冻结为七个；新增能力（如预览、关系投影、提示词继承投影与 #261 的 `ResourceWritePort`）通过交叉类型 / 可选方法扩展，不往接口里加成员；本票不新增客户端资源写端口。
 - 读操作不写盘；`plan` 不写盘；`commit` 遇拒绝整体不写。
 - 适配器均 Node-free（`client-errors.ts`、`http-client.ts` 与 `read-resources.ts` 不 import `node:*`），浏览器 bundle 与 `test/` 可共用；`invalidate` 后下一次读才重扫。
 
 ### 5. 错误与失败语义
 
-- 失败提交、失败 registry 编辑与协议错误 reject 为 `ControlClientError`：带 `status`、`code`、`message`，可选 `rejections`（commit 规划拒绝）与 `report`（写回报告）。
+- 失败提交、失败 registry 编辑与协议错误 reject 为 `ControlClientError`：带 `status`、`code`、`message`（由 `foldWriteReport` 的全局严重度与决定层首条失败行给出），可选 `rejections`（commit 规划拒绝）与 `report`（写回报告）。
 - 写后摘要读取/重算失败是显式内部错误：直接调用 core 时 reject 原始内部错误；经 wire 为 500 `internal`（无 report）；经 RPC 为 `agent-atelier/internal`（details 无 report）；经内存 / HTTP / RPC 客户端折为 `ControlClientError(500, 'internal')` 且 `report` 缺席，绝不返回带残缺摘要的 200 报告。
 - `compose` / `chainReport` 的未知 agent 经三适配器统一为 404 `not-found`（客户端仍走旧兼容路由；服务端规范资源的严格三元身份未知同样 404）；`plan` 的未知 agent 是 `WritePlan.rejections` 数据；链耗尽在 `chainReport` 是 200 数据；abort 是独立 `AbortError`，不属于 `ControlClientError`。
 - HTTP 2xx 但响应体缺 `snapshot` / `document` / `report` / `plan` / `exhausted` 字段或类型不符 → `ControlClientError(500, 'internal')`；非 2xx 的 `code` 默认表：400 `invalid-request`、401 `unauthorized`、403 `forbidden`、404 `not-found`、409 `conflict`、413 `payload-too-large`、415 `unsupported-media-type`、499 `aborted`、其余 `internal`。
@@ -1213,19 +1218,20 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/types.ts`（含 `WriteRejectionCode`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
-- **生产者**：`planDocumentEdits()`（`src/control/writes.ts`）、`planDirtyEdits()`（`src/control/core.ts`）。
-- **承载与消费**：`WritePlan.rejections`；wire `POST /commit` 的 400 `rejections` 字段；客户端 `commit` 的 `ControlClientError.rejections`；UI 按 `editIndex` 对应回编辑。
+ - **生产者**：`planDocumentEdits()`（`src/control/writes.ts`）、`planRegistryResource()`（`src/control/registry-edit.ts`，经 `planResourceEdits` 暴露）、`planDirtyEdits()`（`src/control/core.ts`）、`ControlCore.planResource` / `applyResourcePlan`。
+ - **承载与消费**：`WritePlan.rejections`；资源 `applyResourcePlan` 的 `plan-rejected` 结果；wire `POST /commit` 的 400 `rejections` 字段与旧 `/registry` 的单行报告投影；客户端 `commit` 的 `ControlClientError.rejections`；UI 按 `editIndex` 对应回编辑。
 
 ### 3. 行为契约
 
-- 继承 `DiagnosticWire<WriteDiagnosticKey>`：除 `code` / `message` / `editIndex` 外，带可选 `messageKey` 与 `params`。
-- `WriteRejectionCode` 五种：`unknown-agent`、`unknown-block`、`invalid-field`、`unparseable-frontmatter`、`invalid-edit`；当前规划器实际发射前四种：
-  - `unknown-agent`：编辑 `agentName` 与文档不一致；`planDirtyEdits` 中整个 agent 组 compose 失败也以该码拒绝（`editIndex` 为该组首个下标，`message` 取 `errorMessage`，不键化）。
+ - 继承 `DiagnosticWire<WriteDiagnosticKey>`：除 `code` / `message` / `editIndex` 外，带可选 `messageKey`、`params` 与可选 `file`（仅计划阶段已解析目标文件时出现；旧 `/plan` 的 legacy 投影不带 `file`）。
+ - `WriteRejectionCode` 九种：文档规划码 `unknown-agent`、`unknown-block`、`invalid-field`、`unparseable-frontmatter`，以及 registry 计划码 `invalid-edit`、`not-found`、`read-only`、`invalid-content`、`io-error`；`conflict` 仅属提交失败（`WriteFailureCode`），不进入本 Union。
+   - `unknown-agent`：编辑 `agentName` 与文档不一致；`planDirtyEdits` 中整个 agent 组 compose 失败时对该组**每一笔**编辑各发一条（`editIndex` 为该笔原输入下标，`message` 取 `errorMessage`，不键化）。
   - `unknown-block`：对 `plain` 文档的 frontmatter 做 `setBlockText`，带 `diagnostic.write.unknownBlock.noFrontmatterBlock`。
   - `invalid-field`：字段编译器（`applyFrontmatterField`）拒绝，原样携带其 `reason` 与可选 `messageKey` / `params`。
   - `unparseable-frontmatter`：该编辑拼装后的文档解析失败，回滚编辑并把解析问题以 `; ` 拼接为 `message`（不键化）。
-- `editIndex` 始终是调用方原始编辑数组下标，不受按 agent 分组影响。
-- `invalid-edit` 留在 Union 中保留，当前规划器未发射；registry 编辑的 `invalid-edit` 属于 `WriteFailureCode`（`WriteResult`），不是本类型。
+   - registry 计划码：在资源内虚拟状态逐笔求值，`not-found`（条目缺失）、`read-only`（`notUserEditable`）、`invalid-edit`（名称 / 目标 / 层不可用 / section / 重名 / splice 失败）、`invalid-content`（目标层损坏或 splice 后非法）与 `io-error`（层读取失败）；目标文件已解析时拒绝可带 `file`。
+ - `editIndex` 始终是调用方原始编辑数组下标，不受按 agent 分组或组内下标影响。
+ - 信封层错误（不允许的 edit kind、资源身份失配、未知资源、超过 `MAX_EDITS`）由资源 reader 抛 `InvalidWriteRequestError`（400 `invalid-request`），不是 `WriteRejection`；旧 `/registry` adapter 的未知条目仍是 `not-found` 拒绝并投影为报告行（旧路由不暴露 400 `edit-rejected`）。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -1247,7 +1253,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 7. 示例或测试指针
 
-- 测试：`test/control-core.test.ts`（`unknown-block`、`invalid-field`、index）、`test/control-frontmatter-edit.test.ts`、`test/control-client.test.ts`（`edit-rejected` 与 `rejections`）、`test/host-wiring.test.ts`（commit 400 与 rejections）。
+ - 测试：`test/control-core.test.ts`（`unknown-block`、`invalid-field`、index）、`test/control-resource-writes.test.ts`（registry 计划码、`file`、`remapAlias` 未知目标、`planDirtyEdits` 逐笔未知 agent 与原下标）、`test/control-frontmatter-edit.test.ts`、`test/control-client.test.ts`（`edit-rejected` 与 `rejections`）、`test/host-wiring.test.ts`（commit 400 与 rejections、legacy 投影）。
 
 ### 8. 相关链接
 
@@ -1310,13 +1316,13 @@ agent 列表的一行数据：`AgentDefinition` 加该 agent 的错误与提示�
 
 - **定义**：`src/control/client-errors.ts`（browser-safe 窄子入口）；经 `src/control/index.ts` 导出。
 - **抛出方**：`reportOrThrow` / `composeError`（同文件）、`createMemoryControlClient`（`src/control/client.ts`）、`createHttpControlClient`（`src/control/http-client.ts`）。
-- **host wire 对应物**：`src/dsh/host/wire.ts` 用同一份 `statusForWriteReport` / `codeForReport` 生成非 2xx 响应体，客户端再由 body 还原为同类实例。
+ - **host wire 对应物**：`src/dsh/host/wire.ts` 与 `src/dsh/host/endpoint.ts` 用同一份 `foldWriteReport` 生成非 2xx 响应体 / RPC `RemoteError`，客户端再由 body 还原为同类实例。
 
 ### 3. 行为契约
 
 - 继承 `Error`，`name` 固定 `'ControlClientError'`；只读字段 `status: number`、`code: string`、`message`、`rejections?: readonly WriteRejection[]`、`report?: WriteReport`；构造时可传可选 `extra`（缺省 `{}`）。
 - 主要来源：
-  - `reportOrThrow`：全成功返回原报告；首个失败行触发 `ControlClientError(statusForWriteReport, codeForReport, failure.message, { report })`。
+   - `reportOrThrow`：全成功返回原报告；否则按 `foldWriteReport` 的 `status` / `code` / 决定层首条失败行 `message` 抛 `ControlClientError(..., { report })`。
   - 内存 `commit`：计划含拒绝时 `ControlClientError(400, 'edit-rejected', first.message, { rejections })`。
   - `composeError`：`UnknownAgentError` → 404 `not-found`，其余 → 500 `internal`，`message` 取 `errorMessage(error)`。
   - 内存 `promptPreview` 未注入读面：503 `unavailable`。
@@ -1332,7 +1338,7 @@ agent 列表的一行数据：`AgentDefinition` 加该 agent 的错误与提示�
 ### 5. 错误与失败语义
 
 - 构造不校验参数，仅保存；`status` / `code` 是主要判别字段，`rejections` / `report` 按场景可选。
-- 非 2xx 的 `code` 与 wire 的 `statusForWriteReport` / `codeForReport` 对齐（409 有 `conflict` 行取 `conflict`，否则 `read-only`）；不把业务失败伪装成通用 500。
+ - 非 2xx 的 `code` 与 wire 的 `foldWriteReport` 对齐（409 优先 `conflict` / `read-only`，其次 404 `not-found`，其余 500 `internal`）；不把业务失败伪装成通用 500。
 - 协议漂移（2xx 但结构不符）不猜测默认值，明确抛 500 `internal`。
 
 ### 6. 扩展点
@@ -2368,3 +2374,197 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [ControlSnapshot 参考](./control.md#controlsnapshot)、[ControlCore 参考](./control.md#controlcore)、[ReadTokenPort 参考](./control.md#readtokenport)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## MAX_EDITS
+
+### 1. 一句话职责
+
+单次计划 / 提交 / 资源写请求允许的最大编辑条数：control 层的单一来源常量（当前 200），同时约束 REST / RPC 信封 reader 与资源写内核入口。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/limits.ts`；经 `src/control/index.ts` 导出，并由 `src/dsh/host/limits.ts` / `src/dsh/host/wire.ts` / `src/dsh/host/index.ts` 重导出给宿主层。
+- **消费者**：`src/dsh/host/wire.ts` 的 `readEdits`、`src/control/resource-writes.ts` 的 `validateResourceWriteRequest`（及 `planResourceEdits` / `ControlCore.planResource` / `applyResourcePlan` 入口）。
+
+### 3. 行为契约
+
+- 值是正整数 200；所有 document edits 与资源补丁数组超过该上限时走信封错误（REST/RPC 400 `invalid-request` 或 control `InvalidWriteRequestError`），不进入规划、不产生 `WriteRejection`。
+- 上限只有这一处常量，`src/dsh/host/limits.ts` 只做 re-export，不保留本地副本。
+
+### 4. 不变量与状态 / 生命周期
+
+- 编译期常量、无状态；修改值只改 `src/control/limits.ts` 并同步测试。
+
+### 5. 错误与失败语义
+
+- 超限是请求信封错误而非写报告失败；不会触发部分写入或报告。
+
+### 6. 扩展点
+
+- 新的编辑批量入口必须复用该常量与 `validateResourceWriteRequest` 的上限判定，不自行复制数字。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-resource-writes.test.ts`（超限抛 envelope 错误）、`test/host-wiring.test.ts`（wire 超限 400）、`test/plugin.test.ts`（导出面）。
+
+### 8. 相关链接
+
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
+- [WritePlan 参考](./control.md#writeplan)、[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## foldWriteReport
+
+### 1. 一句话职责
+
+把一份 `WriteReport` 折叠为统一的 HTTP 状态、错误码与决定消息：REST wire、RPC 边界与客户端 `reportOrThrow` 的唯一状态折叠实现。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client-errors.ts`（browser-safe 窄子入口）；经 `src/control/index.ts` 导出，返回形状 `WriteReportFold` 同文件定义并 type-only 导出。
+- **消费者**：`src/dsh/host/wire.ts` 的 `reportResult`、`src/dsh/host/endpoint.ts` 的 `assertWriteReport`、`src/control/client-errors.ts` 的 `reportOrThrow`。
+
+### 3. 行为契约
+
+- 全局严重度：任一 `conflict` / `read-only` 行 → 409（存在 `conflict` 行取 `conflict`，否则 `read-only`）；否则任一 `not-found` → 404；否则任一 `invalid-content` / `invalid-edit` / `io-error` → 500 `internal`；全部成功 → 200。
+- `code` 仅在非 200 时有值（`conflict` / `read-only` / `not-found` / `internal`）；`message` 与 `failure` 取决定状态的严重度层中报告顺序第一条失败行（不是所有失败行的第一条）；全成功时两者为 `undefined`。
+- 旧 `/commit` 多文件混合失败按此全局优先级有意变更；旧 `/registry` 单行投影仍只出现 404 / 409 / 500，不会变成 400。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数，无状态、无 I/O、不读 locale；相同报告恒得到相同折叠结果。
+- 不再保留 `statusForWriteReport` / `codeForReport` 两套独立判定；wire、RPC、客户端消费同一 helper。
+
+### 5. 错误与失败语义
+
+- 自身不抛错；调用方按 `status` / `code` / `message` 生成响应或 `ControlClientError` / `RemoteError` 并保留原报告。
+- 没有失败行时固定 200，不把成功报告误折为错误。
+
+### 6. 扩展点
+
+- 新增 `WriteFailureCode` 时更新本函数严重度层与测试；不要在其他层新增第二套状态映射。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-resource-writes.test.ts`（混合严重度、决定层消息、`reportOrThrow`）、`test/host-wiring.test.ts`（`/commit` 混合失败折叠）、`test/control-client.test.ts`（三适配器错误一致）。
+
+### 8. 相关链接
+
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
+- [WriteReport 参考](./control.md#writereport)、[WriteResult 参考](./control.md#writeresult)、[ControlClientError 参考](./control.md#controlclienterror)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## InvalidWriteRequestError
+
+### 1. 一句话职责
+
+资源写请求的信封层拒绝错误：非法资源 / 编辑 kind、身份失配、未知资源（无 add 创建）与超过 `MAX_EDITS` 时抛出，对应 400 `invalid-request`，不是 `WriteRejection`。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/client-errors.ts`（browser-safe 窄子入口）；经 `src/control/index.ts` 导出。
+- **抛出方**：`src/control/resource-writes.ts` 的 `validateResourceWriteRequest` / `readAgentResourceWriteReadSet`、`src/control/registry-edit.ts` 的 `planRegistryResource`（未知且无 add 创建）、`ControlCore.planResource` / `applyResourcePlan`。
+
+### 3. 行为契约
+
+- `name` 固定 `'InvalidWriteRequestError'`，只读 `code` 固定 `'invalid-request'`；`message` 为一行说明。
+- 非法 kind / 身份失配 / 超上限在读取前抛出；未知资源在读集解析 / 计划入口抛出（模型 / 别名在编辑含 `addModel` / `addAlias` 创建时允许未知）。
+- 旧兼容 `/plan` `/commit` `/registry` 的窄 reader 与 legacy adapter 不改变旧语义：文档编辑未知 agent 仍是拒绝数据，旧 `/registry` 未知条目仍投影为单行 `not-found` 报告（404），不暴露 400 `edit-rejected`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯错误类型，无状态；不携带 partial report，不触发写入。
+
+### 5. 错误与失败语义
+
+- 由宿主新资源写面（#261）映射为 400 `invalid-request`；旧 legacy 路由不直接出现该 400。
+
+### 6. 扩展点
+
+- 新资源写 entry 必须复用 `validateResourceWriteRequest` 与同一错误类型，不新增平行信封错误类。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-resource-writes.test.ts`（非法 kind / 身份失配 / 未知资源 / 超限）、`test/host-wiring.test.ts`（旧路由不暴露 400）。
+
+### 8. 相关链接
+
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
+- [WriteRejection 参考](./control.md#writerejection)、[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## ResourceWriteRequest
+
+### 1. 一句话职责
+
+单实体资源写请求的域输入：目标资源 `{ kind, name }`、资源补丁数组与可选计划 `base`；配套类型 `WriteResourceTarget` / `WriteResourceKind` / `ResourceWriteEdit` 描述三类资源（agent / model / alias）与既有 `DocumentEdit` / `RegistryEdit` 词汇。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/types.ts`；经 `src/control/index.ts` type-only 导出；配套 `ControlCore.planResource` / `applyResourcePlan`。
+- **消费者**：`src/control/resource-writes.ts` 的 reader / 纯计划器、`src/control/core.ts`、后续 #261 的新 REST/RPC 资源写面。
+
+### 3. 行为契约
+
+- `resource.kind` 只接受 `agent` / `model` / `alias`；每笔编辑必须是该资源允许的 kind，且 `agentName` / `modelName` / `alias` 等于 `resource.name`；否则信封 `InvalidWriteRequestError`。
+- agent 资源只收 `setBlockText` / `setFrontmatterField`；model 资源只收 `setSysPrompt` / `setAvailable` / `addModel` / `deleteModel`；alias 资源只收 `remapAlias` / `addAlias` / `deleteAlias`；不新增编辑种类。`edits` 上限为 `MAX_EDITS`。
+- `base` 来自 `planResource` 返回的读集 base（`wbase:v1:` 前缀）；`applyResourcePlan` 带 `base` 不符时先返回 `stale-plan`（409 语义、零写无 report），不带 `base` 按当前盘面重新计划。
+- 纯计划函数 `planResourceEdits` 在 `src/control/resource-writes.ts` 内导出供测试 / 内核使用，不扩大公共入口；它同输入同输出、无写 I/O。
+
+### 4. 不变量与状态 / 生命周期
+
+- 请求是纯数据；计划与 base 为临时值，不落盘、不缓存、不复用读面令牌 / entry ETag / chunk ETag / revision / scanId。
+- 同一资源内多笔编辑按输入顺序在虚拟状态求值，`editIndex` 恒为输入下标；任一拒绝整集零写。
+
+### 5. 错误与失败语义
+
+- 信封错误抛 `InvalidWriteRequestError`；计划拒绝作为 `WriteRejection` 数据（`plan-rejected` / `WritePlan.rejections`）；`stale-plan` 仅 `applyResourcePlan` 返回。
+
+### 6. 扩展点
+
+- 现有编辑种类受各资源 adapter 白名单限制；不新增字段补丁包装层、`source` 字段、通用幂等键或跨文件事务。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-resource-writes.test.ts`（三类资源计划 / 应用 / 信封拒绝 / base）。
+
+### 8. 相关链接
+
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
+- [WritePlan 参考](./control.md#writeplan)、[ResourceApplyResult 参考](./control.md#resourceapplyresult)、[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## ResourceApplyResult
+
+### 1. 一句话职责
+
+资源写入口 `ControlCore.applyResourcePlan` 的领域回答判别联合：`stale-plan`、`plan-rejected`（带拒绝）或 `report`（已执行的分文件报告）。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/types.ts`；经 `src/control/index.ts` type-only 导出。
+- **生产者**：`ControlCore.applyResourcePlan`（`src/control/core.ts`）；后续新 REST/RPC 资源写面消费并映射状态 / 表示。
+
+### 3. 行为契约
+
+- `{ kind: 'stale-plan' }`：带 base 与当前读集 base 不符，先于计划拒绝判定，零写、无 report。
+- `{ kind: 'plan-rejected', rejections }`：当前计划存在任一拒绝，零写、无 report；旧路由不把这个形状暴露为 400（旧 `/commit` 走自身 plan-rejected 路径，旧 `/registry` 投影为单行报告）。
+- `{ kind: 'report', report }`：计划无拒绝并进入写阶段；`report` 是逐文件结果（含 `editIndices` / 净零 `unchanged` / 必填 `digests`），非 2xx 状态由 `foldWriteReport` 折叠。
+
+### 4. 不变量与状态 / 生命周期
+
+- 三种结果互斥；`stale-plan` / `plan-rejected` 不返回 report，符合「非 2xx 带 report ⇒ 已执行」不变量。
+- 写阶段后的报告是冻结数据；写后失效与摘要读取失败显式抛错而不是返回残缺 `reported`。
+
+### 5. 错误与失败语义
+
+- 信封错误（`InvalidWriteRequestError`）与写后摘要失败（`WriteDigestError`）作为异常抛出；计划拒绝与写失败行保持数据。
+
+### 6. 扩展点
+
+- 不新增 `kind`；状态码与错误码折叠统一走 `foldWriteReport`，资源表示响应转换归 #261。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-resource-writes.test.ts`（stale-plan 优先、plan-rejected 零写、report 带归属下标 / unchanged / digests）。
+
+### 8. 相关链接
+
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
+- [ResourceWriteRequest 参考](./control.md#resourcewriterequest)、[WriteReport 参考](./control.md#writereport)、[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)

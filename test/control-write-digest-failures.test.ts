@@ -406,8 +406,8 @@ describe('post-write recompute reads once per successful target in the new gener
       entryETag: 'b3s:gen1-entry',
       chunks: [{ slot: 0, etag: 'b3s:gen1-chunk' }],
     }])
-    expect(events).toEqual(['get:gpt5:0', 'invalidate', 'get:gpt5:1'])
-    expect(getCalls.gpt5).toBe(2)
+    expect(events).toEqual(['invalidate', 'get:gpt5:1'])
+    expect(getCalls.gpt5).toBe(1)
     expect(invalidations).toBe(1)
 
     events.length = 0
@@ -416,8 +416,8 @@ describe('post-write recompute reads once per successful target in the new gener
     hasPrompt = false
     const availableReport = await core.applyRegistryEdit({ kind: 'setAvailable', modelName: 'gpt5', available: false }, { cwd: PROJECT })
     expect(availableReport.digests).toEqual([])
-    expect(events).toEqual(['get:gpt5:1', 'invalidate'])
-    expect(getCalls.gpt5).toBe(1)
+    expect(events).toEqual(['invalidate'])
+    expect(getCalls.gpt5).toBe(0)
     expect(invalidations).toBe(1)
 
     events.length = 0
@@ -426,8 +426,8 @@ describe('post-write recompute reads once per successful target in the new gener
     const missingReport = await core.applyRegistryEdit({ kind: 'setSysPrompt', modelName: 'ghost', sysPrompt: 'x' }, { cwd: PROJECT })
     expect(missingReport.results[0]?.ok).toBe(false)
     expect(missingReport.digests).toEqual([])
-    expect(events).toEqual(['get:ghost:2'])
-    expect(getCalls.ghost).toBe(1)
+    expect(events).toEqual([])
+    expect(getCalls.ghost).toBe(0)
     expect(invalidations).toBe(0)
   })
 })

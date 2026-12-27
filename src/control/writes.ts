@@ -12,7 +12,7 @@
  */
 import { dirname } from 'node:path'
 
-import { parseAgentDocument } from '../catalog/index.ts'
+import { parseAgentDocument, readRegistryLayer } from '../catalog/index.ts'
 
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import { errorMessage } from './client-errors.ts'
@@ -41,9 +41,9 @@ import type {
 export function planDocumentEdits(doc: ComposedAgentDocument, edits: readonly DocumentEdit[]): WritePlan {
   const entries: WritePlanEntry[] = []
   const rejections: WriteRejection[] = []
+  const accepted: number[] = []
   let frontmatterText = doc.frontmatterText
   let bodyText = doc.bodyText
-  let dirty = false
   for (let index = 0; index < edits.length; index += 1) {
     const edit = edits[index]
     if (edit === undefined) break
@@ -56,7 +56,7 @@ export function planDocumentEdits(doc: ComposedAgentDocument, edits: readonly Do
      * 下降，这是设计，不是漏做。
      */
     const reject = (code: WriteRejectionCode, messageKey: WriteDiagnosticKey, params: DiagnosticParams, message: string): void => {
-      rejections.push({ code, message, messageKey, params, editIndex: index })
+      rejections.push({ code, message, messageKey, params, editIndex: index, file: doc.path })
     }
     if (edit.agentName !== doc.agentName) {
       reject(
@@ -98,6 +98,7 @@ export function planDocumentEdits(doc: ComposedAgentDocument, edits: readonly Do
           ...(applied.messageKey === undefined ? {} : { messageKey: applied.messageKey }),
           ...(applied.params === undefined ? {} : { params: applied.params }),
           editIndex: index,
+          file: doc.path,
         })
         continue
       }
@@ -109,18 +110,27 @@ export function planDocumentEdits(doc: ComposedAgentDocument, edits: readonly Do
       frontmatterText = previousFrontmatter
       bodyText = previousBody
       // 不键化：`problems.join('; ')` 是文档原文的拼接（闭集里是 `never`）。
-      rejections.push({ code: 'unparseable-frontmatter', message: problems.join('; '), editIndex: index })
+      rejections.push({ code: 'unparseable-frontmatter', message: problems.join('; '), editIndex: index, file: doc.path })
       continue
     }
-    dirty = true
+    accepted.push(index)
   }
-  if (dirty) {
+  if (accepted.length > 0) {
     const content = assembleAgentDocument(doc, frontmatterText, bodyText)
     if (content !== doc.baseText) {
       const blockIds: BlockId[] = []
       if (frontmatterText !== doc.frontmatterText) blockIds.push('frontmatter')
       if (bodyText !== doc.bodyText) blockIds.push('prose')
-      entries.push({ agentName: doc.agentName, file: doc.path, content, blockIds, baseText: doc.baseText })
+      entries.push({
+        agentName: doc.agentName,
+        resourceKind: 'agent',
+        resourceName: doc.agentName,
+        file: doc.path,
+        content,
+        blockIds,
+        baseText: doc.baseText,
+        editIndices: accepted,
+      })
     }
   }
   return { entries, rejections }
@@ -141,36 +151,53 @@ export async function commitPlan(plan: WritePlan, fileSystem: ControlFileSystem)
 /** Commit one planned file. */
 async function commitEntry(entry: WritePlanEntry, fileSystem: ControlFileSystem): Promise<WriteResult> {
   // Defensive re-validation: the plan is pure data and may have travelled.
-  const problems = parseAgentDocument(entry.content).frontmatter.problems
-  if (problems.length > 0) {
-    return { ok: false, file: entry.file, code: 'invalid-content', message: problems.join('; ') }
+  const validity = validateEntryContent(entry)
+  if (validity !== undefined) return rowWithIndices({ ok: false, file: entry.file, code: 'invalid-content', message: validity }, entry.editIndices)
+  if (entry.content === entry.baseText) {
+    return rowWithIndices({ ok: true, file: entry.file, unchanged: true }, entry.editIndices)
   }
   try {
     const diskText = await fileSystem.readTextFile(entry.file)
-    if (diskText === undefined) {
-      return {
+    if (diskText === undefined && entry.createFile !== true) {
+      return rowWithIndices({
         ok: false,
         file: entry.file,
         code: 'not-found',
         message: `file disappeared since it was composed: ${entry.file}`,
         messageKey: 'diagnostic.write.notFound.fileDisappeared',
         params: { file: entry.file },
-      }
+      }, entry.editIndices)
     }
-    if (diskText !== entry.baseText && diskText !== entry.content) {
-      return {
+    if (diskText !== undefined && diskText !== entry.baseText && diskText !== entry.content) {
+      return rowWithIndices({
         ok: false,
         file: entry.file,
         code: 'conflict',
         message: `file changed on disk since it was composed: ${entry.file}`,
         messageKey: 'diagnostic.write.conflict.changedOnDisk',
         params: { file: entry.file },
-      }
+      }, entry.editIndices)
     }
   } catch (error) {
-    return { ok: false, file: entry.file, code: 'io-error', message: errorMessage(error) }
+    return rowWithIndices({ ok: false, file: entry.file, code: 'io-error', message: errorMessage(error) }, entry.editIndices)
   }
-  return await atomicWriteFile(entry.file, entry.content, fileSystem)
+  return rowWithIndices(await atomicWriteFile(entry.file, entry.content, fileSystem), entry.editIndices)
+}
+
+/** Revalidate one planned file's content against the parser its resource owns. */
+function validateEntryContent(entry: WritePlanEntry): string | undefined {
+  if (entry.resourceKind === 'model' || entry.resourceKind === 'alias') {
+    const layer = readRegistryLayer(entry.content)
+    return layer.ok ? undefined : layer.failures.map((failure) => failure.message).join('; ')
+  }
+  const problems = parseAgentDocument(entry.content).frontmatter.problems
+  return problems.length > 0 ? problems.join('; ') : undefined
+}
+
+/** Stamp a result row with its originating edit indices when the plan carried them. */
+function rowWithIndices(row: WriteResult, editIndices: readonly number[] | undefined): WriteResult {
+  if (editIndices === undefined) return row
+  return { ...row, editIndices }
 }
 
 /**

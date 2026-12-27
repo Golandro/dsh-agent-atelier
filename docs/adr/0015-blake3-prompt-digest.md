@@ -37,7 +37,7 @@
 
 - 写成功 → `core.invalidate()` → 一次权威写后 registry 读取/重算，使用同一合并与生效赢家 `sysPrompt`；只对成功目标产出；失败显式错误，不产出部分摘要或空 ETag。
 - `WriteReport.digests` 仅用于 RPC / 旧兼容写方法；REST 资源写按 #228 的形状。客户端不计算摘要、不组装 entry，只把 ETag 当不透明字符串。
-- 本仓实现（#256）：共享条目类型 `WriteReportDigest` / `PromptResourceId` 在 `src/contract/digests.ts`，写后目标映射/权威读取/排序与 `WriteDigestError` 在 `src/control/write-digests.ts`（内部 seam）；`/commit` 计划条目携带 `agentName` 身份映射；摘要/写后读取失败在 wire / RPC / 客户端显式内部错误（不返回 200 + 残缺摘要）。新 REST 资源写路由与资源表示接线由 #259 承接，本票只落共享类型、规则与旧兼容信封验证。
+- 本仓实现（#256）：共享条目类型 `WriteReportDigest` / `PromptResourceId` 在 `src/contract/digests.ts`，写后目标映射/权威读取/排序与 `WriteDigestError` 在 `src/control/write-digests.ts`（内部 seam）；`/commit` 计划条目携带 `agentName` 身份映射；摘要/写后读取失败在 wire / RPC / 客户端显式内部错误（不返回 200 + 残缺摘要）。统一写内核与旧路由兼容 adapter 由 #259 落定（保留本票摘要 / 写后重读规则）；新 REST 资源写路由与资源表示接线由 #261 承接。
 
 ### 6. REST / RPC 分面与迁移
 

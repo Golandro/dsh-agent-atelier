@@ -21,6 +21,7 @@ export type {
   PolicyManagement,
 } from './policy-managers.ts'
 export { createControlHandler, EndpointUnavailableError, MAX_CWD_LENGTH, normalizeEndpointCwd } from './endpoint.ts'
+export { MAX_EDITS } from './limits.ts'
 export type {
   CommitEndpointResult,
   CommitEndpointResultBase,
@@ -174,15 +175,16 @@ export {
   abortError,
   CLIENT_MARKER_HEADER,
   CLIENT_MARKER_VALUE,
-  codeForReport,
   ControlClientError,
   errorMessage,
+  foldWriteReport,
+  InvalidWriteRequestError,
   isAbortError,
   ResourceNotFoundError,
-  statusForWriteReport,
   throwIfAborted,
   UnknownAgentError,
 } from './client-errors.ts'
+export type { WriteReportFold } from './client-errors.ts'
 export { diagnosticText } from './diagnostic-text.ts'
 export { evaluateAgentQuery, layerRankOf } from './query.ts'
 export type { AliasRegistryLayerSource, AliasRegistrySource } from '../contract/index.ts'
@@ -219,6 +221,9 @@ export type {
   RegistryEditKind,
   RegistryLayerFinding,
   RegistryAddEditBase,
+  ResourceApplyResult,
+  ResourceWriteEdit,
+  ResourceWriteRequest,
   SetAvailableRegistryEdit,
   SetBlockTextEdit,
   SetFrontmatterFieldEdit,
@@ -234,6 +239,8 @@ export type {
   WriteRejection,
   WriteRejectionCode,
   WriteReport,
+  WriteResourceKind,
+  WriteResourceTarget,
   WriteResult,
   WriteResultBase,
   WriteSuccess,
