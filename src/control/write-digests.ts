@@ -49,6 +49,7 @@ export interface WriteDigestSource {
 const PROMPT_AFFECTING_EDIT_KINDS: { readonly [K in RegistryEdit['kind']]: boolean } = {
   setAvailable: false,
   setSysPrompt: true,
+  setModelGroup: false,
   remapAlias: false,
   deleteAlias: false,
   deleteModel: false,
@@ -59,8 +60,8 @@ const PROMPT_AFFECTING_EDIT_KINDS: { readonly [K in RegistryEdit['kind']]: boole
 /**
  * Digest targets of one registry edit. `setSysPrompt` and `addModel` affect
  * the model's prompt (including clearing it to the null-ETag boundary);
- * `deleteModel` has no tombstone, `setAvailable` is not a prompt edit and
- * alias edits carry no prompt digest.
+ * `deleteModel` has no tombstone, `setAvailable` / `setModelGroup` are not
+ * prompt edits and alias edits carry no prompt digest.
  */
 export function registryEditDigestTargets(edit: RegistryEdit): readonly WriteDigestTarget[] {
   if (!PROMPT_AFFECTING_EDIT_KINDS[edit.kind]) return []

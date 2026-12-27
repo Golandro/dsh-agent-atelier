@@ -23,7 +23,7 @@ import { composeAgentDocument } from './compose.ts'
 import { MAX_EDITS } from './limits.ts'
 import { planRegistryResource, type RegistryLayerReadState, type RegistryWriteReadSet } from './registry-edit.ts'
 import { planDocumentEdits } from './writes.ts'
-import type { WriteDigestTarget } from './write-digests.ts'
+import { registryEditDigestTargets, type WriteDigestTarget } from './write-digests.ts'
 import type {
   ComposedAgentDocument,
   DocumentEdit,
@@ -87,7 +87,7 @@ export function writeBaseOf(manifest: unknown, digest: WriteBaseDigest = default
 
 const RESOURCE_EDIT_KINDS: Readonly<Record<WriteResourceKind, ReadonlySet<string>>> = {
   agent: new Set(['setBlockText', 'setFrontmatterField']),
-  model: new Set(['setSysPrompt', 'setAvailable', 'addModel', 'deleteModel']),
+  model: new Set(['setSysPrompt', 'setModelGroup', 'setAvailable', 'addModel', 'deleteModel']),
   alias: new Set(['remapAlias', 'addAlias', 'deleteAlias']),
 }
 
@@ -349,7 +349,7 @@ export function resourceDigestTargets(
 ): readonly WriteDigestTarget[] {
   if (readSet.kind === 'agent') return [{ kind: 'agent', name: readSet.name }]
   if (readSet.kind === 'model') {
-    const promptAffected = (edits as readonly RegistryEdit[]).some((edit) => edit.kind === 'setSysPrompt' || edit.kind === 'addModel')
+    const promptAffected = (edits as readonly RegistryEdit[]).some((edit) => registryEditDigestTargets(edit).length > 0)
     return promptAffected ? [{ kind: 'model', name: readSet.name }] : []
   }
   return []

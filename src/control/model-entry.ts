@@ -4,7 +4,7 @@
  * views and the prompt inheritance projection.
  *
  * A model entry is user-editable exactly when a registry layer file declares
- * it: `setSysPrompt` / `setAvailable` / `deleteModel` resolve the *effective*
+ * it: `setSysPrompt` / `setModelGroup` / `setAvailable` / `deleteModel` resolve the *effective*
  * declaration and splice that one file, so an entry with no file — the target
  * of the built-in pointer and the implicit `dsh-default` entry synthesised
  * when the default pair matches no declaration — has nowhere to land.

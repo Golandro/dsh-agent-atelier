@@ -83,13 +83,13 @@ import {
 import {
   currentSelectionOf,
   effectiveGroupMembersOf,
-  groupKeyProblem,
   groupSelectionBaseOf,
   normalizeGroupSelectionRequest,
   planGroupSelectionTarget,
   type GroupSelectionTargetResult,
   type NormalizedGroupSelectionRequest,
 } from './group-selection-write.ts'
+import { groupKeyProblem } from './group-selection.ts'
 import {
   groupAvailabilityMembersOf,
   normalizeGroupAvailabilityRequest,

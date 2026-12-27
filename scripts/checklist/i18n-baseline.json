@@ -1,9 +1,9 @@
 {
   "scope": "all",
-  "total": 72,
+  "total": 73,
   "wings": {
     "ui": 7,
-    "server": 65
+    "server": 66
   },
   "files": {
     "src/assembly/planner.ts": 3,
@@ -13,7 +13,7 @@
     "src/control/writes.ts": 1,
     "src/dsh/host/summon.ts": 18,
     "src/dsh/host/ui-host.ts": 3,
-    "src/dsh/host/wire.ts": 37,
+    "src/dsh/host/wire.ts": 38,
     "src/resolve/model-chain.ts": 1
   }
 }

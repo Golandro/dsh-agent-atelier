@@ -24,6 +24,7 @@ import type {
   WriteDiagnosticKey,
 } from '../contract/index.ts'
 import { InvalidWriteRequestError } from './client-errors.ts'
+import { groupKeyProblem } from './group-selection.ts'
 import { modelLandingOf } from './model-entry.ts'
 import { serializeFrontmatterScalar } from './frontmatter-edit.ts'
 import type { RegistryEdit, WritePlanEntry, WriteRejection, WriteRejectionCode } from './types.ts'
@@ -349,6 +350,20 @@ export function planRegistryResource(
     return layer
   }
 
+  const checkModelGroup = (value: string | undefined, index: number): boolean => {
+    if (value === undefined || value === '') return true
+    const problem = groupKeyProblem(value)
+    if (problem === undefined) return true
+    rejections.push(keyedRejection(
+      'invalid-group-key',
+      index,
+      `invalid group key "${value}": ${problem}`,
+      'diagnostic.write.invalidGroupKey',
+      { group: value, reason: problem },
+    ))
+    return false
+  }
+
   const spliceInto = (layer: VirtualLayer, edit: RegistryEdit, index: number): boolean => {
     const refusal = layerEditable(layer)
     if (refusal !== undefined) {
@@ -406,7 +421,15 @@ export function planRegistryResource(
           ))
           continue
         }
+        if (!checkModelGroup(edit.modelGroup, index)) continue
         const layer = resolveAddLayer(edit.source, index)
+        if (layer === undefined) continue
+        spliceInto(layer, edit, index)
+        continue
+      }
+      if (edit.kind === 'setModelGroup') {
+        if (!checkModelGroup(edit.modelGroup, index)) continue
+        const layer = resolveExistingModel(edit.modelName, index)
         if (layer === undefined) continue
         spliceInto(layer, edit, index)
         continue
@@ -504,6 +527,19 @@ function spliceEdit(lines: string[], suffix: string, edit: RegistryEdit, before:
       }
       break
     }
+    case 'setModelGroup': {
+      const entry = findModelEntry(lines, edit.modelName, file)
+      if (entry.ok === false) return entry
+      const end = blockEnd(lines, entry.entryIndex, entry.section.entryIndent)
+      const value = edit.modelGroup === '' ? undefined : edit.modelGroup
+      if (value === undefined) {
+        const fieldIndex = findFieldLine(lines, entry.entryIndex + 1, end, 'modelGroup')
+        if (fieldIndex >= 0) lines.splice(fieldIndex, 1)
+      } else {
+        setOrInsertField(lines, entry.entryIndex, end, entry.section.entryIndent, 'modelGroup', `modelGroup: ${serializeFrontmatterScalar(value)}`)
+      }
+      break
+    }
     case 'remapAlias': {
       const section = findSection(lines, 'aliases')
       if (section === undefined) {
@@ -566,6 +602,7 @@ function spliceEdit(lines: string[], suffix: string, edit: RegistryEdit, before:
         `${fieldPad}provider: ${serializeFrontmatterScalar(edit.provider)}`,
         `${fieldPad}model: ${serializeFrontmatterScalar(edit.model)}`,
       ]
+      if (edit.modelGroup !== undefined && edit.modelGroup !== '') entryLines.push(`${fieldPad}modelGroup: ${serializeFrontmatterScalar(edit.modelGroup)}`)
       if (edit.sysPrompt !== undefined && edit.sysPrompt !== '') entryLines.push(`${fieldPad}sysPrompt: ${serializeFrontmatterScalar(edit.sysPrompt)}`)
       if (edit.available === false) entryLines.push(`${fieldPad}available: false`)
       lines.splice(sectionInsertIndex(lines, section), 0, ...entryLines)

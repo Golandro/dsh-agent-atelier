@@ -33,8 +33,6 @@ import type {
   WriteRejectionCode,
 } from './types.ts'
 
-/** Maximum accepted group-key length; any non-empty string otherwise round-trips. */
-export const MAX_GROUP_KEY_LENGTH = 4096
 /** Maximum accepted unlink target entry length. */
 export const MAX_GROUP_ENTRY_LENGTH = 4096
 
@@ -139,14 +137,6 @@ export function normalizeGroupSelectionRequest(request: unknown): NormalizedGrou
 /** Normalize the operation field without touching a request envelope (shared by plan helpers). */
 export function operationKindOf(operation: GroupSelectionOperation): GroupSelectionOperationKind {
   return typeof operation === 'string' ? operation : operation.kind
-}
-
-/** Why a group key is invalid, when it is. Arbitrary non-empty strings are legal (including quotes/newlines). */
-export function groupKeyProblem(group: string): 'empty' | 'tooLong' | 'containsNul' | undefined {
-  if (group.length === 0) return 'empty'
-  if (group.length > MAX_GROUP_KEY_LENGTH) return 'tooLong'
-  if (group.includes('\0')) return 'containsNul'
-  return undefined
 }
 
 /** Why an unlink target entry is invalid, when it is. */

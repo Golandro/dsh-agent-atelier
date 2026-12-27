@@ -13,7 +13,8 @@
  */
 import { modelGroupOf } from '../catalog/index.ts'
 import { InvalidWriteRequestError } from './client-errors.ts'
-import { compareCodepoint, groupKeyProblem } from './group-selection-write.ts'
+import { groupKeyProblem } from './group-selection.ts'
+import { compareCodepoint } from './group-selection-write.ts'
 import { modelLandingOf } from './model-entry.ts'
 import { createRegistryRelationContext, modelGroupStateOf } from './registry-relation.ts'
 

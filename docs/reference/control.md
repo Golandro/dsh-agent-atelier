@@ -138,25 +138,26 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（`RegistryEdit`、`RegistryEditBase`、`ModelRegistryEditBase`、`AliasRegistryEditBase`、`RegistryAddEditBase` 与七个具名变体接口）；经 `src/control/index.ts` 导出，`RegistryEdit` 也经 `src/index.ts`（bundle 兼容入口）导出。
- - **执行入口**：统一写内核（`src/control/resource-writes.ts` 与 `src/control/registry-edit.ts` 的纯虚拟状态规划）按单实体资源 adapter 组织；旧兼容 `ControlCore.applyRegistryEdit()`（`src/control/core.ts`）+ `ControlClient.applyRegistryEdit()` + wire `POST /agent-atelier/registry` 委托同一内核并投影回单行 `WriteReport`（旧响应形状与状态语义不回退）；模型 / 别名资源分别只收 `setSysPrompt` / `setAvailable` / `addModel` / `deleteModel` 与 `remapAlias` / `addAlias` / `deleteAlias`。
+- **类型定义**：`src/control/types.ts`（`RegistryEdit`、`RegistryEditBase`、`ModelRegistryEditBase`、`AliasRegistryEditBase`、`RegistryAddEditBase` 与八个具名变体接口）；经 `src/control/index.ts` 导出，`RegistryEdit` 也经 `src/index.ts`（bundle 兼容入口）导出。
+ - **执行入口**：统一写内核（`src/control/resource-writes.ts` 与 `src/control/registry-edit.ts` 的纯虚拟状态规划）按单实体资源 adapter 组织；旧兼容 `ControlCore.applyRegistryEdit()`（`src/control/core.ts`）+ `ControlClient.applyRegistryEdit()` + wire `POST /agent-atelier/registry` 委托同一内核并投影回单行 `WriteReport`（旧响应形状与状态语义不回退）；模型 / 别名资源分别只收 `setSysPrompt` / `setModelGroup` / `setAvailable` / `addModel` / `deleteModel` 与 `remapAlias` / `addAlias` / `deleteAlias`。
  - **关联形状**：结果为单行 `WriteReport`（旧）或资源写报告；层解析依赖 `AliasRegistry` 与 `aliasRegistryLayers`（catalog 域）。
 
 ### 3. 行为契约
 
-七个 `kind`，每种子段都是只读数据：
+八个 `kind`，每种子段都是只读数据：
 
 | kind | 字段 | 落点与语义 |
 | --- | --- | --- |
 | `setAvailable` | `modelName`、`available` | 解析生效 model 定义，写它声明所在的层文件；`available` 写成布尔字面量。 |
 | `setSysPrompt` | `modelName`、`sysPrompt` | 同上；`sysPrompt` 为 `''` 或 `undefined` 时删除该行，非空时按标量序列化写入。 |
+| `setModelGroup` | `modelName`、`modelGroup` | 同上；`modelGroup` 为 `''` 或 `undefined` 时删除该行（字段不存在时零写 `unchanged`），非空时按标量序列化照字面写入（含等于条目自身 `modelName`）；非清空值复用 `groupKeyProblem`（≤4096 且无 NUL），无效拒绝 `invalid-group-key` + `diagnostic.write.invalidGroupKey`（params `group` / `reason`）；只写生效声明层，不碰组态 / `available` / 管理归属。 |
  | `remapAlias` | `alias`、`target` | 在生效 alias 所在文件把该条目整块替换为单元素列表 `[target]`（含块序列旧值一并替换）；`target` 非空且必须是 registry 已知 model（未知目标拒绝 `invalid-edit` / `aliasTargetUnknown`，同 `addAlias`）。 |
 | `deleteAlias` | `alias` | 在生效 alias 所在文件删除整个条目块。 |
 | `deleteModel` | `modelName` | 在生效 model 所在文件删除整个条目块。 |
 | `addAlias` | `alias`、`target`、`source: AliasRegistryLayerSource` | 按 `source` 从 `aliasRegistryLayers(projectRoot, dshHome)` 取层文件；要求 `target` 非空且是 registry 已知 model，别名不重名。 |
-| `addModel` | `modelName`、`provider`、`model`、`sysPrompt?`、`available?`、`source: AliasRegistryLayerSource` | 同上取显式层；`provider` / `model` 非空；`sysPrompt` 非空才写行；`available` 缺省表示可用，只有显式 `false` 才写 `available: false` 行。 |
+| `addModel` | `modelName`、`provider`、`model`、`sysPrompt?`、`modelGroup?`、`available?`、`source: AliasRegistryLayerSource` | 同上取显式层；`provider` / `model` 非空；`sysPrompt` 非空才写行；`modelGroup` 非空才写行（空串不写，非空值走同一组键校验）；`available` 缺省表示可用，只有显式 `false` 才写 `available: false` 行。 |
 
-- `RegistryEdit` 是命名判别联合：共享基面 `RegistryEditBase`（`kind`）加字面量判别字段；`ModelRegistryEditBase` / `AliasRegistryEditBase` / `RegistryAddEditBase` 分别收拢公共字段，七个变体接口（`SetAvailableRegistryEdit`、`SetSysPromptRegistryEdit`、`RemapAliasRegistryEdit`、`DeleteAliasRegistryEdit`、`DeleteModelRegistryEdit`、`AddAliasRegistryEdit`、`AddModelRegistryEdit`）不重复形状；`add*` 的 `source` 是 contract 派生的 `AliasRegistryLayerSource`（唯一权威 `ALIAS_REGISTRY_LAYER_SOURCES`）。
+- `RegistryEdit` 是命名判别联合：共享基面 `RegistryEditBase`（`kind`）加字面量判别字段；`ModelRegistryEditBase` / `AliasRegistryEditBase` / `RegistryAddEditBase` 分别收拢公共字段，八个变体接口（`SetAvailableRegistryEdit`、`SetSysPromptRegistryEdit`、`SetModelGroupRegistryEdit`、`RemapAliasRegistryEdit`、`DeleteAliasRegistryEdit`、`DeleteModelRegistryEdit`、`AddAliasRegistryEdit`、`AddModelRegistryEdit`）不重复形状；`add*` 的 `source` 是 contract 派生的 `AliasRegistryLayerSource`（唯一权威 `ALIAS_REGISTRY_LAYER_SOURCES`）。
  - 资源内多笔编辑按输入顺序在虚拟层状态逐笔求值（复用 `readRegistryLayer` 行级手术与整层校验）：先查虚拟层声明、首层胜出，内置 / 未改层的快照回退只在未编辑层生效；被拒编辑只回滚自己、后续编辑继续求值；同一资源落在同一文件的已接受编辑合并为唯一 `WritePlanEntry` 一次原子写。
  - `add*` 条目名受保留名（`dsh-default`）与 `KEY_NAME_RE` 约束；`remapAlias` / `addAlias` 的目标校验同源；`add*` 目标层缺失（例如 `cwd: null` 或目录不存在没有项目根却选 `project-dsh`）被拒为 `invalid-edit`（`layerUnavailable`）；落点使用与读面相同的走查后项目根（子目录 cwd 落到项目根层，不在不存在路径建目录 / 写文件）。
  - 资源内核计划产出 `base`；`applyResourcePlan` 在单写临界区重读重计划，带 `base` 不符时先回 `stale-plan`（零写无 report），任一计划拒绝零写。终态与 base 字节相同的文件不重写，只报 `unchanged: true`。旧 `/registry` 不带 base 按当前盘面重新计划并投影回 legacy 单行报告（无 `unchanged` / `editIndices`）。
@@ -170,21 +171,21 @@
 
 ### 5. 错误与失败语义
 
- - 计划拒绝数据化：`not-found`（`entryMissing`）、`read-only`（`notUserEditable`，与 `isReadOnlyModelEntry` 同源）、`invalid-edit`（保留名 / 非法名、空或未知 target、缺 provider/model、层不可用、section / 条目缺失、重名、splice 失败）、`invalid-content`（当前层解析失败或 splice 结果非法）、`io-error`（读 / 写失败）；在不允许的编辑 kind / 身份失配 / 未知资源（无 add 创建）/ 超 `MAX_EDITS` 时由资源 reader 抛 `InvalidWriteRequestError`（400 `invalid-request`），不产生拒绝。
+ - 计划拒绝数据化：`not-found`（`entryMissing`）、`read-only`（`notUserEditable`，与 `isReadOnlyModelEntry` 同源）、`invalid-group-key`（`diagnostic.write.invalidGroupKey`，params `group` / `reason`；`setModelGroup` 非清空值与 `addModel.modelGroup` 复用的组键校验）、`invalid-edit`（保留名 / 非法名、空或未知 target、缺 provider/model、层不可用、section / 条目缺失、重名、splice 失败）、`invalid-content`（当前层解析失败或 splice 结果非法）、`io-error`（读 / 写失败）；在不允许的编辑 kind / 身份失配 / 未知资源（无 add 创建）/ 超 `MAX_EDITS` 时由资源 reader 抛 `InvalidWriteRequestError`（400 `invalid-request`），不产生拒绝。
  - 在确定文件前被拒时拒绝 / 失败行 `file` 为 `undefined`；已解析目标文件时拒绝带 `file`，旧 `/plan` legacy 投影不输出该字段；旧 `/registry` 报告行保留既有 `file` 语义并只映射 404 / 409 / 500，绝不暴露 400 `edit-rejected`。
  - 结构化拒绝附 `messageKey` / `params`（`invalid-content` 的解析拼接文案不键化）。
  - 客户端经 `reportOrThrow` 按唯一 `foldWriteReport` 把失败行转为 `ControlClientError`（409 conflict / read-only、404 not-found，其余 500）；wire 与 RPC 边界使用同一折叠并保留 `report`。
 
 ### 6. 扩展点
 
-- 新增 `kind` 需同步三处：`src/control/types.ts` 的联合、`src/control/registry-edit.ts` 的 splice 分支、`src/dsh/host/wire.ts` 按 `kind` 键控的 reader 表（缺 reader 会编译失败）。
+- 新增 `kind` 需同步四处：`src/control/types.ts` 的联合、`src/control/registry-edit.ts` 的 splice 分支、`src/dsh/host/wire.ts` 按 `kind` 键控的 reader 表（缺 reader 会编译失败），以及模型资源允许表 `src/control/resource-writes.ts` 的 `RESOURCE_EDIT_KINDS` 与提示词摘要枚举 `src/control/write-digests.ts` 的 `PROMPT_AFFECTING_EDIT_KINDS`（`resourceDigestTargets` 复用 `registryEditDigestTargets` 单一来源）。
 - 新诊断文案需加 `DiagnosticKey` 闭集与 i18n 字典条目。
 - 不要绕过 `aliasRegistryLayers` 直接拼层文件路径；层优先级只由 catalog 决定。
 
 ### 7. 示例或测试指针
 
  - 调用方：`src/client/ui-core/registry-writes.ts`（经 HTTP client 发编辑）、`src/dsh/host/wire.ts`、资源写内核（`#261` 的对外写面接线）。
- - 测试：`test/control-core.test.ts`（各 kind、只读、坏层、not-found、层选择）、`test/control-resource-writes.test.ts`（虚拟状态多笔合并、`remapAlias` 未知目标、资源计划码与 base / unchanged）、`test/registry-writes.test.ts`（七种编辑经 registry route、abort 与 reload）、`test/control-node-write.test.ts`、`test/control-scope.test.ts`、`test/host-wiring.test.ts`（legacy 单行投影不暴露 400）。
+ - 测试：`test/control-core.test.ts`（各 kind、只读、坏层、not-found、层选择）、`test/control-resource-writes.test.ts`（虚拟状态多笔合并、`remapAlias` 未知目标、资源计划码与 base / unchanged）、`test/registry-writes.test.ts`（八种编辑经 registry route、abort 与 reload）、`test/control-model-group-edit.test.ts`（`setModelGroup` / `addModel.modelGroup` 纯规划、组键校验、落点拒绝、REST / RPC / legacy `/registry` 与摘要无条目）、`test/control-node-write.test.ts`、`test/control-scope.test.ts`、`test/host-wiring.test.ts`（legacy 单行投影不暴露 400）。
 
 ### 8. 相关链接
 
@@ -210,7 +211,7 @@
 
 - 形状为 `results` + 必填 `digests`：commit 时每个 entry 恰好一行、顺序与 entries 一致；registry 编辑一行；空计划得到 `{ results: [], digests: [] }`。`digests` 条目为 `{ resourceId, entryETag, chunks }`，`resourceId` 为 `agent:<name>` 或 `model:<name>`；`entryETag` 为 `b3s:…` 或 `null`；`chunks` 为 `[{ slot, etag }]`，按 slot 升序，`entryETag` 为 `null` 时必须是 `[]`（Agent 空正文仍是 0 字节单 chunk 的 entry，模型缺 `sysPrompt` 或空串得到 `entryETag: null, chunks: []`）；条目按 `resourceId` 升序。
  - **资源写内核报告**：`ControlCore.applyResourcePlan()` 的 `report.results` 行带 `editIndices`（归属的原始输入下标）与净零行的 `unchanged: true`；旧兼容 `commit` / `applyRegistryEdit` / wire `/plan` `/commit` `/registry` 经 legacy 投影只保留旧字段，不新增可见 `editIndices` / `unchanged` / `file` 拒绝字段 / `base`。
-- **摘要领域规则**：只列成功写目标。`/commit` 计划条目携带 `agentName` 身份映射，报告按成功结果行映射到对应 agent；`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑产生 model 条目，`deleteModel` 无墓碑、`setAvailable` 与别名编辑无条目；部分失败只列成功者，全失败或拒绝写得到 `digests: []`。
+- **摘要领域规则**：只列成功写目标。`/commit` 计划条目携带 `agentName` 身份映射，报告按成功结果行映射到对应 agent；`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑产生 model 条目，`deleteModel` 无墓碑、`setAvailable` / `setModelGroup` 与别名编辑无条目；部分失败只列成功者，全失败或拒绝写得到 `digests: []`。
 - **写后重算**：任一成功写后核心调用 `core.invalidate()` 进入新加载代际，再由一次权威写后 registry 读取/重算投影成功目标的摘要（同一合并/生效赢家 `sysPrompt` 语义）；写路径不自行散列落盘字节、不新增客户端自算摘要、`/plan` 不带摘要元数据。REST 资源写按 #228 返回更新后的资源表示/状态，不套用 `WriteReport`（新 REST 资源写路由/表示接线归 #261）；旧兼容 REST 写响应只保留既有 `{ cwd, report }` / `{ cwd, error, report }` 信封，不附带读面令牌或读面体。
  - 全成功 → 200；失败行由唯一 `foldWriteReport` 折叠：任一 `conflict` / `read-only` → 409（有 `conflict` 取 `conflict`，否则 `read-only`），否则任一 `not-found` → 404，否则任一 `invalid-content` / `invalid-edit` / `io-error` → 500 `internal`；错误 `message` 取决定状态的严重度层中报告顺序第一条失败行（旧 `/commit` 多文件混合失败按此有意变更）。
  - wire 响应：200 为 `{ cwd, report }`；非 200 为 `{ cwd, error: { code, message }, report }`。客户端 `reportOrThrow` 用同一折叠结果抛 `ControlClientError(status, code, message, { report })`。
@@ -2583,7 +2584,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 ### 3. 行为契约
 
 - `resource.kind` 只接受 `agent` / `model` / `alias`；每笔编辑必须是该资源允许的 kind，且 `agentName` / `modelName` / `alias` 等于 `resource.name`；否则信封 `InvalidWriteRequestError`。
-- agent 资源只收 `setBlockText` / `setFrontmatterField`；model 资源只收 `setSysPrompt` / `setAvailable` / `addModel` / `deleteModel`；alias 资源只收 `remapAlias` / `addAlias` / `deleteAlias`；不新增编辑种类。`edits` 上限为 `MAX_EDITS`。
+- agent 资源只收 `setBlockText` / `setFrontmatterField`；model 资源只收 `setSysPrompt` / `setModelGroup` / `setAvailable` / `addModel`（可带 `modelGroup?`）/ `deleteModel`（#267 增 `setModelGroup` 与 `addModel.modelGroup`）；alias 资源只收 `remapAlias` / `addAlias` / `deleteAlias`。`edits` 上限为 `MAX_EDITS`。
 - agent 请求可带可选 `identity: { providerId, origin }`（#261）：存在时资源 reader 按三元身份 `(providerId, origin, name)` 查找 agent，而非仅按 `name`；未知三元身份是信封 `invalid-request`；非 agent 资源带 identity 也被信封拒绝；base 的读集清单包含命中的文档身份。
 - `base` 来自 `planResource` 返回的读集 base（`wbase:v1:` 前缀）；`applyResourcePlan` 带 `base` 不符时先返回 `stale-plan`（409 语义、零写无 report），不带 `base` 按当前盘面重新计划。
 - 纯计划函数 `planResourceEdits` 在 `src/control/resource-writes.ts` 内导出供测试 / 内核使用，不扩大公共入口；它同输入同输出、无写 I/O。

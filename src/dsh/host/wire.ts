@@ -1368,6 +1368,20 @@ function readSetSysPrompt(raw: Record<string, unknown>): ReadResult<Extract<Regi
   return { ok: true, value: { kind: 'setSysPrompt', modelName: modelName.value, sysPrompt: sysPrompt.value } }
 }
 
+function readModelGroupField(value: unknown): ReadResult<string | undefined> {
+  if (value === undefined) return { ok: true, value: undefined }
+  if (typeof value !== 'string') return { ok: false, message: 'modelGroup must be a string when given' }
+  return { ok: true, value }
+}
+
+function readSetModelGroup(raw: Record<string, unknown>): ReadResult<Extract<RegistryEdit, { kind: 'setModelGroup' }>> {
+  const modelName = readRegistryName(raw.modelName, 'modelName')
+  if (!modelName.ok) return modelName
+  const modelGroup = readModelGroupField(raw.modelGroup)
+  if (!modelGroup.ok) return modelGroup
+  return { ok: true, value: { kind: 'setModelGroup', modelName: modelName.value, modelGroup: modelGroup.value } }
+}
+
 function readRemapAlias(raw: Record<string, unknown>): ReadResult<Extract<RegistryEdit, { kind: 'remapAlias' }>> {
   const alias = readRegistryName(raw.alias, 'alias')
   if (!alias.ok) return alias
@@ -1405,6 +1419,8 @@ function readAddModel(raw: Record<string, unknown>): ReadResult<Extract<Registry
   if (!provider.ok) return provider
   const model = readString(raw.model, 'model', 256)
   if (!model.ok) return model
+  const modelGroup = readModelGroupField(raw.modelGroup)
+  if (!modelGroup.ok) return modelGroup
   const sysPrompt = readOptionalText(raw.sysPrompt, 'sysPrompt')
   if (!sysPrompt.ok) return sysPrompt
   if (raw.available !== undefined && raw.available !== null && typeof raw.available !== 'boolean') {
@@ -1419,6 +1435,7 @@ function readAddModel(raw: Record<string, unknown>): ReadResult<Extract<Registry
       modelName: modelName.value,
       provider: provider.value,
       model: model.value,
+      modelGroup: modelGroup.value,
       sysPrompt: sysPrompt.value,
       available: typeof raw.available === 'boolean' ? raw.available : undefined,
       source: source.value,
@@ -1430,6 +1447,7 @@ function readAddModel(raw: Record<string, unknown>): ReadResult<Extract<Registry
 const REGISTRY_EDIT_READERS: { readonly [K in RegistryEdit['kind']]: RegistryEditReader<K> } = {
   setAvailable: readSetAvailable,
   setSysPrompt: readSetSysPrompt,
+  setModelGroup: readSetModelGroup,
   remapAlias: readRemapAlias,
   deleteAlias: readDeleteAlias,
   deleteModel: readDeleteModel,

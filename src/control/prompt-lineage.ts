@@ -80,7 +80,7 @@ export interface PromptLineageDeclaration {
   readonly synthesized: boolean
 }
 
-/** The writable landing of an effective model entry (`setSysPrompt` / `setAvailable` / `deleteModel`). */
+/** The writable landing of an effective model entry (`setSysPrompt` / `setModelGroup` / `setAvailable` / `deleteModel`). */
 export interface PromptLineageWriteTarget extends AliasRegistryLayerRef {}
 
 /** One effective model entry with its inheritance stack, write facts and relation facts. */

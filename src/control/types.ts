@@ -474,6 +474,7 @@ export type GroupSelectionStreamFrame =
 export type RegistryEditKind =
   | 'setAvailable'
   | 'setSysPrompt'
+  | 'setModelGroup'
   | 'remapAlias'
   | 'deleteAlias'
   | 'deleteModel'
@@ -513,6 +514,12 @@ export interface SetSysPromptRegistryEdit extends ModelRegistryEditBase {
   readonly sysPrompt: string | undefined
 }
 
+/** Set or clear one model entry's model-group membership. */
+export interface SetModelGroupRegistryEdit extends ModelRegistryEditBase {
+  readonly kind: 'setModelGroup'
+  readonly modelGroup: string | undefined
+}
+
 /** Point one alias at another model entry. */
 export interface RemapAliasRegistryEdit extends AliasRegistryEditBase {
   readonly kind: 'remapAlias'
@@ -543,6 +550,8 @@ export interface AddModelRegistryEdit extends RegistryAddEditBase {
   readonly provider: string
   readonly model: string
   readonly sysPrompt?: string | undefined
+  /** Optional `modelGroup` membership declaration; absent or `''` writes no field. */
+  readonly modelGroup?: string | undefined
   /** Absent means available, exactly as the reader defaults it. */
   readonly available?: boolean | undefined
 }
@@ -551,6 +560,7 @@ export interface AddModelRegistryEdit extends RegistryAddEditBase {
 export type RegistryEdit =
   | SetAvailableRegistryEdit
   | SetSysPromptRegistryEdit
+  | SetModelGroupRegistryEdit
   | RemapAliasRegistryEdit
   | DeleteAliasRegistryEdit
   | DeleteModelRegistryEdit

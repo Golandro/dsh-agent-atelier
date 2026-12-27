@@ -179,6 +179,7 @@ _Avoid_: 独立组对象（组本身不是独立持久化实体，成员由模�
 **模型组**的身份键：取模型声明的 `modelGroup` 字段，缺省回退该条目的模型名（单源规则 `modelGroupOf`），允许任意字符串；同名跨层声明以**生效声明**的 `modelGroup` 决定其归属。
 _Owner_: 专题
 _Avoid_: 模型名（仅在缺省 modelGroup 时等于组键）、别名（别名指向模型条目，不参与模型分组）
+_写面（#267）_：成员关系经单实体模型资源写面 `setModelGroup`（`modelGroup` 字段行，`''` / `undefined` 清除）与 `addModel.modelGroup` 写入；只写 `registry.yaml` 生效声明层，不碰组态 / `available` / 管理归属，非清空值复用 `groupKeyProblem`（无效 `invalid-group-key`），不产生提示词摘要条目。
 
 **有效条目**:
 一个**模型组**当前的成员全集（记作 E）：合并生效快照中**组键**等于该组键的全部模型条目，包含 `available: false`、被**组折叠**、只读或内置 / 合成的成员；E 是组态选择的作用域上界，**激活条目**（A）是 E 的子集。

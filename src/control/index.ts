@@ -265,6 +265,7 @@ export type {
   SetAvailableRegistryEdit,
   SetBlockTextEdit,
   SetFrontmatterFieldEdit,
+  SetModelGroupRegistryEdit,
   SetSysPromptRegistryEdit,
   SnapshotAgent,
   AddAliasRegistryEdit,
