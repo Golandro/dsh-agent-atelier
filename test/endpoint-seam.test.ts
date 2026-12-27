@@ -95,6 +95,13 @@ function parserOf(codec: TypertCodec): (value: unknown) => unknown {
   return codec.create().parse
 }
 
+function encoderOf(codec: TypertCodec): (value: unknown) => unknown {
+  if (codec.mode !== 'strict') throw new Error('expected a strict codec')
+  const encode = codec.encode
+  if (encode === undefined) throw new Error('expected a strict result codec with encode')
+  return (value) => encode(value, () => null)
+}
+
 function parameterCodec(descriptor: InvocationDescriptor, name: string): TypertCodec {
   const parameter = descriptor.parameters.find((candidate) => candidate.name === name)
   if (parameter === undefined) throw new Error(`no parameter ${name}`)
@@ -388,6 +395,7 @@ describe('host endpoint factory', () => {
       expect(descriptor.parameters.map((parameter) => parameter.name)).toEqual(expectedParameters[descriptor.method])
       expect(descriptor.result.mode).toBe('strict')
       expect(typeof (descriptor.result as Extract<TypertCodec, { mode: 'strict' }>).create).toBe('function')
+      expect(typeof (descriptor.result as Extract<TypertCodec, { mode: 'strict' }>).encode).toBe('function')
       for (const parameter of descriptor.parameters) {
         expect(parameter.source).toBe('json')
         expect(parameter.codec.mode).toBe('strict')
@@ -408,7 +416,7 @@ describe('host endpoint factory', () => {
     ])
   })
 
-  it('validates strict parameter codecs like the REST readers and never parses ifNoneMatch', () => {
+  it('validates strict parameter codecs like the REST readers and encodes strict results', () => {
     const endpoint = createHostEndpoint(createControlHandler({ core: createCore() }))
     const snapshot = descriptorOf(endpoint.contribution, 'snapshot')
     const parseCwd = parserOf(parameterCodec(snapshot, 'cwd'))
@@ -456,19 +464,19 @@ describe('host endpoint factory', () => {
     expect(parseEdit(AVAILABLE_EDIT)).toEqual(AVAILABLE_EDIT)
     expect(() => parseEdit({ kind: 'renameModel', modelName: 'chat' })).toThrow(TypeError)
 
-    const snapshotResult = parserOf(snapshot.result)
+    const snapshotResult = encoderOf(snapshot.result)
     const validRead = { value: { cwd: null, scope: { cwd: null, projectRoot: null } }, etag: 'b3s:abc' }
     expect(snapshotResult(validRead)).toBe(validRead)
     expect(() => snapshotResult({ value: {}, etag: 7 })).toThrow(TypeError)
     expect(() => snapshotResult({ value: { cwd: null }, etag: 'b3s:abc' })).toThrow(TypeError)
-    const registryViewResult = parserOf(registryView.result)
+    const registryViewResult = encoderOf(registryView.result)
     expect(() => registryViewResult({ value: 7, etag: 'b3s:abc' })).toThrow(TypeError)
     const promptLineage = descriptorOf(endpoint.contribution, 'promptLineage')
     const parseLineageCwd = parserOf(parameterCodec(promptLineage, 'cwd'))
     expect(parseLineageCwd('/work/alpha')).toBe('/work/alpha')
     expect(parseLineageCwd('relative/path')).toBeNull()
     expect(() => parseLineageCwd(42)).toThrow(TypeError)
-    const parseLineageResult = parserOf(promptLineage.result)
+    const parseLineageResult = encoderOf(promptLineage.result)
     const validLineage = {
       value: { cwd: null, scope: { cwd: null, projectRoot: null }, layers: [], models: [] },
       etag: 'b3s:abc',
@@ -494,10 +502,10 @@ describe('host endpoint factory', () => {
     expect(parseSlot(0)).toBe(0)
     expect(() => parseSlot(-1)).toThrow(TypeError)
     expect(() => parseSlot('0')).toThrow(TypeError)
-    const chunkResult = parserOf(modelChunk.result)
+    const chunkResult = encoderOf(modelChunk.result)
     expect(chunkResult({ slot: 0, etag: 'b3s:abc', text: 'hi' })).toEqual({ slot: 0, etag: 'b3s:abc', text: 'hi' })
     expect(() => chunkResult({ slot: 0, etag: 'b3s:abc' })).toThrow(TypeError)
-    const commitResult = parserOf(descriptorOf(endpoint.contribution, 'commit').result)
+    const commitResult = encoderOf(descriptorOf(endpoint.contribution, 'commit').result)
     expect(() => commitResult({ cwd: null, report: {} })).toThrow(TypeError)
   })
 

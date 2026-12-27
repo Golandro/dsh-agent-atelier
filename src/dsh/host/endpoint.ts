@@ -156,6 +156,21 @@ function strictCodec(typeSymbol: string, parse: (value: unknown) => unknown): Ty
   return { mode: 'strict', typeSymbol, create: () => ({ parse }) }
 }
 
+/**
+ * A strict result codec whose parser also runs as the host Gateway encode
+ * step (#213). The Gateway calls `encode` for every unary strict result; a
+ * malformed business result therefore fails at the host boundary instead of
+ * crossing the wire unchecked.
+ */
+function strictResultCodec(typeSymbol: string, parse: (value: unknown) => unknown): TypertCodec {
+  return {
+    mode: 'strict',
+    typeSymbol,
+    create: () => ({ parse }),
+    encode: (value: unknown) => parse(value),
+  }
+}
+
 function parsed<T>(field: string, result: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }): T {
   if (!result.ok) throw new TypeError(`${field}: ${result.message}`)
   return result.value
@@ -264,7 +279,7 @@ function expectReadResult(value: unknown, subject: string): void {
   expectRecord(result.value, `${subject}.value`)
 }
 
-const snapshotResultCodec = strictCodec('dsh-agent-atelier#snapshot-read', (value) => {
+const snapshotResultCodec = strictResultCodec('dsh-agent-atelier#snapshot-read', (value) => {
   expectReadResult(value, 'snapshot')
   const read = value as Record<string, unknown>
   const inner = read.value as Record<string, unknown>
@@ -273,14 +288,14 @@ const snapshotResultCodec = strictCodec('dsh-agent-atelier#snapshot-read', (valu
   return value
 })
 
-const registryViewResultCodec = strictCodec('dsh-agent-atelier#registry-view-read', (value) => {
+const registryViewResultCodec = strictResultCodec('dsh-agent-atelier#registry-view-read', (value) => {
   expectReadResult(value, 'registryView')
   const read = value as Record<string, unknown>
   expectRecord(read.value, 'registryView.value')
   return value
 })
 
-const promptLineageResultCodec = strictCodec('dsh-agent-atelier#prompt-lineage-read', (value) => {
+const promptLineageResultCodec = strictResultCodec('dsh-agent-atelier#prompt-lineage-read', (value) => {
   expectReadResult(value, 'promptLineage')
   const read = value as Record<string, unknown>
   const inner = read.value as Record<string, unknown>
@@ -291,14 +306,14 @@ const promptLineageResultCodec = strictCodec('dsh-agent-atelier#prompt-lineage-r
   return value
 })
 
-const composeResultCodec = strictCodec('dsh-agent-atelier#compose-result', (value) => {
+const composeResultCodec = strictResultCodec('dsh-agent-atelier#compose-result', (value) => {
   const result = expectRecord(value, 'compose')
   expectCwd(result, 'compose')
   expectRecord(result.document, 'compose.document')
   return value
 })
 
-const chainResultCodec = strictCodec('dsh-agent-atelier#chain-result', (value) => {
+const chainResultCodec = strictResultCodec('dsh-agent-atelier#chain-result', (value) => {
   const result = expectRecord(value, 'chain')
   expectCwd(result, 'chain')
   expectRecord(result.report, 'chain.report')
@@ -307,7 +322,7 @@ const chainResultCodec = strictCodec('dsh-agent-atelier#chain-result', (value) =
   return value
 })
 
-const planResultCodec = strictCodec('dsh-agent-atelier#plan-result', (value) => {
+const planResultCodec = strictResultCodec('dsh-agent-atelier#plan-result', (value) => {
   const result = expectRecord(value, 'plan')
   expectCwd(result, 'plan')
   const plan = expectRecord(result.plan, 'plan.plan')
@@ -318,7 +333,7 @@ const planResultCodec = strictCodec('dsh-agent-atelier#plan-result', (value) => 
 })
 
 function planWriteResultCodec(key: EndpointResultCodecKey): TypertCodec {
-  return strictCodec(`dsh-agent-atelier#${key}-result`, (value) => {
+  return strictResultCodec(`dsh-agent-atelier#${key}-result`, (value) => {
     const result = expectRecord(value, key)
     expectCwd(result, key)
     const plan = expectRecord(result.plan, `${key}.plan`)
@@ -332,7 +347,7 @@ function planWriteResultCodec(key: EndpointResultCodecKey): TypertCodec {
   })
 }
 
-const writeResultCodec = (symbol: string, subject: string): TypertCodec => strictCodec(symbol, (value) => {
+const writeResultCodec = (symbol: string, subject: string): TypertCodec => strictResultCodec(symbol, (value) => {
   const result = expectRecord(value, subject)
   expectCwd(result, subject)
   expectReport(result, subject)
@@ -348,14 +363,14 @@ const applyModelWriteResultCodec = writeResultCodec('dsh-agent-atelier#applyMode
 const planAliasWriteResultCodec = planWriteResultCodec('planAliasWrite')
 const applyAliasWriteResultCodec = writeResultCodec('dsh-agent-atelier#applyAliasWrite-result', 'applyAliasWrite')
 
-const invalidateResultCodec = strictCodec('dsh-agent-atelier#invalidate-result', (value) => {
+const invalidateResultCodec = strictResultCodec('dsh-agent-atelier#invalidate-result', (value) => {
   const result = expectRecord(value, 'invalidate')
   if (result.ok !== true) throw new TypeError('invalidate.ok must be true')
   if (typeof result.scanId !== 'number') throw new TypeError('invalidate.scanId must be a number')
   return value
 })
 
-const promptPreviewResultCodec = strictCodec('dsh-agent-atelier#prompt-preview-result', (value) => {
+const promptPreviewResultCodec = strictResultCodec('dsh-agent-atelier#prompt-preview-result', (value) => {
   const result = expectRecord(value, 'promptPreview')
   expectCwd(result, 'promptPreview')
   if (typeof result.scanId !== 'number') throw new TypeError('promptPreview.scanId must be a number')
@@ -369,7 +384,7 @@ const promptPreviewResultCodec = strictCodec('dsh-agent-atelier#prompt-preview-r
 })
 
 function collectionCodec(symbol: string, subject: string, field: string): TypertCodec {
-  return strictCodec(symbol, (value) => {
+  return strictResultCodec(symbol, (value) => {
     const result = expectRecord(value, subject)
     expectCwd(result, subject)
     expectRecord(result.scope, `${subject}.scope`)
@@ -383,7 +398,7 @@ const listModelsResultCodec = collectionCodec('dsh-agent-atelier#list-models-res
 const listAliasesResultCodec = collectionCodec('dsh-agent-atelier#list-aliases-result', 'listAliases', 'aliases')
 
 function detailCodec(symbol: string, subject: string): TypertCodec {
-  return strictCodec(symbol, (value) => {
+  return strictResultCodec(symbol, (value) => {
     const result = expectRecord(value, subject)
     expectCwd(result, subject)
     expectRecord(result.scope, `${subject}.scope`)
@@ -398,7 +413,7 @@ function detailCodec(symbol: string, subject: string): TypertCodec {
 const agentDetailResultCodec = detailCodec('dsh-agent-atelier#agent-detail-result', 'agentDetail')
 const modelDetailResultCodec = detailCodec('dsh-agent-atelier#model-detail-result', 'modelDetail')
 
-const chunkResultCodec = strictCodec('dsh-agent-atelier#chunk-result', (value) => {
+const chunkResultCodec = strictResultCodec('dsh-agent-atelier#chunk-result', (value) => {
   const result = expectRecord(value, 'chunk')
   if (typeof result.slot !== 'number') throw new TypeError('chunk.slot must be a number')
   if (typeof result.etag !== 'string' || result.etag.length === 0) throw new TypeError('chunk.etag must be a nonempty string')
@@ -406,7 +421,7 @@ const chunkResultCodec = strictCodec('dsh-agent-atelier#chunk-result', (value) =
   return value
 })
 
-const findingsResultCodec = strictCodec('dsh-agent-atelier#findings-result', (value) => {
+const findingsResultCodec = strictResultCodec('dsh-agent-atelier#findings-result', (value) => {
   const result = expectRecord(value, 'findings')
   expectCwd(result, 'findings')
   expectRecord(result.scope, 'findings.scope')
@@ -416,7 +431,7 @@ const findingsResultCodec = strictCodec('dsh-agent-atelier#findings-result', (va
   return value
 })
 
-const assembliesResultCodec = strictCodec('dsh-agent-atelier#assemblies-result', (value) => {
+const assembliesResultCodec = strictResultCodec('dsh-agent-atelier#assemblies-result', (value) => {
   const result = expectRecord(value, 'assemblies')
   expectCwd(result, 'assemblies')
   expectRecord(result.scope, 'assemblies.scope')
@@ -424,7 +439,7 @@ const assembliesResultCodec = strictCodec('dsh-agent-atelier#assemblies-result',
   return value
 })
 
-const registryLayersResultCodec = strictCodec('dsh-agent-atelier#registry-layers-result', (value) => {
+const registryLayersResultCodec = strictResultCodec('dsh-agent-atelier#registry-layers-result', (value) => {
   const result = expectRecord(value, 'registryLayers')
   expectCwd(result, 'registryLayers')
   expectRecord(result.scope, 'registryLayers.scope')
@@ -507,7 +522,7 @@ const groupSelectionRequestCodec = strictCodec('dsh-agent-atelier#group-selectio
   }
 })
 
-const planGroupSelectionResultCodec = strictCodec('dsh-agent-atelier#plan-group-selection-result', (value) => {
+const planGroupSelectionResultCodec = strictResultCodec('dsh-agent-atelier#plan-group-selection-result', (value) => {
   const result = expectRecord(value, 'planGroupSelection')
   expectCwd(result, 'planGroupSelection')
   const plan = expectRecord(result['plan'], 'planGroupSelection.plan') as Partial<GroupSelectionPlan>
@@ -538,7 +553,8 @@ const planGroupSelectionResultCodec = strictCodec('dsh-agent-atelier#plan-group-
   return value
 })
 
-const applyGroupSelectionResultCodec = strictCodec('dsh-agent-atelier#apply-group-selection-result', (value) => {
+/** Validate one group-selection stream frame; shared by the result codec and the host stream producer (#213). */
+function readGroupSelectionFrameValue(value: unknown): GroupSelectionStreamFrame {
   const frame = expectRecord(value, 'applyGroupSelection')
   const kind = frame['kind']
   if (kind !== 'accepted' && kind !== 'committed' && kind !== 'state') {
@@ -566,8 +582,13 @@ const applyGroupSelectionResultCodec = strictCodec('dsh-agent-atelier#apply-grou
     }
   }
   if (kind === 'committed') readGroupSelectionReportValue(frame['report'], 'applyGroupSelection.committed.report')
-  return value
-})
+  return value as unknown as GroupSelectionStreamFrame
+}
+
+const applyGroupSelectionResultCodec = strictResultCodec(
+  'dsh-agent-atelier#apply-group-selection-result',
+  readGroupSelectionFrameValue,
+)
 
 function readGroupSelectionReportValue(value: unknown, subject: string): void {
   const report = expectRecord(value, subject)
@@ -809,7 +830,9 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
   ): HostGroupSelectionApplyStream {
     const frames = async function* (): AsyncIterable<GroupSelectionStreamFrame> {
       try {
-        yield* handler.streamGroupSelection(request, cwd, { signal })
+        for await (const frame of handler.streamGroupSelection(request, cwd, { signal })) {
+          yield readGroupSelectionFrameValue(frame)
+        }
       } catch (error) {
         throw translateError(error, cwd ?? null)
       }

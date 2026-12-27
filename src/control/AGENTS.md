@@ -71,7 +71,7 @@
 - `test/health-observation.test.ts`：观测闭包注入 / 错误态 / warn 一次、共享形状 fixture 同时驱动 control `parseObservationRead` 与宿主 `createObservationResolver`（正常形状 / 缺失字段 / 坏 `observedAt` / 非法 route）、真 Context 下 summon 行读面挂载 / 卸载 / HMR、`/chain` 顶层 `healthObservation` 与 `/state` 形状回归。
 - `test/host-wiring.test.ts`：wire 路由只做信封校验再调 control core，字段编辑与冲突 / 只读映射不另造规则。
 - `test/endpoint-cwd-contract.test.ts`：cwd 四层表驱动契约（直接 handler / 内存、REST GET/POST、宿主 strict codec、RPC 客户端网关错误折回），并钉住 HTTP / RPC 的 `call.cwd ?? options.cwd` 优先级。
-- `test/endpoint-seam.test.ts`：双兼容 handler 的内容清单令牌 / 软边界语义、寄存器 / 方法顺序与 strict descriptor 参数 codec、`RemoteError` 翻译、同一 handler 两个面同值读面值、带引号强 ETag 与精确 `If-None-Match` 304 / `*` / 列表 / 弱标签 200 回归（含读资源方法）。
+- `test/endpoint-seam.test.ts`：双兼容 handler 的内容清单令牌 / 软边界语义、寄存器 / 方法顺序与 strict descriptor 参数 codec 及结果 `encode` 声明、`RemoteError` 翻译、同一 handler 两个面同值读面值、带引号强 ETag 与精确 `If-None-Match` 304 / `*` / 列表 / 弱标签 200 回归（含读资源方法）；`test/host-result-codec-runtime.test.ts`：真实宿主 Gateway + 真实 Client Remote 往返验证结果 codec 的宿主 `encode` 运行期校验（畸形一元结果 `gateway/internal`、组选择流帧 `agent-atelier/internal`）。
 - `test/control-rpc-surface.test.ts` 的 descriptor 对齐测试钉住共享元数据表派生、参数 `typeSymbol` 与长度；`scripts/checklist/matrix.mjs` 的浏览器窄入口运行期传递闭包守卫与 `self-test.mjs` 合成正负例钉住 `node:*` / 服务端禁止名单。
 - `test/prompt-lineage-route.test.ts`：GET `/agent-atelier/prompt-lineage` 的只读围栏、严格查询（仅 `cwd`）、坏 cwd 软回退、非 GET 405、内容清单 ETag / 304 与成功写后变化、失败 / 拒绝写不变，以及不触达 preview / assembly / observation。
 - `test/failures-wiring.test.ts`：两条宿主腿「先 delegate 再记录」与 attempt-only 的语义。

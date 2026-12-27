@@ -86,9 +86,11 @@ async function callLegacy(core: ReturnType<typeof fixture.createCore>, pathname:
   })
 }
 
-function parserOf(codec: TypertCodec): (value: unknown) => unknown {
+function encoderOf(codec: TypertCodec): (value: unknown) => unknown {
   if (codec.mode !== 'strict') throw new Error('expected a strict codec')
-  return codec.create().parse
+  const encode = codec.encode
+  if (encode === undefined) throw new Error('expected a strict result codec with encode')
+  return (value) => encode(value, () => null)
 }
 
 describe('WriteReport.digests on the write face', () => {
@@ -251,7 +253,7 @@ describe('WriteReport.digests on the write face', () => {
 
     const descriptor = endpoint.contribution.invocations.find((candidate) => candidate.method === 'commit')
     if (descriptor === undefined) throw new Error('missing commit descriptor')
-    const parseResult = parserOf(descriptor.result)
+    const parseResult = encoderOf(descriptor.result)
     expect(parseResult(committed)).toBe(committed)
     expect(() => parseResult({ cwd: PROJECT, report: { results: [] } })).toThrow(TypeError)
     expect(() => parseResult({

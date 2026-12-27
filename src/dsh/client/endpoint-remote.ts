@@ -6,7 +6,10 @@
  * `agent-atelier` namespace. Descriptors mirror the host endpoint #199 (method
  * names, parameter wire names, optional parameters and cancellation); the client
  * only validates strict mode and uses wire metadata, while the Host parses the
- * actual inputs. Runtime imports stay inside this bundle (zero host packages).
+ * actual inputs and validates unary results through the host result codec's
+ * `encode` hook (#213). The client result codec intentionally omits `decode`
+ * so the same parser is not duplicated into the browser bundle. Runtime imports
+ * stay inside this bundle (zero host packages).
  */
 import {
   AGENT_ATELIER_RPC_NAMESPACE,
@@ -21,9 +24,13 @@ import type {
   EndpointOperationParameter,
 } from '../../control/endpoint-operations.ts'
 
-/** Names of the twenty-six Remote methods in descriptor order. */
+/** Names of the twenty-eight Remote methods in descriptor order. */
 export const ENDPOINT_REMOTE_METHODS = ENDPOINT_OPERATION_METHODS
 
+/**
+ * Browser-side codec declaration: the client Gateway enforces strict mode and
+ * wire metadata, while result parsing lives on the host `encode` path (#213).
+ */
 function strictCodec(typeSymbol: string): TypertCodec {
   return {
     mode: 'strict',

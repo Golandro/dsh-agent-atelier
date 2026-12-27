@@ -229,13 +229,13 @@
 
 ### 6. 扩展点
 
- - 新增 `WriteFailureCode` 需同步 `src/control/types.ts`、`foldWriteReport`（`src/control/client-errors.ts`）、wire `reportResult`、RPC `assertWriteReport` 与 HTTP 客户端的默认码映射；摘要条目形状在 `src/contract/digests.ts` 的 `WriteReportDigest`，目标映射与权威读取在 `src/control/write-digests.ts`，RPC strict result codec 的 `expectReportDigests` 与 HTTP 客户端的 `readWriteReport` 同票更新。
+ - 新增 `WriteFailureCode` 需同步 `src/control/types.ts`、`foldWriteReport`（`src/control/client-errors.ts`）、wire `reportResult`、RPC `assertWriteReport` 与 HTTP 客户端的默认码映射；摘要条目形状在 `src/contract/digests.ts` 的 `WriteReportDigest`，目标映射与权威读取在 `src/control/write-digests.ts`，RPC strict result codec（宿主 `encode` 路径实际执行）的 `expectReportDigests` 与 HTTP 客户端的 `readWriteReport` 同票更新。
 - 新失败行应携带 `messageKey` / `params`（ADR-0010）而不是只给自由文本；不可键化的拼接文案保留显式 `message`。
 - 不要在 `commit` / registry 写路径上改为抛异常。
 
 ### 7. 示例或测试指针
 
- - 测试：`test/control-core.test.ts`（原子写、冲突、no-op、失败行）、`test/control-resource-writes.test.ts`（资源内核报告、fold 优先级与 message 选取、净零 `unchanged`、旧 legacy 投影）、`test/control-write-digests.test.ts`（多 agent 映射、空/缺席/重复、各 RegistryEdit 类别、`/plan` 无摘要、旧 REST 信封、RPC result codec、HTTP 适配器）、`test/control-write-digest-failures.test.ts`（摘要失败显式内部错误、写后只读成功目标、代际隔离）、`test/control-write-digest-hash.test.ts`（不重复哈希/同代复用、只刷新受影响 registry）、`test/control-client.test.ts`（报告→客户端错误、409 / 404）、`test/control-node-write.test.ts`、`test/registry-writes.test.ts`、`test/host-wiring.test.ts`（混合失败折叠与 legacy 投影）。
+ - 测试：`test/control-core.test.ts`（原子写、冲突、no-op、失败行）、`test/control-resource-writes.test.ts`（资源内核报告、fold 优先级与 message 选取、净零 `unchanged`、旧 legacy 投影）、`test/control-write-digests.test.ts`（多 agent 映射、空/缺席/重复、各 RegistryEdit 类别、`/plan` 无摘要、旧 REST 信封、RPC result codec `encode`、HTTP 适配器）、`test/control-write-digest-failures.test.ts`（摘要失败显式内部错误、写后只读成功目标、代际隔离）、`test/control-write-digest-hash.test.ts`（不重复哈希/同代复用、只刷新受影响 registry）、`test/control-client.test.ts`（报告→客户端错误、409 / 404）、`test/control-node-write.test.ts`、`test/registry-writes.test.ts`、`test/host-wiring.test.ts`（混合失败折叠与 legacy 投影）。
 
 ### 8. 相关链接
 
@@ -2940,7 +2940,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 - 方法集合：`snapshot`、`registryView`、`compose`、`chain`、`plan`、`commit`、`applyRegistryEdit`、`invalidate`、`promptPreview`、`promptLineage`、`listAgents`、`listModels`、`listAliases`、`agentDetail`、`modelDetail`、`agentChunk`、`modelChunk`、`findings`、`assemblies`、`registryLayers`、`planAgentWrite`、`applyAgentWrite`、`planModelWrite`、`applyModelWrite`、`planAliasWrite`、`applyAliasWrite`、`planGroupSelection`、`applyGroupSelection`。
 - 每个方法返回 `Promise<RpcControlResult<Value>>`，失败分支带结构化 `{ code, message, details? }`；source 末位 `signal?: AbortSignal` 对应 cancellation；可选参数以 `undefined` 占位，`cwd` 支持 null / undefined。
-- 结果形状由各方法的结果 codec 校验：写计划 `{ cwd, plan }`（plan 必带 base），写报告 `{ cwd, report }`（必填 `digests`），读面令牌为 `{ value, etag }` 数据字段。
+- 结果形状由各方法的结果 codec 在宿主 Gateway 编码路径（`encode`）实际校验（#213）：每次一元结果经宿主 `encodeRpcResult` 调用结果 codec 的 `encode`，执行同一 strict `parse`，畸形结果为 `gateway/internal`；写计划 `{ cwd, plan }`（plan 必带 base），写报告 `{ cwd, report }`（必填 `digests`），读面令牌为 `{ value, etag }` 数据字段，`applyGroupSelection` 流帧由宿主 `groupSelectionStream` 以同一解析器逐帧校验（畸形帧为 `agent-atelier/internal`，Gateway 流下行不调用结果 codec）。客户端结果 codec 不设 `decode`，不在浏览器重复解析。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -2948,7 +2948,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 5. 错误与失败语义
 
-- 仅描述结构；`createRpcControlClient` 把 RpcControlFailure 按 `controlErrorOf` 折回 `ControlClientError` / `AbortError`，包含 `gateway/input-invalid` / `gateway/arguments-invalid` / `agent-atelier/stale-plan` / `agent-atelier/invalid-request` / `agent-atelier/edit-rejected` 等映射。
+- 仅描述结构；`createRpcControlClient` 把 RpcControlFailure 按 `controlErrorOf` 折回 `ControlClientError` / `AbortError`，包含 `gateway/input-invalid` / `gateway/arguments-invalid` / `gateway/internal`（宿主结果形状漂移）/ `agent-atelier/stale-plan` / `agent-atelier/invalid-request` / `agent-atelier/edit-rejected` 等映射。
 
 ### 6. 扩展点
 
@@ -2956,7 +2956,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 7. 示例或测试指针
 
-- 测试：`test/control-rpc-surface.test.ts`（贡献与 descriptor 对齐）、`test/resource-write-face.test.ts`（新方法参数与错误）、`test/resource-write-port-contract.test.ts`（RPC 适配器契约）。
+- 测试：`test/control-rpc-surface.test.ts`（贡献与 descriptor 对齐）、`test/resource-write-face.test.ts`（新方法参数与错误）、`test/resource-write-port-contract.test.ts`（RPC 适配器契约）、`test/host-result-codec-runtime.test.ts`（真实 Gateway 宿主编码与流路径的结果 codec 运行期正负例）。
 
 ### 8. 相关链接
 
