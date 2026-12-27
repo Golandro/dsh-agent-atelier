@@ -1,13 +1,13 @@
 /**
  * 别名详情正文（票 64）：池、解析链诊断、使用者 / fan-in 与重映射影响预览。
  *
- * 视图只渲染宿主已解析的快照与按需读面返回的报告（AliasChainState）；链
+ * 视图只渲染服务端投影（RegistryView / PromptLineageView）与按需读面返回的报告（AliasChainState）；链
  * 诊断不在这里重跑引擎。类名与左侧列表同口径，样式仍由主 bundle 注入。
  */
 import type { ChangeEvent, ReactNode } from 'react'
 import { Button, PathLabel, Pill, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PanelFocus, RegistryDestination } from '../../../dsh/client/chunk-contracts.ts'
-import type { AliasRow, ControlSnapshot, RegistrySpace, RegistryView } from '../../../control/index.ts'
+import type { AliasRow, PromptLineageView, RegistrySpace, RegistryView } from '../../../control/index.ts'
 import { formatRoute, healthLabel, layerRelationLabel, registryLayerLabel } from './registry-model.ts'
 import { spaceLabel } from './model-links.ts'
 import {
@@ -34,7 +34,8 @@ import type { RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 export interface AliasDetailProps {
   /** 译者座位（票 #100）：展示词助手收它、返回译文。 */
   readonly t: RegistryTranslator
-  readonly snapshot: ControlSnapshot
+  /** 服务端继承投影：重映射候选与只读事实来源；缺席时不从快照重建。 */
+  readonly lineage: PromptLineageView | null
   readonly row: AliasRow
   readonly space: RegistrySpace
   /** 关系投影的观测状态：非 ready 时 DTO 池条目健康保持「未判定」（链候选健康归 /chain 报告）。 */
@@ -93,7 +94,7 @@ export function AliasDetailBody(props: AliasDetailProps): ReactNode {
       <FanInSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
       <RemapSection
         t={props.t}
-        snapshot={props.snapshot}
+        lineage={props.lineage}
         row={row}
         remapTarget={props.remapTarget}
         onRequestFocus={props.onRequestFocus}
@@ -309,7 +310,7 @@ function FanInSection(props: JumpSectionProps): ReactNode {
 
 interface RemapSectionProps {
   readonly t: RegistryTranslator
-  readonly snapshot: ControlSnapshot
+  readonly lineage: PromptLineageView | null
   readonly row: AliasRow
   readonly remapTarget: string | null
   readonly onRequestFocus: AliasDetailProps['onRequestFocus']
@@ -317,19 +318,21 @@ interface RemapSectionProps {
 }
 
 function RemapSection(props: RemapSectionProps): ReactNode {
-  const options = remapOptionsOf(props.snapshot, props.row)
+  const options = remapOptionsOf(props.lineage, props.row)
   const active = activeRemapOption(options, props.remapTarget)
   const preview = active === undefined
     ? undefined
-    : remapPreviewOf(props.snapshot, props.row, active.name)
+    : remapPreviewOf(props.lineage, props.row, active.name)
   // 嵌套的 t() 会被键提取器吞掉（简报 §11）：先取到局部变量，外层占位符照样填。
   const noCurrent = props.t('registry.alias.remap.noCurrent')
   return (
     <section className="detail-sec">
       <h5 className="detail-sec-title">{props.t('registry.alias.remap.title')}</h5>
-      {options.length === 0
-        ? <p className="dim">{props.t('registry.alias.remap.empty')}</p>
-        : (
+      {props.lineage === null
+        ? <p className="dim">{props.t('registry.alias.remap.unwired')}</p>
+        : options.length === 0
+          ? <p className="dim">{props.t('registry.alias.remap.empty')}</p>
+          : (
           <select
             className="select"
             value={active?.name ?? ''}
@@ -342,7 +345,7 @@ function RemapSection(props: RemapSectionProps): ReactNode {
               </option>
             ))}
           </select>
-        )}
+          )}
       {preview === undefined
         ? null
         : (

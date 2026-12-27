@@ -26,6 +26,7 @@ import {
   stepSelection,
 } from '../src/client/chunks/registry/model-links.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
+import { lineageOfSnapshot } from './support/prompt-lineage.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
 import type {
@@ -190,8 +191,8 @@ function render(snapshot: ControlSnapshot, pageState: ModelsPageState, t: Models
   }).rows
   return renderToStaticMarkup(h(ModelsPageView, {
     t,
-    snapshot,
     view,
+    lineage: lineageOfSnapshot(snapshot),
     knownRows,
     state: pageState,
     onState: () => {},

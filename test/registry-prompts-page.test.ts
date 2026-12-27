@@ -23,9 +23,9 @@ import {
 } from '../src/client/chunks/registry/prompts.tsx'
 import type { PromptsPageState } from '../src/client/chunks/registry/prompts.tsx'
 import { testT } from './support/i18n.ts'
+import { lineageOfSnapshot } from './support/prompt-lineage.ts'
 import {
   PROMPTS_SINGLE_COLUMN_REM,
-  buildPromptCards,
   canEditPrompt,
   dirtyPromptCount,
   draftClearedBy,
@@ -34,6 +34,7 @@ import {
   draftsAfterWrite,
   isPromptDirty,
   promptDraftKey,
+  promptCardsOf,
   promptFocusTarget,
   promptPathLabel,
   promptScopeKeyOf,
@@ -123,7 +124,7 @@ function render(
 ): string {
   return renderToStaticMarkup(h(PromptsPageView, {
     t: testT,
-    snapshot: snapshotValue,
+    lineage: lineageOfSnapshot(snapshotValue),
     state: pageState,
     ...(write === undefined ? {} : { write }),
     onDraft: () => {},
@@ -149,7 +150,7 @@ function textareaTagOf(html: string, name: string): string {
 }
 
 function cardOf(name: string, snapshotValue: ControlSnapshot = snapshot()) {
-  const card = buildPromptCards(snapshotValue).find((entry) => entry.name === name)
+  const card = promptCardsOf(lineageOfSnapshot(snapshotValue)).find((entry) => entry.name === name)
   if (card === undefined) throw new Error('missing card: ' + name)
   return card
 }
@@ -165,10 +166,10 @@ function outcomeOf(patch: Partial<RegistryWriteOutcome> = {}): RegistryWriteOutc
 
 describe('生效声明卡片', () => {
   it('每个模型名一张卡，排序稳定（名称升序）', () => {
-    const cards = buildPromptCards(snapshot())
+    const cards = promptCardsOf(lineageOfSnapshot(snapshot()))
     expect(cards.map((card) => card.name)).toEqual(['dsh-default', 'fast', 'slow'])
-    // 同一份快照求值两次顺序一致（跨页跳转落点不漂）。
-    expect(buildPromptCards(snapshot()).map((card) => card.name)).toEqual(cards.map((card) => card.name))
+    // 投影顺序由服务端给出，两次求值一致（跨页跳转落点不漂）。
+    expect(promptCardsOf(lineageOfSnapshot(snapshot())).map((card) => card.name)).toEqual(cards.map((card) => card.name))
   })
 
   it('只读合并快照的生效声明：来源、path、提示词与 available 都照抄', () => {
@@ -196,8 +197,8 @@ describe('生效声明卡片', () => {
   })
 
   it('空快照走「没有任何模型条目」', () => {
-    expect(promptsEmptyOf(snapshotOf([]))).toBe(true)
-    expect(promptsEmptyOf(snapshot())).toBe(false)
+    expect(promptsEmptyOf(lineageOfSnapshot(snapshotOf([])))).toBe(true)
+    expect(promptsEmptyOf(lineageOfSnapshot(snapshot()))).toBe(false)
   })
 })
 
@@ -212,7 +213,7 @@ describe('只读谓词与宿主同源（票 79 第 4 条）', () => {
   })
 
   it('卡片与宿主用同一个判定：无 path 的条目既标只读也不给编辑', () => {
-    const noFile = buildPromptCards(snapshotOf([model('ghost', { path: undefined })]))[0]
+    const noFile = promptCardsOf(lineageOfSnapshot(snapshotOf([model('ghost', { path: undefined })])))[0]
     expect(noFile).toBeDefined()
     if (noFile === undefined) return
     expect(noFile.readOnly).toBe(true)
@@ -238,7 +239,7 @@ describe('草稿与脏标记', () => {
     expect(isPromptDirty(fast, {})).toBe(false)
     expect(isPromptDirty(fast, draftsOf(fast, 'Be terse.'))).toBe(false)
     expect(isPromptDirty(fast, draftsOf(fast, 'Be terse'))).toBe(true)
-    const cards = buildPromptCards(snapshot())
+    const cards = promptCardsOf(lineageOfSnapshot(snapshot()))
     const slow = cardOf('slow')
     expect(dirtyPromptCount(cards, { ...draftsOf(fast, 'x'), ...draftsOf(slow, 'y') })).toBe(2)
   })
@@ -375,11 +376,12 @@ describe('写反馈页面级一次（票 79 第 3 条）', () => {
 
 describe('跨页定位与高亮', () => {
   it('模型目标在快照里才消费；别名 / 智能体目标与缺席条目都不消费', () => {
-    expect(promptFocusTarget({ kind: 'model', name: 'fast' }, snapshot())).toBe('fast')
-    expect(promptFocusTarget({ kind: 'model', name: 'ghost' }, snapshot())).toBeNull()
-    expect(promptFocusTarget({ kind: 'alias', name: 'smart' }, snapshot())).toBeNull()
-    expect(promptFocusTarget({ kind: 'agent', name: 'reviewer' }, snapshot())).toBeNull()
-    expect(promptFocusTarget(null, snapshot())).toBeNull()
+    const view = lineageOfSnapshot(snapshot())
+    expect(promptFocusTarget({ kind: 'model', name: 'fast' }, view)).toBe('fast')
+    expect(promptFocusTarget({ kind: 'model', name: 'ghost' }, view)).toBeNull()
+    expect(promptFocusTarget({ kind: 'alias', name: 'smart' }, view)).toBeNull()
+    expect(promptFocusTarget({ kind: 'agent', name: 'reviewer' }, view)).toBeNull()
+    expect(promptFocusTarget(null, view)).toBeNull()
   })
 
   it('高亮卡片带 focus 类，其余不带', () => {
@@ -493,7 +495,7 @@ describe('系统提示词页静态输出', () => {
   })
 
   it('没有写通道时全部只读，并给出一句说明', () => {
-    const html = renderToStaticMarkup(h(PromptsPageView, { t: testT, snapshot: snapshot(), state: state() }))
+    const html = renderToStaticMarkup(h(PromptsPageView, { t: testT, lineage: lineageOfSnapshot(snapshot()), state: state() }))
     expect(html).toContain('当前没有接入写通道，提示词只读。')
     const save = html.slice(html.indexOf('data-prompt-save="fast"'))
     expect(save.slice(0, save.indexOf('>'))).toContain('disabled')

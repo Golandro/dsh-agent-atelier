@@ -83,6 +83,7 @@ export function RegistryMount(props: RegistryMountProps): ReactNode {
         registryWriteBusy={props.registryWriteBusy}
         onChainReport={props.onChainReport}
         onRegistryView={props.onRegistryView}
+        onPromptLineage={props.onPromptLineage}
         onPreviewRequest={props.onPreviewRequest}
       />
     </div>

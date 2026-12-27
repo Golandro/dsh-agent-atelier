@@ -23,6 +23,7 @@ import {
   previewTierLabel,
 } from '../../src/client/chunks/registry/prompt-preview-model.ts'
 import { PromptsPageView } from '../../src/client/chunks/registry/prompts.tsx'
+import { lineageOfSnapshot } from '../support/prompt-lineage.ts'
 import { INITIAL_PROMPTS_PAGE_STATE } from '../../src/client/chunks/registry/prompts.tsx'
 import { ATELIER_VIEW_COMPONENTS } from '../../src/client/features/view-entries.tsx'
 import { ATELIER_VIEW_IDS } from '../../src/dsh/client/slot-contracts.ts'
@@ -390,7 +391,7 @@ describe('挂在系统提示词页（不新增页签）', () => {
   it('预览在 prompts 页内渲染，页根仍是 section.prompts-page', () => {
     const html = renderToStaticMarkup(h(PromptsPageView, {
       t: testT,
-      snapshot: snapshotWithModel(),
+      lineage: lineageOfSnapshot(snapshotWithModel()),
       state: INITIAL_PROMPTS_PAGE_STATE,
       preview: readyState(fullView()),
       previewAgents: AGENTS,
@@ -409,7 +410,7 @@ describe('挂在系统提示词页（不新增页签）', () => {
   it('空模型条目时预览照常可见（预览读的是 agent，不是模型条目）', () => {
     const html = renderToStaticMarkup(h(PromptsPageView, {
       t: testT,
-      snapshot: EMPTY_SNAPSHOT,
+      lineage: lineageOfSnapshot(EMPTY_SNAPSHOT),
       state: INITIAL_PROMPTS_PAGE_STATE,
       preview: readyState(fullView()),
       previewAgents: AGENTS,
@@ -423,7 +424,7 @@ describe('挂在系统提示词页（不新增页签）', () => {
   it('不传 preview 时页面结构与原来一致（预览是可选插槽）', () => {
     const html = renderToStaticMarkup(h(PromptsPageView, {
       t: testT,
-      snapshot: EMPTY_SNAPSHOT,
+      lineage: lineageOfSnapshot(EMPTY_SNAPSHOT),
       state: INITIAL_PROMPTS_PAGE_STATE,
     }))
     expect(html).not.toContain('data-preview-panel')

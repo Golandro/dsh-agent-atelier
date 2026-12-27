@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * 票 59 / 63 / 68 / #196 registry chunk 的行为锚点（SSR 静态输出；jsdom 只
- * 用于宿主原语加载）。模型关联页的列表内容由 ModelsPageView + 服务端
- * RegistryView 夹具覆盖；chunk 入口断言投影读面的缺席 / 加载态，以及提示词
- * 页仍走 snapshot 的既有行为。
+ * 票 59 / 63 / 68 / #196 / #216 registry chunk 的行为锚点（SSR 静态输出；jsdom
+ * 只用于宿主原语加载）。模型关联页的列表内容由 ModelsPageView + 服务端
+ * RegistryView 夹具覆盖；提示词卡片由 PromptsPageView + 服务端
+ * PromptLineageView 夹具覆盖；chunk 入口断层两类投影读面的缺席 / 加载态。
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -11,7 +11,9 @@ import { describe, expect, it } from 'vitest'
 
 import { ModelRegistryView, PromptRegistryView } from '../src/client/chunks/registry/index.tsx'
 import { INITIAL_MODELS_PAGE_STATE, ModelsPageView } from '../src/client/chunks/registry/model-links.tsx'
+import { INITIAL_PROMPTS_PAGE_STATE, PromptsPageView } from '../src/client/chunks/registry/prompts.tsx'
 import { RegistryMount } from '../src/client/ui-react/registry-mount.tsx'
+import { lineageOfSnapshot } from './support/prompt-lineage.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
 
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
@@ -74,15 +76,41 @@ describe('registry chunk 视图', () => {
     expect(en).toContain('Reading model links…')
   })
 
-  it('系统提示词视图：空快照走空态，有模型时出生效层卡片（仍走 snapshot）', () => {
-    const empty = renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot: snapshotWith([]) }))
+  it('系统提示词视图：未接入继承读面时如实说明，不从快照推导卡片', () => {
+    const html = renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot }))
+    expect(html).toContain('data-registry-view="prompts"')
+    expect(html).toContain('没有接入提示词继承读面')
+    expect(html).not.toContain('data-prompt-card')
+    const en = renderToStaticMarkup(h(PromptRegistryView, { t: testTEn, snapshot }))
+    expect(en).toContain('No prompt-inheritance read face is wired')
+    expect(en).not.toContain('data-prompt-card')
+  })
+
+  it('系统提示词视图：接入 handler 后首帧是继承投影读取态', () => {
+    const handler = async () => lineageOfSnapshot(snapshot)
+    const html = renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot, onPromptLineage: handler }))
+    expect(html).toContain('正在读取系统提示词…')
+    const en = renderToStaticMarkup(h(PromptRegistryView, { t: testTEn, snapshot, onPromptLineage: handler }))
+    expect(en).toContain('Reading system prompts…')
+  })
+
+  it('系统提示词受控视图：空投影走空态，有模型时出生效声明卡片', () => {
+    const empty = renderToStaticMarkup(h(PromptsPageView, {
+      t: testT,
+      lineage: lineageOfSnapshot(snapshotWith([])),
+      state: INITIAL_PROMPTS_PAGE_STATE,
+    }))
     expect(empty).toContain('data-registry-view="prompts"')
     expect(empty).toContain('系统提示词')
     expect(empty).toContain('0 条目')
     expect(empty).toContain('还没有任何模型条目')
     expect(empty).not.toContain('model-row')
 
-    const filled = renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot }))
+    const filled = renderToStaticMarkup(h(PromptsPageView, {
+      t: testT,
+      lineage: lineageOfSnapshot(snapshot),
+      state: INITIAL_PROMPTS_PAGE_STATE,
+    }))
     expect(filled).toContain('data-prompt-card="fast"')
     expect(filled).toContain('1 条目')
     expect(filled).not.toContain('model-row')
@@ -93,8 +121,8 @@ describe('registry chunk 视图', () => {
     const knownRows = view.rows
     const modelsPage = (t: typeof testT) => renderToStaticMarkup(h(ModelsPageView, {
       t,
-      snapshot,
       view,
+      lineage: lineageOfSnapshot(snapshot),
       knownRows,
       state: INITIAL_MODELS_PAGE_STATE,
       onState: () => {},
@@ -105,8 +133,13 @@ describe('registry chunk 视图', () => {
     expect(modelsEn).toContain('Project · .dsh')
     expect(modelsEn).not.toContain('project · .dsh')
 
-    expect(renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot }))).toContain('project · .dsh')
-    const promptsEn = renderToStaticMarkup(h(PromptRegistryView, { t: testTEn, snapshot }))
+    const promptsPage = (t: typeof testT) => renderToStaticMarkup(h(PromptsPageView, {
+      t,
+      lineage: lineageOfSnapshot(snapshot),
+      state: INITIAL_PROMPTS_PAGE_STATE,
+    }))
+    expect(promptsPage(testT)).toContain('project · .dsh')
+    const promptsEn = promptsPage(testTEn)
     expect(promptsEn).toContain('Project · .dsh')
     expect(promptsEn).not.toContain('project · .dsh')
   })

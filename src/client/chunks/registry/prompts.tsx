@@ -1,14 +1,16 @@
 /**
- * 系统提示词页（票 68）：per-model sysPrompt 调优。
+ * 系统提示词页（票 68 / #216）：per-model sysPrompt 调优。
  *
  * 模型条目的身份、available 开关与别名映射统一归「模型关联」页；本页只负责
  * 提示词内容，所以每个模型名只出现一张卡片，且只展示**生效声明**（工作区覆盖
  * 用户后的赢家）。被覆盖的低层声明在模型关联页的层空间查看。
  *
  * 两层结构：
- * - PromptsPageView 是受控视图（快照 + 草稿 + 写状态 + 高亮名），静态可测；
- * - PromptRegistryView 是 chunk 入口，持有草稿 / 写状态 / 高亮，消费跨页聚焦
- *   目标，并只经页面的单一写通道（票 62）落盘。
+ * - PromptsPageView 是受控视图（服务端继承投影 + 草稿 + 写状态 + 高亮名），静态可测；
+ * - PromptRegistryView 是 chunk 入口，持有草稿 / 写状态 / 高亮，经
+ *   `onPromptLineage` 读取服务端 `PromptLineageView` 并消费跨页聚焦目标，只经
+ *   页面的单一写通道（票 62）落盘。提示词预览的 agent 名单仍过渡读取
+ *   `snapshot.agents`（预览读面分面归后续迁移）。
  *
  * 高亮不随焦点清空而退场：消费焦点会立刻把 `focus` 置空，若在 effect 的
  * cleanup 里清定时器，高亮就永远不会消失（原型 SystemPrompts.tsx 的反例）。
@@ -23,7 +25,7 @@ import { Button, PathLabel, Tag } from '@deepseek-ai/dsh-client-ui-primitives/cl
 import type { PromptPreviewView, RegistryTranslator, RegistryViewProps } from '../../../dsh/client/chunk-contracts.ts'
 import type { RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
 import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
-import type { ControlSnapshot, RegistryEdit } from '../../../control/index.ts'
+import type { PromptLineageView, RegistryEdit } from '../../../control/index.ts'
 import { ListPane } from './list-pane.tsx'
 import { WriteFeedback } from './model-detail.tsx'
 import { registryLayerLabel } from './registry-model.ts'
@@ -40,7 +42,6 @@ import {
 import {
   EMPTY_PROMPT_DRAFTS,
   PROMPT_HIGHLIGHT_MS,
-  buildPromptCards,
   canEditPrompt,
   dirtyPromptCount,
   draftsAfterEdit,
@@ -48,12 +49,14 @@ import {
   draftsAfterWrite,
   isPromptDirty,
   promptActionLabel,
+  promptCardsOf,
   promptFocusTarget,
   promptPathLabel,
   promptTextOf,
   promptsEmptyOf,
   setSysPromptEditOf,
 } from './prompt-model.ts'
+import { usePromptLineage } from './use-prompt-lineage.ts'
 
 import type { PromptCard, PromptDrafts } from './prompt-model.ts'
 import type { ModelWriteUi } from './model-detail.ts'
@@ -75,7 +78,8 @@ export const INITIAL_PROMPTS_PAGE_STATE: PromptsPageState = {
 export interface PromptsPageViewProps {
   /** 译者座位（票 #100）：展示词助手收它、返回译文。 */
   readonly t: RegistryTranslator
-  readonly snapshot: ControlSnapshot
+  /** 服务端提示词继承投影：卡片域事实的唯一来源。 */
+  readonly lineage: PromptLineageView
   readonly state: PromptsPageState
   readonly write?: ModelWriteUi | undefined
   readonly writeBusy?: boolean | undefined
@@ -96,7 +100,7 @@ export interface PromptsPageViewProps {
 
 /** 受控视图：全部状态由外部传入，SSR / 组件测试按状态直接渲染。 */
 export function PromptsPageView(props: PromptsPageViewProps): ReactNode {
-  const cards = useMemo(() => buildPromptCards(props.snapshot), [props.snapshot])
+  const cards = useMemo(() => promptCardsOf(props.lineage), [props.lineage])
   const dirty = dirtyPromptCount(cards, props.state.drafts)
   const bodyRef = useRef<HTMLElement | null>(null)
 
@@ -147,7 +151,7 @@ function promptsBody(props: PromptsPageViewProps, cards: readonly PromptCard[]):
         )}
       {/* 写反馈页面级一次：一批写入只有一份结果，逐卡复制只会造出 N 条 role=alert。 */}
       {props.write === undefined ? null : <WriteFeedback t={props.t} write={props.write} />}
-      {promptsEmptyOf(props.snapshot)
+      {promptsEmptyOf(props.lineage)
         ? (
           <div className="list-empty">
             <div className="model-empty-title">{props.t('registry.prompts.empty.title')}</div>
@@ -268,10 +272,12 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
   const [state, setState] = useState<PromptsPageState>(INITIAL_PROMPTS_PAGE_STATE)
   const [write, setWrite] = useState<ModelWriteUi>({ status: 'idle' })
   const [preview, setPreview] = useState<PromptPreviewPanelState>(INITIAL_PREVIEW_PANEL_STATE)
+  const [retryTick, setRetryTick] = useState(0)
   // 预览请求的取消器：换 agent / 卸载都中止在途请求，不让旧回答落到新面板上。
   // 卸载清理与高亮定时器共用同一个空依赖 effect（见下面「卸载清理」一处）。
   const previewAbort = useRef<AbortController | null>(null)
 
+  const lineage = usePromptLineage(props.onPromptLineage, props.snapshot, retryTick)
   const previewAgents = useMemo(() => previewAgentNames(props.snapshot.agents), [props.snapshot.agents])
   const previewWired = props.onPreviewRequest !== undefined
 
@@ -330,6 +336,9 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
     handler(edits)
       .then((outcome) => {
         setWrite({ status: 'done', outcome })
+        if (outcome.changedCount > 0 && outcome.snapshot === undefined) {
+          setRetryTick((value) => value + 1)
+        }
         afterOk?.(outcome)
       })
       .catch((error: unknown) => {
@@ -351,9 +360,11 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
     })
   }
 
-  // 跨页聚焦：目标在快照里才消费（滚动 + 高亮 + 定时退场）；不在就等下一份快照。
+  // 跨页聚焦：目标在继承投影里才消费（滚动 + 高亮 + 定时退场）；不在就等下一份投影。
   useEffect(() => {
-    const name = promptFocusTarget(props.focus, props.snapshot)
+    const view = lineage.view
+    if (view === null) return
+    const name = promptFocusTarget(props.focus, view)
     if (name === null) return
     setState((previous) => ({ ...previous, highlighted: name }))
     if (highlightTimer.current !== null) clearTimeout(highlightTimer.current)
@@ -362,12 +373,34 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
       setState((previous) => ({ ...previous, highlighted: null }))
     }, PROMPT_HIGHLIGHT_MS)
     props.onFocusConsumed?.()
-  }, [props.focus, props.snapshot, props.onFocusConsumed])
+  }, [props.focus, lineage.view, props.onFocusConsumed])
+
+  if (lineage.status === 'unavailable') {
+    return (
+      <PromptsStatus
+        t={props.t}
+        message={props.t('registry.prompts.unwired')}
+      />
+    )
+  }
+  if (lineage.status === 'error') {
+    return (
+      <PromptsStatus
+        t={props.t}
+        alert
+        message={props.t('registry.prompts.failed', { message: lineage.error ?? '' })}
+        onRetry={() => setRetryTick((value) => value + 1)}
+      />
+    )
+  }
+  if (lineage.view === null) {
+    return <PromptsStatus t={props.t} message={props.t('registry.prompts.loading')} />
+  }
 
   return (
     <PromptsPageView
       t={props.t}
-      snapshot={props.snapshot}
+      lineage={lineage.view}
       state={state}
       write={write}
       writeBusy={props.registryWriteBusy === true || write.status === 'writing'}
@@ -386,5 +419,31 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
         setPreview((previous) => ({ ...previous, collapsed: toggledPreviewGroup(previous.collapsed, source) }))
       }}
     />
+  )
+}
+
+/** 读面状态提示（未接线 / 读取中 / 失败重试）；保持页面根与 data-registry-view 契约。 */
+function PromptsStatus(props: {
+  readonly t: RegistryTranslator
+  readonly message: string
+  readonly alert?: boolean | undefined
+  readonly onRetry?: (() => void) | undefined
+}): ReactNode {
+  return (
+    <section
+      className="prompts-page"
+      data-registry-view="prompts"
+      aria-label={props.t('registry.prompts.page.label')}
+    >
+      <div
+        className={props.alert === true ? 'list-chunk-status list-chunk-status-error' : 'list-chunk-status'}
+        role={props.alert === true ? 'alert' : 'status'}
+      >
+        <p>{props.message}</p>
+        {props.onRetry === undefined
+          ? null
+          : <Button variant="outline" size="sm" onClick={props.onRetry}>{props.t('shell.retry')}</Button>}
+      </div>
+    </section>
   )
 }

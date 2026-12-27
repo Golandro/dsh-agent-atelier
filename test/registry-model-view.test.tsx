@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { ModelRegistryView } from '../src/client/chunks/registry/model-links.tsx'
 import { viewOfSnapshot } from './support/registry-view.ts'
+import { lineageOfSnapshot } from './support/prompt-lineage.ts'
 import { testT } from './support/i18n.ts'
 
 import type {
@@ -153,6 +154,62 @@ describe('ModelRegistryView 异步投影读面', () => {
     await waitFor(() => expect(calls).toHaveLength(2))
     await act(async () => { calls[1]?.resolve(viewOf('')) })
     await waitFor(() => expect(document.querySelector('[data-model-row="alias:merged:one"]')).not.toBeNull())
+  })
+
+  it('项目 → 合并回退读服务端投影可用性，不按快照 scope 预判', async () => {
+    const withProject = snapshot()
+    const withoutProject: ControlSnapshot = {
+      ...withProject,
+      scope: { cwd: '/work', projectRoot: null },
+    }
+    const calls: DeferredCall[] = []
+    const view = render(createElement(ModelRegistryView, {
+      t: testT,
+      snapshot: withProject,
+      onRegistryView: deferredHandler(calls),
+      onPromptLineage: async () => lineageOfSnapshot(withProject),
+    }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]?.query.space).toBe('merged')
+    await act(async () => { calls[0]?.resolve(viewOfSnapshot(withProject, { space: 'merged', kind: 'alias' })) })
+
+    fireEvent.click(view.getByRole('tab', { name: testT('registry.space.project') }))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1]?.query.space).toBe('project')
+    // 服务端投影说项目空间不可用（scope.projectRoot 解析为 null）。
+    await act(async () => {
+      calls[1]?.resolve(viewOfSnapshot(withoutProject, { space: 'project', kind: 'alias' }))
+    })
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(calls[2]?.query.space).toBe('merged')
+    await act(async () => {
+      calls[2]?.resolve(viewOfSnapshot(withoutProject, { space: 'merged', kind: 'alias' }))
+    })
+    await waitFor(() => expect(view.container.textContent).toContain('已显示合并视图。'))
+  })
+
+  it('模型详情提示词来自服务端继承投影（onPromptLineage）', async () => {
+    const base = snapshot()
+    const withPrompt: ControlSnapshot = {
+      ...base,
+      models: base.models.map((model) => model.modelName === 'fast' ? { ...model, sysPrompt: 'Be terse.' } : model),
+    }
+    const calls: DeferredCall[] = []
+    const view = render(createElement(ModelRegistryView, {
+      t: testT,
+      snapshot: base,
+      onRegistryView: deferredHandler(calls),
+      onPromptLineage: async () => lineageOfSnapshot(withPrompt),
+    }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await act(async () => { calls[0]?.resolve(viewOf('')) })
+    fireEvent.click(view.getByRole('tab', { name: testT('registry.kind.model') }))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    await act(async () => { calls[1]?.resolve(modelViewOf('')) })
+    const fastRow = view.container.querySelector<HTMLButtonElement>('[data-model-row="model:merged:fast"]')
+    if (fastRow === null) throw new Error('model row fast is missing')
+    fireEvent.click(fastRow)
+    await waitFor(() => expect(view.container.querySelector('[data-model-prompt="fast"]')?.textContent).toBe('Be terse.'))
   })
 
   it('过滤隐藏选中行时用已见行缓存保住详情，写后快照变化触发重取', async () => {

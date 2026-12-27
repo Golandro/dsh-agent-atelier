@@ -35,6 +35,7 @@ import {
   remapPreviewOf,
 } from '../src/client/chunks/registry/alias-detail.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
+import { lineageOfSnapshot } from './support/prompt-lineage.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
@@ -218,8 +219,8 @@ function render(
   const knownRows = viewOfSnapshot(snapshot, { space: view.query.space, kind: view.query.kind }).rows
   return renderToStaticMarkup(h(ModelsPageView, {
     t: testT,
-    snapshot,
     view,
+    lineage: lineageOfSnapshot(snapshot),
     knownRows,
     state: pageState,
     onState: () => {},
@@ -377,10 +378,11 @@ describe('链结论', () => {
 
 describe('重映射影响预览', () => {
   const snapshot = aliasSnapshot()
+  const lineage = lineageOfSnapshot(snapshot)
   const row = smartRow(snapshot)
 
-  it('可选目标只取合并快照里 available 的条目，当前目标排第一', () => {
-    const options = remapOptionsOf(snapshot, row)
+  it('可选目标只取服务端继承投影里 available 的条目，当前目标排第一', () => {
+    const options = remapOptionsOf(lineage, row)
     expect(options[0]?.name).toBe('fast')
     expect(options[0]?.current).toBe(true)
     expect(options.map((option) => option.name)).toContain('slow')
@@ -388,18 +390,23 @@ describe('重映射影响预览', () => {
   })
 
   it('预览目标命中时用它，否则回落到当前目标', () => {
-    const options = remapOptionsOf(snapshot, row)
+    const options = remapOptionsOf(lineage, row)
     expect(activeRemapOption(options, 'slow')?.name).toBe('slow')
     expect(activeRemapOption(options, 'gone')?.name).toBe('fast')
     expect(activeRemapOption(options, null)?.current).toBe(true)
   })
 
   it('受影响集合走 remapImpact，不重跑链解析', () => {
-    const preview = remapPreviewOf(snapshot, row, 'slow')
+    const preview = remapPreviewOf(lineage, row, 'slow')
     expect(preview?.target.route).toBe('acme/slow')
     expect(preview?.current).toBe(false)
     expect(preview?.affected).toEqual(['reviewer'])
-    expect(remapPreviewOf(snapshot, row, 'idle')).toBeUndefined()
+    expect(remapPreviewOf(lineage, row, 'idle')).toBeUndefined()
+  })
+
+  it('继承投影缺席时候选为空，不从快照重建', () => {
+    expect(remapOptionsOf(null, row)).toEqual([])
+    expect(remapPreviewOf(null, row, 'slow')).toBeUndefined()
   })
 })
 
@@ -421,7 +428,7 @@ describe('别名详情静态输出', () => {
     expect(detail).toContain('在模型关联页定位别名 twin')
     expect(detail).not.toContain('default-alias')
     expect(detail).toContain('重映射影响预览')
-    expect(detail).toContain('只读现有快照')
+    expect(detail).toContain('只读服务端投影')
     expect(detail).toContain('复制名称')
     expect(detail).toContain('在模型关联页定位模型条目 fast')
     expect(detail).toContain('data-jump="agent"')

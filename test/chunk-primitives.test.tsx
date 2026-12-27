@@ -21,6 +21,7 @@ import { hostRequire, installSlotBenchRuntime } from './support/client-host.ts'
 import { testT } from './support/i18n.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
+import { lineageOfSnapshot } from './support/prompt-lineage.ts'
 import type { AgentDefinition, AliasDefinition, AliasRegistryLayerSnapshot, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlSnapshot } from '../src/control/index.ts'
 import type { AgentListViewProps } from '../src/dsh/client/chunk-contracts.ts'
@@ -164,8 +165,8 @@ function renderModels(
   const knownRows = viewOfSnapshot(snapshot, { space: view.query.space, kind: view.query.kind }).rows
   return renderToStaticMarkup(h(ModelsPageView, {
     t: testT,
-    snapshot,
     view,
+    lineage: lineageOfSnapshot(snapshot),
     knownRows,
     state: pageState,
     onState: () => {},
@@ -245,8 +246,8 @@ describe('registry chunk 控件换成宿主原语', () => {
     }))
     const testView = render(h(ModelsPageView, {
       t: testT,
-      snapshot,
       view,
+      lineage: lineageOfSnapshot(snapshot),
       knownRows: viewOfSnapshot(snapshot, { space: view.query.space, kind: view.query.kind }).rows,
       state: viewState,
       onState: () => {},

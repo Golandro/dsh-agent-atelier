@@ -44,6 +44,7 @@ import {
   registryLayerLabel,
 } from '../src/client/chunks/registry/registry-model.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
+import { lineageOfSnapshot } from './support/prompt-lineage.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
 import type { AliasRow, ControlSnapshot, ModelRow } from '../src/control/index.ts'
@@ -127,8 +128,8 @@ function render(t: ModelsPageViewProps['t'], patch: Partial<typeof INITIAL_MODEL
   const knownRows = viewOfSnapshot(snapshot, { space: view.query.space, kind: view.query.kind }).rows
   return renderToStaticMarkup(h(ModelsPageView, {
     t,
-    snapshot,
     view,
+    lineage: lineageOfSnapshot(snapshot),
     knownRows,
     state: pageState,
     onState: () => {},
@@ -503,15 +504,17 @@ describe('批次三：纯助手在两种语言下的渲染结果', () => {
       [{ ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'acme' }, 'model 必填。', 'model is required.'],
     ]
     for (const [draft, zhMessage, enMessage] of cases) {
-      const zhProblems = addModelCheckOf(testT, snapshot, 'merged', draft).problems.map((problem) => problem.message)
-      const enProblems = addModelCheckOf(testTEn, snapshot, 'merged', draft).problems.map((problem) => problem.message)
+      const lineage = lineageOfSnapshot(snapshot)
+      const zhProblems = addModelCheckOf(testT, lineage, 'merged', draft).problems.map((problem) => problem.message)
+      const enProblems = addModelCheckOf(testTEn, lineage, 'merged', draft).problems.map((problem) => problem.message)
       expect(zhProblems, draft.name).toContain(zhMessage)
       expect(enProblems, draft.name).toContain(enMessage)
     }
     const global: ControlSnapshot = { ...snapshot, scope: { cwd: '/work', projectRoot: null } }
-    expect(addModelCheckOf(testT, global, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'p', model: 'm' }).problems.map((problem) => problem.message))
+    const globalLineage = lineageOfSnapshot(global)
+    expect(addModelCheckOf(testT, globalLineage, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'p', model: 'm' }).problems.map((problem) => problem.message))
       .toContain('合并视图的新增会写入工作区层；当前没有项目根（用户全局），不能新增模型条目。')
-    expect(addModelCheckOf(testTEn, global, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'p', model: 'm' }).problems.map((problem) => problem.message))
+    expect(addModelCheckOf(testTEn, globalLineage, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'p', model: 'm' }).problems.map((problem) => problem.message))
       .toContain('Adding from the merged view writes to the workspace layer; there is no project root right now (user-global), so no model entry can be added.')
   })
 

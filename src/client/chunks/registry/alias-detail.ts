@@ -12,7 +12,7 @@ import type {
   AliasPoolEntry,
   AliasPoolState,
   AliasRow,
-  ControlSnapshot,
+  PromptLineageView,
   RegistryView,
 } from '../../../control/index.ts'
 import { formatRoute, healthLabel, sameRoute } from './registry-model.ts'
@@ -261,7 +261,7 @@ export function effortSourceLabel(t: RegistryTranslator, source: AliasChainRepor
   }
 }
 
-/* ── 重映射影响预览（只读现有快照） ─────────────────────────────── */
+/* ── 重映射影响预览（只读服务端投影） ───────────────────────────── */
 
 export interface RemapOption {
   readonly name: string
@@ -269,18 +269,22 @@ export interface RemapOption {
   readonly current: boolean
 }
 
-/** 可选的新目标：合并快照里 available 的模型条目，当前目标排第一。 */
+/**
+ * 可选的新目标：服务端继承投影里 available 的模型条目，当前目标排第一。
+ * 投影缺席时不从快照重建候选。
+ */
 export function remapOptionsOf(
-  snapshot: ControlSnapshot,
+  lineage: PromptLineageView | null,
   row: AliasRow,
 ): readonly RemapOption[] {
+  if (lineage === null) return []
   const currentName = row.selectedTarget?.name
-  return snapshot.models
+  return lineage.models
     .filter((entry) => entry.available)
     .map((entry) => ({
-      name: entry.modelName,
-      route: formatRoute(entry),
-      current: entry.modelName === currentName,
+      name: entry.name,
+      route: formatRoute(entry.route),
+      current: entry.name === currentName,
     }))
     .sort((left, right) => {
       if (left.current !== right.current) return left.current ? -1 : 1
@@ -309,42 +313,32 @@ export interface RemapPreview {
 
 /** 目标不在可选集合里（被停用 / 已删除）时没有预览。 */
 export function remapPreviewOf(
-  snapshot: ControlSnapshot,
+  lineage: PromptLineageView | null,
   row: AliasRow,
   targetName: string,
 ): RemapPreview | undefined {
-  const target = remapOptionsOf(snapshot, row).find((option) => option.name === targetName)
+  const target = remapOptionsOf(lineage, row).find((option) => option.name === targetName)
   if (target === undefined) return undefined
   return {
     target,
     current: target.current,
-    affected: remapImpact(row.name, [target.name], snapshot.agents),
+    affected: remapImpact(row, [target.name]),
   }
 }
 
-/* ── 重映射影响（只读旧快照的 agent modelOrder，不重跑链解析） ─────── */
-
-/** `agent.modelOrder` 命中该别名的 agent 名，按快照顺序。 */
-export function agentsUsingAlias(
-  alias: string,
-  agents: ControlSnapshot['agents'],
-): readonly string[] {
-  return agents
-    .filter((agent) => (agent.modelOrder ?? []).includes(alias))
-    .map((agent) => agent.agentName)
-}
+/* ── 重映射影响（只读关系投影行上的使用者事实，不重跑链解析） ───── */
 
 /**
- * 重映射影响预览：只按 `modelOrder` 是否命中别名统计受影响 agent，不重跑
- * 链解析。`newTargets` 收 0 / 1 / N 个目标（#36 落地前 UI 先传单元素）；
- * 目标形状不影响受影响集合，因为改名不改注入名。
+ * 重映射影响预览：受影响集合直接取服务端 `AliasRow.users`（agent 的
+ * `modelOrder` 命中该别名），不重跑链解析、不读快照。`newTargets` 收
+ * 0 / 1 / N 个目标（#36 落地前 UI 先传单元素）；目标形状不影响受影响集合，
+ * 因为改名不改注入名。
  */
 export function remapImpact(
-  alias: string,
+  row: Pick<AliasRow, 'users'>,
   newTargets: readonly string[],
-  agents: ControlSnapshot['agents'],
 ): readonly string[] {
   // 形状是接口的一部分；受影响集合只由 agent 侧 modelOrder 决定。
   void newTargets
-  return agentsUsingAlias(alias, agents)
+  return row.users
 }

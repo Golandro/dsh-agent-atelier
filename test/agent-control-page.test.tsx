@@ -22,7 +22,7 @@ import { snapshotReadPayloads } from './support/read-responses.ts'
 
 import type { AgentControlPageProps } from '../src/client/index.ts'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AgentChainReport, ComposedAgentDocument, ControlClient, ControlSnapshot, RegistryView, RegistryViewQuery, WritePlan, WriteReport } from '../src/control/index.ts'
+import type { AgentChainReport, ComposedAgentDocument, ControlClient, ControlSnapshot, PromptLineageView, RegistryView, RegistryViewQuery, WritePlan, WriteReport } from '../src/control/index.ts'
 import type { PromptPreviewView } from '../src/contract/index.ts'
 import type { SessionListLike, WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
 import type { ReactNode } from 'react'
@@ -109,6 +109,7 @@ function pageProps(workspaces: WorkspaceListLike | undefined, sessions: SessionL
 
 type SeatClient = ControlClient & {
   promptPreview(agentName: string, options?: { cwd?: string; signal?: AbortSignal }): Promise<PromptPreviewView>
+  promptLineage(options?: { cwd?: string; signal?: AbortSignal }): Promise<PromptLineageView>
   registryView(query: RegistryViewQuery, options?: { cwd?: string; signal?: AbortSignal }): Promise<RegistryView>
 }
 
@@ -135,6 +136,15 @@ function createSeatClient(): { readonly client: SeatClient; readonly calls: Call
       record('promptPreview', agentName, options)
       return { agentName } as unknown as PromptPreviewView
     },
+    async promptLineage(options) {
+      record('promptLineage', options)
+      return {
+        cwd: '/work/alpha',
+        scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' },
+        layers: [],
+        models: [],
+      } as unknown as PromptLineageView
+    },
     async registryView(query, options) {
       record('registryView', query, options)
       return {} as unknown as RegistryView
@@ -158,6 +168,7 @@ function RuntimeProbe(): ReactNode {
       <button onClick={() => runtime.agents.onConfirmCommit()}>commit</button>
       <button onClick={() => void runtime.models.onChainReport?.('alpha')}>chain</button>
       <button onClick={() => void runtime.prompts.onPreviewRequest?.('alpha')}>preview</button>
+      <button onClick={() => void runtime.prompts.onPromptLineage?.()}>prompt-lineage</button>
       <button onClick={() => void runtime.models.onRegistryView?.({ space: 'merged', kind: 'model' })}>registry-view</button>
       <button
         onClick={() => {
@@ -315,9 +326,11 @@ describe('面板壳：宿主 hook 数据链', () => {
 
     fireEvent.click(view.getByRole('button', { name: 'chain' }))
     fireEvent.click(view.getByRole('button', { name: 'preview' }))
+    fireEvent.click(view.getByRole('button', { name: 'prompt-lineage' }))
     fireEvent.click(view.getByRole('button', { name: 'registry-view' }))
     await waitFor(() => expect(calls.some((call) => call.method === 'chainReport')).toBe(true))
     await waitFor(() => expect(calls.some((call) => call.method === 'promptPreview')).toBe(true))
+    await waitFor(() => expect(calls.some((call) => call.method === 'promptLineage')).toBe(true))
     await waitFor(() => expect(calls.some((call) => call.method === 'registryView')).toBe(true))
 
     const snapshotsBeforeWrite = calls.filter((call) => call.method === 'snapshot').length
@@ -405,6 +418,7 @@ describe('面板壳：宿主 hook 数据链', () => {
 
     fireEvent.click(view.getByRole('button', { name: 'chain' }))
     fireEvent.click(view.getByRole('button', { name: 'preview' }))
+    fireEvent.click(view.getByRole('button', { name: 'prompt-lineage' }))
     fireEvent.click(view.getByRole('button', { name: 'registry-view' }))
     const stateCallsBeforeWrite = requests.filter((request) => request.url.pathname === '/agent-atelier/state').length
     fireEvent.click(view.getByRole('button', { name: 'registry-write' }))
@@ -416,6 +430,7 @@ describe('面板壳：宿主 hook 数据链', () => {
     for (const pathname of [
       '/agent-atelier/chain',
       '/agent-atelier/prompt-preview',
+      '/agent-atelier/prompt-lineage',
       '/agent-atelier/registry-view',
       '/agent-atelier/registry',
       '/agent-atelier/invalidate',

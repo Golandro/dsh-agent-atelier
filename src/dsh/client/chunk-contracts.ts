@@ -34,6 +34,7 @@ import type { AliasRegistrySource, PromptPreviewHandler } from '../../contract/i
 import type {
   AgentChainReport,
   ControlSnapshot,
+  PromptLineageView,
   RegistryEdit,
   RegistryView,
   RegistryViewQuery,
@@ -227,6 +228,16 @@ export type RegistryViewHandler = (
 ) => Promise<RegistryView>
 
 /**
+ * One projected prompt-inheritance read (#216): the page binds the control
+ * client's optional `PromptLineagePort` to the current cwd; the chunk keeps
+ * draft / write state and renders the server `PromptLineageView` DTO. The DTO
+ * stays owned by `src/control/index.ts` (type-only import, no re-export).
+ */
+export type PromptLineageHandler = (
+  signal?: AbortSignal,
+) => Promise<PromptLineageView>
+
+/**
  * The translator seat the registry chunk renders through (ticket #100).
  *
  * A chunk cannot reach `ctx.locale` (it only receives props), so the seat is
@@ -288,6 +299,14 @@ export interface RegistryViewProps {
    * through this handler; absent means the projection read face is not wired.
    */
   readonly onRegistryView?: RegistryViewHandler | undefined
+  /**
+   * On-demand prompt inheritance projection (`GET /agent-atelier/prompt-lineage`,
+   * #216). The prompts page renders cards from it and the models page reads the
+   * detail prompt, add-model and remap facts from it; absent means the read
+   * face is not wired and neither page rebuilds inheritance facts from
+   * `snapshot`.
+   */
+  readonly onPromptLineage?: PromptLineageHandler | undefined
   /**
    * On-demand system-prompt preview (ticket 85): the host read face for one
    * agent, already projected into segments. The chunk never projects, never

@@ -7,6 +7,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { routeFocusRequest } from '../ui-core/panel-focus.ts'
 import { previewHandlerOf } from '../ui-core/preview-request.ts'
+import { promptLineageHandlerOf } from '../ui-core/prompt-lineage-request.ts'
 import { registryViewHandlerOf } from '../ui-core/registry-view-request.ts'
 import { selectSnapshot } from '../ui-core/selectors.ts'
 import {
@@ -36,6 +37,7 @@ import type {
 import type {
   PanelFocus,
   PromptPreviewHandler,
+  PromptLineageHandler,
   RegistryDestination,
   RegistryViewHandler,
   RegistryWriteOutcome,
@@ -100,6 +102,7 @@ export interface AgentsWorkspaceController {
   readonly registryWriteBusy: boolean
   readonly handleChainReport: (agentName: string, signal?: AbortSignal) => ReturnType<ControlClient['chainReport']>
   readonly handleRegistryView: RegistryViewHandler | undefined
+  readonly handlePromptLineage: PromptLineageHandler | undefined
   readonly handlePreviewRequest: PromptPreviewHandler | undefined
   readonly reports: readonly HistoryEntry[]
 }
@@ -244,6 +247,12 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     [props.client, cwd],
   )
 
+  /** 提示词继承投影读面：cwd 跟随当前工作空间，signal 让切换范围中止旧请求。 */
+  const handlePromptLineage = useMemo<PromptLineageHandler | undefined>(
+    () => promptLineageHandlerOf(props.client, cwd),
+    [props.client, cwd],
+  )
+
   /* ── 刷新目录 / 切换范围 / 写后回读：同一条管线 ── */
 
   const handleInvalidate = (): void => {
@@ -307,6 +316,7 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     registryWriteBusy,
     handleChainReport,
     handleRegistryView,
+    handlePromptLineage,
     handlePreviewRequest,
     reports,
   }

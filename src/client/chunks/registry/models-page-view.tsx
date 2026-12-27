@@ -55,7 +55,7 @@ export function ModelsPageView(props: ModelsPageViewProps): ReactNode {
 
 /** 纯视图布局：列表 + 可选详情壳；只读 props 与回调。 */
 export function ModelsPageViewLayout(props: ModelsPageViewLayoutProps): ReactNode {
-  const { snapshot, state, view } = props
+  const { state, view } = props
   const kind = props.kind
   return (
     <section
@@ -201,8 +201,8 @@ export function ModelsPageViewLayout(props: ModelsPageViewLayoutProps): ReactNod
           ? (
               <ModelDetailPane
                t={props.t}
-               snapshot={snapshot}
                view={view}
+               lineage={props.lineage ?? null}
                space={props.space}
                selectedRow={props.selectedRow}
                counts={props.counts}

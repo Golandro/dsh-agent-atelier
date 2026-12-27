@@ -1,10 +1,17 @@
 /**
- * 模型条目详情的 UI helper（票 66 / 67 / #196）：引用 / 可达展示、删除门禁、
+ * 模型条目详情的 UI helper（票 66 / 67 / #196 / #216）：引用 / 可达展示、删除门禁、
  * 新增校验与写结果词表。无 React、无 IO。行与组事实直接来自服务端 RegistryView
- * DTO；删除 / 新增只产出 RegistryEdit，真正落盘仍走页面的单一写通道（票 62）。
+ * DTO，提示词 / 层 / 声明事实来自服务端 PromptLineageView 投影；删除 / 新增只
+ * 产出 RegistryEdit，真正落盘仍走页面的单一写通道（票 62）。
  */
 import { diagnosticText } from '../../../control/diagnostic-text.ts'
-import type { AliasRegistryLayerSource, ControlSnapshot, ModelRow, RegistryEdit, RegistrySpace } from '../../../control/index.ts'
+import type {
+  AliasRegistryLayerSource,
+  ModelRow,
+  PromptLineageView,
+  RegistryEdit,
+  RegistrySpace,
+} from '../../../control/index.ts'
 import type { RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
 import { layerSourceOfSpace, registryLayerLabel } from './registry-model.ts'
 
@@ -18,9 +25,12 @@ export function fanInOthersOf(row: ModelRow): readonly ModelFanInRef[] {
   return row.fanIn.filter((alias) => !row.aliases.some((pointer) => pointer.alias === alias.alias))
 }
 
-/** 生效的系统提示词：详情暂读旧快照的合并模型（等 #179 继承投影迁移）。 */
-export function modelPromptOf(snapshot: ControlSnapshot, row: ModelRow): string | undefined {
-  return snapshot.models.find((entry) => entry.modelName === row.name)?.sysPrompt
+/**
+ * 生效的系统提示词：读服务端继承投影的赢家条目；投影缺席时不从快照推导。
+ */
+export function modelPromptOf(view: PromptLineageView | null, row: ModelRow): string | undefined {
+  if (view === null) return undefined
+  return view.models.find((entry) => entry.name === row.name)?.sysPrompt
 }
 
 
@@ -147,22 +157,28 @@ export interface AddModelCheck {
   readonly canSubmit: boolean
 }
 
-/** 当前空间对应的写入层：合并 / 工作区 => 工作区层；用户 => 用户层。 */
+/**
+ * 当前空间对应的写入层：合并 / 工作区 => 工作区层；用户 => 用户层。
+ * 层路径与项目根可用性消费服务端继承投影（layers / scope），不读快照。
+ */
 export function addModelTargetOf(
   t: RegistryTranslator,
-  snapshot: ControlSnapshot,
+  lineage: PromptLineageView | null,
   space: RegistrySpace,
 ): { readonly target?: AddModelTarget; readonly problem?: AddModelProblem } {
-  if (space === 'merged' && snapshot.scope.projectRoot === null) {
+  if (lineage === null) {
+    return { problem: { field: 'space', message: t('registry.add.problem.lineageUnavailable') } }
+  }
+  if (space === 'merged' && lineage.scope.projectRoot === null) {
     return {
       problem: { field: 'space', message: t('registry.add.problem.noProjectRootMerged') },
     }
   }
-  if (space === 'project' && snapshot.scope.projectRoot === null) {
+  if (space === 'project' && lineage.scope.projectRoot === null) {
     return { problem: { field: 'space', message: t('registry.add.problem.noProjectRoot') } }
   }
   const source: AliasRegistryLayerSource = layerSourceOfSpace(space)
-  const layer = snapshot.registryLayers.find((candidate) => candidate.source === source)
+  const layer = lineage.layers.find((candidate) => candidate.source === source)
   return {
     target: {
       source,
@@ -172,18 +188,25 @@ export function addModelTargetOf(
   }
 }
 
-function layerModelsOf(snapshot: ControlSnapshot, source: AddModelLayerSource) {
-  return snapshot.registryLayers.find((layer) => layer.source === source)?.models ?? []
+/** 目标层是否已声明同名模型：从服务端继承投影的声明栈取层事实。 */
+function layerDeclaresModelOf(
+  lineage: PromptLineageView,
+  source: AddModelLayerSource,
+  modelName: string,
+): boolean {
+  return lineage.models.some((model) =>
+    model.declarations.some((declaration) =>
+      declaration.source === source && declaration.declaration.modelName === modelName))
 }
 
 /** 表单的即时校验；写回前构造 RegistryEdit 仍以服务端校验为准。 */
 export function addModelCheckOf(
   t: RegistryTranslator,
-  snapshot: ControlSnapshot,
+  lineage: PromptLineageView | null,
   space: RegistrySpace,
   draft: AddModelDraft,
 ): AddModelCheck {
-  const resolution = addModelTargetOf(t, snapshot, space)
+  const resolution = addModelTargetOf(t, lineage, space)
   const problems: AddModelProblem[] = resolution.problem === undefined ? [] : [resolution.problem]
   const target = resolution.target
   const name = draft.name.trim()
@@ -191,7 +214,11 @@ export function addModelCheckOf(
   if (name === '') problems.push({ field: 'name', message: t('registry.add.problem.nameRequired') })
   else if (!MODEL_ENTRY_NAME_RE.test(name)) {
     problems.push({ field: 'name', message: t('registry.add.problem.nameCharset') })
-  } else if (target !== undefined && layerModelsOf(snapshot, target.source).some((model) => model.modelName === name)) {
+  } else if (
+    lineage !== null
+    && target !== undefined
+    && layerDeclaresModelOf(lineage, target.source, name)
+  ) {
     // 层标签是整句的一部分（原来就是 `target.label + 整句`），所以 {layer} 进占位符：
     // 中文逐字不变，英文读作 "project · .dsh already has a model entry named “fast”."。
     problems.push({ field: 'name', message: t('registry.add.problem.duplicate', { layer: target.label, name }) })

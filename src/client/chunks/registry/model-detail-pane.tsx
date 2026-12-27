@@ -22,7 +22,7 @@ import { layerRelationLabel, registryLayerLabel } from './registry-model.ts'
 import { toneOf } from './tag-tone.ts'
 
 import type { ReactNode } from 'react'
-import type { ControlSnapshot, ModelRow, RegistryRow, RegistrySpace, RegistryView } from '../../../control/index.ts'
+import type { ModelRow, PromptLineageView, RegistryRow, RegistrySpace, RegistryView } from '../../../control/index.ts'
 import type { PanelFocus, RegistryDestination, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type { AliasChainState, AliasCopyStatus } from './alias-detail.ts'
 import type { AddModelDraft, ModelWriteUi } from './model-detail.ts'
@@ -31,8 +31,9 @@ import type { ModelsPagePatch } from './models-page-state.ts'
 
 export interface ModelDetailPaneProps {
   readonly t: RegistryTranslator
-  readonly snapshot: ControlSnapshot
   readonly view: RegistryView
+  /** 服务端继承投影（详情提示词、新增校验、重映射候选）；null = 不可用。 */
+  readonly lineage: PromptLineageView | null
   readonly space: RegistrySpace
   readonly selectedRow: RegistryRow | null
   readonly counts: LayerCounts
@@ -131,7 +132,7 @@ export function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
               t={props.t}
               spaceName={spaceLabel(props.t, props.space)}
               draft={props.addDraft}
-              check={addModelCheckOf(props.t, props.snapshot, props.space, props.addDraft)}
+              check={addModelCheckOf(props.t, props.lineage, props.space, props.addDraft)}
               write={props.write}
               writeBusy={props.writeBusy}
               onDraftChange={(patch: Partial<AddModelDraft>) => props.onState({ addDraft: { ...props.addDraft, ...patch } })}
@@ -150,7 +151,7 @@ export function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
               ? (
                 <AliasDetailBody
                   t={props.t}
-                  snapshot={props.snapshot}
+                  lineage={props.lineage}
                   row={row}
                   space={props.space}
                   healthObservation={props.view.healthObservation}
@@ -164,7 +165,7 @@ export function ModelDetailPane(props: ModelDetailPaneProps): ReactNode {
               : (
                 <ModelDetailBody
                   t={props.t}
-                  snapshot={props.snapshot}
+                  lineage={props.lineage}
                   view={props.view}
                   row={row}
                   space={props.space}

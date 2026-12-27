@@ -1,20 +1,20 @@
 /**
- * 系统提示词页的纯投影（票 68）：把宿主已解析的快照折成「每模型名一张生效声明
- * 卡片」，并给出草稿 / 脏标记 / 保存编辑 / 跨页定位的纯判定。
+ * 系统提示词页的客户端状态与展示（票 68 / #216）：每模型名一张生效声明卡片
+ * 的**域事实**全部来自服务端 `PromptLineageView` 投影；这里只负责把投影
+ * 折成卡片展示形状，并给出草稿 / 脏标记 / 保存编辑 / 跨页定位的纯判定。
  *
- * 数据纪律：卡片只读合并快照（宿主已按层解析，工作区压过用户）；本模块不重跑
- * 层合并、不读 registryLayers 去猜赢家，也不重算 available（组折叠已由装载期
- * 完成，见 #35）。被覆盖的低层同名条目不会出现在这里——它们的查看入口是「模型
- * 关联」页的层空间。
+ * 数据纪律：模型身份 / 路线 / 来源层 / sysPrompt / available / 只读 / 别名事实
+ * 只消费服务端继承投影；本模块不读 `ControlSnapshot`、不重跑层合并、不读
+ * registryLayers 去猜赢家，也不重算 available 或只读。被覆盖的低层同名条目
+ * 不会出现在这里——它们的查看入口是「模型关联」页的层空间。
  *
- * 草稿按「范围 + 模型名」分桶（票 79）：切工作空间后旧草稿不再命中新快照的卡片，
+ * 草稿按「范围 + 模型名」分桶（票 79）：切工作空间后旧草稿不再命中新投影的卡片，
  * 既不会被误当成新空间的未保存改动，也不会写进新空间的层文件；切回原空间仍能取回。
  *
- * 无 React、无 IO；视图层只消费这里的行、状态转移与词表。
+ * 无 React、无 IO；显示词、草稿与写状态留在客户端，域事实归服务端投影。
  */
 import type { PanelFocus, RegistryTranslator, RegistryWriteOutcome } from '../../../dsh/client/chunk-contracts.ts'
-import { isReadOnlyModelEntry } from '../../../control/model-entry.ts'
-import type { ControlScope, ControlSnapshot, RegistryEdit, RegistryRow } from '../../../control/index.ts'
+import type { AliasRegistrySource, ControlScope, PromptLineageView, RegistryEdit } from '../../../control/index.ts'
 import { formatRoute } from './registry-model.ts'
 
 /** 一张生效声明卡片的只读事实；提示词正文由草稿层叠加。 */
@@ -26,7 +26,7 @@ export interface PromptCard {
   /** 声明路线 `provider/model`。 */
   readonly route: string
   /** 生效声明所在层（built-in = 内置 / 合成条目）。 */
-  readonly source: RegistryRow['source']
+  readonly source: AliasRegistrySource
   readonly path?: string | undefined
   /** 运行时生效的 sysPrompt；缺省读作空串（= 不注入额外提示词）。 */
   readonly prompt: string
@@ -69,49 +69,30 @@ export function promptDraftKey(card: PromptCard): string {
   return card.scopeKey + '\u0000' + card.name
 }
 
-/** 每模型名一张卡片：快照已合并，这里再按名字去重一次并稳定排序。 */
-export function buildPromptCards(snapshot: ControlSnapshot): readonly PromptCard[] {
-  const scopeKey = promptScopeKeyOf(snapshot.scope)
-  const aliasesByModel = new Map<string, string[]>()
-  for (const alias of snapshot.aliases) {
-    for (const target of alias.targets) {
-      const bucket = aliasesByModel.get(target)
-      if (bucket === undefined) aliasesByModel.set(target, [alias.alias])
-      else bucket.push(alias.alias)
-    }
-  }
-  const seen = new Set<string>()
-  const cards: PromptCard[] = []
-  for (const entry of snapshot.models) {
-    // 合并快照本应唯一；重复名字只保留第一条（优先级最高的那条），不造第二张卡。
-    if (seen.has(entry.modelName)) continue
-    seen.add(entry.modelName)
-    cards.push({
-      name: entry.modelName,
-      provider: entry.provider,
-      model: entry.model,
-      route: formatRoute(entry),
-      source: entry.source,
-      ...(entry.path === undefined ? {} : { path: entry.path }),
-      prompt: entry.sysPrompt ?? '',
-      readOnly: isReadOnlyModelEntry(entry),
-      available: entry.available,
-      aliases: [...(aliasesByModel.get(entry.modelName) ?? [])].sort((left, right) => left.localeCompare(right, 'zh-CN')),
-      scopeKey,
-    })
-  }
-  // 排序稳定：名称升序，同名的（不应出现）按路线兜底，保证跨页跳转落点不漂。
-  return cards.sort((left, right) => {
-    const byName = left.name.localeCompare(right.name, 'zh-CN')
-    if (byName !== 0) return byName
-    const byProvider = left.provider.localeCompare(right.provider, 'zh-CN')
-    return byProvider !== 0 ? byProvider : left.model.localeCompare(right.model, 'zh-CN')
-  })
+/**
+ * 每模型名一张卡片：顺序、去重与全部域事实由服务端继承投影给出；本函数只把
+ * 投影条目折成展示 / 草稿层需要的形状（sysPrompt 缺省读作空串）。
+ */
+export function promptCardsOf(view: PromptLineageView): readonly PromptCard[] {
+  const scopeKey = promptScopeKeyOf(view.scope)
+  return view.models.map((entry) => ({
+    name: entry.name,
+    provider: entry.route.provider,
+    model: entry.route.model,
+    route: formatRoute(entry.route),
+    source: entry.source,
+    ...(entry.path === undefined ? {} : { path: entry.path }),
+    prompt: entry.sysPrompt ?? '',
+    readOnly: entry.readOnly,
+    available: entry.available,
+    aliases: entry.aliases.map((alias) => alias.alias),
+    scopeKey,
+  }))
 }
 
-/** 空态：全局没有任何模型条目（不是筛选无命中——本页没有筛选）。 */
-export function promptsEmptyOf(snapshot: ControlSnapshot): boolean {
-  return snapshot.models.length === 0
+/** 空态：服务端投影里没有任何模型条目（不是筛选无命中——本页没有筛选）。 */
+export function promptsEmptyOf(view: PromptLineageView): boolean {
+  return view.models.length === 0
 }
 
 /** 卡片当前显示的文本：草稿优先，否则已保存值。 */
@@ -190,15 +171,15 @@ export function promptPathLabel(t: RegistryTranslator, card: PromptCard): string
 }
 
 /**
- * 跨页定位落点：只有模型目标落本页，且目标必须已在合并快照里。
- * 找不到 ⇒ null（目标可能刚写入、回读未到；页面等下一份快照再消费，不丢弃）。
+ * 跨页定位落点：只有模型目标落本页，且目标必须已在继承投影里。
+ * 找不到 ⇒ null（目标可能刚写入、回读未到；页面等下一份投影再消费，不丢弃）。
  */
 export function promptFocusTarget(
   focus: PanelFocus | null | undefined,
-  snapshot: ControlSnapshot,
+  view: PromptLineageView,
 ): string | null {
   if (focus === null || focus === undefined || focus.kind !== 'model') return null
-  return snapshot.models.some((entry) => entry.modelName === focus.name) ? focus.name : null
+  return view.models.some((entry) => entry.name === focus.name) ? focus.name : null
 }
 
 /**

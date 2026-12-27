@@ -6,7 +6,7 @@
  */
 import { EMPTY_ADD_MODEL_DRAFT } from './model-detail.ts'
 
-import type { ControlSnapshot, ModelRow, RegistryKind, RegistryRow, RegistrySpace, RegistryView, RegistryViewQuery } from '../../../control/index.ts'
+import type { ModelRow, PromptLineageView, RegistryKind, RegistryRow, RegistrySpace, RegistryView, RegistryViewQuery } from '../../../control/index.ts'
 import type { PanelFocus, RegistryDestination, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type { AliasChainState, AliasCopyStatus } from './alias-detail.ts'
 import type { AddModelDraft, ModelWriteUi } from './model-detail.ts'
@@ -55,9 +55,10 @@ export type ModelsPagePatch = Partial<Pick<ModelsPageState, 'space' | 'kind' | '
 export interface ModelsPageViewProps {
   /** 译者座位（票 #100）：展示词助手收它、返回译文。 */
   readonly t: RegistryTranslator
-  readonly snapshot: ControlSnapshot
   /** 服务端关系投影回答（行、计数、可用性、组事实与观测状态）。 */
   readonly view: RegistryView
+  /** 服务端提示词继承投影（详情提示词 / 新增校验 / 重映射候选）；null = 尚未就绪或未接线。 */
+  readonly lineage?: PromptLineageView | null | undefined
   /** 当前空间/类别已见过的行缓存；过滤隐藏选中行时保住详情。 */
   readonly knownRows?: readonly RegistryRow[] | undefined
   readonly state: ModelsPageState

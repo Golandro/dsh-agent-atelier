@@ -1142,8 +1142,9 @@ function MyViewEntry({ activeViewId }) {
 
 ### C3 `src/dsh/client/chunk-contracts.ts`：跨 bundle 形状
 
-- 导出跨 bundle 协作形状：`EditorChunk`、`ListChunk`、`RegistryChunk`、`DocumentEditorOptions` / `DocumentEditorHandle`、`EditorBlock` / `EditorBlockKind` / `EditorFraming`、`PanelFocus` / `PanelFocusKind` / `RegistryDestination`、`ChunkTranslator` / `RegistryTranslator`、`AgentListViewProps`、`RegistryViewProps`、`RegistryViewHandler`、`RegistryWriteOutcome` / `RegistryWriteRow` / `RegistryWriteFailureCode` / `RegistryWriteHandler`、`RegistryChainHandler`。
+- 导出跨 bundle 协作形状：`EditorChunk`、`ListChunk`、`RegistryChunk`、`DocumentEditorOptions` / `DocumentEditorHandle`、`EditorBlock` / `EditorBlockKind` / `EditorFraming`、`PanelFocus` / `PanelFocusKind` / `RegistryDestination`、`ChunkTranslator` / `RegistryTranslator`、`AgentListViewProps`、`RegistryViewProps`、`RegistryViewHandler`、`PromptLineageHandler`、`RegistryWriteOutcome` / `RegistryWriteRow` / `RegistryWriteFailureCode` / `RegistryWriteHandler`、`RegistryChainHandler`。
 - 关系投影读面的 `RegistryViewProps.onRegistryView` 只收 `RegistryViewHandler`（`(query, signal?) => Promise<RegistryView>`）；`RegistryView` / `RegistryViewQuery` 从 `src/control/index.ts` type-only 引用，不在本文件重导出或复制；主壳经 `src/client/ui-core/registry-view-request.ts` 把 `ControlClient` 的可选 `RegistryViewPort` 绑定 `cwd` / `signal` 注入。
+- 提示词继承投影读面的 `RegistryViewProps.onPromptLineage` 只收 `PromptLineageHandler`（`(signal?) => Promise<PromptLineageView>`）；`PromptLineageView` 从 `src/control/index.ts` type-only 引用，不在本文件重导出或复制；主壳经 `src/client/ui-core/prompt-lineage-request.ts` 把 `ControlClient` 的可选 `PromptLineagePort` 绑定 `cwd` / `signal` 注入，系统提示词页与模型详情只消费该投影。
 - 系统提示词预览的视图 DTO 与渲染信封在此做 **type-only re-export**：定义在 `src/contract/prompt-preview.ts` 与 `src/contract/prompt-preview-route.ts`（`PromptPreviewView`、`PromptPreviewHandler`、`PromptPreviewDegradation`、`PromptPreviewTier`、`PromptSegmentsView` 等），不保留第二份定义；投影函数留在 `src/assembly/`，运行期代码不过界。
 - 约束：chunk 只读 contract 与 `chunk-contracts`；本文件只读 contract、control 与 `src/client/index.ts`，不得走 client 深路径。
 

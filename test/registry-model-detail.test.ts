@@ -15,6 +15,7 @@ import {
 import type { ModelsPageState, ModelsPageViewProps } from '../src/client/chunks/registry/model-links.tsx'
 import { TEST_DIGESTS } from './support/digests.ts'
 import { testT, testTEn } from './support/i18n.ts'
+import { lineageOfSnapshot } from './support/prompt-lineage.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
 import {
   EMPTY_ADD_MODEL_DRAFT,
@@ -245,8 +246,8 @@ function render(
   const knownRows = viewOfSnapshot(snapshot, { space: view.query.space, kind: view.query.kind }).rows
   return renderToStaticMarkup(h(ModelsPageView, {
     t,
-    snapshot,
     view,
+    lineage: lineageOfSnapshot(snapshot),
     knownRows,
     state: pageState,
     onState: () => {},
@@ -378,9 +379,11 @@ describe('引用列表、fan-in 与可达', () => {
     expect(fast.reach.map((entry) => entry.via.join(','))).toEqual(['smart', 'twin', 'alt'])
   })
 
-  it('sysPrompt 预览暂读旧快照的合并模型', () => {
-    expect(modelPromptOf(snapshot, modelRow(snapshot, 'merged', 'fast'))).toBe('Be terse.')
-    expect(modelPromptOf(snapshot, modelRow(snapshot, 'merged', 'alt-fast'))).toBeUndefined()
+  it('sysPrompt 预览读服务端继承投影；投影缺席不回落快照', () => {
+    const lineage = lineageOfSnapshot(snapshot)
+    expect(modelPromptOf(lineage, modelRow(snapshot, 'merged', 'fast'))).toBe('Be terse.')
+    expect(modelPromptOf(lineage, modelRow(snapshot, 'merged', 'alt-fast'))).toBeUndefined()
+    expect(modelPromptOf(null, modelRow(snapshot, 'merged', 'fast'))).toBeUndefined()
   })
 })
 
@@ -435,44 +438,52 @@ describe('删除门禁', () => {
 
 describe('新增模型条目', () => {
   const snapshot = fixture()
+  const lineage = lineageOfSnapshot(snapshot)
 
   it('合并视图落工作区层，用户空间落用户层', () => {
-    expect(addModelTargetOf(testT, snapshot, 'merged')).toEqual({ target: { source: 'project-dsh', label: 'project · .dsh', path: PROJECT_PATH } })
-    expect(addModelTargetOf(testT, snapshot, 'project').target?.source).toBe('project-dsh')
-    expect(addModelTargetOf(testT, snapshot, 'user').target?.source).toBe('user-dsh')
+    expect(addModelTargetOf(testT, lineage, 'merged')).toEqual({ target: { source: 'project-dsh', label: 'project · .dsh', path: PROJECT_PATH } })
+    expect(addModelTargetOf(testT, lineage, 'project').target?.source).toBe('project-dsh')
+    expect(addModelTargetOf(testT, lineage, 'user').target?.source).toBe('user-dsh')
   })
 
   it('重名、空字段与非法字符都在提交前拦下', () => {
-    const duplicate = addModelCheckOf(testT, snapshot, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'fast', provider: 'acme', model: 'chat' })
+    const duplicate = addModelCheckOf(testT, lineage, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'fast', provider: 'acme', model: 'chat' })
     expect(duplicate.canSubmit).toBe(false)
     expect(duplicate.problems.map((problem) => problem.field)).toContain('name')
     expect(duplicate.problems.map((problem) => problem.message).join('\n')).toContain('已有同名模型条目')
-    const duplicateEn = addModelCheckOf(testTEn, snapshot, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'fast', provider: 'acme', model: 'chat' })
+    const duplicateEn = addModelCheckOf(testTEn, lineage, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'fast', provider: 'acme', model: 'chat' })
     expect(duplicateEn.problems.map((problem) => problem.message).join('\n')).toContain('already has a model entry named')
-    const empty = addModelCheckOf(testT, snapshot, 'merged', EMPTY_ADD_MODEL_DRAFT)
+    const empty = addModelCheckOf(testT, lineage, 'merged', EMPTY_ADD_MODEL_DRAFT)
     expect(empty.problems.map((problem) => problem.field)).toEqual(['name', 'provider', 'model'])
     expect(empty.canSubmit).toBe(false)
-    expect(addModelCheckOf(testT, snapshot, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'bad name', provider: 'acme', model: 'chat' }).canSubmit).toBe(false)
+    expect(addModelCheckOf(testT, lineage, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'bad name', provider: 'acme', model: 'chat' }).canSubmit).toBe(false)
   })
 
   it('合法草稿可以提交，载荷按目标层与去空白构造', () => {
     const draft = { name: 'new-model', provider: ' acme ', model: ' chat ', sysPrompt: '', available: true }
-    const check = addModelCheckOf(testT, snapshot, 'merged', draft)
+    const check = addModelCheckOf(testT, lineage, 'merged', draft)
     expect(check.canSubmit).toBe(true)
     expect(check.target?.source).toBe('project-dsh')
     const edit = buildAddModelEdit(check.target as never, draft)
     expect(edit).toMatchObject({ kind: 'addModel', modelName: 'new-model', provider: 'acme', model: 'chat', source: 'project-dsh' })
     expect('sysPrompt' in edit).toBe(false)
-    const userCheck = addModelCheckOf(testT, snapshot, 'user', draft)
+    const userCheck = addModelCheckOf(testT, lineage, 'user', draft)
     expect(buildAddModelEdit(userCheck.target as never, draft)).toMatchObject({ source: 'user-dsh' })
   })
 
   it('没有项目根时合并 / 工作区空间禁写并说明', () => {
     const global = snapshotOf({ projectRoot: null, layers: [layer('user-dsh')] })
-    expect(addModelTargetOf(testT, global, 'merged').problem?.message).toContain('没有项目根')
-    expect(addModelTargetOf(testTEn, global, 'merged').problem?.message).toContain('no project root')
-    expect(addModelTargetOf(testT, global, 'project').problem?.message).toContain('没有项目根')
-    expect(addModelCheckOf(testT, global, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'p', model: 'm' }).canSubmit).toBe(false)
+    const globalLineage = lineageOfSnapshot(global)
+    expect(addModelTargetOf(testT, globalLineage, 'merged').problem?.message).toContain('没有项目根')
+    expect(addModelTargetOf(testTEn, globalLineage, 'merged').problem?.message).toContain('no project root')
+    expect(addModelTargetOf(testT, globalLineage, 'project').problem?.message).toContain('没有项目根')
+    expect(addModelCheckOf(testT, globalLineage, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'p', model: 'm' }).canSubmit).toBe(false)
+  })
+
+  it('继承投影缺席时新增校验 fail-closed，不从快照重建层事实', () => {
+    const check = addModelCheckOf(testT, null, 'merged', { ...EMPTY_ADD_MODEL_DRAFT, name: 'x', provider: 'p', model: 'm' })
+    expect(check.canSubmit).toBe(false)
+    expect(check.problems.map((problem) => problem.message).join('\n')).toContain('提示词继承投影不可用')
   })
 })
 

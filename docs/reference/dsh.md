@@ -724,3 +724,42 @@
 
 - 概念：[宿主接线与面板 · 面板 chunk](../learn/host-and-panel.md#面板-chunk)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [dsh README](../dsh/README.md)、[client README](../client/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
+
+## PromptLineageHandler
+
+### 1. 一句话职责
+
+`PromptLineageHandler` 是 registry chunk 向主壳发起提示词继承投影读取的纯回调座位：接收可选 `AbortSignal`，返回服务端 `PromptLineageView`；它不持有 client、不从快照重建继承事实。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/dsh/client/chunk-contracts.ts`；类型只从该窄子入口导出，不进入 `src/dsh/client/index.ts` 或 `src/index.ts`。
+- **类型来源**：`PromptLineageView` 由 `src/control/index.ts` type-only 引用，不在 `chunk-contracts` 重导出或复制。
+- **接线**：`RegistryViewProps.onPromptLineage`；主壳 `src/client/features/page.tsx` 经 `src/client/ui-core/prompt-lineage-request.ts` 的 `promptLineageHandlerOf` 把当前 `cwd` 与调用 `signal` 绑定到 `ControlClient` 的可选 `PromptLineagePort`，再经 `src/client/features/views.tsx` 与 `src/client/ui-react/registry-mount.tsx` 下传到 registry chunk 的两个页。
+
+### 3. 行为契约
+
+- 调用方（系统提示词页与模型关联 chunk）不传查询串；`cwd` 由主壳绑定，切换工作空间换 handler 身份。
+- 每次引擎读取都可中止、丢弃迟到回答、失败重试，并在写后快照变化或回读失败重试时重取；系统提示词页卡片与模型详情提示词 / 新增校验 / 重映射候选只消费该投影，显示词、草稿与写状态留在客户端。
+- handler 缺席表示继承投影读面未接线：提示词页如实显示未接线说明，模型详情的提示词 / 新增校验 / 重映射候选 fail-closed 或说明，不回落 `ControlSnapshot` 推导。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯回调、无内部状态；handler 身份随 `client` 与当前 `cwd` 变化，请求生命周期（取消、旧响应丢弃、重试、写后刷新）收在 chunk 私有 `use-prompt-lineage.ts`。
+
+### 5. 错误与失败语义
+
+- 失败由 handler 返回的 Promise reject 表达（`ControlClientError` / 网络错误）；abort 为 `AbortError`，chunk 不把它渲染成错误态；错误态提供重试并保留本地草稿 / 写状态。
+
+### 6. 扩展点
+
+- 新增继承投影读取能力先扩 `PromptLineagePort`、适配器与端口契约测试，再同步本 handler 形状与页面接线；不要在 chunk 内直接构造 HTTP 请求或在客户端从 `snapshot.registryLayers` 重算继承规则。
+
+### 7. 示例或测试指针
+
+- 测试：`test/prompt-lineage-request.test.ts`（handler 绑定 `cwd` / `signal`、缺省能力返回 `undefined`、页面 / 挂载器透传）、`test/registry-prompts-view.test.tsx`（提示词页中止、迟到回答、失败重试、写后回读刷新）、`test/registry-model-view.test.tsx`（项目 → 合并回退读投影可用性、详情提示词来自继承投影）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [client README](../client/README.md)、[PromptLineageView 参考](./control.md#promptlineageview)、[PromptLineagePort 参考](./control.md#promptlineageport)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)

@@ -26,6 +26,7 @@ import { OperationHistory } from './operation-history.tsx'
 import type { ComposedAgentDocument, ControlSnapshot, WritePlan } from '../../control/index.ts'
 import type {
   PanelFocus,
+  PromptLineageHandler,
   PromptPreviewHandler,
   RegistryChainHandler,
   RegistryDestination,
@@ -83,6 +84,7 @@ export interface RegistryBaseViewProps {
   readonly onRegistryWrite?: RegistryWriteHandler | undefined
   readonly registryWriteBusy?: boolean | undefined
   readonly onChainReport?: RegistryChainHandler | undefined
+  readonly onPromptLineage?: PromptLineageHandler | undefined
 }
 
 /** 模型关联视图的纯 props。 */
@@ -261,6 +263,7 @@ export function ModelsView(props: ModelsViewProps): ReactNode {
         registryWriteBusy={props.registryWriteBusy}
         onChainReport={props.onChainReport}
         onRegistryView={props.onRegistryView}
+        onPromptLineage={props.onPromptLineage}
       />
     </section>
   )
@@ -285,6 +288,7 @@ export function PromptsView(props: PromptsViewProps): ReactNode {
         onRegistryWrite={props.onRegistryWrite}
         registryWriteBusy={props.registryWriteBusy}
         onChainReport={props.onChainReport}
+        onPromptLineage={props.onPromptLineage}
         onPreviewRequest={props.onPreviewRequest}
       />
     </section>

@@ -19,6 +19,7 @@ import {
   resolveFocusTarget,
 } from './model-links.ts'
 import { useRegistryProjection } from './registry-view-read.ts'
+import { usePromptLineage } from './use-prompt-lineage.ts'
 import { INITIAL_MODELS_PAGE_STATE } from './models-page-state.ts'
 
 import type { ModelRow, RegistryEdit, RegistrySpace, RegistryViewQuery } from '../../../control/index.ts'
@@ -65,8 +66,10 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
     }))
   }
 
-  // 旧的必有 project→merged 回退仍留在页面层；服务端返回请求空间与可用性事实。
-  const requestSpace: RegistrySpace = state.space === 'project' && props.snapshot.scope.projectRoot === null
+  // 项目 → 合并回退读服务端关系投影的可用性事实（availability.spaces.project），
+  // 不再从 snapshot.scope 预判；首次请求项目空间拿到不可用后回落到合并空间。
+  const [projectAvailable, setProjectAvailable] = useState<boolean | null>(null)
+  const requestSpace: RegistrySpace = state.space === 'project' && projectAvailable === false
     ? 'merged'
     : state.space
   const trimmedText = state.text.trim()
@@ -94,6 +97,11 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
     retryTick,
     selected: state.selected,
   })
+  useEffect(() => {
+    if (displayView === null) return
+    setProjectAvailable(displayView.availability.spaces.project)
+  }, [displayView])
+  const lineage = usePromptLineage(props.onPromptLineage, props.snapshot, retryTick)
   const selectedRow = selectionState.selectedRow
   const aliasName = selectedRow?.kind === 'alias' ? selectedRow.name : null
   const chainAgent = selectedRow?.kind === 'alias' ? selectedRow.users[0] : undefined
@@ -179,7 +187,7 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
   }
 
   const addModel = (draft: AddModelDraft): void => {
-    const check = addModelCheckOf(props.t, props.snapshot, matchingView?.query.space ?? requestSpace, draft)
+    const check = addModelCheckOf(props.t, lineage.view, matchingView?.query.space ?? requestSpace, draft)
     if (!check.canSubmit || check.target === undefined) return
     const name = draft.name.trim()
     // 写后回读会让新行进入投影；选中先指向它，重取完成后详情自动接上。
@@ -225,7 +233,7 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
         if (controller.signal.aborted || isAbortError(error)) return
       })
     return () => { controller.abort() }
-  }, [props.focus, props.onFocusConsumed, props.snapshot, handler, state.space, loadFocusRows])
+  }, [props.focus, props.onFocusConsumed, displayView, handler, state.space, loadFocusRows])
 
   if (handler === undefined) return { kind: 'unwired' }
   if (queryError !== null) {
@@ -240,8 +248,8 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
     kind: 'ready',
     page: {
       t: props.t,
-      snapshot: props.snapshot,
       view: displayView,
+      lineage: lineage.view,
       knownRows,
       state,
       onState: applyState,

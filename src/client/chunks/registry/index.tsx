@@ -12,8 +12,9 @@
  *
  * 样式归属：页面样式仍由主 bundle 的 styles.css 注入（宿主按 data-plugin
  * 标记认领），本 chunk 只挂既有类名，不建 style 元素。props 只收纯数据与回调：
- * 模型关联消费 onRegistryView 返回的 RegistryView DTO，提示词页仍读 ControlSnapshot，
- * 不拿 client / service 对象。
+ * 模型关联消费 onRegistryView 返回的 RegistryView DTO，两页的详情 / 卡片消费
+ * onPromptLineage 返回的 PromptLineageView DTO（提示词预览的 agent 名单仍过渡读
+ * ControlSnapshot），不拿 client / service 对象。
  */
 export { ModelRegistryView } from './model-links.tsx'
 export { PromptRegistryView } from './prompts.tsx'

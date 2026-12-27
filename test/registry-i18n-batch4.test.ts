@@ -45,6 +45,7 @@ import {
 import { INITIAL_PROMPTS_PAGE_STATE, PromptsPageView } from '../src/client/chunks/registry/prompts.tsx'
 import { promptActionLabel, promptPathLabel } from '../src/client/chunks/registry/prompt-model.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
+import { lineageOfSnapshot } from './support/prompt-lineage.ts'
 import { testT, testTEn } from './support/i18n.ts'
 
 import type { ControlSnapshot } from '../src/control/index.ts'
@@ -133,7 +134,7 @@ const CHAIN_ERROR: AliasChainState = { status: 'error', alias: 'smart', agent: '
 function aliasBody(t: typeof testT, row = aliasRowOf('smart'), chain: AliasChainState = CHAIN_READY, space: 'merged' | 'project' | 'user' = 'merged'): string {
   return renderToStaticMarkup(h(AliasDetailBody, {
     t,
-    snapshot: fixture(),
+    lineage: lineageOfSnapshot(fixture()),
     row,
     space,
     healthObservation: viewOfSnapshot(fixture(), { space, kind: 'alias' }).healthObservation,
@@ -208,7 +209,7 @@ function previewPanel(t: typeof testT, request: unknown, extra: Record<string, u
 function promptsPage(t: typeof testT, extra: Record<string, unknown> = {}): string {
   return renderToStaticMarkup(h(PromptsPageView, {
     t,
-    snapshot: fixture(),
+    lineage: lineageOfSnapshot(fixture()),
     state: INITIAL_PROMPTS_PAGE_STATE,
     ...extra,
   }))
@@ -237,7 +238,7 @@ describe('批次四：中文逐字不变', () => {
     expect(html).toContain('重映射影响预览')
     expect(html).toContain('新目标 gpu-b · acme/gpu2')
     expect(html).toContain('受影响（Agent ×1）')
-    expect(html).toContain('只读现有快照：预览不改写、不重跑引擎')
+    expect(html).toContain('只读服务端投影：预览不改写、不重跑引擎')
   })
 
   it('别名详情：三种链状态各有自己的说法', () => {
@@ -306,7 +307,7 @@ describe('批次四：中文逐字不变', () => {
     expect(html).toContain('内置 / 合成条目只读：没有 registry 层文件可写。')
     expect(promptsPage(testT)).toContain('当前没有接入写通道，提示词只读。')
     expect(renderToStaticMarkup(h(PromptsPageView, {
-      t: testT, snapshot: { ...fixture(), models: [], aliases: [] }, state: INITIAL_PROMPTS_PAGE_STATE,
+      t: testT, lineage: lineageOfSnapshot({ ...fixture(), models: [], aliases: [] }), state: INITIAL_PROMPTS_PAGE_STATE,
     }))).toContain('还没有任何模型条目')
   })
 })

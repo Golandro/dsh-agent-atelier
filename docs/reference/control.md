@@ -970,6 +970,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - **类型定义**：`src/control/prompt-lineage-port.ts`；经 `src/control/index.ts` type-only 导出。
 - **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`ReadTokenCapableControlClient` 也包含它。
 - **对端**：`ControlHandler.promptLineage`；REST `GET /agent-atelier/prompt-lineage`（只接受 `cwd`）与 RPC `agent-atelier/promptLineage(cwd?, signal?)`。
+- **UI 消费**：主壳经 `src/client/ui-core/prompt-lineage-request.ts` 的 `promptLineageHandlerOf` 把该能力绑定 `cwd` / `signal` 成 `RegistryViewProps.onPromptLineage`；系统提示词页卡片与模型详情提示词 / 新增校验 / 重映射候选消费 `PromptLineageView`，不复从 `ControlSnapshot` 推导。
 
 ### 3. 行为契约
 
@@ -987,11 +988,11 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 6. 扩展点
 
-- 新增继承读取能力先扩端口方法、各适配器与端口契约测试，再更新 `chunk-contracts` handler 与页面接线（迁移票）；不要在客户端从 `snapshot.registryLayers` 重算继承规则。
+- 新增继承读取能力先扩端口方法、各适配器与端口契约测试，再更新 `chunk-contracts` handler 与页面接线（已落 `PromptLineageHandler` 与 `promptLineageHandlerOf`）；不要在客户端从 `snapshot.registryLayers` 重算继承规则。
 
 ### 7. 示例或测试指针
 
-- 测试：`test/prompt-lineage-route.test.ts`（REST 查询 / 只读 / 强 ETag 304 / 写后变化 / 隔离）、`test/endpoint-seam.test.ts`（双面同值令牌与 descriptor）、`test/control-rpc-surface.test.ts`（跨面令牌与条件请求）、`test/control-client.test.ts`（三适配器同一契约与 abort）。
+- 测试：`test/prompt-lineage-route.test.ts`（REST 查询 / 只读 / 强 ETag 304 / 写后变化 / 隔离）、`test/endpoint-seam.test.ts`（双面同值令牌与 descriptor）、`test/control-rpc-surface.test.ts`（跨面令牌与条件请求）、`test/control-client.test.ts`（三适配器同一契约与 abort）、`test/prompt-lineage-request.test.ts` 与 `test/registry-prompts-view.test.tsx`（客户端页面接线与异步投影读取）。
 
 ### 8. 相关链接
 

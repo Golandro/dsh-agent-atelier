@@ -2,7 +2,7 @@
  * 模型条目详情正文（票 66 / 67）：可用开关、组成员与整组动作、被别名指向 /
  * fan-in、触达 agent、sysPrompt 预览、删除门禁与新增表单。
  *
- * 只渲染宿主已解析的快照与页面传入的写状态；所有判定走 model-detail.ts 的
+ * 只渲染服务端投影（RegistryView / PromptLineageView）与页面传入的写状态；所有判定走 model-detail.ts 的
  * 纯函数，所有落盘走页面的单一写通道（票 62）。本文件不建样式，类名由主
  * bundle 的 styles.css 认领。
  */
@@ -10,10 +10,10 @@ import type { ChangeEvent, ReactNode } from 'react'
 import { Button, Checkbox, Input, PathLabel, Pill, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PanelFocus, RegistryDestination, RegistryTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type {
-  ControlSnapshot,
   GroupFacts,
   GroupMemberFacts,
   ModelRow,
+  PromptLineageView,
   RegistrySpace,
   RegistryView,
 } from '../../../control/index.ts'
@@ -41,7 +41,8 @@ import type {
 export interface ModelDetailBodyProps {
   /** 译者座位（票 #100）：展示词助手收它、返回译文。 */
   readonly t: RegistryTranslator
-  readonly snapshot: ControlSnapshot
+  /** 服务端继承投影：详情提示词事实来源；缺席时不从快照重建。 */
+  readonly lineage: PromptLineageView | null
   readonly view: RegistryView
   readonly row: ModelRow
   readonly space: RegistrySpace
@@ -135,7 +136,7 @@ export function ModelDetailBody(props: ModelDetailBodyProps): ReactNode {
       <AliasesSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
       <FanInSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
       <ReachSection t={props.t} row={row} onRequestFocus={props.onRequestFocus} />
-      <PromptSection t={props.t} snapshot={props.snapshot} row={row} onRequestFocus={props.onRequestFocus} />
+      <PromptSection t={props.t} lineage={props.lineage} row={row} onRequestFocus={props.onRequestFocus} />
       <DeleteSection
         t={props.t}
         row={row}
@@ -314,7 +315,7 @@ function GroupMemberRow(props: GroupMemberRowProps): ReactNode {
 
 /* ── 别名引用 / fan-in / 触达 ────────────────────────────────────── */
 
-/** 跳转区共用 props：四节都渲染译名与跳转；只有 PromptSection 还需要 snapshot。 */
+/** 跳转区共用 props：四节都渲染译名与跳转；只有 PromptSection 还需要继承投影。 */
 interface JumpProps {
   readonly t: RegistryTranslator
   readonly row: ModelRow
@@ -322,7 +323,7 @@ interface JumpProps {
 }
 
 interface PromptSectionProps extends JumpProps {
-  readonly snapshot: ControlSnapshot
+  readonly lineage: PromptLineageView | null
 }
 
 function AliasesSection(props: JumpProps): ReactNode {
@@ -412,11 +413,13 @@ function ReachSection(props: JumpProps): ReactNode {
 /* ── sysPrompt 预览 ─────────────────────────────────────────────── */
 
 function PromptSection(props: PromptSectionProps): ReactNode {
-  const prompt = modelPromptOf(props.snapshot, props.row)
+  const prompt = modelPromptOf(props.lineage, props.row)
   return (
     <section className="detail-sec">
       <h5 className="detail-sec-title">{props.t('registry.model.promptTitle')}</h5>
-      {prompt === undefined ? (
+      {props.lineage === null ? (
+        <p className="dim">{props.t('registry.model.promptUnwired')}</p>
+      ) : prompt === undefined ? (
         <p className="dim">{props.t('registry.model.promptEmpty')}</p>
       ) : (
         <pre className="model-prompt" data-model-prompt={props.row.name}>
