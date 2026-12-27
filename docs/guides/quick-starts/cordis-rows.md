@@ -60,7 +60,7 @@
 ## 完整结果
 
 - 五个服务 key 可用：`agentProviders`、`agentRegistry`、`aliasRegistry`、`agentControl`、`agentAssembly`。
-- 控制路由（三读面 `/state` / `/registry-view` / `/prompt-lineage`、读资源 `/agents` / `/models` / `/aliases`、派生资源 `/agents/<p>/<o>/<n>/document` / `chain-report` / `prompt-previews`、缓存失效 `DELETE /cache`、投影 `/findings` / `/assemblies` / `/registry-layers` 与旧兼容 alias `compose` / `chain` / `plan` / `commit` / `registry` / `invalidate` / `prompt-preview`；完整清单见 [`CONTROL_ROUTE_PATHS`](../../reference/dsh.md#controlroutepaths)）由 ui-host 行挂载，其中 `/agents`、`/models` 为 prefix 路由。
+- 控制路由（三读面 `/state` / `/registry-view` / `/prompt-lineage`、读资源 `/agents` / `/models` / `/aliases`、派生资源 `/agents/<p>/<o>/<n>/chunks`（裸数组）/ `/models/<name>/chunks`（裸数组）/ `chain-report` / `prompt-previews`（`document` 已删除）、缓存失效 `DELETE /cache`、投影 `/findings` / `/assemblies` / `/registry-layers` 与旧兼容 alias `compose` / `chain` / `plan` / `commit` / `registry` / `invalidate` / `prompt-preview`；完整清单见 [`CONTROL_ROUTE_PATHS`](../../reference/dsh.md#controlroutepaths)）由 ui-host 行挂载，其中 `/agents`、`/models` 为 prefix 路由。
 - 侧栏「智能体工坊」面板可见；随包 Agent「默认」出现在智能体列表。
 
 ## 兼容入口：单行裸包名

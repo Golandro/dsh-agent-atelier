@@ -25,7 +25,7 @@ import type { ControlSnapshot } from '../src/control/index.ts'
 import type { AgentsViewProps } from '../src/client/features/views.tsx'
 import type { SaveState } from '../src/client/features/editor-parts.tsx'
 import type { HistoryEntry } from '../src/client/features/operation-history.tsx'
-import type { ComposedAgentDocument } from '../src/control/index.ts'
+import type { AgentDetailPayload } from '../src/control/index.ts'
 
 const noop = (): void => {}
 
@@ -80,15 +80,19 @@ const SNAPSHOT: ControlSnapshot = {
   scope: { cwd: null, projectRoot: null },
 }
 
-const DOC: ComposedAgentDocument = {
+const DOC: AgentDetailPayload = {
   agentName: 'fast-agent',
+  name: 'Fast Agent',
+  description: '',
   path: '/work/alpha/.dsh/agents/fast-agent/fast-agent.agent.md',
   source: 'user-dsh',
   origin: 'user',
   providerId: 'fs',
-  frontmatterText: '',
-  bodyText: '',
-  baseText: '',
+  extra: {},
+  entryETag: 'b3s:entry',
+  chunks: [{ slot: 0, etag: 'b3s:chunk' }],
+  cwd: '/work/alpha',
+  scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' },
   framing: { kind: 'plain' },
   blocks: [],
 }

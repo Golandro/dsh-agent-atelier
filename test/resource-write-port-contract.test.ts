@@ -111,6 +111,8 @@ function rpcRemoteOf(core: InMemoryControlCore): { readonly 'agent-atelier': Age
       modelDetail: (modelName, cwd, signal) => wrap(() => service.modelDetail(modelName, cwd, signal)),
       agentChunk: (providerId, origin, agentName, slot, cwd, signal) => wrap(() => service.agentChunk(providerId, origin, agentName, slot, cwd, signal)),
       modelChunk: (modelName, slot, cwd, signal) => wrap(() => service.modelChunk(modelName, slot, cwd, signal)),
+      agentChunks: (providerId, origin, agentName, cwd, signal) => wrap(() => service.agentChunks(providerId, origin, agentName, cwd, signal)),
+      modelChunks: (modelName, cwd, signal) => wrap(() => service.modelChunks(modelName, cwd, signal)),
       findings: (cwd, signal) => wrap(() => service.findings(cwd, signal)),
       assemblies: (cwd, signal) => wrap(() => service.assemblies(cwd, signal)),
       registryLayers: (cwd, signal) => wrap(() => service.registryLayers(cwd, signal)),

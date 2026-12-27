@@ -12,7 +12,7 @@ import { useAbortableLoad } from '../ui-react/abortable-load.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
 
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
-import type { ComposedAgentDocument, DocumentEdit, WritePlan } from '../../control/index.ts'
+import type { AgentDetailPayload, DocumentEdit, WritePlan } from '../../control/index.ts'
 import type { AgentListViewProps } from '../../dsh/client/chunk-contracts.ts'
 import type { ReactNode } from 'react'
 
@@ -195,7 +195,7 @@ export function LazyAgentListView(props: Omit<AgentListViewProps, 't'>): ReactNo
  * 键复用批次一列表 chunk 的 `list.layer.*`：层标签是**跨视图共用的同一套文案**，
  * 编辑器头与列表行必须说同一个词，所以不另立一组 `panel.editor.layer.*`。
  */
-export function layerLabel(t: AtelierT<AtelierKey, AtelierDict>, source: ComposedAgentDocument['source']): string {
+export function layerLabel(t: AtelierT<AtelierKey, AtelierDict>, source: AgentDetailPayload['source']): string {
   switch (source) {
     case 'project-dsh': return t('list.layer.projectDsh')
     case 'project-agents': return t('list.layer.projectAgents')
@@ -204,4 +204,3 @@ export function layerLabel(t: AtelierT<AtelierKey, AtelierDict>, source: Compose
     case 'bundled': return t('list.layer.bundled')
   }
 }
-

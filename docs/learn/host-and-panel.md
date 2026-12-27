@@ -16,7 +16,7 @@
 
 ### 控制路由
 
-`/agent-atelier/*` 固定 HTTP 路由集合及其信封校验、mutation 标记头、宿主 WebServer 路由准入（`auth`）与请求大小上限（[`CONTROL_ROUTE_PATHS`](../reference/dsh.md#controlroutepaths)、[`dispatchControlRequest`](../reference/dsh.md#dispatchcontrolrequest)）。三读面 `/state`、`/registry-view`、`/prompt-lineage` 返回带引号强 `ETag` 的内容清单令牌并按精确 `If-None-Match` 回 304；`/agents`、`/models` 是读资源 prefix 路由（集合 / 详情 / `chunks/<slot>` / `document` / `chain-report` / `prompt-previews`），读资源、派生资源与 `/aliases`、`/findings`、`/assemblies`、`/registry-layers` 投影不设 HTTP ETag；`DELETE /cache` 清扫描 / 摘要缓存（204，marker-only，不推进令牌）。旧动作路由 `/compose`、`/chain`、`/prompt-preview`、`/invalidate` 保留为兼容 alias，`/plan`、`/commit`、`/registry` 保持 legacy 兼容写路由。它只校验信封并调用 control 公共面，不实现域规则；cwd 缺失或坏值退到用户全局，非字符串才是 400。
+`/agent-atelier/*` 固定 HTTP 路由集合及其信封校验、mutation 标记头、宿主 WebServer 路由准入（`auth`）与请求大小上限（[`CONTROL_ROUTE_PATHS`](../reference/dsh.md#controlroutepaths)、[`dispatchControlRequest`](../reference/dsh.md#dispatchcontrolrequest)）。三读面 `/state`、`/registry-view`、`/prompt-lineage` 返回带引号强 `ETag` 的内容清单令牌并按精确 `If-None-Match` 回 304；`/agents`、`/models` 是读资源 prefix 路由（集合 / 详情（agent 详情带 `framing` / `blocks`）/ `chunks` 裸数组 / `chunks/<slot>` / `chain-report` / `prompt-previews`；`document` 已删除），读资源、chunks 数组、派生资源与 `/aliases`、`/findings`、`/assemblies`、`/registry-layers` 投影不设 HTTP ETag；`DELETE /cache` 清扫描 / 摘要缓存（204，marker-only，不推进令牌）。旧动作路由 `/compose`、`/chain`、`/prompt-preview`、`/invalidate` 保留为兼容 alias，`/plan`、`/commit`、`/registry` 保持 legacy 兼容写路由。它只校验信封并调用 control 公共面，不实现域规则；cwd 缺失或坏值退到用户全局，非字符串才是 400。
 
 ### slots 注册
 
@@ -36,7 +36,7 @@ editor / list / registry 三个懒加载的浏览器发布产物：源码层三�
 
 ### 草稿写管线
 
-面板草稿按「工作空间 + agent」或「范围 + 模型名」分桶，统一走新后端单实体资源写面的 plan → apply 客户端写路径：编辑器读取 agent 文档经 [`AgentResourceReadPort`](../reference/control.md#agentresourcereadport) 的规范资源路由，保存走 [`ResourceWritePort`](../reference/control.md#resourcewriteport) 的 `planAgentWrite` / `applyAgentWrite`（带 plan base）；模型 / 别名编辑由 registry 写通道按目标资源分派到 model / alias 资源 plan/apply；写失败保留草稿并把拒绝或写阶段 report 折成结果行，成功批次后回读一次。旧 `/plan` → `/commit` 与 `/registry` 路由仅作兼容保留。写面算法本身见 [编辑与写回](writing.md) 的写入计划。
+面板草稿按「工作空间 + agent」或「范围 + 模型名」分桶，统一走新后端单实体资源写面的 plan → apply 客户端写路径：编辑器读取 agent 父资源详情（`framing` / `blocks`）经 [`AgentResourceReadPort`](../reference/control.md#agentresourcereadport) 的规范资源路由（`readAgentDetail` / `readAgentChunks`，不再经 `.../document`），保存走 [`ResourceWritePort`](../reference/control.md#resourcewriteport) 的 `planAgentWrite` / `applyAgentWrite`（带 plan base）；模型 / 别名编辑由 registry 写通道按目标资源分派到 model / alias 资源 plan/apply；写失败保留草稿并把拒绝或写阶段 report 折成结果行，成功批次后回读一次。旧 `/plan` → `/commit` 与 `/registry` 路由仅作兼容保留。写面算法本身见 [编辑与写回](writing.md) 的写入计划。
 
 ## 一份完整链路
 

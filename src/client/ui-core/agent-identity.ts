@@ -31,9 +31,9 @@ function hasMethods(client: unknown, names: readonly string[]): client is object
   return names.every((name) => typeof candidate[name] === 'function')
 }
 
-/** Structural slice of the canonical agent document read. */
-export function agentDocumentReaderOf(client: unknown): Pick<AgentResourceReadPort, 'readAgentDocument'> | undefined {
-  return hasMethods(client, ['readAgentDocument']) ? client as Pick<AgentResourceReadPort, 'readAgentDocument'> : undefined
+/** Structural slice of the canonical agent parent-resource detail read. */
+export function agentDetailReaderOf(client: unknown): Pick<AgentResourceReadPort, 'readAgentDetail'> | undefined {
+  return hasMethods(client, ['readAgentDetail']) ? client as Pick<AgentResourceReadPort, 'readAgentDetail'> : undefined
 }
 
 /** Structural slice of the canonical agent chain-report read. */

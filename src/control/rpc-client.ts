@@ -192,6 +192,14 @@ export interface AgentAtelierRpcNamespace {
     signal?: AbortSignal,
   ): Promise<RpcControlResult<ChunkPayload>>
   modelChunk(modelName: string, slot: number, cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<ChunkPayload>>
+  agentChunks(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<readonly ChunkPayload[]>>
+  modelChunks(modelName: string, cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<readonly ChunkPayload[]>>
   findings(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<FindingsPayload>>
   assemblies(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<AssembliesPayload>>
   registryLayers(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<RegistryLayersPayload>>
@@ -626,7 +634,7 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
         (namespace, cwd, signal) => namespace.agentDetail(target.providerId, target.origin, target.agentName, cwd, signal),
         call,
       )
-      const { cwd: _cwd, scope: _scope, ...resource } = detail
+      const { cwd: _cwd, scope: _scope, framing: _framing, blocks: _blocks, ...resource } = detail
       return resource
     } catch (error) {
       if (error instanceof ControlClientError && error.status === 404 && error.code === 'not-found') return undefined
@@ -753,9 +761,18 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
       return result.document
     },
 
-    async readAgentDocument(target, call) {
-      const result = await invoke((namespace, cwd, signal) => namespace.compose(target.agentName, cwd, signal), call)
-      return result.document
+    async readAgentDetail(target, call) {
+      return await invoke(
+        (namespace, cwd, signal) => namespace.agentDetail(target.providerId, target.origin, target.agentName, cwd, signal),
+        call,
+      )
+    },
+
+    async readAgentChunks(target, call) {
+      return await invoke(
+        (namespace, cwd, signal) => namespace.agentChunks(target.providerId, target.origin, target.agentName, cwd, signal),
+        call,
+      )
     },
 
     async chainReport(agentName, call) {

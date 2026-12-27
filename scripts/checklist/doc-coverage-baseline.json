@@ -3,12 +3,12 @@
   "command": "node scripts/check.mjs --write-doc-coverage-baseline",
   "values": {
     "exports": 1394,
-    "publicExports": 699,
+    "publicExports": 700,
     "requiredExports": 109,
     "tierA": 30,
     "tierB": 90,
-    "entries": 230,
-    "boundEntries": 230,
+    "entries": 232,
+    "boundEntries": 232,
     "allowlistedEntries": 14
   }
 }

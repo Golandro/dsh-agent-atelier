@@ -342,6 +342,8 @@ describe('host endpoint factory', () => {
       'modelDetail',
       'agentChunk',
       'modelChunk',
+      'agentChunks',
+      'modelChunks',
       'findings',
       'assemblies',
       'registryLayers',
@@ -373,6 +375,8 @@ describe('host endpoint factory', () => {
       modelDetail: ['modelName', 'cwd'],
       agentChunk: ['providerId', 'origin', 'agentName', 'slot', 'cwd'],
       modelChunk: ['modelName', 'slot', 'cwd'],
+      agentChunks: ['providerId', 'origin', 'agentName', 'cwd'],
+      modelChunks: ['modelName', 'cwd'],
       findings: ['cwd'],
       assemblies: ['cwd'],
       registryLayers: ['cwd'],
@@ -507,6 +511,13 @@ describe('host endpoint factory', () => {
     const chunkResult = encoderOf(modelChunk.result)
     expect(chunkResult({ slot: 0, etag: 'b3s:abc', text: 'hi' })).toEqual({ slot: 0, etag: 'b3s:abc', text: 'hi' })
     expect(() => chunkResult({ slot: 0, etag: 'b3s:abc' })).toThrow(TypeError)
+    const chunksResult = encoderOf(descriptorOf(endpoint.contribution, 'modelChunks').result)
+    expect(chunksResult([{ slot: 0, etag: 'b3s:abc', text: 'hi' }])).toEqual([{ slot: 0, etag: 'b3s:abc', text: 'hi' }])
+    expect(chunksResult([])).toEqual([])
+    expect(() => chunksResult({ slot: 0, etag: 'b3s:abc', text: 'hi' })).toThrow(TypeError)
+    expect(() => chunksResult([{ slot: 0, etag: '', text: 'hi' }])).toThrow(/modelChunks\[0\]\.etag must be a nonempty string/u)
+    expect(() => chunksResult([{ slot: '0', etag: 'b3s:abc', text: 'hi' }])).toThrow(/modelChunks\[0\]\.slot must be a number/u)
+    expect(() => chunksResult([{ slot: 0, etag: 'b3s:abc' }])).toThrow(/modelChunks\[0\]\.text must be a string/u)
     const commitResult = encoderOf(descriptorOf(endpoint.contribution, 'commit').result)
     expect(() => commitResult({ cwd: null, report: {} })).toThrow(TypeError)
   })
@@ -729,7 +740,7 @@ describe('host row: one handler, two faces', () => {
     expect(withTypert.registrations).toHaveLength(1)
     expect(withTypert.registrations[0]?.package).toBe(ENDPOINT_PACKAGE)
     expect(withTypert.registrations[0]?.face).toBe('host')
-    expect(withTypert.registrations[0]?.invocations).toHaveLength(29)
+    expect(withTypert.registrations[0]?.invocations).toHaveLength(31)
     expect(withTypert.ctx.get(AGENT_ENDPOINT_SERVICE)).toBeDefined()
     expect(withTypert.routes.size).toBe(20)
 

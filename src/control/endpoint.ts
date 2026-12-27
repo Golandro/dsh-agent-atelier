@@ -126,7 +126,7 @@ export interface StalePlanEndpointResult {
 /** Payload of the `/state` read: the requested cwd plus the resolved scope. */
 export type EndpointStatePayload = ControlStatePayload
 
-/** Payload of a compose / document read. */
+/** Payload of a legacy compose document read. */
 export interface EndpointComposePayload {
   readonly cwd: string | null
   readonly document: ComposedAgentDocument
@@ -201,14 +201,6 @@ export interface ControlHandler {
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
   ): Promise<EndpointComposePayload>
-  /** Resource-addressed document read (#258): strict provider/origin/name identity. */
-  agentDocument(
-    providerId: string,
-    origin: string,
-    agentName: string,
-    cwd: string | null | undefined,
-    call?: EndpointCallOptions,
-  ): Promise<EndpointComposePayload>
   chain(
     agentName: string,
     cwd: string | null | undefined,
@@ -266,6 +258,14 @@ export interface ControlHandler {
     call?: EndpointCallOptions,
   ): Promise<AgentDetailPayload>
   modelDetail(modelName: string, cwd: string | null | undefined, call?: EndpointCallOptions): Promise<ModelDetailPayload>
+  agentChunks(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<readonly ChunkPayload[]>
+  modelChunks(modelName: string, cwd: string | null | undefined, call?: EndpointCallOptions): Promise<readonly ChunkPayload[]>
   agentChunk(
     providerId: string,
     origin: string,
@@ -407,13 +407,6 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
       return { cwd: scope, document }
     },
 
-    async agentDocument(providerId, origin, agentName, cwd, call) {
-      guard(call)
-      const scope = normalizeEndpointCwd(cwd)
-      const document = await deps.core.compose(agentName, { cwd: scope, identity: { providerId, origin } })
-      return { cwd: scope, document }
-    },
-
     async chain(agentName, cwd, call) {
       guard(call)
       const scope = normalizeEndpointCwd(cwd)
@@ -517,6 +510,16 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
     async modelDetail(modelName, cwd, call) {
       guard(call)
       return await deps.core.modelDetail(modelName, { cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async agentChunks(providerId, origin, agentName, cwd, call) {
+      guard(call)
+      return await deps.core.agentChunks(providerId, origin, agentName, { cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async modelChunks(modelName, cwd, call) {
+      guard(call)
+      return await deps.core.modelChunks(modelName, { cwd: normalizeEndpointCwd(cwd) })
     },
 
     async agentChunk(providerId, origin, agentName, slot, cwd, call) {

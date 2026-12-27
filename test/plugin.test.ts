@@ -90,6 +90,7 @@ describe('agent-atelier plugin', () => {
     // 58 added the on-demand chainReport read, #194 registryView and #208 promptLineage.
     expect(Object.keys(control).sort()).toEqual([
       'agentChunk',
+      'agentChunks',
       'agentDetail',
       'applyGroupAvailability',
       'applyGroupSelection',
@@ -106,6 +107,7 @@ describe('agent-atelier plugin', () => {
       'listAliases',
       'listModels',
       'modelChunk',
+      'modelChunks',
       'modelDetail',
       'plan',
       'planGroupSelection',

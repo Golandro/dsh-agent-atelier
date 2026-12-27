@@ -179,6 +179,12 @@ function malformedHandler(): ControlHandler {
     async modelChunk() {
       return { slot: 0, etag: '', text: 'no' }
     },
+    async agentChunks() {
+      return [{ slot: 0, etag: '', text: 'no' }]
+    },
+    async modelChunks() {
+      return { slot: 0, etag: 'b3s:bad', text: 'no' }
+    },
     async commit() {
       return { kind: 'report', cwd: null, report: { results: [] } }
     },
@@ -235,6 +241,15 @@ describe('strict result codec runtime validation (#213)', () => {
       expect(model.ok).toBe(true)
       const chunk = await ns.modelChunk!('chat', 0, PROJECT) as { readonly ok: boolean }
       expect(chunk.ok).toBe(true)
+      const agentChunks = await ns.agentChunks!('project-dsh', 'user', 'alpha', PROJECT) as {
+        readonly ok: boolean
+        readonly value?: readonly unknown[]
+      }
+      expect(agentChunks.ok).toBe(true)
+      expect(agentChunks.value).toEqual([{ slot: 0, text: 'Alpha body', etag: expect.any(String) }])
+      const modelChunks = await ns.modelChunks!('chat', PROJECT) as { readonly ok: boolean; readonly value?: readonly unknown[] }
+      expect(modelChunks.ok).toBe(true)
+      expect(modelChunks.value).toEqual([{ slot: 0, text: 'Hello prompt', etag: expect.any(String) }])
       const plan = await ns.planAgentWrite!('project-dsh', 'user', 'alpha', [
         { kind: 'setFrontmatterField', agentName: 'alpha', field: 'description', value: 'second' },
       ], PROJECT) as { readonly ok: boolean }
@@ -254,6 +269,8 @@ describe('strict result codec runtime validation (#213)', () => {
         ['promptLineage', ns.promptLineage!(null), /promptLineage\.value\.layers must be an array/u],
         ['agentDetail', ns.agentDetail!('project-dsh', 'user', 'alpha', null), /agentDetail\.entryETag must be a string or null/u],
         ['modelChunk', ns.modelChunk!('chat', 0, null), /chunk\.etag must be a nonempty string/u],
+        ['agentChunks', ns.agentChunks!('project-dsh', 'user', 'alpha', null), /agentChunks\[0\]\.etag must be a nonempty string/u],
+        ['modelChunks', ns.modelChunks!('chat', null), /modelChunks must be an array/u],
         ['commit', ns.commit!([], null), /commit\.report\.digests must be an array/u],
         ['applyAgentWrite', ns.applyAgentWrite!('project-dsh', 'user', 'alpha', [], undefined, null), /applyAgentWrite\.report\.digests must be an array/u],
         ['planAgentWrite', ns.planAgentWrite!('project-dsh', 'user', 'alpha', [], null), /planAgentWrite\.plan\.base must be a nonempty string/u],
@@ -322,4 +339,3 @@ describe('strict result codec runtime validation (#213)', () => {
     }
   })
 })
-

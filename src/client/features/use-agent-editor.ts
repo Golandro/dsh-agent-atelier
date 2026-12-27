@@ -7,10 +7,10 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ControlClientError, errorMessage, isAbortError } from '../../control/client-errors.ts'
-import { agentDocumentReaderOf, agentIdentityOf, agentWriterOf } from '../ui-core/agent-identity.ts'
+import { agentDetailReaderOf, agentIdentityOf, agentWriterOf } from '../ui-core/agent-identity.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
 
-import type { ControlClient, ComposedAgentDocument, DocumentEdit, WriteResult } from '../../control/index.ts'
+import type { AgentDetailPayload, ControlClient, DocumentEdit, WriteResult } from '../../control/index.ts'
 import type { DocState, SaveState } from './editor-parts.tsx'
 import type { HistoryEntry, HistoryResultRow } from './operation-history.tsx'
 import type { AgentIdentitySource } from '../ui-core/agent-identity.ts'
@@ -39,7 +39,7 @@ export interface AgentEditorController {
   readonly selected: string | null
   readonly draftsForAgent: Readonly<Record<string, string>>
   readonly dirtyCount: number
-  readonly doc: ComposedAgentDocument | null
+  readonly doc: AgentDetailPayload | null
   readonly docState: DocState
   readonly docError: string
   readonly save: SaveState
@@ -69,7 +69,7 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
   const selected = local.selected
   const drafts = local.drafts
   const selectedIdentity = selected === null ? undefined : agentIdentityOf(input.agents, selected)
-  const [doc, setDoc] = useState<ComposedAgentDocument | null>(null)
+  const [doc, setDoc] = useState<AgentDetailPayload | null>(null)
   const [docState, setDocState] = useState<DocState>('idle')
   const [docError, setDocError] = useState('')
   const [composeAttempt, setComposeAttempt] = useState(0)
@@ -101,7 +101,7 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
     }
     const controller = new AbortController()
     setDocState('loading')
-    const reader = agentDocumentReaderOf(client)
+    const reader = agentDetailReaderOf(client)
     if (reader === undefined) {
       setDocState('error')
       setDocError(t('panel.editor.documentReadUnavailable'))
@@ -112,7 +112,7 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
       setDocError(t('panel.editor.unknownAgent', { name: selected }))
       return () => controller.abort()
     }
-    reader.readAgentDocument(selectedIdentity, { signal: controller.signal, cwd })
+    reader.readAgentDetail(selectedIdentity, { signal: controller.signal, cwd })
       .then((next) => {
         if (controller.signal.aborted) return
         setDoc(next)

@@ -1,8 +1,8 @@
 /**
- * Canonical agent-resource reads + cache route (#257 frontend switch): the
- * memory, HTTP and RPC adapters answer the same document / chain-report /
- * prompt-preview values; HTTP uses the canonical resource routes and RPC its
- * existing canonical methods; the cache clear goes to DELETE /cache.
+ * Canonical agent-resource reads + cache route (#257 frontend switch, #276):
+ * the memory, HTTP and RPC adapters answer the same parent detail / chunks /
+ * chain-report / prompt-preview values; HTTP uses the canonical resource
+ * routes and RPC its canonical methods; the cache clear goes to DELETE /cache.
  */
 import { join } from 'node:path'
 
@@ -17,7 +17,7 @@ import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createRegistryWriter } from '../src/client/ui-core/registry-writes.ts'
 import { createInMemoryControlCore } from './support/memory.ts'
 
-import type { AgentResourceIdentity, AgentAtelierRpcRemote } from '../src/control/index.ts'
+import type { AgentResourceIdentity, AgentAtelierRpcRemote, RpcControlResult } from '../src/control/index.ts'
 import type { PromptPreviewResponse } from '../src/contract/index.ts'
 import type { InMemoryControlCore } from './support/memory.ts'
 
@@ -78,18 +78,30 @@ function rpcRemoteOf(core: InMemoryControlCore, calls: string[] = []): AgentAtel
     preview: { preview: async () => PREVIEW_RESPONSE },
   })
   const service = createHostEndpoint(handler).service
+  const wrap = async <T>(name: string, run: () => Promise<T>): Promise<RpcControlResult<T>> => {
+    calls.push(name)
+    try {
+      return { ok: true, value: await run() }
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && 'message' in error) {
+        const failure = error as { code: string; message: string; details?: unknown }
+        return { ok: false, error: { code: failure.code, message: failure.message, details: failure.details } }
+      }
+      throw error
+    }
+  }
   const namespace = {
-    compose: async (agentName: string, cwd?: string | null, signal?: AbortSignal) => {
-      calls.push('compose')
-      return { ok: true as const, value: await service.compose(agentName, cwd, signal) }
+    agentDetail: async (providerId: string, origin: string, agentName: string, cwd?: string | null, signal?: AbortSignal) => {
+      return await wrap('agentDetail', () => service.agentDetail(providerId, origin, agentName, cwd, signal))
+    },
+    agentChunks: async (providerId: string, origin: string, agentName: string, cwd?: string | null, signal?: AbortSignal) => {
+      return await wrap('agentChunks', () => service.agentChunks(providerId, origin, agentName, cwd, signal))
     },
     chain: async (agentName: string, cwd?: string | null, signal?: AbortSignal) => {
-      calls.push('chain')
-      return { ok: true as const, value: await service.chain(agentName, cwd, signal) }
+      return await wrap('chain', () => service.chain(agentName, cwd, signal))
     },
     promptPreview: async (agentName: string, cwd?: string | null, signal?: AbortSignal) => {
-      calls.push('promptPreview')
-      return { ok: true as const, value: await service.promptPreview(agentName, cwd, signal) }
+      return await wrap('promptPreview', () => service.promptPreview(agentName, cwd, signal))
     },
   }
   return { 'agent-atelier': namespace } as unknown as AgentAtelierRpcRemote
@@ -114,17 +126,31 @@ function adapters() {
 }
 
 describe('agent resource read port adapters (#257)', () => {
-  it('returns the same document, chain report and prompt preview through memory, HTTP and RPC', async () => {
+  it('returns the same detail, chunks, chain report and prompt preview through memory, HTTP and RPC', async () => {
     const pair = adapters()
-    const [memoryDoc, httpDoc, rpcDoc] = await Promise.all([
-      pair.memory.readAgentDocument(IDENTITY),
-      pair.http.readAgentDocument(IDENTITY),
-      pair.rpc.readAgentDocument(IDENTITY),
+    const [memoryDetail, httpDetail, rpcDetail] = await Promise.all([
+      pair.memory.readAgentDetail(IDENTITY),
+      pair.http.readAgentDetail(IDENTITY),
+      pair.rpc.readAgentDetail(IDENTITY),
     ])
-    expect(httpDoc).toEqual(memoryDoc)
-    expect(rpcDoc).toEqual(memoryDoc)
-    expect(memoryDoc.agentName).toBe('alpha')
-    expect(memoryDoc.bodyText).toContain('Alpha body')
+    expect(httpDetail).toEqual(memoryDetail)
+    expect(rpcDetail).toEqual(memoryDetail)
+    expect(memoryDetail.agentName).toBe('alpha')
+    expect(memoryDetail.framing).toEqual({ kind: 'fenced', opening: '---\n', closing: '---\n' })
+    expect(memoryDetail.blocks).toEqual([
+      { id: 'frontmatter', kind: 'frontmatter', file: join(AGENTS, 'alpha', 'alpha.agent.md'), text: 'name: Alpha\n' },
+      { id: 'prose', kind: 'prose', file: join(AGENTS, 'alpha', 'alpha.agent.md'), text: 'Alpha body\n' },
+    ])
+
+    const [memoryChunks, httpChunks, rpcChunks] = await Promise.all([
+      pair.memory.readAgentChunks(IDENTITY),
+      pair.http.readAgentChunks(IDENTITY),
+      pair.rpc.readAgentChunks(IDENTITY),
+    ])
+    expect(httpChunks).toEqual(memoryChunks)
+    expect(rpcChunks).toEqual(memoryChunks)
+    expect(memoryChunks).toEqual([{ slot: 0, text: 'Alpha body', etag: expect.any(String) }])
+    expect(memoryChunks[0]?.etag).toBe(memoryDetail.chunks[0]?.etag)
 
     const [memoryChain, httpChain, rpcChain] = await Promise.all([
       pair.memory.readAgentChainReport(IDENTITY),
@@ -142,7 +168,7 @@ describe('agent resource read port adapters (#257)', () => {
     expect(httpPreview).toEqual(memoryPreview)
     expect(rpcPreview).toEqual(memoryPreview)
     expect(memoryPreview.agentName).toBe('alpha')
-    expect(pair.rpcCalls).toEqual(['compose', 'chain', 'promptPreview'])
+    expect(pair.rpcCalls).toEqual(['agentDetail', 'agentChunks', 'chain', 'promptPreview'])
   })
 
   it('HTTP reads hit the canonical resource routes with query cwd and no legacy action routes', async () => {
@@ -159,33 +185,41 @@ describe('agent resource read port adapters (#257)', () => {
       return await bridge(core)(input, init)
     }
     const http = createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: recording, cwd: PROJECT })
-    await http.readAgentDocument(IDENTITY)
+    await http.readAgentDetail(IDENTITY)
+    await http.readAgentChunks(IDENTITY)
     await http.readAgentChainReport(IDENTITY)
     await http.readAgentPromptPreview(IDENTITY)
 
     expect(requests.map((request) => request.url.pathname)).toEqual([
-      '/agent-atelier/agents/project-dsh/user/alpha/document',
+      '/agent-atelier/agents/project-dsh/user/alpha',
+      '/agent-atelier/agents/project-dsh/user/alpha/chunks',
       '/agent-atelier/agents/project-dsh/user/alpha/chain-report',
       '/agent-atelier/agents/project-dsh/user/alpha/prompt-previews',
     ])
-    expect(requests.map((request) => request.method)).toEqual(['GET', 'GET', 'POST'])
+    expect(requests.map((request) => request.method)).toEqual(['GET', 'GET', 'GET', 'POST'])
     for (const request of requests) {
       expect(Object.fromEntries(request.url.searchParams)).toEqual({ cwd: PROJECT })
     }
     expect(requests[0]?.headers[CLIENT_MARKER_HEADER]).toBeUndefined()
     expect(requests[1]?.headers[CLIENT_MARKER_HEADER]).toBeUndefined()
-    expect(requests[2]?.headers[CLIENT_MARKER_HEADER]).toBe(CLIENT_MARKER_VALUE)
-    expect(requests[2]?.headers['content-type']).toBe('application/json')
+    expect(requests[2]?.headers[CLIENT_MARKER_HEADER]).toBeUndefined()
+    expect(requests[3]?.headers[CLIENT_MARKER_HEADER]).toBe(CLIENT_MARKER_VALUE)
+    expect(requests[3]?.headers['content-type']).toBe('application/json')
+    expect(requests.some((request) => request.url.pathname.endsWith('/document'))).toBe(false)
   })
 
-  it('unknown identity rejects with 404 on the strict HTTP route and in memory', async () => {
+  it('unknown identity rejects with 404 on detail and chunks through every adapter', async () => {
     const pair = adapters()
     const wrong: AgentResourceIdentity = { providerId: 'user-dsh', origin: 'user', agentName: 'alpha' }
-    const [memoryError, httpError] = await Promise.all([
-      pair.memory.readAgentDocument(wrong).catch((error: unknown) => error),
-      pair.http.readAgentDocument(wrong).catch((error: unknown) => error),
+    const errors = await Promise.all([
+      pair.memory.readAgentDetail(wrong).catch((error: unknown) => error),
+      pair.http.readAgentDetail(wrong).catch((error: unknown) => error),
+      pair.rpc.readAgentDetail(wrong).catch((error: unknown) => error),
+      pair.memory.readAgentChunks(wrong).catch((error: unknown) => error),
+      pair.http.readAgentChunks(wrong).catch((error: unknown) => error),
+      pair.rpc.readAgentChunks(wrong).catch((error: unknown) => error),
     ])
-    for (const error of [memoryError, httpError]) {
+    for (const error of errors) {
       expect(error).toBeInstanceOf(ControlClientError)
       expect((error as ControlClientError).status).toBe(404)
       expect((error as ControlClientError).code).toBe('not-found')
@@ -197,9 +231,12 @@ describe('agent resource read port adapters (#257)', () => {
     const controller = new AbortController()
     controller.abort()
     const errors = await Promise.all([
-      pair.memory.readAgentDocument(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
-      pair.http.readAgentDocument(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
-      pair.rpc.readAgentDocument(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+      pair.memory.readAgentDetail(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+      pair.http.readAgentDetail(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+      pair.rpc.readAgentDetail(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+      pair.memory.readAgentChunks(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+      pair.http.readAgentChunks(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+      pair.rpc.readAgentChunks(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
     ])
     for (const error of errors) expect(isAbortError(error)).toBe(true)
   })

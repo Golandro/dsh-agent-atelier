@@ -40,7 +40,13 @@ import type { PromptPreviewPort } from './preview.ts'
 import type { ReadTokenCapableControlClient } from './read-token-port.ts'
 import type { GroupAvailabilityCapableControlClient } from './group-availability-port.ts'
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
-import type { AgentResource, AgentResourceIdentity, ModelResource } from './read-resources.ts'
+import type {
+  AgentDetailPayload,
+  AgentResource,
+  AgentResourceIdentity,
+  ChunkPayload,
+  ModelResource,
+} from './read-resources.ts'
 import type {
   ComposedAgentDocument,
   ControlSnapshot,
@@ -282,7 +288,7 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
   const agentRepresentation = async (target: AgentResourceIdentity, writeOptions: ControlClientOptions | undefined): Promise<AgentResource | undefined> => {
     try {
       const detail = await core.agentDetail(target.providerId, target.origin, target.agentName, scopeOf(writeOptions))
-      const { cwd: _cwd, scope: _scope, ...resource } = detail
+      const { cwd: _cwd, scope: _scope, framing: _framing, blocks: _blocks, ...resource } = detail
       return resource
     } catch (error) {
       if (error instanceof ResourceNotFoundError) return undefined
@@ -325,13 +331,19 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
       }
     },
 
-    async readAgentDocument(target, options) {
+    async readAgentDetail(target, options): Promise<AgentDetailPayload> {
       throwIfAborted(options?.signal)
       try {
-        return await core.compose(target.agentName, {
-          ...scopeOf(options),
-          identity: { providerId: target.providerId, origin: target.origin },
-        })
+        return await core.agentDetail(target.providerId, target.origin, target.agentName, scopeOf(options))
+      } catch (error) {
+        throw composeError(error)
+      }
+    },
+
+    async readAgentChunks(target, options): Promise<readonly ChunkPayload[]> {
+      throwIfAborted(options?.signal)
+      try {
+        return await core.agentChunks(target.providerId, target.origin, target.agentName, scopeOf(options))
       } catch (error) {
         throw composeError(error)
       }

@@ -17,10 +17,12 @@ import type { ControlClientOptions } from './client.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
 import type {
   AgentCollectionPayload,
+  AgentDetailPayload,
   AgentResource,
   AgentResourceIdentity,
   AliasCollectionPayload,
   AssembliesPayload,
+  ChunkPayload,
   FindingsPayload,
   ModelCollectionPayload,
   ModelResource,
@@ -79,7 +81,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
 
   interface RawResponse {
     readonly response: Response
-    readonly parsed: JsonRecord
+    readonly parsed: unknown
   }
 
   async function requestRaw(
@@ -129,7 +131,9 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
         throw new ControlClientError(response.status, 'internal', 'control route returned invalid JSON')
       }
     }
-    if (!isRecord(parsed)) throw new ControlClientError(response.status, 'internal', 'control route returned a non-object body')
+    if (!isRecord(parsed) && !Array.isArray(parsed)) {
+      throw new ControlClientError(response.status, 'internal', 'control route returned a non-object body')
+    }
     return { response, parsed }
   }
 
@@ -142,7 +146,21 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     cwdPlacement?: CwdPlacement,
   ): Promise<JsonRecord> {
     const { response, parsed } = await requestRaw(endpoint, method, payload, call, query, undefined, cwdPlacement)
-    if (!response.ok) throw errorFromBody(response.status, parsed)
+    if (!response.ok) throw errorFromBody(response.status, isRecord(parsed) ? parsed : {})
+    if (!isRecord(parsed)) throw new ControlClientError(500, 'internal', 'control route returned a non-object body')
+    return parsed
+  }
+
+  /** Send one GET read whose success body is a JSON array (no envelope). */
+  async function requestArray(
+    endpoint: string,
+    call: ControlClientOptions | undefined,
+  ): Promise<readonly unknown[]> {
+    const { response, parsed } = await requestRaw(endpoint, 'GET', undefined, call)
+    if (!response.ok) throw errorFromBody(response.status, isRecord(parsed) ? parsed : {})
+    if (!Array.isArray(parsed)) {
+      throw new ControlClientError(500, 'internal', 'control route response must be a JSON array')
+    }
     return parsed
   }
 
@@ -154,7 +172,8 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     call: ControlClientOptions | undefined,
   ): Promise<{ readonly status: number; readonly body: JsonRecord }> {
     const { response, parsed } = await requestRaw(endpoint, method, payload, call, undefined, undefined, 'query')
-    if (!response.ok) throw errorFromBody(response.status, parsed)
+    if (!response.ok) throw errorFromBody(response.status, isRecord(parsed) ? parsed : {})
+    if (!isRecord(parsed)) throw new ControlClientError(500, 'internal', 'control route returned a non-object body')
     return { status: response.status, body: parsed }
   }
 
@@ -197,8 +216,9 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     return `agents/${encodeResourcePathSegment(target.providerId)}/${encodeResourcePathSegment(target.origin)}/${encodeResourcePathSegment(target.agentName)}${suffix}`
   }
 
-  function agentResourceEndpoint(target: AgentResourceIdentity, suffix: string): string {
-    return `agents/${encodeResourcePathSegment(target.providerId)}/${encodeResourcePathSegment(target.origin)}/${encodeResourcePathSegment(target.agentName)}/${suffix}`
+  function agentResourceEndpoint(target: AgentResourceIdentity, suffix = ''): string {
+    const base = `agents/${encodeResourcePathSegment(target.providerId)}/${encodeResourcePathSegment(target.origin)}/${encodeResourcePathSegment(target.agentName)}`
+    return suffix === '' ? base : `${base}/${suffix}`
   }
 
   function modelWriteEndpoint(modelName: string, suffix = ''): string {
@@ -225,10 +245,11 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       }
       return { kind: 'not-modified', token }
     }
-    if (!response.ok) throw errorFromBody(response.status, parsed)
+    if (!response.ok) throw errorFromBody(response.status, isRecord(parsed) ? parsed : {})
     if (token === undefined || token.length === 0) {
       throw new ControlClientError(500, 'internal', 'control route read response is missing an etag')
     }
+    if (!isRecord(parsed)) throw new ControlClientError(500, 'internal', 'control route returned a non-object body')
     return { kind: 'fresh', value: parse(parsed), token }
   }
 
@@ -282,9 +303,14 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       return readField<ComposedAgentDocument>(body, 'document')
     },
 
-    async readAgentDocument(target, call) {
-      const body = await request(agentResourceEndpoint(target, 'document'), 'GET', undefined, call)
-      return readField<ComposedAgentDocument>(body, 'document')
+    async readAgentDetail(target, call) {
+      const body = await request(agentResourceEndpoint(target), 'GET', undefined, call)
+      return readAgentDetailPayload(body)
+    },
+
+    async readAgentChunks(target, call) {
+      const body = await requestArray(agentResourceEndpoint(target, 'chunks'), call)
+      return readChunkPayloads(body)
     },
 
     async chainReport(agentName, call) {
@@ -595,6 +621,36 @@ function readRegistryLayersPayload(body: JsonRecord): RegistryLayersPayload {
     throw new ControlClientError(500, 'internal', 'control route registry-layers is missing or invalid "registryLayers"')
   }
   return body as unknown as RegistryLayersPayload
+}
+
+function readAgentDetailPayload(body: JsonRecord): AgentDetailPayload {
+  expectScope(body, 'agent detail')
+  if (!isRecord(body.framing)) {
+    throw new ControlClientError(500, 'internal', 'control route agent detail is missing or invalid "framing"')
+  }
+  if (!Array.isArray(body.blocks)) {
+    throw new ControlClientError(500, 'internal', 'control route agent detail is missing or invalid "blocks"')
+  }
+  return body as unknown as AgentDetailPayload
+}
+
+function readChunkPayloads(value: readonly unknown[]): readonly ChunkPayload[] {
+  return value.map((raw, index) => {
+    if (!isRecord(raw)) {
+      throw new ControlClientError(500, 'internal', `control route chunks[${index}] must be an object`)
+    }
+    const { slot, etag, text } = raw
+    if (typeof slot !== 'number' || !Number.isInteger(slot) || slot < 0) {
+      throw new ControlClientError(500, 'internal', `control route chunks[${index}].slot must be a non-negative integer`)
+    }
+    if (typeof etag !== 'string' || etag.length === 0) {
+      throw new ControlClientError(500, 'internal', `control route chunks[${index}].etag must be a nonempty string`)
+    }
+    if (typeof text !== 'string') {
+      throw new ControlClientError(500, 'internal', `control route chunks[${index}].text must be a string`)
+    }
+    return { slot, etag, text }
+  })
 }
 
 function trimTrailingSlash(value: string): string {

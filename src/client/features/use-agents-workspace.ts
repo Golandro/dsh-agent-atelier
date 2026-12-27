@@ -33,9 +33,9 @@ import { useWorkspaceReload } from './use-workspace-reload.ts'
 import type { RefObject } from 'react'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
+  AgentDetailPayload,
   ControlClient,
   ControlSnapshot,
-  ComposedAgentDocument,
 } from '../../control/index.ts'
 import type {
   AgentListHandler,
@@ -84,7 +84,7 @@ export interface AgentsWorkspaceController {
   readonly selected: string | null
   readonly draftsForAgent: Readonly<Record<string, string>>
   readonly dirtyCount: number
-  readonly doc: ComposedAgentDocument | null
+  readonly doc: AgentDetailPayload | null
   readonly docState: DocState
   readonly docError: string
   readonly save: SaveState

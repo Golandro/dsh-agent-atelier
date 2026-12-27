@@ -16,12 +16,13 @@
  *   GET  /agent-atelier/findings?cwd=…     → { cwd, scope, agentDiagnostics, aliasDiagnostics, findings }
  *   GET  /agent-atelier/assemblies?cwd=…   → { cwd, scope, assemblies }
  *   GET  /agent-atelier/registry-layers?cwd=… → { cwd, scope, registryLayers }
- *   GET  /agent-atelier/agents/<provider>/<origin>/<name>?cwd=… → metadata + entryETag + chunks (no body, no HTTP ETag)
- *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/document?cwd=… → { cwd, document } (canonical; no HTTP ETag)
+ *   GET  /agent-atelier/agents/<provider>/<origin>/<name>?cwd=… → metadata + entryETag + chunks + framing + blocks (no body, no HTTP ETag)
+ *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/chunks?cwd=… → ChunkPayload[] (raw array; no HTTP ETag)
  *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/chain-report?cwd=… → { cwd, report, exhausted, healthObservation } (canonical; no HTTP ETag)
  *   POST /agent-atelier/agents/<provider>/<origin>/<name>/prompt-previews?cwd=… → prompt preview (canonical; marker + JSON content-type)
  *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/chunks/<slot>?cwd=… → text/plain, strong ETag, exact 304/404
  *   GET  /agent-atelier/models/<modelName>?cwd=… → metadata + entryETag + chunks (no sysPrompt, no HTTP ETag)
+ *   GET  /agent-atelier/models/<modelName>/chunks?cwd=… → ChunkPayload[] (raw array; no HTTP ETag)
  *   GET  /agent-atelier/models/<modelName>/chunks/<slot>?cwd=… → text/plain, strong ETag, exact 304/404
  *   PATCH /agent-atelier/agents/<provider>/<origin>/<name> {edits[], base?} → 200 representation (+ top-level unchanged?: true)
  *   PATCH|POST|DELETE /agent-atelier/models/<modelName> {edits[], base?} → 200 / 201 representation | 204 (no body)
@@ -30,7 +31,7 @@
  *   POST /agent-atelier/models/<modelName>/write-plans {edits[]} → WritePlan
  *   POST /agent-atelier/aliases/<alias>/write-plans {edits[]} → WritePlan
  *   DELETE /agent-atelier/cache             → 204 no body (canonical; marker header only, global, idempotent)
- *   POST /agent-atelier/compose {agentName}→ { cwd, document } (compat alias of .../document)
+ *   POST /agent-atelier/compose {agentName}→ { cwd, document } (legacy action route)
  *   POST /agent-atelier/chain {agentName}  → { cwd, report, exhausted } (compat alias of .../chain-report)
  *   POST /agent-atelier/plan {edits[]}     → { cwd, plan } (rejections are data)
  *   POST /agent-atelier/commit {edits[]}   → { cwd, report } | 400 {error, rejections}
@@ -598,7 +599,7 @@ async function representationOf(
     if (target.kind === 'agent') {
       const { providerId, origin, agentName } = target.identity
       const detail = await handler.agentDetail(providerId, origin, agentName, cwd, callOf(input))
-      const { cwd: _cwd, scope: _scope, ...resource } = detail
+      const { cwd: _cwd, scope: _scope, framing: _framing, blocks: _blocks, ...resource } = detail
       return resource as unknown as Record<string, unknown>
     }
     if (target.kind === 'model') {
@@ -756,16 +757,13 @@ async function handleAgentsResource(input: ControlDispatchInput, pathname: strin
     if (!identity.ok) return fail(400, 'invalid-request', identity.message)
     return await handleAgentWritePlan(input, identity.value)
   }
-  if (parts.length === 4 && (parts[3] === 'document' || parts[3] === 'chain-report' || parts[3] === 'prompt-previews')) {
+  if (parts.length === 4 && (parts[3] === 'chain-report' || parts[3] === 'prompt-previews')) {
     const [providerId, origin, agentName, resource] = parts
     const identity = readAgentIdentity(providerId, origin, agentName)
     if (!identity.ok) return fail(400, 'invalid-request', identity.message)
     const cwd = readCwdOnlyQuery(input.search)
     if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
     const { providerId: id, origin: source, agentName: name } = identity.value
-    if (resource === 'document') {
-      return { status: 200, body: await handler.agentDocument(id, source, name, cwd.value, callOf(input)) }
-    }
     if (resource === 'chain-report') {
       return { status: 200, body: await handler.agentChainReport(id, source, name, cwd.value, callOf(input)) }
     }
@@ -776,6 +774,21 @@ async function handleAgentsResource(input: ControlDispatchInput, pathname: strin
       if (error instanceof EndpointUnavailableError) return fail(503, 'unavailable', errorMessage(error))
       throw error
     }
+  }
+  if (parts.length === 4 && parts[3] === 'chunks') {
+    const [providerId, origin, agentName] = parts
+    const identity = readAgentIdentity(providerId, origin, agentName)
+    if (!identity.ok) return fail(400, 'invalid-request', identity.message)
+    const cwd = readCwdOnlyQuery(input.search)
+    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+    const chunks = await handler.agentChunks(
+      identity.value.providerId,
+      identity.value.origin,
+      identity.value.agentName,
+      cwd.value,
+      callOf(input),
+    )
+    return { status: 200, body: chunks }
   }
   if (parts.length === 5 && parts[3] === 'chunks') {
     const [providerId, origin, agentName] = parts
@@ -813,6 +826,12 @@ async function handleModelsResource(input: ControlDispatchInput, pathname: strin
   }
   if (parts.length === 2 && parts[1] === 'write-plans') {
     return await handleModelWritePlan(input, modelName.value)
+  }
+  if (parts.length === 2 && parts[1] === 'chunks') {
+    const cwd = readCwdOnlyQuery(input.search)
+    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+    const chunks = await handler.modelChunks(modelName.value, cwd.value, callOf(input))
+    return { status: 200, body: chunks }
   }
   if (parts.length === 3 && parts[1] === 'chunks') {
     const cwd = readCwdOnlyQuery(input.search)

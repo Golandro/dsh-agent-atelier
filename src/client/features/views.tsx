@@ -23,7 +23,7 @@ import { AdvisorPanel } from './advisor.tsx'
 import { DocStatus, EditorToolbar, LazyAgentListView, PlanPreview, layerLabel } from './editor-parts.tsx'
 import { OperationHistory } from './operation-history.tsx'
 
-import type { ComposedAgentDocument, ControlSnapshot, WritePlan } from '../../control/index.ts'
+import type { AgentDetailPayload, ControlSnapshot, WritePlan } from '../../control/index.ts'
 import type {
   AgentListHandler,
   GroupAvailabilityHandler,
@@ -57,7 +57,7 @@ export interface AgentsViewProps {
   readonly selected: string | null
   readonly draftsForAgent: Readonly<Record<string, string>>
   readonly dirtyCount: number
-  readonly doc: ComposedAgentDocument | null
+  readonly doc: AgentDetailPayload | null
   readonly docState: DocState
   readonly docError: string
   readonly save: SaveState

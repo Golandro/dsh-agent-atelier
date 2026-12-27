@@ -41,6 +41,7 @@ import type {
   PolicyManagerOutcome,
   PolicyManagerResult,
   PolicyManagers,
+  PromptChunkDigest,
   ResourceOwner,
   ResourceOwnershipResolution,
 } from '../contract/index.ts'
@@ -351,6 +352,10 @@ export interface ControlCore {
   agentDetail(providerId: string, origin: string, agentName: string, options?: { readonly cwd?: string | null | undefined }): Promise<AgentDetailPayload>
   /** One model resource by model name. */
   modelDetail(modelName: string, options?: { readonly cwd?: string | null | undefined }): Promise<ModelDetailPayload>
+  /** All derived chunks of an agent body in ascending slot order; empty body is one 0-byte chunk. */
+  agentChunks(providerId: string, origin: string, agentName: string, options?: { readonly cwd?: string | null | undefined }): Promise<readonly ChunkPayload[]>
+  /** All derived chunks of a model's effective sysPrompt in ascending slot order; no prompt is `[]`. */
+  modelChunks(modelName: string, options?: { readonly cwd?: string | null | undefined }): Promise<readonly ChunkPayload[]>
   /** One derived chunk of an agent body; unknown identities/slots throw `ResourceNotFoundError`. */
   agentChunk(providerId: string, origin: string, agentName: string, slot: number, options?: { readonly cwd?: string | null | undefined }): Promise<ChunkPayload>
   /** One derived chunk of a model's effective sysPrompt; unknown identities/slots throw `ResourceNotFoundError`. */
@@ -1123,9 +1128,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         ? await dependencies.agentRegistry.get(agentName, { cwd: projectRoot ?? undefined })
         : await findAgentDefinition(dependencies, projectRoot ?? undefined, options.identity.providerId, options.identity.origin, agentName)
       if (definition === undefined) throw new UnknownAgentError(agentName)
-      const baseText = await dependencies.fileSystem.readTextFile(definition.path)
-      if (baseText === undefined) throw new Error(`agent document is unreadable: ${definition.path}`)
-      return composeAgentDocument(definition, baseText)
+      return await composeStoredAgentDocument(dependencies, definition)
     },
 
     plan(doc, edits) {
@@ -1508,10 +1511,13 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     async agentDetail(providerId, origin, agentName, options) {
       const scope = await resolveScope(dependencies, options)
       const agent = await findAgentDefinition(dependencies, scope.projectRoot ?? undefined, providerId, origin, agentName)
+      const document = await composeStoredAgentDocument(dependencies, agent)
       return {
         cwd: scope.requestedCwd,
         scope: scopeViewOf(scope),
         ...agentResourceOf(agent),
+        framing: document.framing,
+        blocks: document.blocks,
       }
     },
 
@@ -1523,6 +1529,19 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         scope: scopeViewOf(scope),
         ...modelResourceOf(model),
       }
+    },
+
+    async agentChunks(providerId, origin, agentName, options) {
+      const scope = await resolveScope(dependencies, options)
+      const agent = await findAgentDefinition(dependencies, scope.projectRoot ?? undefined, providerId, origin, agentName)
+      return chunksPayloadOf(agent.digests.chunks, agent.body)
+    },
+
+    async modelChunks(modelName, options) {
+      const scope = await resolveScope(dependencies, options)
+      const model = await findModelDefinition(dependencies, scope, modelName)
+      if (model.digests === undefined) return []
+      return chunksPayloadOf(model.digests.chunks, model.sysPrompt ?? '')
     },
 
     async agentChunk(providerId, origin, agentName, slot, options) {
@@ -1593,6 +1612,23 @@ async function findAgentDefinition(
     throw new ResourceNotFoundError(`unknown agent resource: ${providerId}/${origin}/${agentName}`)
   }
   return agent
+}
+
+/** Read now and compose one agent's stored bytes into the editable document. */
+async function composeStoredAgentDocument(
+  dependencies: ControlDependencies,
+  definition: AgentDefinition,
+): Promise<ComposedAgentDocument> {
+  const baseText = await dependencies.fileSystem.readTextFile(definition.path)
+  if (baseText === undefined) throw new Error(`agent document is unreadable: ${definition.path}`)
+  return composeAgentDocument(definition, baseText)
+}
+
+/** Derived chunk payloads in ascending slot order; v1 carries a single slot. */
+function chunksPayloadOf(chunks: readonly PromptChunkDigest[], text: string): readonly ChunkPayload[] {
+  return [...chunks]
+    .sort((left, right) => left.slot - right.slot)
+    .map((chunk) => ({ slot: chunk.slot, etag: chunk.etag, text }))
 }
 
 async function findModelDefinition(

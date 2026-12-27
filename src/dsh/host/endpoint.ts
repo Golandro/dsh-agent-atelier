@@ -400,7 +400,7 @@ const listAgentsResultCodec = collectionCodec('dsh-agent-atelier#list-agents-res
 const listModelsResultCodec = collectionCodec('dsh-agent-atelier#list-models-result', 'listModels', 'models')
 const listAliasesResultCodec = collectionCodec('dsh-agent-atelier#list-aliases-result', 'listAliases', 'aliases')
 
-function detailCodec(symbol: string, subject: string): TypertCodec {
+function detailCodec(symbol: string, subject: string, requiresDocument = false): TypertCodec {
   return strictResultCodec(symbol, (value) => {
     const result = expectRecord(value, subject)
     expectCwd(result, subject)
@@ -409,20 +409,61 @@ function detailCodec(symbol: string, subject: string): TypertCodec {
       throw new TypeError(`${subject}.entryETag must be a string or null`)
     }
     if (!Array.isArray(result.chunks)) throw new TypeError(`${subject}.chunks must be an array`)
+    if (requiresDocument) {
+      const framing = expectRecord(result.framing, `${subject}.framing`)
+      if (framing.kind !== 'plain' && framing.kind !== 'fenced') {
+        throw new TypeError(`${subject}.framing.kind must be plain or fenced`)
+      }
+      if (framing.kind === 'fenced') {
+        if (typeof framing.opening !== 'string' || typeof framing.closing !== 'string') {
+          throw new TypeError(`${subject}.framing must carry opening and closing strings`)
+        }
+      }
+      if (!Array.isArray(result.blocks)) throw new TypeError(`${subject}.blocks must be an array`)
+      for (const [index, raw] of result.blocks.entries()) {
+        const block = expectRecord(raw, `${subject}.blocks[${index}]`)
+        if (typeof block.id !== 'string' || typeof block.kind !== 'string'
+          || typeof block.file !== 'string' || typeof block.text !== 'string') {
+          throw new TypeError(`${subject}.blocks[${index}] must carry id/kind/file/text strings`)
+        }
+      }
+    }
     return value
   })
 }
 
-const agentDetailResultCodec = detailCodec('dsh-agent-atelier#agent-detail-result', 'agentDetail')
+const agentDetailResultCodec = detailCodec('dsh-agent-atelier#agent-detail-result', 'agentDetail', true)
 const modelDetailResultCodec = detailCodec('dsh-agent-atelier#model-detail-result', 'modelDetail')
 
-const chunkResultCodec = strictResultCodec('dsh-agent-atelier#chunk-result', (value) => {
-  const result = expectRecord(value, 'chunk')
+function readChunkValue(value: unknown, subject: string): void {
+  const result = expectRecord(value, subject)
   if (typeof result.slot !== 'number') throw new TypeError('chunk.slot must be a number')
   if (typeof result.etag !== 'string' || result.etag.length === 0) throw new TypeError('chunk.etag must be a nonempty string')
   if (typeof result.text !== 'string') throw new TypeError('chunk.text must be a string')
+}
+
+const chunkResultCodec = strictResultCodec('dsh-agent-atelier#chunk-result', (value) => {
+  readChunkValue(value, 'chunk')
   return value
 })
+
+function chunkListResultCodec(key: EndpointResultCodecKey): TypertCodec {
+  return strictResultCodec(`dsh-agent-atelier#${key}-result`, (value) => {
+    if (!Array.isArray(value)) throw new TypeError(`${key} must be an array`)
+    for (const [index, item] of value.entries()) {
+      const result = expectRecord(item, `${key}[${index}]`)
+      if (typeof result.slot !== 'number') throw new TypeError(`${key}[${index}].slot must be a number`)
+      if (typeof result.etag !== 'string' || result.etag.length === 0) {
+        throw new TypeError(`${key}[${index}].etag must be a nonempty string`)
+      }
+      if (typeof result.text !== 'string') throw new TypeError(`${key}[${index}].text must be a string`)
+    }
+    return value
+  })
+}
+
+const agentChunksResultCodec = chunkListResultCodec('agentChunks')
+const modelChunksResultCodec = chunkListResultCodec('modelChunks')
 
 const findingsResultCodec = strictResultCodec('dsh-agent-atelier#findings-result', (value) => {
   const result = expectRecord(value, 'findings')
@@ -700,6 +741,8 @@ const resultCodecs: Readonly<Record<EndpointResultCodecKey, TypertCodec>> = {
   modelDetail: modelDetailResultCodec,
   agentChunk: chunkResultCodec,
   modelChunk: chunkResultCodec,
+  agentChunks: agentChunksResultCodec,
+  modelChunks: modelChunksResultCodec,
   findings: findingsResultCodec,
   assemblies: assembliesResultCodec,
   registryLayers: registryLayersResultCodec,
@@ -758,6 +801,8 @@ export interface HostEndpointService {
   modelDetail(...args: Parameters<AgentAtelierRpcNamespace['modelDetail']>): ReturnType<ControlHandler['modelDetail']>
   agentChunk(...args: Parameters<AgentAtelierRpcNamespace['agentChunk']>): ReturnType<ControlHandler['agentChunk']>
   modelChunk(...args: Parameters<AgentAtelierRpcNamespace['modelChunk']>): ReturnType<ControlHandler['modelChunk']>
+  agentChunks(...args: Parameters<AgentAtelierRpcNamespace['agentChunks']>): ReturnType<ControlHandler['agentChunks']>
+  modelChunks(...args: Parameters<AgentAtelierRpcNamespace['modelChunks']>): ReturnType<ControlHandler['modelChunks']>
   findings(...args: Parameters<AgentAtelierRpcNamespace['findings']>): ReturnType<ControlHandler['findings']>
   assemblies(...args: Parameters<AgentAtelierRpcNamespace['assemblies']>): ReturnType<ControlHandler['assemblies']>
   registryLayers(...args: Parameters<AgentAtelierRpcNamespace['registryLayers']>): ReturnType<ControlHandler['registryLayers']>
@@ -1042,6 +1087,20 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
 
     async modelChunk(modelName: string, slot: number, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['modelChunk']> {
       return await capture(cwd ?? null, () => handler.modelChunk(modelName, slot, cwd, { signal }))
+    },
+
+    async agentChunks(
+      providerId: string,
+      origin: string,
+      agentName: string,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): ReturnType<ControlHandler['agentChunks']> {
+      return await capture(cwd ?? null, () => handler.agentChunks(providerId, origin, agentName, cwd, { signal }))
+    },
+
+    async modelChunks(modelName: string, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['modelChunks']> {
+      return await capture(cwd ?? null, () => handler.modelChunks(modelName, cwd, { signal }))
     },
 
     async findings(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['findings']> {

@@ -344,7 +344,7 @@ _Owner_: control
 _Avoid_: 扩冻结 `ControlClient` 成员、客户端从快照推导预览名单、把集合读当写面
 
 **agent 资源读端口（AgentResourceReadPort）**:
-#257 的控制客户端可选严格身份读能力（不扩冻结 `ControlClient`）：`readAgentDocument` / `readAgentChainReport` / `readAgentPromptPreview` 按 `providerId` / `origin` / `agentName` 三元身份读取；REST 走规范 `.../document` / `.../chain-report` / `.../prompt-previews`，RPC 走既有规范 `compose` / `chain` / `promptPreview`，内存委托 core 严格身份读取；界面翼编辑器 / 链报告 / 提示词预览经 `agentIdentityOf` 解析身份后消费，旧按名动作路由只作兼容。
+#257 / #276 的控制客户端可选严格身份读能力（不扩冻结 `ControlClient`）：`readAgentDetail` / `readAgentChunks` / `readAgentChainReport` / `readAgentPromptPreview` 按 `providerId` / `origin` / `agentName` 三元身份读取；REST 走规范 `GET .../agents/<p>/<o>/<n>` 父详情 / `GET .../chunks` 裸数组 / `.../chain-report` / `.../prompt-previews`，RPC 走 `agentDetail` / `agentChunks` / `chain` / `promptPreview`，内存委托 core 严格身份读取；界面翼编辑器读父详情（`framing` / `blocks`）、链报告与提示词预览经 `agentIdentityOf` 解析身份后消费，不再有 `.../document` 资源，旧按名动作路由只作兼容。
 _Owner_: control
 _Avoid_: 扩冻结 `ControlClient` 成员、按名回落旧动作路由、在页面拼 REST 路径
 
@@ -379,7 +379,7 @@ _Owner_: control
 _Avoid_: 读面失效令牌 / 读令牌 / revision / 读键（旧称，已退役）、内容哈希（不是整段响应哈希）、弱 ETag（无 `W/` 比较）
 
 **读资源（read resource）**:
-REST 读面的资源化读取：`GET /agent-atelier/agents` / `/models` / `/aliases` 集合（确定性顺序、完整不分页、剔除 agent `body` 与 model `sysPrompt`）、`/agents/<providerId>/<origin>/<agentName>` 与 `/models/<modelName>` 详情（元数据 + `entryETag` + 有序 `chunks`，不含正文）、`.../chunks/<slot>` 正文子资源，以及由动作派生的资源 `GET .../document`、`GET .../chain-report`、`POST .../prompt-previews`（无 HTTP `ETag` / 304，沿用原动作表示）。集合、详情、派生资源与投影端点不设 HTTP `ETag` / 304；chunk 带强 `ETag` 与精确条件请求。资源身份稳定、每次从当前注册表内容纯派生；v1 不提供物化 chunk 删除，扫描缓存失效由 `DELETE /agent-atelier/cache` 承接。
+REST 读面的资源化读取：`GET /agent-atelier/agents` / `/models` / `/aliases` 集合（确定性顺序、完整不分页、剔除 agent `body` 与 model `sysPrompt`）、`/agents/<providerId>/<origin>/<agentName>` 详情（元数据 + `entryETag` + 有序 `chunks` + 字节精确 `framing` / `blocks`）、`/models/<modelName>` 详情（元数据 + `entryETag` + 有序 `chunks`）、`GET .../chunks` 提示词载荷分块数组（agent / model 裸 JSON 数组 `[{slot,text,etag}]`，槽位升序；agent 空正文为单槽 0 字节块，model 缺 / 空 `sysPrompt` 为 `[]`；无 HTTP `ETag` / 304）、`.../chunks/<slot>` 正文子资源，以及 `GET .../chain-report`、`POST .../prompt-previews`（无 HTTP `ETag` / 304，沿用原动作表示）；`.../document` 已删除。集合、详情、chunks 数组、派生资源与投影端点不设 HTTP `ETag` / 304；chunk 槽位带强 `ETag` 与精确条件请求。资源身份稳定、每次从当前注册表内容纯派生；v1 不提供物化 chunk 删除，扫描缓存失效由 `DELETE /agent-atelier/cache` 承接。
 _Owner_: control
 _Avoid_: `/state` 快照聚合（旧形状已退役）、RPC 万能 `readResource`、HTTP 列表分页 / 截断、把兼容 alias 当成第二套响应格式
 
@@ -389,12 +389,12 @@ _Owner_: control
 _Avoid_: chunk 删除（未来物化存储的另一套资源）、读令牌 bump、带 cwd 的失效
 
 **动作路由兼容别名（action route compat alias）**:
-旧读/派生动作路由 `POST /agent-atelier/compose`、`/chain`、`/prompt-preview`、`/invalidate` 保留为规范资源路由（`.../document`、`.../chain-report`、`.../prompt-previews`、`DELETE /cache`）的兼容入口至少一个发布窗口（或到下一个破坏性版本）：旧请求体 / 响应形状 / 状态不变、不双响应、不做格式协商或特性开关，且与新规范路由由同一领域实现驱动。旧写路由 `/plan`、`/commit`、`/registry` 继续作为 legacy 兼容 adapter，不新增 REST 写资源；兼容窗口后先移除旧读 / 派生 alias，旧写路由待新写面与客户端迁移后最后下线。
+旧读/派生动作路由保留为兼容入口至少一个发布窗口（或到下一个破坏性版本）：`POST /agent-atelier/chain`、`/prompt-preview`、`/invalidate` 分别是 `.../chain-report`、`.../prompt-previews`、`DELETE /cache` 的兼容 alias；`POST /agent-atelier/compose` 仍是旧 `ComposedAgentDocument` 读动作的 legacy 入口（不再有 `.../document` 规范资源，编辑器改读父资源详情 `framing` / `blocks`）。旧请求体 / 响应形状 / 状态不变、不双响应、不做格式协商或特性开关，且由同一领域实现驱动。旧写路由 `/plan`、`/commit`、`/registry` 继续作为 legacy 兼容 adapter，不新增 REST 写资源；兼容窗口后先移除旧读 / 派生 alias，旧写路由待新写面与客户端迁移后最后下线。
 _Owner_: dsh
 _Avoid_: 双写双响应、格式协商、靠别名派生新的 RPC 方法名
 
 **chunk 子资源（chunk subresource）**:
-`GET /agent-atelier/agents/<providerId>/<origin>/<agentName>/chunks/<slot>` 与 `/models/<modelName>/chunks/<slot>`：`text/plain; charset=utf-8`，强 `ETag: "b3s:<chunkDigest>"`，精确单令牌 `If-None-Match` 命中回 304（带 ETag、`Cache-Control: no-store`、无 body），槽位 / 条目不存在 404，旧或未知令牌、`*`、多值列表、无引号、`W/` 都按 200 新内容；每次从当前内容派生、不依赖先读详情或物化缓存。
+`GET /agent-atelier/agents/<providerId>/<origin>/<agentName>/chunks` 与 `/models/<modelName>/chunks` 返回裸 JSON 数组 `[{ slot, text, etag }]`（槽位升序；无信封、无 HTTP ETag / 304；agent 空正文 = 一个 0 字节槽 0，model 缺 / 空 `sysPrompt` = `[]`）；槽位子资源 `GET .../chunks/<slot>` 为 `text/plain; charset=utf-8`，强 `ETag: "b3s:<chunkDigest>"`，精确单令牌 `If-None-Match` 命中回 304（带 ETag、`Cache-Control: no-store`、无 body），槽位 / 条目不存在 404，旧或未知令牌、`*`、多值列表、无引号、`W/` 都按 200 新内容；每次从当前内容派生、不依赖先读详情或物化缓存。
 _Owner_: control
 _Avoid_: 静态 chunk 文件 / 物化依赖（v1 不采用）、整段响应哈希、弱 ETag
 

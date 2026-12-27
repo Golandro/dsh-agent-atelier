@@ -122,6 +122,8 @@ function rpcRemoteOf(service: HostEndpointService): AgentAtelierRpcRemote {
       modelDetail: (modelName, cwd, signal) => wrap(() => service.modelDetail(modelName, cwd, signal)),
       agentChunk: (providerId, origin, agentName, slot, cwd, signal) => wrap(() => service.agentChunk(providerId, origin, agentName, slot, cwd, signal)),
       modelChunk: (modelName, slot, cwd, signal) => wrap(() => service.modelChunk(modelName, slot, cwd, signal)),
+      agentChunks: (providerId, origin, agentName, cwd, signal) => wrap(() => service.agentChunks(providerId, origin, agentName, cwd, signal)),
+      modelChunks: (modelName, cwd, signal) => wrap(() => service.modelChunks(modelName, cwd, signal)),
       findings: (cwd, signal) => wrap(() => service.findings(cwd, signal)),
       assemblies: (cwd, signal) => wrap(() => service.assemblies(cwd, signal)),
       registryLayers: (cwd, signal) => wrap(() => service.registryLayers(cwd, signal)),
@@ -160,8 +162,10 @@ describe('read resource collections and details', () => {
       expect(typeof agent.entryETag).toBe('string')
       expect(agent.chunks).toEqual([{ slot: 0, etag: expect.any(String) }])
     }
-    const { cwd: _cwd, scope: _scope, ...alphaResource } = alpha
+    const { cwd: _cwd, scope: _scope, framing: _framing, blocks: _blocks, ...alphaResource } = alpha
     expect(agentsBody.agents[0]).toMatchObject(alphaResource)
+    expect('framing' in agentsBody.agents[0]!).toBe(false)
+    expect('blocks' in agentsBody.agents[0]!).toBe(false)
     expect(await read(core, `${CONTROL_BASE_PATH}/agents`, { search: { cwd: PROJECT } })).toEqual(agents)
 
     const snapshot = await core.snapshot({ cwd: PROJECT })
@@ -197,6 +201,11 @@ describe('read resource collections and details', () => {
     expect('body' in agentBody).toBe(false)
     expect(agentBody.chunks).toEqual([{ slot: 0, etag: expect.any(String) }])
     expect(typeof agentBody.entryETag).toBe('string')
+    expect(agentBody.framing).toEqual({ kind: 'fenced', opening: '---\n', closing: '---\n' })
+    expect(agentBody.blocks).toEqual([
+      { id: 'frontmatter', kind: 'frontmatter', file: ALPHA_DOC, text: 'name: Alpha\nmodelOrder: [smart]\n' },
+      { id: 'prose', kind: 'prose', file: ALPHA_DOC, text: 'Alpha body\n' },
+    ])
 
     const model = await read(core, `${CONTROL_BASE_PATH}/models/chat`, { search: { cwd: PROJECT }, headers: { 'if-none-match': '*' } })
     expect(model.status).toBe(200)
@@ -216,6 +225,13 @@ describe('read resource collections and details', () => {
     expect(errorCode(await read(core, `${CONTROL_BASE_PATH}/models/ghost`, { search: { cwd: PROJECT } }))).toBe('not-found')
     expect((await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/other/alpha`, { search: { cwd: PROJECT } })).status).toBe(400)
     expect((await read(core, `${CONTROL_BASE_PATH}/models/bad%2Fname`, { search: { cwd: PROJECT } })).status).toBe(400)
+  })
+
+  it('removes the old /document route and rejects every other deleted document call', async () => {
+    const core = createCore()
+    const gone = await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha/document`, { search: { cwd: PROJECT } })
+    expect(gone.status).toBe(404)
+    expect(errorCode(gone)).toBe('not-found')
   })
 
   it('rejects unknown/duplicate query keys and non-GET methods on resource routes', async () => {
@@ -247,6 +263,69 @@ describe('read resource collections and details', () => {
 })
 
 describe('derived chunk subresources', () => {
+  it('serves agent and model chunk arrays as a bare JSON array with no envelope, HTTP ETag or 304', async () => {
+    const core = createCore()
+    const agentDetail = await core.agentDetail('project-dsh', 'user', 'alpha', { cwd: PROJECT })
+    const agent = await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha/chunks`, {
+      search: { cwd: PROJECT },
+      headers: { 'if-none-match': '*' },
+    })
+    expect(agent.status).toBe(200)
+    expect(agent.headers).toBeUndefined()
+    expect(agent.body).toEqual([
+      { slot: 0, text: 'Alpha body', etag: agentDetail.chunks[0]?.etag },
+    ])
+    expect(Array.isArray(agent.body)).toBe(true)
+    expect(agent.headers?.etag).toBeUndefined()
+
+    const model = await read(core, `${CONTROL_BASE_PATH}/models/chat/chunks`, {
+      search: { cwd: PROJECT },
+      headers: { 'if-none-match': '"b3s:anything"' },
+    })
+    expect(model.status).toBe(200)
+    expect(model.headers).toBeUndefined()
+    expect(model.body).toEqual([
+      { slot: 0, text: 'system prompt\nline two', etag: (await core.modelDetail('chat', { cwd: PROJECT })).chunks[0]?.etag },
+    ])
+
+    const noPrompt = await read(core, `${CONTROL_BASE_PATH}/models/no-prompt/chunks`, { search: { cwd: PROJECT } })
+    expect(noPrompt.status).toBe(200)
+    expect(noPrompt.body).toEqual([])
+    const emptyPrompt = await read(core, `${CONTROL_BASE_PATH}/models/empty/chunks`, { search: { cwd: PROJECT } })
+    expect(emptyPrompt.status).toBe(200)
+    expect(emptyPrompt.body).toEqual([])
+
+    expect((await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha/chunks`, { method: 'POST', search: { cwd: PROJECT } })).status).toBe(405)
+    expect((await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha/chunks`, { method: 'POST', search: { cwd: PROJECT } })).headers?.allow).toBe('GET')
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/chat/chunks`, { method: 'DELETE', search: { cwd: PROJECT } })).status).toBe(405)
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/chat/chunks`, { method: 'DELETE', search: { cwd: PROJECT } })).headers?.allow).toBe('GET')
+
+    expect((await read(core, `${CONTROL_BASE_PATH}/agents/user-dsh/user/alpha/chunks`, { search: { cwd: PROJECT } })).status).toBe(404)
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/ghost/chunks`, { search: { cwd: PROJECT } })).status).toBe(404)
+    expect((await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/other/alpha/chunks`, { search: { cwd: PROJECT } })).status).toBe(400)
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/bad%2Fname/chunks`, { search: { cwd: PROJECT } })).status).toBe(400)
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/chat/chunks`, { search: { cwd: PROJECT, foo: '1' } })).status).toBe(400)
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/chat/chunks`, { search: new URLSearchParams([['cwd', PROJECT], ['cwd', PROJECT]]) })).status).toBe(400)
+  })
+
+  it('returns one empty 0-byte chunk for an empty agent body and soft-falls back cwd', async () => {
+    const emptyDoc = join(USER_AGENTS, 'empty-body', 'empty-body.agent.md')
+    const core = createInMemoryControlCore({
+      projectRoot: PROJECT,
+      dshHome: HOME,
+      files: {
+        [join(PROJECT, '.git')]: '',
+        [emptyDoc]: '---\nname: Empty\n---\n',
+      },
+    })
+    const detail = await core.agentDetail('user-dsh', 'user', 'empty-body', { cwd: PROJECT })
+    const chunks = await read(core, `${CONTROL_BASE_PATH}/agents/user-dsh/user/empty-body/chunks`, {
+      search: { cwd: 'relative/path' },
+    })
+    expect(chunks.status).toBe(200)
+    expect(chunks.body).toEqual([{ slot: 0, text: '', etag: detail.chunks[0]?.etag }])
+  })
+
   it('serves agent and model chunks as text/plain with strong ETags and exact 304', async () => {
     const core = createCore()
     const agent = await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha/chunks/0`, { search: { cwd: PROJECT } })
@@ -339,6 +418,11 @@ describe('RPC read resources', () => {
 
     const chunk = await remote.modelChunk('chat', 0, PROJECT)
     expect(chunk).toEqual({ ok: true, value: { slot: 0, etag: expect.any(String), text: 'system prompt\nline two' } })
+    const restAgentChunks = (await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha/chunks`, { search: { cwd: PROJECT } })).body
+    expect(await remote.agentChunks('project-dsh', 'user', 'alpha', PROJECT)).toEqual({ ok: true, value: restAgentChunks })
+    const restModelChunks = (await read(core, `${CONTROL_BASE_PATH}/models/chat/chunks`, { search: { cwd: PROJECT } })).body
+    expect(await remote.modelChunks('chat', PROJECT)).toEqual({ ok: true, value: restModelChunks })
+    expect(await remote.modelChunks('no-prompt', PROJECT)).toEqual({ ok: true, value: [] })
     const badChunk = await remote.modelChunk('chat', 9, PROJECT)
     expect(badChunk.ok).toBe(false)
     if (!badChunk.ok) expect(badChunk.error.code).toBe('agent-atelier/not-found')

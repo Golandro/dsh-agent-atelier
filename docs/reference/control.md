@@ -459,7 +459,7 @@
 | 方法 | 输入 / 输出与语义 |
 | --- | --- |
 | `snapshot` | 可选 `cwd`（`null` 显式 user-global；`undefined` 回退宿主默认；字符串向上找项目根，目录不存在则无项目根）；返回完整 `ControlSnapshot`，并行读取 agents / alias snapshot / layers / 两类诊断并归一化 findings；`assemblies` 经与会话相同的链解析投影。内存适配器直接用此值；HTTP/RPC 适配器改由读资源 / 投影端点组合。 |
-| `compose` | 读一个 agent 文档为 `ComposedAgentDocument`；传可选 `identity: { providerId, origin }`（资源路由用）时按严格三元身份解析，未知身份抛 `ResourceNotFoundError`；旧路径按 `agentName` 查无此 agent 抛 `UnknownAgentError`，文档文件读不到抛 `agent document is unreadable: <path>`。 |
+| `compose` | 读一个 agent 文档为 `ComposedAgentDocument`；传可选 `identity: { providerId, origin }`（严格身份调用用）时按严格三元身份解析，未知身份抛 `ResourceNotFoundError`；旧路径按 `agentName` 查无此 agent 抛 `UnknownAgentError`，文档文件读不到抛 `agent document is unreadable: <path>`。 |
 | `plan` | 旧兼容同步纯函数，转调 `planDocumentEdits(doc, edits)` 并做 legacy 投影（无 `base`、`editIndices`、拒绝 `file`）；无 I/O。 |
 | `commit` | 旧兼容入口：在单一写临界区内转调 `commitPlan(plan, fileSystem)` 得到逐文件结果行，任一成功行触发 `core.invalidate()` 再经一次权威写后 registry 读取/重算为成功 agent 附加 `WriteReport.digests`（按 `plan.entries[].agentName` 与成功行索引映射），返回 legacy 投影报告（不新增 `editIndices` / `unchanged`）；写失败行仍数据化，摘要读取/重算失败抛显式内部错误。 |
 | `applyRegistryEdit` | 旧兼容单笔 adapter：在单一写临界区内按 `(target.kind, target.name)` 读取 registry 写读集，调用统一内核 `planResourceEditsInternal(..., { allowUnknownResource: true, includeBase: false })` 规划，拒绝/成功都投影回既有单行 `WriteReport`（不新增可见字段、不暴露 400 `edit-rejected`）；成功后 `core.invalidate()` 再按 `setSysPrompt` / `addModel` 等提示词目标读回摘要；未知目标保持 `not-found` 拒绝行。 |
@@ -475,7 +475,8 @@
 | `promptLineage` | 可选 `cwd`，经同一 `readControlInputs` 读取同代 agents / 合并快照 / 层投影 / 层诊断后委托 `projectPromptLineage`，返回全部生效模型条目、层继承栈、写落点、层状态 / 诊断与关联事实；不读取注入观测、不调用 assemblies / 预览、不缓存、不写盘。 |
 | `readState` / `readRegistryView` / `readPromptLineage` | 返回 `{ value, token }`：分别投影 `{cwd, scope}`、关系投影、提示词继承投影，并由同一响应内容构造 `b3s:` 内容清单令牌（清单分类和守恒守卫在 `src/control/read-manifest.ts`；提示词继承的 entry ETag 取同代模型 digest，不重新散列）。 |
 | `listAgents` / `listModels` / `listAliases` | 返回 `{ cwd, scope, agents / models / aliases }` 集合；确定性顺序，agent / model 项用 `agentResourceOf` / `modelResourceOf` 剔除正文并带 `entryETag` + `chunks`；别名集合保持合并顺序。 |
-| `agentDetail` / `modelDetail` | 分别按 `providerId + origin + agentName` 与 `modelName` 解析当前范围资源，返回元数据 + `entryETag` + 有序 `chunks`（不含正文）；未知身份抛 `ResourceNotFoundError`。 |
+| `agentDetail` / `modelDetail` | 分别按 `providerId + origin + agentName` 与 `modelName` 解析当前范围资源，返回元数据 + `entryETag` + 有序 `chunks`（不含正文）；`agentDetail` 另带字节精确的 `framing` 与 `blocks` 供编辑器组合文档；未知身份抛 `ResourceNotFoundError`。 |
+| `agentChunks` / `modelChunks` | 按同一身份返回全部提示词载荷分块裸数组 `[{ slot, text, etag }]`，槽位升序；agent 空正文 = 单槽 0 字节块，model 缺 / 空 `sysPrompt` = `[]`；未知身份抛 `ResourceNotFoundError`。 |
 | `agentChunk` / `modelChunk` | 按同一身份与槽位从当前内容派生 `{ slot, etag, text }`（模型无 `sysPrompt` 或槽位不存在抛 `ResourceNotFoundError`）；不依赖先读详情或物化缓存。 |
 | `findings` / `assemblies` / `registryLayers` | 只读投影端点：复用 `readControlInputs` 返回 `{ cwd, scope, ... }` 的归一化 findings + 两类诊断、逐 agent 装配计划、原始层投影；承接原 `/state` 聚合字段且不恢复进 `/state`。 |
 
@@ -530,7 +531,7 @@
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/types.ts`（含 `ComposedBlock`、`DocumentFraming`、`PlainDocumentFraming`、`FencedDocumentFraming`、`BlockId`）；经 `src/control/index.ts` 导出，`ComposedAgentDocument` 也经 `src/index.ts`（bundle 兼容入口）导出。
-- **生产者**：`composeAgentDocument()`（`src/control/compose.ts`，内部实现）由 `ControlCore.compose()` 调用；对应出口 `ControlClient.compose()`、规范资源 `GET /agent-atelier/agents/<provider>/<origin>/<name>/document` 与兼容 alias `POST /agent-atelier/compose`。
+- **生产者**：`composeAgentDocument()`（`src/control/compose.ts`，内部实现）由 `ControlCore.compose()` 与 `ControlCore.agentDetail()` 调用；对应出口 `ControlClient.compose()` 与旧兼容 `POST /agent-atelier/compose`（`.../document` 资源已删除；编辑器改读父详情 `GET /agent-atelier/agents/<provider>/<origin>/<name>` 的 `framing` / `blocks`）。
 - **消费方**：`planDocumentEdits()` 与 `assembleAgentDocument()`（`src/control/writes.ts`、`src/control/compose.ts`）、`src/client` 编辑器。
 
 ### 3. 行为契约
@@ -557,7 +558,7 @@
 ### 5. 错误与失败语义
 
 - `ControlCore.compose()`：旧路径 agent 不存在抛 `UnknownAgentError`，严格 `identity` 路径未知三元身份抛 `ResourceNotFoundError`；文件读取返回 `undefined` 抛 `Error`（message 为 `agent document is unreadable: <path>`）；其它读取异常冒泡。
-- 内存客户端经 `composeError` 映射为 `ControlClientError`（未知 agent 404 `not-found`，其余 500 `internal`）；wire 对旧 `/compose` 与规范 `.../document` 的未知身份返回 404，其它经统一 500 或冒泡到连接层。
+- 内存客户端经 `composeError` 映射为 `ControlClientError`（未知 agent 404 `not-found`，其余 500 `internal`）；wire 对旧 `/compose` 的未知 agent 返回 404，其它经统一 500 或冒泡到连接层。
 - 文档对象本身没有错误 Union；编辑失败在 `plan` 阶段转成 `WriteRejection`。
 
 ### 6. 扩展点
@@ -1096,6 +1097,85 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [AgentReadPort 参考](./control.md#agentreadport)、[ControlClient 参考](./control.md#controlclient)、[ReadTokenPort 参考](./control.md#readtokenport)、[control README](../control/README.md)、[client README](../client/README.md)
+
+## AgentDetailPayload
+
+### 1. 一句话职责
+
+`AgentDetailPayload` 是 `GET /agent-atelier/agents/<provider>/<origin>/<name>` 与 RPC `agentDetail` 的父资源详情响应：`AgentResource` 元数据 + 服务端 `entryETag` / 有序 `chunks` + 编辑器所需字节精确 `framing` 与 `blocks`，另带 `cwd` / `scope`；它不含 agent 正文，`.../document` 资源已删除。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/read-resources.ts`（`AgentDetailPayload`）；经 `src/control/index.ts` type-only 导出。
+- **服务端入口**：`ControlCore.agentDetail`、`ControlHandler.agentDetail`；REST `GET /agent-atelier/agents/<provider>/<origin>/<name>` 与 RPC `agent-atelier/agentDetail(providerId, origin, agentName, cwd?, signal?)`。
+- **客户端消费**：三适配器经可选 `AgentResourceReadPort.readAgentDetail` 读取；编辑器 `use-agent-editor` 用 `framing` / `blocks` 组合文档并原样回写；资源写响应仍只返回不含 `framing` / `blocks` 的 `AgentResource` 表示。
+
+### 3. 行为契约
+
+- `cwd` / `scope` 与其它读面同代；`entryETag` 与 `chunks` 来自 catalog 读模型，`chunks` 按 slot 升序，agent 空正文仍为单槽 0 字节块；客户端不计算摘要、不组装 entry。
+- `framing` 为 `{ kind: 'plain' }` 或 `{ kind: 'fenced', opening, closing }`，`blocks` 为 frontmatter / 原始 prose 块（每块 `id` / `kind` / `file` / `text`）；两者按原始文件字节成块，未编辑的文档可逐字节往返，CRLF 保留。
+- 集合 `GET /agent-atelier/agents` 仍不含 `framing` / `blocks` 与正文；`.../chunks` 数组另由 `ChunkPayload` 描述。详情读是只读 GET，无 HTTP `ETag` / 304；未知三元身份 404 `not-found`，非法路径段 400，查询只收 `cwd`（重复 / 未知 400）。
+
+### 4. 不变量与状态 / 生命周期
+
+- DTO 无缓存、无内部状态；值由一次读取产生并和同代 `entryETag` / `chunks` 一致；控制器读父详情后以 `blocks` 作为编辑器唯一原始真相源，不另建 frontmatter 数据模型。
+
+### 5. 错误与失败语义
+
+- 未知身份经 `ResourceNotFoundError` 映射 404；文件读不到时 `agentDetail` 与 `compose` 一样显式失败；传输 / 协议失败由适配器映射 `ControlClientError`，取消为 `AbortError`。
+
+### 6. 扩展点
+
+- 新增编辑器原始文档信息须先扩展本 DTO 与 `composeAgentDocument` 的字节成块规则，并同步 host strict result codec（`framing` / `blocks` 校验）与三适配器；不要把正文塞回集合或写面孔径。
+
+### 7. 示例或测试指针
+
+- 测试：`test/read-resources.test.ts`（父详情 `framing` / `blocks` 字节精确与集合不含块、删除 `/document` 404）、`test/agent-resource-read-port.test.ts`（三适配器同值）、`test/agent-control-page.test.tsx`（编辑器只请求父详情）、`test/rest-action-resources.test.ts`（REST 路由与严格身份）、`test/resource-write-face.test.ts`（写响应仍为旧资源表示）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)、[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [AgentResourceReadPort 参考](./control.md#agentresourcereadport)、[AgentResourceIdentity 参考](./control.md#agentresourceidentity)、[ChunkPayload 参考](./control.md#chunkpayload)、[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)
+
+## ChunkPayload
+
+### 1. 一句话职责
+
+`ChunkPayload` 是一个提示词载荷分块：`{ slot, etag, text }`；`GET .../chunks` 与 RPC `agentChunks` / `modelChunks` 以 `ChunkPayload[]` 裸数组返回全部块，单项 `agentChunk` / `modelChunk` 与 `.../chunks/<slot>` 返回同一形状的单个块。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/read-resources.ts`（`ChunkPayload`）；经 `src/control/index.ts` type-only 导出。
+- **服务端入口**：`ControlCore.agentChunks` / `modelChunks` / `agentChunk` / `modelChunk`、`ControlHandler` 对应方法与宿主 strict result codec；REST `GET /agent-atelier/agents/<provider>/<origin>/<name>/chunks`、`GET /agent-atelier/models/<modelName>/chunks` 与 `.../chunks/<slot>`；RPC `agentChunks` / `modelChunks` / `agentChunk` / `modelChunk`。
+- **客户端消费**：`AgentResourceReadPort.readAgentChunks`（HTTP 裸数组、RPC `agentChunks`）；编辑器当前读父详情 `blocks`，客户端 model 侧暂不提供内容读端口。
+
+### 3. 行为契约
+
+- `slot` 为非负整数且数组按 slot 升序；v1 单槽 `0`；`etag` 为不带引号的 `b3s:` 逻辑令牌，与服务端 `chunks[].etag` / chunk 槽位 ETag 同源；`text` 为槽位精确 UTF-8 文本（agent = 去 frontmatter 且 `trim()` 后的正文，model = 生效 `sysPrompt`）。
+- 边界：agent 空正文为 `[{ slot: 0, text: '', etag: 'b3s:…' }]`；model 缺 `sysPrompt` 或空串为 `[]`。
+- 数组端点是纯 JSON 数组（无 `{ cwd, scope }` 信封、无外层包装、无 HTTP `ETag` / 304，`If-None-Match` 忽略）；只收 GET（405 + `Allow: GET`），查询只收 `cwd`（重复 / 未知 400，软边界），路径段非法 400，未知身份 / 模型 404。`.../chunks/<slot>` 保持 `text/plain; charset=utf-8`、强 ETag、精确 304 / 404 / 未知令牌 200、`Cache-Control: no-store`。
+- RPC 结果直接为裸 `ChunkPayload[]`；宿主 strict result codec 逐项校验数组（`slot` number、`etag` 非空 string、`text` string）；客户端 HTTP 读器同样逐项校验。两个面共享同一派生实现，不按 REST 路径派生 RPC 方法名。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯派生、无物化缓存、无副作用；每次读取从当前内容计算，不依赖先读详情；集合 / 详情只带 chunk 索引（`slot` / `etag`），完整 `text` 只在 chunk 资源出现。
+
+### 5. 错误与失败语义
+
+- 未知三元身份 / 模型名或槽位抛 `ResourceNotFoundError` → REST 404 / RPC `agent-atelier/not-found`；非法路径 / 查询 400 `invalid-request`；非数组或畸形数组在宿主编码路径以 `gateway/internal` 拒绝、HTTP 适配器映射 500 `internal`；取消为 `AbortError`。
+
+### 6. 扩展点
+
+- v1 只读、嵌套 chunk 与只读 chunk 标记不支持；新增槽位 / 数组契约须同步 `chunksPayloadOf`、REST 与 RPC 路由、宿主结果 codec、`ENDPOINT_OPERATIONS` 与三适配器；不要改变既有 `.../chunks/<slot>` 的 ETag / 304 语义。
+
+### 7. 示例或测试指针
+
+- 测试：`test/read-resources.test.ts`（数组端点纯数组 / 槽位升序 / 空正文 / 无 sysPrompt / 405 / 400 / 404 / 软 cwd / 无 HTTP ETag 与既有槽位 304 回归）、`test/rest-action-resources.test.ts`（路由矩阵与 RPC 镜像）、`test/endpoint-seam.test.ts`（严格 descriptor 与数组 codec）、`test/host-result-codec-runtime.test.ts`（畸形数组项拒绝）、`test/agent-resource-read-port.test.ts`（三适配器）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)、[编辑与写回 · 原文往返](../learn/writing.md#原文往返)
+- [AgentDetailPayload 参考](./control.md#agentdetailpayload)、[AgentResourceReadPort 参考](./control.md#agentresourcereadport)、[AgentResourceIdentity 参考](./control.md#agentresourceidentity)、[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)
 
 ## AgentReadPort
 
@@ -1876,7 +1956,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - **定义**：`src/control/http-client.ts`（窄子入口，含 `HttpControlClientOptions`）；经 `src/control/index.ts` 导出。
 - **返回类型**：`PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort & ResourceWritePort`（`ControlClient` 加上可选的预览、关系投影、提示词继承投影、读面令牌与 #261 资源写能力）；默认 `baseUrl` 为文档相对的 `agent-atelier`（去尾斜杠）。
-- **wire 对端**：`src/dsh/host/wire.ts` 的 exact + prefix 路由，路径清单以 `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` 为准（`state`、`registry-view`、`prompt-lineage`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`cache`、`prompt-preview`、`findings`、`assemblies`、`registry-layers` 与前缀资源 `agents` / `models` / `aliases`）；本适配器按冻结签名继续调用旧 `compose` / `chain` / `prompt-preview` / `invalidate` 兼容路由（#258 不迁移客户端；规范资源 `.../document`、`.../chain-report`、`.../prompt-previews` 与 `DELETE /cache` 由服务端提供），并按 #261 新增调用 REST 资源写 PATCH / POST / DELETE 与 `POST .../write-plans`。
+- **wire 对端**：`src/dsh/host/wire.ts` 的 exact + prefix 路由，路径清单以 `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` 为准（`state`、`registry-view`、`prompt-lineage`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`cache`、`prompt-preview`、`findings`、`assemblies`、`registry-layers` 与前缀资源 `agents` / `models` / `aliases`）；冻结成员继续调用旧 `compose` / `chain` / `prompt-preview` / `invalidate` 兼容路由；读资源端口调用规范父详情 `GET .../agents/<p>/<o>/<n>`、chunks 裸数组 `GET .../chunks`、`.../chain-report`、`.../prompt-previews` 与 `DELETE /cache`，并按 #261 新增调用 REST 资源写 PATCH / POST / DELETE 与 `POST .../write-plans`。
 - **构造选项**：`baseUrl?`、`cwd?`、`fetchImpl?`、`headers?`。
 
 ### 3. 行为契约
@@ -1886,14 +1966,14 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 - 非 GET 请求：`accept: application/json`，强制 `content-type: application/json` 与 marker 头（方法联合含 `POST` / `PATCH` / `DELETE`）；旧 POST 写路由的 body 在 `cwd` 已定义时为 `{ ...payload, cwd }`，否则为 `payload ?? {}`；`invalidate` 发 `{}`。新的资源写 PATCH / POST / DELETE 与 `POST .../write-plans` 把 `cwd` 放严格查询、body 只带 `edits[]`（apply 另带 `base?`），并以 `encodeURIComponent` 编码路径段。
 - `fetch` 抛错：signal 已中止则抛 `abortError()`，否则原样重抛；读完 body text 后再检查一次 signal 取消。
 - 资源写：`plan*` 走 `POST .../write-plans` 并把响应体校验为带非空 `base` 与 `entries` / `rejections` 数组的 `WritePlan` 本体；`apply*` 按资源与编辑种类派生 PATCH / POST / DELETE（agent 恒 PATCH；model/alias 含删除编辑 → DELETE、含新增编辑 → POST、否则 PATCH），成功 204 返回无 resource 结果，200 / 201 剥离顶层 `unchanged` 后得到资源表示；非 2xx 继续经 `errorFromBody` 还原 `rejections` / `report`。
-- 响应解析：空 body 视为 `{}`；非法 JSON → `ControlClientError(response.status, 'internal', 'control route returned invalid JSON')`；非对象 → `control route returned a non-object body`；非 2xx → `errorFromBody`（`code` 取 body `error.code`，否则按状态默认表；`message` 取 body `error.message`，否则 `control route failed with HTTP <status>`；透传 `rejections` / `report`）。
-- 2xx 必需字段：`state` 校验 `cwd` / `scope` 作为 `/state` 值并读取 `etag` 头；`compose` → `document`；`plan` → `plan`；`commit` / `registry` → `report`；`chain` → `report` 且 `exhausted` 必须是布尔（否则 500 `control route response is missing "exhausted"`）；`registryView` 直接返回响应体作为 `RegistryView`；`promptLineage` 校验 `cwd` / `scope` / `layers` / `models` 后作为 `PromptLineageView` 返回；读资源集合 / 详情 / 投影分别校验顶层 `cwd` / `scope` 与字段数组 / 对象；缺失字段抛 `500 internal` `control route response is missing "<field>"`。`promptPreview` 走 `POST prompt-preview`，结果经 `previewViewOf` 转渲染信封；`invalidate` 忽略响应体。
+- 响应解析：空 body 视为 `{}`；非法 JSON → `ControlClientError(response.status, 'internal', 'control route returned invalid JSON')`；既非对象也非数组 → `control route returned a non-object body`；非 2xx → `errorFromBody`（`code` 取 body `error.code`，否则按状态默认表；`message` 取 body `error.message`，否则 `control route failed with HTTP <status>`；透传 `rejections` / `report`）；chunks 数组端点要求顶层 JSON 数组并逐项校验 `slot` / `etag` / `text`。
+- 2xx 必需字段：`state` 校验 `cwd` / `scope` 作为 `/state` 值并读取 `etag` 头；`compose` → `document`；`plan` → `plan`；`commit` / `registry` → `report`；`chain` → `report` 且 `exhausted` 必须是布尔（否则 500 `control route response is missing "exhausted"`）；`registryView` 直接返回响应体作为 `RegistryView`；`promptLineage` 校验 `cwd` / `scope` / `layers` / `models` 后作为 `PromptLineageView` 返回；读资源集合 / 详情 / 投影分别校验顶层 `cwd` / `scope` 与字段数组 / 对象（`agentDetail` 另校验 `framing` 对象与 `blocks` 数组）；缺失字段抛 `500 internal` `control route response is missing "<field>"`；`.../chunks` 裸数组与 `agentChunks` / `modelChunks` RPC 返回 `ChunkPayload[]`。`promptPreview` 走 `POST prompt-preview`，结果经 `previewViewOf` 转渲染信封；`invalidate` 忽略响应体。
 - 模块不 import `node:*`，可在浏览器与 `test/` 同时运行。
 
 ### 4. 不变量与状态 / 生命周期
 
 - 文档相对 base URL，使 Desktop 与子路径宿主一致；适配器自身无缓存，`invalidate` 只是转发给宿主。`readSnapshot` / `readRegistryView` / `readPromptLineage` 把响应头带引号的 `etag` 解为逻辑内容清单令牌返回；传 `ifNoneMatch` 时以 `"<token>"` 发送 `If-None-Match`，304 折成 `{ kind: 'not-modified', token }` 且不要求 body；`snapshot()` 并读八个端点并交给 `composeControlSnapshot`。
-- 每个 mutation 都带 marker 与 content-type；只读的 `GET state` / `GET registry-view` / `GET prompt-lineage`、读资源集合 / 详情 / chunk 与三个投影端点永不携带 marker、content-type（`chunk` 只发接受文本）或 body；signal 原样传入 `fetch`。
+- 每个 mutation 都带 marker 与 content-type；只读的 `GET state` / `GET registry-view` / `GET prompt-lineage`、读资源集合 / 详情 / chunks 数组 / chunk 槽位与三个投影端点永不携带 marker、content-type（chunk 槽位只发接受文本）或 body；signal 原样传入 `fetch`。
 - 2xx 协议漂移不默认化（尤其 `exhausted` 必须显式布尔），错误统一为 `ControlClientError`；abort 与业务错误分离。
 - 与内存适配器共享同一 `ControlClientError` 类与 marker 常量，契约测试对两者同跑。
 
@@ -2191,13 +2271,13 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - **定义**：`src/control/endpoint.ts`；经 `src/control/index.ts` 导出。
 - **参数**：`ControlHandlerDependencies`（`core`、可选 `preview` 预览端口、可选 `nextScanId`）。
-- **返回**：`ControlHandler`，二十九个 RPC 操作成员（`state` / `registryView` / `compose` / `chain` / `plan` / `commit` / `registry` / `invalidate` / `promptPreview` / `promptLineage` / `listAgents` / `listModels` / `listAliases` / `agentDetail` / `modelDetail` / `agentChunk` / `modelChunk` / `findings` / `assemblies` / `registryLayers` / `planGroupSelection` / `applyGroupSelection` / `applyGroupAvailability` 与 #261 的 `planAgentWrite` / `applyAgentWrite` / `planModelWrite` / `applyModelWrite` / `planAliasWrite` / `applyAliasWrite`）加三个仅 REST 资源路由使用的严格身份读法 `agentDocument` / `agentChainReport` / `agentPromptPreview`（按 `providerId, origin, agentName` 解析）；组选择另有流式 `streamGroupSelection`（`accepted → committed → state` 帧，仅 RPC stream descriptor 消费，REST 取一元终态）。
+- **返回**：`ControlHandler`，三十一个 RPC 操作成员（`state` / `registryView` / `compose` / `chain` / `plan` / `commit` / `registry` / `invalidate` / `promptPreview` / `promptLineage` / `listAgents` / `listModels` / `listAliases` / `agentDetail` / `modelDetail` / `agentChunk` / `modelChunk` / `agentChunks` / `modelChunks` / `findings` / `assemblies` / `registryLayers` / `planGroupSelection` / `applyGroupSelection` / `applyGroupAvailability` 与 #261 的 `planAgentWrite` / `applyAgentWrite` / `planModelWrite` / `applyModelWrite` / `planAliasWrite` / `applyAliasWrite`）加仅 REST 资源路由使用的严格身份读法 `agentChainReport` / `agentPromptPreview`（按 `providerId, origin, agentName` 解析，`agentDocument` 已删除）；组选择另有流式 `streamGroupSelection`（`accepted → committed → state` 帧，仅 RPC stream descriptor 消费，REST 取一元终态）。
 
 ### 3. 行为契约
 
 - `cwd` 是软边界：缺失、非绝对、空、含 NUL 或超长都归一化为 `null`（用户全局）；`invalidate` 只清 core 缓存，不推进任何令牌；成功写只有改变对应读面内容时才改变其内容清单令牌，失败写与 plan 拒绝不改变。
 - `cwd` 归一化复用导出的 `normalizeEndpointCwd`；REST 与宿主 strict codec 经 `readCwdValue` 薄包装共享同一字符串规则，非字符串只在信封 / codec 层报错。
-- 旧动作方法 `compose` / `chain` / `promptPreview` 仍按 `agentName` 兼容解析并服务旧 alias；规范资源路由调用 `agentDocument` / `agentChainReport` / `agentPromptPreview`，把 `(providerId, origin)` 严格身份传给 core / preview（未知三元身份抛 `ResourceNotFoundError`，预览字节保留 `identity` 透传与 404/503 映射），同一领域实现驱动规范资源与旧 alias。`DELETE /cache` 经同一 `invalidate` handler 清缓存、不返回 scanId；`invalidate` 只清 core 缓存，不推进任何令牌。
+- 旧动作方法 `compose` / `chain` / `promptPreview` 仍按 `agentName` 兼容解析并服务旧 alias；规范资源路由调用 `agentChainReport` / `agentPromptPreview` 与读资源 `agentDetail` / `agentChunks` / `modelChunks`，把 `(providerId, origin)` 严格身份传给 core / preview（未知三元身份抛 `ResourceNotFoundError`，预览字节保留 `identity` 透传与 404/503 映射），同一领域实现驱动规范资源与旧 alias；`.../document` 路由与 handler 已删除。`DELETE /cache` 经同一 `invalidate` handler 清缓存、不返回 scanId；`invalidate` 只清 core 缓存，不推进任何令牌。
 - `state` / `registryView` / `promptLineage` 返回 `EndpointRead`（`{ value, etag }`），`etag` 是由 core 同代投影派生的 `b3s:` 内容清单令牌（不含修订、不做弱比较）；`state.value` 是 `{ cwd, scope }`；读资源返回资源 payload（无 `etag` 包装）；plan 拒绝、写报告、未知 agent 与未知资源分别保持 control 域形状 / `UnknownAgentError` / `ResourceNotFoundError`；缺 preview 端口抛 `EndpointUnavailableError`。
 - `commit` / `registry` 把同一 scope 传给 core，写报告原样携带必填 `WriteReport.digests`（不新增读面令牌或读面体）；任一成功写后 core 已做 `invalidate()` + 权威重读/重算，handler 不二次重算摘要；写后摘要失败由 core 显式抛错，handler 不吞成 200 报告。
 - 资源写 `plan*/apply*Write` 把资源请求（agent 带严格 `identity`、apply 带可选 `base`）与归一化 scope 传给 core 的 `planResource` / `applyResourcePlan`，返回 `{ cwd, plan }` 或 `ResourceWriteEndpointResult`（stale-plan / plan-rejected / report）；REST 写路由复用同一 handler 方法，REST 写计划资源复用其 plan 逻辑。
@@ -2217,7 +2297,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 7. 示例或测试指针
 
-- 测试：`test/endpoint-seam.test.ts`、`test/control-write-digests.test.ts`、`test/control-write-digest-failures.test.ts`、`test/prompt-lineage-route.test.ts`、`test/read-resources.test.ts`、`test/read-manifest.test.ts`、`test/control-rpc-surface.test.ts`、`test/control-client.test.ts`、`test/rest-action-resources.test.ts`（#258 资源路由 / 兼容 alias / 缓存删除 / RPC 20 旧方法 + 6 资源写方法）、`test/resource-write-face.test.ts`。
+- 测试：`test/endpoint-seam.test.ts`、`test/control-write-digests.test.ts`、`test/control-write-digest-failures.test.ts`、`test/prompt-lineage-route.test.ts`、`test/read-resources.test.ts`、`test/read-manifest.test.ts`、`test/control-rpc-surface.test.ts`、`test/control-client.test.ts`、`test/rest-action-resources.test.ts`（#258 资源路由 / #276 chunks 数组与 document 删除 / 兼容 alias / 缓存删除 / RPC 31 方法）、`test/resource-write-face.test.ts`。
 
 ### 8. 相关链接
 
@@ -2324,7 +2404,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ### 3. 行为契约
 
-- 二十九个方法按连接器挂载的命名空间调用（含 #266 的 `applyGroupAvailability`，其客户端消费端口归 #269）；结果失败分支映射控制错误：`gateway/input-invalid` / `gateway/arguments-invalid` / `gateway/bad-request` / `agent-atelier/invalid-request` → 400 `invalid-request`，`agent-atelier/not-found` → 404，`edit-rejected` → 400（保留 rejections），`agent-atelier/stale-plan` → 409 `stale-plan`，`conflict` / `read-only` → 409（保留 report），`unavailable` → 503，`gateway/cancelled` → `AbortError`；写报告失败仍走 `reportOrThrow`。组选择 apply 在 RPC 支持可选 `mode: 'stream'`（客户端消费 `accepted → committed → state` 帧并回调 `onFrame`；`state` 为唯一终态，断线按结果未知报错并提示回读）；HTTP 适配器对该模式走一元降级。资源写：`plan*` 调 `plan*Write` 返回 `plan`；`apply*` 调 `apply*Write` 并以 `reportOrThrow` 校验成功报告，成功后经 `agentDetail` / `modelDetail` / `listAliases` 读取服务端表示、DELETE 不读，结果归一为 `ResourceWriteOutcome`（客户端不计算摘要）。
+- 三十一个方法按连接器挂载的命名空间调用（含 #266 的 `applyGroupAvailability`，其客户端消费端口归 #269；#276 的 `agentChunks` / `modelChunks` 返回裸 `ChunkPayload[]`）；结果失败分支映射控制错误：`gateway/input-invalid` / `gateway/arguments-invalid` / `gateway/bad-request` / `agent-atelier/invalid-request` → 400 `invalid-request`，`agent-atelier/not-found` → 404，`edit-rejected` → 400（保留 rejections），`agent-atelier/stale-plan` → 409 `stale-plan`，`conflict` / `read-only` → 409（保留 report），`unavailable` → 503，`gateway/cancelled` → `AbortError`；写报告失败仍走 `reportOrThrow`。组选择 apply 在 RPC 支持可选 `mode: 'stream'`（客户端消费 `accepted → committed → state` 帧并回调 `onFrame`；`state` 为唯一终态，断线按结果未知报错并提示回读）；HTTP 适配器对该模式走一元降级。资源写：`plan*` 调 `plan*Write` 返回 `plan`；`apply*` 调 `apply*Write` 并以 `reportOrThrow` 校验成功报告，成功后经 `agentDetail` / `modelDetail` / `listAliases` 读取服务端表示、DELETE 不读，结果归一为 `ResourceWriteOutcome`（客户端不计算摘要）。
 - `snapshot()` 并调 `snapshot`、`listAgents`、`listModels`、`listAliases`、`findings`、`assemblies`、`registryLayers`、`promptLineage` 后经 `composeControlSnapshot` 组合（不取 agent 正文；sysPrompt 取自 `promptLineage`，digest 元数据用服务端 `entryETag` / `chunks`）。
 - `readSnapshot` / `readRegistryView` / `readPromptLineage` 返回 `{ kind: 'fresh', value, token }`，token 是服务端 `etag` 数据字段映射的内容清单令牌；`readSnapshot.value` 为 `{ cwd, scope }`；RPC 面不发送条件请求。
 
@@ -3102,7 +3182,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 1. 一句话职责
 
-`AgentAtelierRpcNamespace` 是 RPC 客户端对 `agent-atelier` 命名空间的结构切片：列出 29 个方法（20 个既有 + #261 的 6 个资源写方法 + #265 的 2 个组选择方法 + #266 的 1 个组可用性方法）的位置参数、结果类型与 cancel signal，供 `createRpcControlClient` 与测试 Remote 双件使用。
+`AgentAtelierRpcNamespace` 是 RPC 客户端对 `agent-atelier` 命名空间的结构切片：列出 31 个方法（20 个既有 + #261 的 6 个资源写方法 + #265 的 2 个组选择方法 + #266 的 1 个组可用性方法 + #276 的 2 个 chunks 数组读方法）的位置参数、结果类型与 cancel signal，供 `createRpcControlClient` 与测试 Remote 双件使用。
 
 ### 2. 定义 / 入口
 
@@ -3140,36 +3220,36 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 1. 一句话职责
 
-`AgentResourceReadPort` 是控制客户端上的可选严格身份读能力：按 `providerId` / `origin` / `agentName` 三元身份读取一份 agent 文档、该 agent 的链报告与系统提示词预览；它不扩冻结的 `ControlClient`，也不按名字回落到旧动作路由。
+`AgentResourceReadPort` 是控制客户端上的可选严格身份读能力：按 `providerId` / `origin` / `agentName` 三元身份读取 agent 父资源详情（含 `framing` / `blocks`）、全部提示词分块（裸数组）、该 agent 的链报告与系统提示词预览；它不扩冻结的 `ControlClient`，也不按名字回落到旧动作路由。
 
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/agent-resource-read-port.ts`（`AgentResourceReadPort`）；经 `src/control/index.ts` type-only 导出。
 - **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`ReadTokenCapableControlClient` 包含它。
-- **对端**：REST 走规范资源路由 `GET /agent-atelier/agents/<provider>/<origin>/<name>/document`、`GET .../chain-report` 与 `POST .../prompt-previews`（`cwd` 走严格查询）；RPC 走既有规范方法 `compose`、`chain`、`promptPreview`（不新增 RPC 方法名）。
-- **UI 消费**：`src/client/ui-core/agent-identity.ts` 从当前 agent 行解析严格身份；编辑器读文档、提示词预览与链报告分别经该文件的能力切片绑定到 `AgentResourceReadPort`，规范路由不再由旧 `/compose` / `/chain` / `/prompt-preview` 承载。
+- **对端**：REST 走规范资源路由 `GET /agent-atelier/agents/<provider>/<origin>/<name>`、`GET .../chunks`、`GET .../chain-report` 与 `POST .../prompt-previews`（`cwd` 走严格查询）；RPC 走 `agentDetail`、`agentChunks`、`chain`、`promptPreview`。
+- **UI 消费**：`src/client/ui-core/agent-identity.ts` 从当前 agent 行解析严格身份；编辑器读父详情（`framing` / `blocks`）、提示词预览与链报告分别经该文件的能力切片绑定到 `AgentResourceReadPort`，不再经已删除的 `.../document`，规范路由也不再由旧 `/compose` / `/chain` / `/prompt-preview` 承载。
 
 ### 3. 行为契约
 
 - 不修改冻结的 `ControlClient` 成员表；调用语义与 `ControlClientOptions` 一致（预取消检查、`cwd` 覆盖、`AbortSignal` 透传、错误映射）。
-- REST 适配器按路径段百分号编码三元身份，查询只带 `cwd`；文档与链报告是只读 GET 且不带 mutation 头；预览是 `POST .../prompt-previews`，只带 marker + JSON content-type 且无业务请求体，`cwd` 走查询串。
-- 内存适配器委托 core 的严格身份读取并把 `ResourceNotFoundError` / `UnknownAgentError` 折为 404 `not-found`；RPC 适配器按名字调用 `compose` / `chain` / `promptPreview` 并保持其返回形状；三适配器共享同一组 DTO 与契约测试。
-- 返回的文档、链报告与预览视图分别是既有 `ComposedAgentDocument`、`AgentChainReport` 与预览 DTO；客户端不重跑解析 / 装配，也不在本地重建身份。
+- REST 适配器按路径段百分号编码三元身份，查询只带 `cwd`；父详情、chunks 数组（裸 JSON 数组）与链报告是只读 GET 且不带 mutation 头；预览是 `POST .../prompt-previews`，只带 marker + JSON content-type 且无业务请求体，`cwd` 走查询串。
+- 内存适配器委托 core 的严格身份读取并把 `ResourceNotFoundError` / `UnknownAgentError` 折为 404 `not-found`；RPC 适配器调用 `agentDetail` / `agentChunks` / `chain` / `promptPreview` 并保持其返回形状；三适配器共享同一组 DTO 与契约测试。
+- 返回的父详情、chunks 数组、链报告与预览视图分别是 `AgentDetailPayload`（含 `framing` / `blocks`）、`readonly ChunkPayload[]`、`AgentChainReport` 与预览 DTO；客户端不重跑解析 / 装配，也不在本地重建身份。
 
 ### 4. 不变量与状态 / 生命周期
 
 - 可选能力、无内部缓存；每次调用独立请求，可中止；`cwd` 缺失沿用客户端构造默认值，不编造路径。
-- 身份解析只来自调用方显式传入的三元身份；不读取或修补快照；未知身份不会回落到按名查找（REST 与内存面严格校验，RPC 面受既有按名方法约束）。
+- 身份解析只来自调用方显式传入的三元身份；不读取或修补快照；未知身份不会回落到按名查找（REST、内存与 `agentDetail` / `agentChunks` RPC 均严格校验；`chain` / `promptPreview` RPC 仍是既有按名方法）。
 
 ### 5. 错误与失败语义
 
-- 未知身份在 REST / 内存面映射 404 `not-found`；预览读面未挂载或宿主装配面不可用映射 503 `unavailable`；传输 / 协议失败映射 `ControlClientError`，预取消与中途取消为 `AbortError`。
-- 文档读取失败、链报告不可计算等错误原样冒泡到调用方，不在端口内吞成空数据。
+- 未知身份在 REST / 内存 / `agentDetail` 与 `agentChunks` RPC 面映射 404 `not-found`；预览读面未挂载或宿主装配面不可用映射 503 `unavailable`；传输 / 协议失败映射 `ControlClientError`，预取消与中途取消为 `AbortError`。
+- 父详情读取失败、链报告不可计算等错误原样冒泡到调用方，不在端口内吞成空数据。
 
 ### 6. 扩展点
 
 - 新增严格身份读能力先扩本端口与各适配器、共享契约测试与 `docs/reference/control.md`，再经 `src/client/ui-core/agent-identity.ts` 的切片接入页面；不要在页面或 chunk 内直接拼 REST 路径。
-- RPC 面继续复用既有规范方法名；如未来新增 RPC 方法，须走 `ENDPOINT_OPERATIONS` 与宿主 strict descriptor 的统一登记。
+- RPC 新读方法已登记 `ENDPOINT_OPERATIONS` 与宿主 strict descriptor；如未来新增 RPC 方法，须继续走同一登记。
 
 ### 7. 示例或测试指针
 
@@ -3189,7 +3269,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/read-resources.ts`（browser-safe 纯类型，不依赖 Node）；经 `src/control/index.ts` type-only 导出。
-- **使用方**：REST 资源路由 `/agent-atelier/agents/<provider>/<origin>/<name>` 及其 `document` / `chain-report` / `prompt-previews` / `chunks` / `write-plans` 子资源；RPC 的 `planAgentWrite` / `applyAgentWrite` 与客户端 `AgentResourceReadPort`、`ResourceWritePort`；`src/client/ui-core/agent-identity.ts` 从 agent 行解析该三元组。
+- **使用方**：REST 资源路由 `/agent-atelier/agents/<provider>/<origin>/<name>` 及其 `chunks`（数组）/ `chain-report` / `prompt-previews` / `chunks/<slot>` / `write-plans` 子资源（`document` 已删除）；RPC 的 `planAgentWrite` / `applyAgentWrite` 与客户端 `AgentResourceReadPort`、`ResourceWritePort`；`src/client/ui-core/agent-identity.ts` 从 agent 行解析该三元组。
 
 ### 3. 行为契约
 
@@ -3230,7 +3310,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/rpc-client.ts`（browser-safe 窄子入口）；经 `src/control/index.ts` type-only 导出。
-- **构成**：唯一属性是 `agent-atelier?`，值为 `AgentAtelierRpcNamespace`（二十九方法的位置参数、结果与取消信号）。
+- **构成**：唯一属性是 `agent-atelier?`，值为 `AgentAtelierRpcNamespace`（三十一个方法的位置参数、结果与取消信号）。
 - **使用方**：`createRpcControlClient` 的构造选项 `remote`；连接器从宿主 `ctx.get('remote')` 取出的 Remote 对象；测试伪造 Remote 时也按此结构提供命名空间。
 
 ### 3. 行为契约

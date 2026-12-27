@@ -16,7 +16,7 @@ import { workspacesHook } from './support/scope-hooks.ts'
 import { testViews } from './support/views.tsx'
 import { TEST_DIGESTS } from './support/digests.ts'
 
-import type { AgentChainReport, ComposedAgentDocument, ControlClient, ControlSnapshot, WritePlan, WriteReport } from '../src/control/index.ts'
+import type { AgentChainReport, AgentDetailPayload, ComposedAgentDocument, ControlClient, ControlSnapshot, WritePlan, WriteReport } from '../src/control/index.ts'
 import type { WorkspaceChoice } from '../src/client/ui-core/workspace-scope.ts'
 import type { WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
 import type { AgentDefinition } from '../src/contract/index.ts'
@@ -58,15 +58,19 @@ const BETA_WS: WorkspaceListLike['items'][number] = {
 }
 const ALPHA_CHOICE: WorkspaceChoice = { kind: 'workspace', workspaceId: 'ws-alpha', title: 'Alpha', path: '/work/alpha' }
 
-const DOC: ComposedAgentDocument = {
+const DOC: AgentDetailPayload = {
   agentName: 'alpha',
+  name: 'Alpha',
+  description: '',
   path: '/work/alpha/alpha.agent.md',
   source: 'project-dsh',
   origin: 'user',
   providerId: 'fs',
-  frontmatterText: '',
-  bodyText: 'original',
-  baseText: 'original',
+  extra: {},
+  entryETag: 'b3s:entry',
+  chunks: [{ slot: 0, etag: 'b3s:chunk' }],
+  cwd: '/work/alpha',
+  scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' },
   framing: { kind: 'plain' },
   blocks: [{ id: 'prose', kind: 'prose', file: '/work/alpha/alpha.agent.md', text: 'original' }],
 }
@@ -109,7 +113,7 @@ function Probe(): ReactNode {
 }
 
 type WorkspaceClient = ControlClient & {
-  readonly readAgentDocument: ReturnType<typeof vi.fn>
+  readonly readAgentDetail: ReturnType<typeof vi.fn>
   readonly readAgentChainReport: ReturnType<typeof vi.fn>
   readonly readAgentPromptPreview: ReturnType<typeof vi.fn>
   readonly planAgentWrite: ReturnType<typeof vi.fn>
@@ -129,13 +133,13 @@ const APPLIED = {
 function clientWith(overrides: Partial<WorkspaceClient> = {}): WorkspaceClient {
   return {
     snapshot: vi.fn(async (options) => snapshotAt(options?.cwd)),
-    compose: vi.fn(async () => DOC),
+    compose: vi.fn(async () => DOC as unknown as ComposedAgentDocument),
     chainReport: vi.fn(async () => ({ report: {}, exhausted: false, healthObservation: { state: 'unavailable' } } as unknown as AgentChainReport)),
     plan: vi.fn(async () => PLAN),
     commit: vi.fn(async () => REPORT),
     applyRegistryEdit: vi.fn(async () => REPORT),
     invalidate: vi.fn(async () => {}),
-    readAgentDocument: vi.fn(async () => DOC),
+    readAgentDetail: vi.fn(async () => DOC),
     readAgentChainReport: vi.fn(async () => ({ report: {}, exhausted: false, healthObservation: { state: 'unavailable' } })),
     readAgentPromptPreview: vi.fn(async () => ({ agentName: 'alpha' })),
     planAgentWrite: vi.fn(async () => PLAN),
@@ -189,8 +193,8 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
     const probe = () => view.getByTestId('probe')
 
     fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
-    await waitFor(() => expect(client.readAgentDocument).toHaveBeenCalled())
-    expect(client.readAgentDocument.mock.calls[0]?.[1]).toMatchObject({ cwd: '/work/alpha' })
+    await waitFor(() => expect(client.readAgentDetail).toHaveBeenCalled())
+    expect(client.readAgentDetail.mock.calls[0]?.[1]).toMatchObject({ cwd: '/work/alpha' })
     await waitFor(() => expect(probe().getAttribute('data-selected')).toBe('alpha'))
 
     fireEvent.click(view.getByRole('combobox'))
@@ -207,7 +211,7 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
     await waitFor(() => expect(probe().getAttribute('data-cwd')).toBe('/work/alpha'))
     await waitFor(() => expect(probe().getAttribute('data-selected')).toBe('alpha'))
     await waitFor(() => expect(
-      client.readAgentDocument.mock.calls.some((call) => (call[1] as { cwd?: string } | undefined)?.cwd === '/work/alpha'),
+      client.readAgentDetail.mock.calls.some((call) => (call[1] as { cwd?: string } | undefined)?.cwd === '/work/alpha'),
     ).toBe(true))
     expect(sessionStorage.getItem(SCOPE_STORAGE_KEY)).toBe('ws-alpha')
   })

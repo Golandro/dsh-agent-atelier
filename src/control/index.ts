@@ -193,7 +193,7 @@ export type {
   ReadTokenResult,
   ReadTokenResultBase,
 } from './read-token-port.ts'
-export type { AgentCollectionPayload, AgentResourceIdentity, ChunkPayload } from './read-resources.ts'
+export type { AgentCollectionPayload, AgentDetailPayload, AgentResourceIdentity, ChunkPayload } from './read-resources.ts'
 export type { AgentReadCapableControlClient, AgentReadPort } from './agent-read-port.ts'
 export type { AgentResourceReadPort } from './agent-resource-read-port.ts'
 export {

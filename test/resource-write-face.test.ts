@@ -187,7 +187,12 @@ describe('REST resource write face (#261)', () => {
     expect(core.files.get(DOC)).toContain('description: second')
 
     const detail = await call(core, AGENT_PATH, { search: cwdSearch() })
-    const { cwd: _cwd, scope: _scope, ...expected } = detail.body as Record<string, unknown>
+    const detailBody = detail.body as Record<string, unknown>
+    expect(detailBody.framing).toEqual({ kind: 'fenced', opening: '---\n', closing: '---\n' })
+    expect(Array.isArray(detailBody.blocks)).toBe(true)
+    expect('framing' in body).toBe(false)
+    expect('blocks' in body).toBe(false)
+    const { cwd: _cwd, scope: _scope, framing: _framing, blocks: _blocks, ...expected } = detailBody
     expect(body).toEqual(expected)
 
     const netZero = await call(core, AGENT_PATH, {
