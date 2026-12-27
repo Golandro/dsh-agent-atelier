@@ -65,6 +65,7 @@ import type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, Compo
 import { ChainExhaustedError, chainInputOf, composeSessionOf } from './session-agent.ts'
 import { commitPlan, planDocumentEdits } from './writes.ts'
 import {
+  planRegistryMemberEdits,
   planResourceEdits,
   planResourceEditsInternal,
   readRegistryResourceWriteReadSet,
@@ -89,6 +90,11 @@ import {
   type GroupSelectionTargetResult,
   type NormalizedGroupSelectionRequest,
 } from './group-selection-write.ts'
+import {
+  groupAvailabilityMembersOf,
+  normalizeGroupAvailabilityRequest,
+  planGroupAvailability,
+} from './group-availability-write.ts'
 import { createPolicyManagement, type PolicyManagement } from './policy-managers.ts'
 import type {
   ComposedAgentDocument,
@@ -96,6 +102,8 @@ import type {
   ControlSnapshot,
   ControlStatePayload,
   DocumentEdit,
+  GroupAvailabilityApplyResult,
+  GroupAvailabilityRequest,
   GroupSelectionApplyResult,
   GroupSelectionOperationKind,
   GroupSelectionPlan,
@@ -274,6 +282,17 @@ export interface ControlCore {
     request: GroupSelectionRequest,
     options?: { readonly cwd?: string | null | undefined; readonly signal?: AbortSignal | undefined },
   ): Promise<GroupSelectionApplyResult>
+  /**
+   * Apply one group-availability write request (#240 / #266) under the shared
+   * single write lock: conservative invalidation, re-read/re-plan from the
+   * current disk / merged effective snapshot, expansion to existing
+   * `setAvailable` edits and atomic per-file commit. No plan face, base or
+   * stream; zero writes and plans are data.
+   */
+  applyGroupAvailability(
+    request: GroupAvailabilityRequest,
+    options?: { readonly cwd?: string | null | undefined; readonly signal?: AbortSignal | undefined },
+  ): Promise<GroupAvailabilityApplyResult>
   /** Drop the memoised reads; the next query rescans. */
   invalidate(): void
   /**
@@ -1349,6 +1368,65 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
           effectiveMembers: postMembers,
         })
         return { kind: 'report', report }
+      })
+    },
+
+    async applyGroupAvailability(request, options): Promise<GroupAvailabilityApplyResult> {
+      const normalized = normalizeGroupAvailabilityRequest(request)
+      return await withWriteLock(async (): Promise<GroupAvailabilityApplyResult> => {
+        // Every write submission entry conservatively drops reads, including
+        // zero-write rejections and idempotent successes (#249 / #266).
+        invalidateRegistries()
+        throwIfAborted(options?.signal)
+        const effectiveCwd = options !== undefined && options.cwd !== undefined ? options.cwd : request.cwd
+        const scope = await resolveScope(dependencies, { cwd: effectiveCwd })
+        const readSet = await readRegistryResourceWriteReadSet(
+          resourceReadDependencies,
+          'model',
+          normalized.group,
+          scopeSnapshotOf(scope),
+        )
+        const registryLayers = await dependencies.aliasRegistry.layers({ cwd: scope.projectRoot ?? undefined })
+        const members = groupAvailabilityMembersOf(normalized.group, readSet.snapshotModels, registryLayers)
+        const target = planGroupAvailability({ group: normalized.group, action: normalized.action, members })
+        if (target.rejections.length > 0) {
+          return { kind: 'plan-rejected', rejections: target.rejections }
+        }
+        if (target.edits.length === 0) {
+          return {
+            kind: 'report',
+            report: {
+              group: normalized.group,
+              action: normalized.action,
+              results: [],
+              digests: [],
+              skipped: target.skipped,
+              unchanged: true,
+            },
+          }
+        }
+        const { plan, unchanged } = planRegistryMemberEdits(readSet, target.edits, {
+          allowUnknownResource: true,
+          includeBase: false,
+        })
+        if (plan.rejections.length > 0) {
+          return { kind: 'plan-rejected', rejections: plan.rejections }
+        }
+        throwIfAborted(options?.signal)
+        const rows = await commitResourceRows(plan, unchanged)
+        invalidateRegistries()
+        const zeroWrite = rows.length > 0 && rows.every((row) => row.ok && row.unchanged === true)
+        return {
+          kind: 'report',
+          report: {
+            group: normalized.group,
+            action: normalized.action,
+            results: rows,
+            digests: [],
+            skipped: target.skipped,
+            ...(zeroWrite ? { unchanged: true as const } : {}),
+          },
+        }
       })
     },
 

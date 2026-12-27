@@ -37,6 +37,8 @@
  *   POST /agent-atelier/registry {edit}    → { cwd, report }
  *   PATCH /agent-atelier/model-groups/selection {group, layer, operation, entry?, base?, mode?}
  *                                          → { cwd, report } | 409 stale-plan | 400 edit-rejected
+ *   PATCH /agent-atelier/model-groups/availability {group, action: open|close}
+ *                                          → { cwd, report } | 400 edit-rejected (no plan/base/stream)
  *   POST /agent-atelier/invalidate         → { ok: true, scanId } (compat alias of DELETE /cache)
  *   POST /agent-atelier/prompt-preview {agentName} → preview response (compat alias of .../prompt-previews) (票 83)
  *
@@ -112,6 +114,7 @@ import type {
   DocumentEdit,
   EndpointCallOptions,
   EndpointRead,
+  GroupAvailabilityRequest,
   GroupSelectionRequest,
   RegistryEdit,
   RegistryViewQuery,
@@ -138,6 +141,7 @@ const EXACT_ROUTE_DECLARATIONS = [
   { path: `${CONTROL_BASE_PATH}/registry`, name: 'registry', methods: ['POST'], envelope: 'mutation' },
   { path: `${CONTROL_BASE_PATH}/model-groups/selection`, name: 'model-group-selection', methods: ['PATCH'], envelope: 'mutation' },
   { path: `${CONTROL_BASE_PATH}/model-groups/selection/plan`, name: 'model-group-selection-plan', methods: ['POST'], envelope: 'mutation' },
+  { path: `${CONTROL_BASE_PATH}/model-groups/availability`, name: 'model-group-availability', methods: ['PATCH'], envelope: 'mutation' },
   { path: `${CONTROL_BASE_PATH}/invalidate`, name: 'invalidate', methods: ['POST'], envelope: 'mutation' },
   { path: `${CONTROL_BASE_PATH}/cache`, name: 'cache', methods: ['DELETE'], envelope: 'marker-only' },
   { path: `${CONTROL_BASE_PATH}/prompt-preview`, name: 'prompt-preview', methods: ['POST'], envelope: 'mutation' },
@@ -285,6 +289,7 @@ const ROUTE_HANDLERS: Readonly<Record<ExactRouteName, (input: ControlDispatchInp
   registry: handleRegistry,
   'model-group-selection': handleGroupSelection,
   'model-group-selection-plan': handleGroupSelectionPlan,
+  'model-group-availability': handleGroupAvailability,
   invalidate: handleInvalidate,
   cache: handleCache,
   'prompt-preview': handlePromptPreview,
@@ -984,6 +989,37 @@ async function handleGroupSelectionPlan(input: ControlDispatchInput): Promise<Co
     callOf(input),
   )
   return { status: 200, body: payload }
+}
+
+/**
+ * `PATCH /agent-atelier/model-groups/availability` (#266): one group-level
+ * availability write request with the arbitrary group key in the JSON body.
+ * The wire only validates the envelope; the shared handler expands the action
+ * to existing `setAvailable` edits and returns the report or rejections.
+ */
+async function handleGroupAvailability(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  const parsed = parseJsonObject(input.bodyText)
+  if (!parsed.ok) return fail(400, 'invalid-request', parsed.message)
+  const cwd = readCwdValue(parsed.value.cwd)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const payload = await handlerOf(input).applyGroupAvailability(
+    parsed.value as unknown as GroupAvailabilityRequest,
+    cwd.value,
+    callOf(input),
+  )
+  const result = payload.result
+  if (result.kind === 'plan-rejected') {
+    return fail(400, 'edit-rejected', result.rejections[0]?.message ?? 'group availability rejected', {
+      cwd: payload.cwd,
+      rejections: result.rejections,
+    })
+  }
+  const fold = foldWriteReport(result.report)
+  if (fold.status === 200) return { status: 200, body: { cwd: payload.cwd, report: result.report } }
+  return fail(fold.status, fold.code ?? 'internal', fold.message ?? 'group availability write failed', {
+    cwd: payload.cwd,
+    report: result.report,
+  })
 }
 
 /** `POST /invalidate`: clear registry scan/digest caches without advancing any token. */

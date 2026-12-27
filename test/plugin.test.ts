@@ -91,6 +91,7 @@ describe('agent-atelier plugin', () => {
     expect(Object.keys(control).sort()).toEqual([
       'agentChunk',
       'agentDetail',
+      'applyGroupAvailability',
       'applyGroupSelection',
       'applyRegistryEdit',
       'applyResourcePlan',

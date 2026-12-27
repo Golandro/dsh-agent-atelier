@@ -84,6 +84,7 @@ function rpcRemoteOf(service: HostEndpointService): AgentAtelierRpcRemote {
       wrap(() => service.applyAgentWrite(providerId, origin, agentName, edits, base, cwd, signal)),
     planGroupSelection: (request, cwd, signal) => wrap(() => service.planGroupSelection(request, cwd, signal)),
     applyGroupSelection: (request, cwd, signal) => service.applyGroupSelection(request, cwd, signal),
+    applyGroupAvailability: (request, cwd, signal) => wrap(() => service.applyGroupAvailability(request, cwd, signal)),
     planModelWrite: (modelName, edits, cwd, signal) =>
       wrap(() => service.planModelWrite(modelName, edits, cwd, signal)),
     applyModelWrite: (modelName, edits, base, cwd, signal) =>

@@ -30,6 +30,8 @@ import type {
   WriteDiagnosticKey,
 } from '../contract/index.ts'
 
+import type { ModelLandingReadOnlyReason } from './model-entry.ts'
+
 /** Re-export the contract-owned field union so the control public entry keeps its shape. */
 export type { FrontmatterField } from '../contract/index.ts'
 
@@ -190,6 +192,12 @@ export interface WriteRejection extends DiagnosticWire<WriteDiagnosticKey> {
   readonly outcome?: PolicyManagerOutcome | undefined
   /** Machine-readable management diagnostics carried by a rejection (#265). */
   readonly diagnostics?: readonly ManagementDiagnostic[] | undefined
+  /** Member addressed by a member-level group-availability rejection (#266). */
+  readonly member?: string | undefined
+  /** Group-availability action of a group-availability rejection (#266). */
+  readonly action?: GroupAvailabilityAction | undefined
+  /** Machine read-only reason carried by a group-availability rejection (#266). */
+  readonly reason?: ModelLandingReadOnlyReason | undefined
 }
 
 /** The result of planning edits: pure — same document and edits, same plan; no I/O. */
@@ -374,6 +382,46 @@ export type GroupSelectionApplyResult =
   | { readonly kind: 'stale-plan' }
   | { readonly kind: 'plan-rejected'; readonly rejections: readonly WriteRejection[] }
   | { readonly kind: 'report'; readonly report: GroupSelectionWriteReport }
+
+/** The two group-availability actions (#240 / #266): enable the whole group or disable it. */
+export type GroupAvailabilityAction = 'open' | 'close'
+
+/**
+ * One group-availability write request (#240 / #266): soft cwd boundary, an
+ * arbitrary group key carried only in the body, and the target action. Members
+ * are never sent; the server expands from the current merged effective snapshot.
+ */
+export interface GroupAvailabilityRequest {
+  readonly cwd?: string | null | undefined
+  readonly group: string
+  readonly action: GroupAvailabilityAction
+}
+
+/** One read-only member skipped while closing a group (#266). */
+export interface GroupAvailabilitySkipped {
+  readonly name: string
+  readonly reason: ModelLandingReadOnlyReason
+}
+
+/**
+ * Group-availability write report (#240 / #266): extends `WriteReport` with the
+ * expanded group/action and the top-level `skipped` / `unchanged` facts.
+ * `digests` is always `[]` (only `available` is written; no prompt payload).
+ */
+export interface GroupAvailabilityWriteReport extends WriteReport {
+  readonly group: string
+  readonly action: GroupAvailabilityAction
+  readonly digests: readonly []
+  /** Read-only members skipped by a `close` expansion (never hidden in result rows). */
+  readonly skipped: readonly GroupAvailabilitySkipped[]
+  /** Present only for a zero-write idempotent success. */
+  readonly unchanged?: true | undefined
+}
+
+/** Domain answer of `applyGroupAvailability`: plan rejection or executed report (no stale-plan). */
+export type GroupAvailabilityApplyResult =
+  | { readonly kind: 'plan-rejected'; readonly rejections: readonly WriteRejection[] }
+  | { readonly kind: 'report'; readonly report: GroupAvailabilityWriteReport }
 
 /** Terminal stream result; `error` is used only when a post-write read fails. */
 export type GroupSelectionTerminalResult =

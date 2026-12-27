@@ -3,7 +3,7 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 75,
-    "urls": 2326,
+    "urls": 2332,
     "redirects": 0,
     "aliases": 28
   },
@@ -1911,6 +1911,11 @@
     "docs/reference/control.md#errormessage",
     "docs/reference/control.md#failurerecorder",
     "docs/reference/control.md#foldwritereport",
+    "docs/reference/control.md#groupavailabilityaction",
+    "docs/reference/control.md#groupavailabilityapplyresult",
+    "docs/reference/control.md#groupavailabilityrequest",
+    "docs/reference/control.md#groupavailabilityskipped",
+    "docs/reference/control.md#groupavailabilitywritereport",
     "docs/reference/control.md#groupselectionoperationkind",
     "docs/reference/control.md#groupselectionplan",
     "docs/reference/control.md#groupselectionrequest",
@@ -1953,6 +1958,7 @@
     "docs/reference/control.md#unknownagenterror",
     "docs/reference/control.md#writeplan",
     "docs/reference/control.md#writerejection",
+    "docs/reference/control.md#writerejectioncode",
     "docs/reference/control.md#writereport",
     "docs/reference/control.md#writeresult",
     "docs/reference/dsh.md",

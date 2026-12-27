@@ -313,6 +313,35 @@ export function planResourceEdits(
   return planResourceEditsInternal(readSet, edits, options).plan
 }
 
+/**
+ * Internal multi-member registry planning seam (#266): plan existing registry
+ * edits that address several model members (server-side group expansion)
+ * without relaxing the single-entity resource reader's strict identity check.
+ * Group availability never needs a plan base, so `includeBase` defaults to off.
+ */
+export function planRegistryMemberEdits(
+  readSet: RegistryResourceWriteReadSet,
+  edits: readonly RegistryEdit[],
+  options: {
+    readonly allowUnknownResource?: boolean | undefined
+    readonly includeBase?: boolean | undefined
+    readonly baseDigest?: WriteBaseDigest | undefined
+  } = {},
+): ResourcePlanInternal {
+  const outcome = planRegistryResource(readSet, edits, {
+    allowUnknownResource: options.allowUnknownResource ?? true,
+  })
+  const base = options.includeBase === false ? undefined : writeBaseOf(writeBaseManifestOf(readSet), options.baseDigest)
+  return {
+    plan: {
+      entries: outcome.entries,
+      rejections: outcome.rejections,
+      ...(base === undefined ? {} : { base }),
+    },
+    unchanged: outcome.unchanged,
+  }
+}
+
 /** Post-write digest targets of one successful resource write (#256 rules). */
 export function resourceDigestTargets(
   readSet: ResourceWriteReadSet,

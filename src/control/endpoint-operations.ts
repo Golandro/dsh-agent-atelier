@@ -1,9 +1,9 @@
 /**
  * Browser-safe RPC operation metadata for the agent-atelier endpoint (#212).
  *
- * This module is the single source for the twenty-eight RPC method names (the
- * twenty legacy operations plus the two #265 group-selection methods and the
- * six #261 resource-write methods), each
+ * This module is the single source for the twenty-nine RPC method names (the
+ * twenty legacy operations plus the two #265 group-selection methods, the six
+ * #261 resource-write methods and the #266 group-availability method), each
  * operation's ordered business parameters (name, optionality, parameter kind
  * and typeSymbol), its cancellation flag and its result-codec key. It is pure
  * data: no runtime import/export-from, no host package, no Node module, no
@@ -31,6 +31,7 @@ export type EndpointParameterKind =
   | 'sort'
   | 'direction'
   | 'groupSelectionRequest'
+  | 'groupAvailabilityRequest'
 
 /** One ordered business parameter of an RPC operation. */
 export interface EndpointOperationParameter {
@@ -60,6 +61,7 @@ export const ENDPOINT_PARAMETER_TYPE_SYMBOLS = {
   sort: 'dsh-agent-atelier#registry-sort',
   direction: 'dsh-agent-atelier#registry-direction',
   groupSelectionRequest: 'dsh-agent-atelier#group-selection-request',
+  groupAvailabilityRequest: 'dsh-agent-atelier#group-availability-request',
 } as const
 
 const cwd = {
@@ -157,6 +159,11 @@ const groupSelectionRequest = {
   name: 'request',
   paramKind: 'groupSelectionRequest',
   typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.groupSelectionRequest,
+} as const satisfies EndpointOperationParameter
+const groupAvailabilityRequest = {
+  name: 'request',
+  paramKind: 'groupAvailabilityRequest',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.groupAvailabilityRequest,
 } as const satisfies EndpointOperationParameter
 
 /** Ordered table of RPC operations; table keys are the RPC method names. */
@@ -301,6 +308,11 @@ export const ENDPOINT_OPERATIONS = {
     cancellation: true,
     resultCodecKey: 'applyGroupSelection',
     mode: 'stream' as const,
+  },
+  applyGroupAvailability: {
+    parameters: [groupAvailabilityRequest, cwd],
+    cancellation: true,
+    resultCodecKey: 'applyGroupAvailability',
   },
 } as const
 

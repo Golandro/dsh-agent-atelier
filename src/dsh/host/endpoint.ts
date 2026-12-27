@@ -52,7 +52,10 @@ import type {
 import type {
   AgentAtelierRpcNamespace,
   ControlHandler,
+  EndpointGroupAvailabilityApplyPayload,
   EndpointGroupSelectionPlanPayload,
+  GroupAvailabilityApplyPayload,
+  GroupAvailabilityRequest,
   GroupSelectionApplyPayload,
   GroupSelectionPlan,
   GroupSelectionOperationKind,
@@ -522,6 +525,60 @@ const groupSelectionRequestCodec = strictCodec('dsh-agent-atelier#group-selectio
   }
 })
 
+/** Strict request codec for one group-availability write (#266). */
+function readGroupAvailabilityRequestValue(value: unknown): GroupAvailabilityRequest {
+  const request = expectRecord(value, 'request')
+  for (const key of Object.keys(request)) {
+    if (!['cwd', 'group', 'action'].includes(key)) {
+      throw new TypeError(`request has unexpected field "${key}"`)
+    }
+  }
+  const group = request['group']
+  if (typeof group !== 'string') throw new TypeError('request.group must be a string')
+  const action = request['action']
+  if (action !== 'open' && action !== 'close') throw new TypeError('request.action must be "open" or "close"')
+  const cwd = request['cwd']
+  if (cwd !== undefined && cwd !== null && typeof cwd !== 'string') {
+    throw new TypeError('request.cwd must be a string or null')
+  }
+  return { group, action, ...(cwd === undefined ? {} : { cwd: cwd as string | null }) }
+}
+
+const groupAvailabilityRequestCodec = strictCodec('dsh-agent-atelier#group-availability-request', (value) => {
+  try {
+    return readGroupAvailabilityRequestValue(value)
+  } catch (error) {
+    throw new TypeError(error instanceof Error ? error.message : 'invalid group availability request')
+  }
+})
+
+const applyGroupAvailabilityResultCodec = strictResultCodec('dsh-agent-atelier#applyGroupAvailability-result', (value) => {
+  const result = expectRecord(value, 'applyGroupAvailability')
+  expectCwd(result, 'applyGroupAvailability')
+  const report = expectRecord(result['report'], 'applyGroupAvailability.report')
+  if (typeof report['group'] !== 'string') throw new TypeError('applyGroupAvailability.report.group must be a string')
+  if (report['action'] !== 'open' && report['action'] !== 'close') {
+    throw new TypeError('applyGroupAvailability.report.action must be "open" or "close"')
+  }
+  if (!Array.isArray(report['results'])) throw new TypeError('applyGroupAvailability.report.results must be an array')
+  if (!Array.isArray(report['digests']) || report['digests'].length !== 0) {
+    throw new TypeError('applyGroupAvailability.report.digests must be an empty array')
+  }
+  const skipped = report['skipped']
+  if (!Array.isArray(skipped)) throw new TypeError('applyGroupAvailability.report.skipped must be an array')
+  for (const [index, raw] of skipped.entries()) {
+    const entry = expectRecord(raw, `applyGroupAvailability.report.skipped[${index}]`)
+    if (typeof entry['name'] !== 'string') throw new TypeError(`applyGroupAvailability.report.skipped[${index}].name must be a string`)
+    if (entry['reason'] !== 'built-in' && entry['reason'] !== 'missing-path') {
+      throw new TypeError(`applyGroupAvailability.report.skipped[${index}].reason must be built-in or missing-path`)
+    }
+  }
+  if (report['unchanged'] !== undefined && report['unchanged'] !== true) {
+    throw new TypeError('applyGroupAvailability.report.unchanged must be true when present')
+  }
+  return value
+})
+
 const planGroupSelectionResultCodec = strictResultCodec('dsh-agent-atelier#plan-group-selection-result', (value) => {
   const result = expectRecord(value, 'planGroupSelection')
   expectCwd(result, 'planGroupSelection')
@@ -622,6 +679,7 @@ const parameterCodecs: Readonly<Record<EndpointParameterKind, TypertCodec>> = {
   sort: sortCodec,
   direction: directionCodec,
   groupSelectionRequest: groupSelectionRequestCodec,
+  groupAvailabilityRequest: groupAvailabilityRequestCodec,
 }
 
 const resultCodecs: Readonly<Record<EndpointResultCodecKey, TypertCodec>> = {
@@ -649,6 +707,7 @@ const resultCodecs: Readonly<Record<EndpointResultCodecKey, TypertCodec>> = {
   applyAgentWrite: applyAgentWriteResultCodec,
   planGroupSelection: planGroupSelectionResultCodec,
   applyGroupSelection: applyGroupSelectionResultCodec,
+  applyGroupAvailability: applyGroupAvailabilityResultCodec,
   planModelWrite: planModelWriteResultCodec,
   applyModelWrite: applyModelWriteResultCodec,
   planAliasWrite: planAliasWriteResultCodec,
@@ -706,6 +765,7 @@ export interface HostEndpointService {
   applyAgentWrite(...args: Parameters<AgentAtelierRpcNamespace['applyAgentWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
   planGroupSelection(...args: Parameters<AgentAtelierRpcNamespace['planGroupSelection']>): Promise<EndpointGroupSelectionPlanPayload>
   applyGroupSelection(...args: Parameters<AgentAtelierRpcNamespace['applyGroupSelection']>): HostGroupSelectionApplyStream
+  applyGroupAvailability(...args: Parameters<AgentAtelierRpcNamespace['applyGroupAvailability']>): Promise<GroupAvailabilityApplyPayload>
   planModelWrite(...args: Parameters<AgentAtelierRpcNamespace['planModelWrite']>): ReturnType<ControlHandler['planModelWrite']>
   applyModelWrite(...args: Parameters<AgentAtelierRpcNamespace['applyModelWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
   planAliasWrite(...args: Parameters<AgentAtelierRpcNamespace['planAliasWrite']>): ReturnType<ControlHandler['planAliasWrite']>
@@ -1080,6 +1140,23 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
       signal?: AbortSignal,
     ): HostGroupSelectionApplyStream {
       return groupSelectionStream(request, cwd, signal)
+    },
+
+    async applyGroupAvailability(
+      request: GroupAvailabilityRequest,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): Promise<GroupAvailabilityApplyPayload> {
+      return await capture(cwd ?? null, async () => {
+        const payload: EndpointGroupAvailabilityApplyPayload = await handler.applyGroupAvailability(request, cwd, { signal })
+        const result = payload.result
+        if (result.kind === 'plan-rejected') {
+          const message = result.rejections[0]?.message ?? 'group availability rejected'
+          throw new RemoteError('agent-atelier/edit-rejected', message, { cwd: payload.cwd, rejections: result.rejections })
+        }
+        assertWriteReport(payload.cwd, result.report)
+        return { cwd: payload.cwd, report: result.report }
+      })
     },
   } satisfies Omit<HostEndpointService, 'typertRemote'>
 

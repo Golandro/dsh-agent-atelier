@@ -36,6 +36,9 @@ import type { AgentChainReport } from './session.ts'
 import type {
   ComposedAgentDocument,
   DocumentEdit,
+  GroupAvailabilityApplyResult,
+  GroupAvailabilityRequest,
+  GroupAvailabilityWriteReport,
   GroupSelectionApplyResult,
   GroupSelectionPlan,
   GroupSelectionRequest,
@@ -164,10 +167,22 @@ export interface EndpointGroupSelectionApplyPayload {
   readonly result: GroupSelectionApplyResult
 }
 
+/** Payload of one unary group-availability apply (#266). */
+export interface EndpointGroupAvailabilityApplyPayload {
+  readonly cwd: string | null
+  readonly result: GroupAvailabilityApplyResult
+}
+
 /** Unary RPC / wire success payload of one group-selection apply (#265). */
 export interface GroupSelectionApplyPayload {
   readonly cwd: string | null
   readonly report: GroupSelectionWriteReport
+}
+
+/** Unary RPC / wire success payload of one group-availability apply (#266). */
+export interface GroupAvailabilityApplyPayload {
+  readonly cwd: string | null
+  readonly report: GroupAvailabilityWriteReport
 }
 
 /** The one handler both wire faces call; every member mirrors a control operation. */
@@ -294,6 +309,12 @@ export interface ControlHandler {
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
   ): Promise<EndpointGroupSelectionApplyPayload>
+  /** Unary group-availability apply (#266): expanded to existing `setAvailable` edits. */
+  applyGroupAvailability(
+    request: GroupAvailabilityRequest,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<EndpointGroupAvailabilityApplyPayload>
   /** Preview one model-entry resource write; returns the plan with its read-set base. */
   planModelWrite(
     modelName: string,
@@ -599,6 +620,13 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
       guard(call)
       const scope = cwd === undefined ? normalizeEndpointCwd(request.cwd) : normalizeEndpointCwd(cwd)
       const result = await deps.core.applyGroupSelection(request, { cwd: scope, signal: call?.signal })
+      return { cwd: scope, result }
+    },
+
+    async applyGroupAvailability(request, cwd, call) {
+      guard(call)
+      const scope = cwd === undefined ? normalizeEndpointCwd(request.cwd) : normalizeEndpointCwd(cwd)
+      const result = await deps.core.applyGroupAvailability(request, { cwd: scope, signal: call?.signal })
       return { cwd: scope, result }
     },
 

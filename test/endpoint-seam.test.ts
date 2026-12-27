@@ -353,6 +353,7 @@ describe('host endpoint factory', () => {
       'applyAliasWrite',
       'planGroupSelection',
       'applyGroupSelection',
+      'applyGroupAvailability',
     ])
     const expectedParameters: Readonly<Record<string, readonly string[]>> = {
       snapshot: ['cwd'],
@@ -383,6 +384,7 @@ describe('host endpoint factory', () => {
       applyAliasWrite: ['alias', 'edits', 'base', 'cwd'],
       planGroupSelection: ['request', 'cwd'],
       applyGroupSelection: ['request', 'cwd'],
+      applyGroupAvailability: ['request', 'cwd'],
     }
     for (const descriptor of invocations) {
       expect(descriptor.id).toBe(`${ENDPOINT_PACKAGE}#${ENDPOINT_NAMESPACE}/${descriptor.method}`)
@@ -727,9 +729,9 @@ describe('host row: one handler, two faces', () => {
     expect(withTypert.registrations).toHaveLength(1)
     expect(withTypert.registrations[0]?.package).toBe(ENDPOINT_PACKAGE)
     expect(withTypert.registrations[0]?.face).toBe('host')
-    expect(withTypert.registrations[0]?.invocations).toHaveLength(28)
+    expect(withTypert.registrations[0]?.invocations).toHaveLength(29)
     expect(withTypert.ctx.get(AGENT_ENDPOINT_SERVICE)).toBeDefined()
-    expect(withTypert.routes.size).toBe(19)
+    expect(withTypert.routes.size).toBe(20)
 
     await withTypert.dispose()
     expect(withTypert.unregistered).toEqual([ENDPOINT_PACKAGE])
@@ -738,7 +740,7 @@ describe('host row: one handler, two faces', () => {
 
     const withoutTypert = await mountHost()
     expect(withoutTypert.registrations).toEqual([])
-    expect(withoutTypert.routes.size).toBe(19)
+    expect(withoutTypert.routes.size).toBe(20)
     expect(withoutTypert.routes.get('/agent-atelier/agents')?.kind).toBe('prefix')
     expect(withoutTypert.routes.get('/agent-atelier/models')?.kind).toBe('prefix')
     const route = withoutTypert.routes.get('/agent-atelier/state')

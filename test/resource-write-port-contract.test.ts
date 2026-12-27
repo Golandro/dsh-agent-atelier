@@ -124,6 +124,7 @@ function rpcRemoteOf(core: InMemoryControlCore): { readonly 'agent-atelier': Age
       applyAliasWrite: (alias, edits, base, cwd, signal) => wrap(() => service.applyAliasWrite(alias, edits, base, cwd, signal)),
       planGroupSelection: (req, cwd, signal) => wrap(() => service.planGroupSelection(req, cwd, signal)),
       applyGroupSelection: (req, cwd, signal) => service.applyGroupSelection(req, cwd, signal),
+      applyGroupAvailability: (request, cwd, signal) => wrap(() => service.applyGroupAvailability(request, cwd, signal)),
     },
   }
 }

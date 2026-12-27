@@ -36,6 +36,7 @@ import type {
   EndpointPlanPayload,
   EndpointRegistryPayload,
   EndpointStatePayload,
+  GroupAvailabilityApplyPayload,
   GroupSelectionApplyPayload,
 } from './endpoint.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
@@ -61,6 +62,7 @@ import type {
   ControlSnapshot,
   ControlStatePayload,
   DocumentEdit,
+  GroupAvailabilityRequest,
   GroupSelectionApplyResult,
   GroupSelectionOperationKind,
   GroupSelectionPlan,
@@ -221,6 +223,11 @@ export interface AgentAtelierRpcNamespace {
     | AsyncIterable<GroupSelectionStreamFrame>
     | AsyncIterable<RpcControlResult<GroupSelectionApplyPayload>>
     | AsyncIterable<GroupSelectionStreamFrame | RpcControlResult<GroupSelectionApplyPayload>>
+  applyGroupAvailability(
+    request: GroupAvailabilityRequest,
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<GroupAvailabilityApplyPayload>>
   planModelWrite(
     modelName: string,
     edits: readonly RegistryEdit[],

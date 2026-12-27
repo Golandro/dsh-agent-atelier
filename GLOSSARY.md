@@ -201,6 +201,7 @@ _Avoid_: 有效条目（E 是全部成员，不按选中过滤）、生效条目
 
 **组可用性开关（group availability toggle）**:
 对同一**组键**下模型条目的 `available` 声明做整组开启或停用的批量操作意图：开启需把声明 `available: false` 的触发者改回可用，停用则写入 `available: false` 并借助**组折叠**生效；只写**可用性**配置轴，不改**组态**。
+_写面（#266）_：独立组资源单写面，REST `PATCH /agent-atelier/model-groups/availability` 与一元 RPC `applyGroupAvailability`（`group + action: open | close`，无 plan / base / stream）；服务端在单写锁内按 `modelGroupOf` 求 E 并展开既有 `setAvailable` 编辑，`skipped` / `unchanged` 在报告顶层，`digests: []`，不碰组态与管理归属。
 _Owner_: 专题
 _Avoid_: 整组开关 / 组级意图（歧义裸词，可能误指组态选择）、组态（持久策略选择记录，不写 available）
 

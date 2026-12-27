@@ -466,6 +466,7 @@
 | `applyResourcePlan` | 单实体资源写入口：在进程内单一写临界区内重读读集并重新计划；带 `base` 不符时在计划拒绝判定前返回 `{ kind: 'stale-plan' }`（零写、无 report）；否则计划有拒绝返回 `{ kind: 'plan-rejected', rejections }`（零写），否则逐文件原子提交（净零目标报 `unchanged: true`）并在任一成功后 `invalidate()` + 一次权威摘要读取/重算，返回 `{ kind: 'report', report }`；写后摘要失败显式抛错。请求可带 agent 严格 `identity`（#261），在写临界区内按三元身份重读目标。 |
 | `planGroupSelection` | 组选择纯计划（#265）：按 `modelGroupOf` 从合并生效快照求 E，经策略管理器协议解析归属 / 层 / 能力 / 当前组态，返回规范 `selection?`、`effectiveMembers`、`rejections`、独立 `wbase:v1:` 读集 `base` 与 `unchanged`；不写盘、不入写锁、不存 plan token。 |
 | `applyGroupSelection` | 组选择 apply（#265）：共享单一写锁内先保守失效、重读重计划；`invert` 强制 base，缺失 / 不符先于计划拒绝返回 `{ kind: 'stale-plan' }`（零写无 report）；计划拒绝返回 `{ kind: 'plan-rejected', rejections }`；幂等目标或管理器未变返回 `unchanged` 报告不写盘；否则经策略管理器协议执行写调用，仅真实成功写后再次失效并做一次权威读取 / 重算，失败显式内部错误；报告区分真实本地逐文件行与策略管理器结果词汇。 |
+| `applyGroupAvailability` | 组可用性开关 apply（#240/#266）：共享单一写锁内先保守失效两 registry，从当前磁盘 / 合并生效快照按 `modelGroupOf` 重读该组 E 并展开既有 `setAvailable` 编辑；`open` 只写声明 false 的触发者（任一触发者只读 → 整单 `plan-rejected` `read-only`），`close` 写全部可写且声明 true 的成员并把只读成员放入报告顶层 `skipped`；无目标幂等 → `unchanged: true` 零写；E 空 → `not-found`、无效组键 → `invalid-group-key`；无 plan / base / stream，`digests: []`；逐文件原子写（多文件失败继续不回滚），写后保守失效。 |
 | `invalidate` | 同时清 `agentRegistry` 与 `aliasRegistry` 的 memoise 缓存；无返回值，不推进任何令牌。 |
 | `composeSession` | 按 `ComposeSessionOptions` 解析链；成功返回 `ComposedAgentSession`，链耗尽抛 `ChainExhaustedError`，未知 agent 抛 `UnknownAgentError`；可带 `identity`（严格 `providerId` + `origin` + name 三元身份，供资源路由 / 预览使用，未知身份抛 `ResourceNotFoundError`）。 |
 | `chainReport` | 与 `composeSession` 相同的读取与引擎调用，但链耗尽作为 `exhausted: true` 数据返回；未知 agent 仍抛；可带 `identity` 走严格三元身份解析（未知身份抛 `ResourceNotFoundError`）。 |
@@ -483,7 +484,7 @@
 
 - **同一代读取**：`composeSession` 与 `chainReport` 共用 `resolveAgentChain`，并行读取文档定义（旧路径 `agentRegistry.get`，严格 `identity` 路径经同代扫描的 `findAgentDefinition`）与 `aliasRegistry.snapshot`；同一范围下文档与快照来自同一代 memoised 读取，不会拼出半刷新结果。
 - **唯一解析路径**：会话解析、链报告、`snapshot().assemblies` 都走同一个 `resolveModelChain` 调用；`planDirtyEdits` 是「edits → plan」的唯一分组实现（组内拒绝与未知 agent 都映射回原输入下标、逐笔保序），wire 不得另写分组。
-- **单一写临界区**：`commit` / `applyRegistryEdit` / `applyResourcePlan` / `applyGroupSelection` 共用同一个进程内 Promise 链互斥锁，串行化读 → 计划 → base 校验 → 逐文件 / 管理器写 → 失效 / 摘要 / 权威重算；跨进程 last-writer-wins、无 lockfile；纯 `planResource` / `planGroupSelection` 不入锁。
+- **单一写临界区**：`commit` / `applyRegistryEdit` / `applyResourcePlan` / `applyGroupSelection` / `applyGroupAvailability` 共用同一个进程内 Promise 链互斥锁，串行化读 → 计划 → base 校验 → 逐文件 / 管理器写 → 失效 / 摘要 / 权威重算；跨进程 last-writer-wins、无 lockfile；纯 `planResource` / `planGroupSelection` 不入锁。
 - **缓存失效**：没有文件 watcher；读取靠 registry 的按项目根 memoise，`invalidate()` 清两个 registry，下一次调用重扫。成功写后由核心调用同一 `invalidate()` 进入新代并做一次权威重读/重算，不为摘要另起散列或跨代复用旧摘要。
 - **按需读依赖**：`resolveProjectRoot`、`resolveSelectionPolicy`、`resolveAssembly`、`resolveObservations` 与 `resolvePolicyManagers` 都在调用时读取，不在 `createControlCore` 时捕获；观测闭包每次 projection / chainReport 调用最多求值一次；`resolveGroupSelectionOwner` 为模型提示词组选择资源提供可选 owner 声明（缺省无 owner 归内置通用管理器）。
 - **同代读面**：`snapshot`、`registryView`、`promptLineage`、`readState` / `readRegistryView` / `readPromptLineage` 与投影端点共用 scope / `readControlInputs` 路径，一次并行读取同一 scope 的 agents / alias snapshot / layers / 两类诊断；`registryView` 跳过 findings 与 assemblies 投影，并在模型类别上以同一组键 / 有效成员集合完成一次组选择与管理归属读取后才进入纯投影，`promptLineage` 还跳过观测读取；读资源直接消费同一扫描 / 合并结果，不重算摘要。
@@ -1266,6 +1267,14 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - [ADR-0007 工作空间范围是软边界](../adr/0007-workspace-scope-soft-fallback.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
 - [GLOSSARY](../../GLOSSARY.md)
 
+## WriteRejectionCode
+
+规划拒绝码联合：`unknown-agent`、`unknown-block`、`invalid-field`、`unparseable-frontmatter`、`invalid-edit`、`not-found`、`read-only`、`invalid-content`、`io-error`，以及组选择 / 组可用性扩展码 `invalid-group-key`、`invalid-group-entry`、`unknown-group`、`orphan-group-record`、`unknown-layer`、`unlinked`、`host-owned`、`capability-missing`、`manager-failure`、`manager-unknown`、`corrupt-group-state`、`unavailable-layer`、`invalid-selection`；定义在 `src/control/types.ts`，经 `src/control/index.ts` 导出。
+
+- #266 组可用性写面复用既有 `invalid-group-key` / `not-found` / `read-only`，不新增拒绝码；`conflict` 只属于提交失败（`WriteFailureCode`）。
+
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[WriteRejection 参考](./control.md#writerejection)、[control README](../control/README.md)
+
 ## WriteRejection
 
 ### 1. 一句话职责
@@ -1282,6 +1291,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
  - 继承 `DiagnosticWire<WriteDiagnosticKey>`：除 `code` / `message` / `editIndex` 外，带可选 `messageKey`、`params` 与可选 `file`（仅计划阶段已解析目标文件时出现；旧 `/plan` 的 legacy 投影不带 `file`）。
  - `WriteRejectionCode` 组选择扩展：除文档规划码 `unknown-agent`、`unknown-block`、`invalid-field`、`unparseable-frontmatter` 与 registry 计划码 `invalid-edit`、`not-found`、`read-only`、`invalid-content`、`io-error` 外，新增 `invalid-group-key`、`invalid-group-entry`、`unknown-group`、`orphan-group-record`、`unknown-layer`、`unlinked`、`host-owned`、`capability-missing`、`manager-failure`、`manager-unknown`、`corrupt-group-state`、`unavailable-layer`、`invalid-selection`（对应 `diagnostic.write.*` 闭集槽位；组选择拒绝 `editIndex` 为 0，并可带 `groupKey` / `layer` / `operation` / `outcome` / `diagnostics`）；`conflict` 仅属提交失败（`WriteFailureCode`），不进入本 Union。
+ - 组可用性写面（#266）复用既有码与诊断键：`invalid-group-key`（`diagnostic.write.invalidGroupKey`）、`not-found`（`diagnostic.write.notFound.entryMissing`）与 `read-only`（`diagnostic.write.readOnly.notUserEditable`）；拒绝行可带可选机器字段 `member` / `action` / `reason`（成员名、`open`/`close`、只读原因 `built-in`/`missing-path`）与 `file` / `groupKey`，`params` 同源携带 `group` / `action` / `member` / `source` / `reason`。
    - `unknown-agent`：编辑 `agentName` 与文档不一致；`planDirtyEdits` 中整个 agent 组 compose 失败时对该组**每一笔**编辑各发一条（`editIndex` 为该笔原输入下标，`message` 取 `errorMessage`，不键化）。
   - `unknown-block`：对 `plain` 文档的 frontmatter 做 `setBlockText`，带 `diagnostic.write.unknownBlock.noFrontmatterBlock`。
   - `invalid-field`：字段编译器（`applyFrontmatterField`）拒绝，原样携带其 `reason` 与可选 `messageKey` / `params`。
@@ -2055,7 +2065,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - **定义**：`src/control/endpoint.ts`；经 `src/control/index.ts` 导出。
 - **参数**：`ControlHandlerDependencies`（`core`、可选 `preview` 预览端口、可选 `nextScanId`）。
-- **返回**：`ControlHandler`，二十八个 RPC 操作成员（`state` / `registryView` / `compose` / `chain` / `plan` / `commit` / `registry` / `invalidate` / `promptPreview` / `promptLineage` / `listAgents` / `listModels` / `listAliases` / `agentDetail` / `modelDetail` / `agentChunk` / `modelChunk` / `findings` / `assemblies` / `registryLayers` / `planGroupSelection` / `applyGroupSelection` 与 #261 的 `planAgentWrite` / `applyAgentWrite` / `planModelWrite` / `applyModelWrite` / `planAliasWrite` / `applyAliasWrite`）加三个仅 REST 资源路由使用的严格身份读法 `agentDocument` / `agentChainReport` / `agentPromptPreview`（按 `providerId, origin, agentName` 解析）；组选择另有流式 `streamGroupSelection`（`accepted → committed → state` 帧，仅 RPC stream descriptor 消费，REST 取一元终态）。
+- **返回**：`ControlHandler`，二十九个 RPC 操作成员（`state` / `registryView` / `compose` / `chain` / `plan` / `commit` / `registry` / `invalidate` / `promptPreview` / `promptLineage` / `listAgents` / `listModels` / `listAliases` / `agentDetail` / `modelDetail` / `agentChunk` / `modelChunk` / `findings` / `assemblies` / `registryLayers` / `planGroupSelection` / `applyGroupSelection` / `applyGroupAvailability` 与 #261 的 `planAgentWrite` / `applyAgentWrite` / `planModelWrite` / `applyModelWrite` / `planAliasWrite` / `applyAliasWrite`）加三个仅 REST 资源路由使用的严格身份读法 `agentDocument` / `agentChainReport` / `agentPromptPreview`（按 `providerId, origin, agentName` 解析）；组选择另有流式 `streamGroupSelection`（`accepted → committed → state` 帧，仅 RPC stream descriptor 消费，REST 取一元终态）。
 
 ### 3. 行为契约
 
@@ -2065,6 +2075,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 - `state` / `registryView` / `promptLineage` 返回 `EndpointRead`（`{ value, etag }`），`etag` 是由 core 同代投影派生的 `b3s:` 内容清单令牌（不含修订、不做弱比较）；`state.value` 是 `{ cwd, scope }`；读资源返回资源 payload（无 `etag` 包装）；plan 拒绝、写报告、未知 agent 与未知资源分别保持 control 域形状 / `UnknownAgentError` / `ResourceNotFoundError`；缺 preview 端口抛 `EndpointUnavailableError`。
 - `commit` / `registry` 把同一 scope 传给 core，写报告原样携带必填 `WriteReport.digests`（不新增读面令牌或读面体）；任一成功写后 core 已做 `invalidate()` + 权威重读/重算，handler 不二次重算摘要；写后摘要失败由 core 显式抛错，handler 不吞成 200 报告。
 - 资源写 `plan*/apply*Write` 把资源请求（agent 带严格 `identity`、apply 带可选 `base`）与归一化 scope 传给 core 的 `planResource` / `applyResourcePlan`，返回 `{ cwd, plan }` 或 `ResourceWriteEndpointResult`（stale-plan / plan-rejected / report）；REST 写路由复用同一 handler 方法，REST 写计划资源复用其 plan 逻辑。
+- `applyGroupAvailability` 把组可用性请求与归一化 scope 传给 core，返回 `{ cwd, result }`（`plan-rejected` 数据拒绝或 `report`）；REST `PATCH /model-groups/availability` 与 RPC `applyGroupAvailability` 复用同一实现，无 plan / base / stream。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -2187,7 +2198,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ### 3. 行为契约
 
-- 二十八个方法按连接器挂载的命名空间调用；结果失败分支映射控制错误：`gateway/input-invalid` / `gateway/arguments-invalid` / `gateway/bad-request` / `agent-atelier/invalid-request` → 400 `invalid-request`，`agent-atelier/not-found` → 404，`edit-rejected` → 400（保留 rejections），`agent-atelier/stale-plan` → 409 `stale-plan`，`conflict` / `read-only` → 409（保留 report），`unavailable` → 503，`gateway/cancelled` → `AbortError`；写报告失败仍走 `reportOrThrow`。组选择 apply 在 RPC 支持可选 `mode: 'stream'`（客户端消费 `accepted → committed → state` 帧并回调 `onFrame`；`state` 为唯一终态，断线按结果未知报错并提示回读）；HTTP 适配器对该模式走一元降级。资源写：`plan*` 调 `plan*Write` 返回 `plan`；`apply*` 调 `apply*Write` 并以 `reportOrThrow` 校验成功报告，成功后经 `agentDetail` / `modelDetail` / `listAliases` 读取服务端表示、DELETE 不读，结果归一为 `ResourceWriteOutcome`（客户端不计算摘要）。
+- 二十九个方法按连接器挂载的命名空间调用（含 #266 的 `applyGroupAvailability`，其客户端消费端口归 #269）；结果失败分支映射控制错误：`gateway/input-invalid` / `gateway/arguments-invalid` / `gateway/bad-request` / `agent-atelier/invalid-request` → 400 `invalid-request`，`agent-atelier/not-found` → 404，`edit-rejected` → 400（保留 rejections），`agent-atelier/stale-plan` → 409 `stale-plan`，`conflict` / `read-only` → 409（保留 report），`unavailable` → 503，`gateway/cancelled` → `AbortError`；写报告失败仍走 `reportOrThrow`。组选择 apply 在 RPC 支持可选 `mode: 'stream'`（客户端消费 `accepted → committed → state` 帧并回调 `onFrame`；`state` 为唯一终态，断线按结果未知报错并提示回读）；HTTP 适配器对该模式走一元降级。资源写：`plan*` 调 `plan*Write` 返回 `plan`；`apply*` 调 `apply*Write` 并以 `reportOrThrow` 校验成功报告，成功后经 `agentDetail` / `modelDetail` / `listAliases` 读取服务端表示、DELETE 不读，结果归一为 `ResourceWriteOutcome`（客户端不计算摘要）。
 - `snapshot()` 并调 `snapshot`、`listAgents`、`listModels`、`listAliases`、`findings`、`assemblies`、`registryLayers`、`promptLineage` 后经 `composeControlSnapshot` 组合（不取 agent 正文；sysPrompt 取自 `promptLineage`，digest 元数据用服务端 `entryETag` / `chunks`）。
 - `readSnapshot` / `readRegistryView` / `readPromptLineage` 返回 `{ kind: 'fresh', value, token }`，token 是服务端 `etag` 数据字段映射的内容清单令牌；`readSnapshot.value` 为 `{ cwd, scope }`；RPC 面不发送条件请求。
 
@@ -2685,6 +2696,42 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)；[control README](../control/README.md)
 
+## GroupAvailabilityAction
+
+组可用性开关动作（#266）：`'open' | 'close'`；定义在 `src/control/types.ts`，经 `src/control/index.ts` 导出。
+
+- `open` 只消除声明 `available: false` 的触发者；`close` 给全部可写且声明 true 的成员写 `available: false`。
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[control README](../control/README.md)
+
+## GroupAvailabilityRequest
+
+独立组可用性写面的请求（#266）：`{ cwd?: string | null; group: string; action: GroupAvailabilityAction }`；定义在 `src/control/types.ts`，经 `src/control/index.ts` 导出。
+
+- 组键是任意字符串，只放 body、不进路径段；信封只接受 `cwd` / `group` / `action` 三键，未知字段、非字符串 `group` 或非法 `action` 归 400 `invalid-request`；`cwd` 为软边界，无 `base` / `mode` / `members` / `edits`。
+- 入口：REST `PATCH /agent-atelier/model-groups/availability`（一元）与 RPC `applyGroupAvailability(request, cwd?, signal?)`（unary）；无计划读面、无 stream。
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[GroupAvailabilityWriteReport 参考](./control.md#groupavailabilitywritereport)、[control README](../control/README.md)
+
+## GroupAvailabilitySkipped
+
+组可用性 `close` 被跳过的只读成员（#266）：`{ name: string; reason: 'built-in' | 'missing-path' }`，`reason` 复用模型条目只读原因；定义在 `src/control/types.ts`。
+
+- 出现在成功报告顶层 `skipped`（空时为 `[]`），不生成被拒编辑；内置 / 合成无层声明条目不生成编辑也不计 `skipped`。
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[GroupAvailabilityWriteReport 参考](./control.md#groupavailabilitywritereport)、[control README](../control/README.md)
+
+## GroupAvailabilityApplyResult
+
+`ControlCore.applyGroupAvailability` 的领域答案（#266）：`{ kind: 'plan-rejected'; rejections }` 或 `{ kind: 'report'; report: GroupAvailabilityWriteReport }`；无 `stale-plan`。定义在 `src/control/types.ts`。
+
+- 计划拒绝是数据（`not-found` / `read-only` / `invalid-group-key`）；写阶段失败仍返回 report 逐文件结果，由 `foldWriteReport` 决定状态码。
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)
+
+## GroupAvailabilityWriteReport
+
+组可用性写面的成功报告（#266）：继承 `WriteReport`，增加 `group` / `action`、恒空 `digests`、顶层 `skipped: GroupAvailabilitySkipped[]` 与可选 `unchanged: true`（仅零写幂等成功）；`results` 为真实逐文件写入结果（零写时为 `[]`）。定义在 `src/control/types.ts`，经 `src/control/index.ts` 导出。
+
+- 成功响应 `{ cwd, report }`；写阶段失败非 2xx 仍带完整 report（经 `foldWriteReport` 折叠），计划拒绝 400 `edit-rejected` + `rejections` 且零写无 report；`skipped` / `unchanged` 必须在报告顶层，不藏在 `results` 行或译文 note。
+- 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[WriteReport 参考](./control.md#writereport)、[GroupAvailabilityRequest 参考](./control.md#groupavailabilityrequest)、[control README](../control/README.md)
+
 ## normalizeSelectionRecord
 
 组态逻辑记录规范化纯函数：非 `custom` 清空 `active`、重复名单去重保序、空 `custom` 归一 `none`、覆盖全部有效成员的 `custom` 仍保留 `custom`；定义在 `src/control/group-selection.ts`。
@@ -2929,7 +2976,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 1. 一句话职责
 
-`AgentAtelierRpcNamespace` 是 RPC 客户端对 `agent-atelier` 命名空间的结构切片：列出 28 个方法（20 个既有 + #261 的 6 个资源写方法 + #265 的 2 个组选择方法）的位置参数、结果类型与 cancel signal，供 `createRpcControlClient` 与测试 Remote 双件使用。
+`AgentAtelierRpcNamespace` 是 RPC 客户端对 `agent-atelier` 命名空间的结构切片：列出 29 个方法（20 个既有 + #261 的 6 个资源写方法 + #265 的 2 个组选择方法 + #266 的 1 个组可用性方法）的位置参数、结果类型与 cancel signal，供 `createRpcControlClient` 与测试 Remote 双件使用。
 
 ### 2. 定义 / 入口
 
@@ -2938,7 +2985,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 3. 行为契约
 
-- 方法集合：`snapshot`、`registryView`、`compose`、`chain`、`plan`、`commit`、`applyRegistryEdit`、`invalidate`、`promptPreview`、`promptLineage`、`listAgents`、`listModels`、`listAliases`、`agentDetail`、`modelDetail`、`agentChunk`、`modelChunk`、`findings`、`assemblies`、`registryLayers`、`planAgentWrite`、`applyAgentWrite`、`planModelWrite`、`applyModelWrite`、`planAliasWrite`、`applyAliasWrite`、`planGroupSelection`、`applyGroupSelection`。
+- 方法集合：`snapshot`、`registryView`、`compose`、`chain`、`plan`、`commit`、`applyRegistryEdit`、`invalidate`、`promptPreview`、`promptLineage`、`listAgents`、`listModels`、`listAliases`、`agentDetail`、`modelDetail`、`agentChunk`、`modelChunk`、`findings`、`assemblies`、`registryLayers`、`planAgentWrite`、`applyAgentWrite`、`planModelWrite`、`applyModelWrite`、`planAliasWrite`、`applyAliasWrite`、`planGroupSelection`、`applyGroupSelection`、`applyGroupAvailability`。
 - 每个方法返回 `Promise<RpcControlResult<Value>>`，失败分支带结构化 `{ code, message, details? }`；source 末位 `signal?: AbortSignal` 对应 cancellation；可选参数以 `undefined` 占位，`cwd` 支持 null / undefined。
 - 结果形状由各方法的结果 codec 在宿主 Gateway 编码路径（`encode`）实际校验（#213）：每次一元结果经宿主 `encodeRpcResult` 调用结果 codec 的 `encode`，执行同一 strict `parse`，畸形结果为 `gateway/internal`；写计划 `{ cwd, plan }`（plan 必带 base），写报告 `{ cwd, report }`（必填 `digests`），读面令牌为 `{ value, etag }` 数据字段，`applyGroupSelection` 流帧由宿主 `groupSelectionStream` 以同一解析器逐帧校验（畸形帧为 `agent-atelier/internal`，Gateway 流下行不调用结果 codec）。客户端结果 codec 不设 `decode`，不在浏览器重复解析。
 
