@@ -31,7 +31,7 @@
 | `src/catalog/alias-registry.ts` | 两层加载与合并、built-in `dsh-default`、分层投影（含 additive `fileExists` 文件存在事实，同次 load 产出）、纯检查 | 是（index） |
 | `src/catalog/roots.ts` | 项目根走查与两个 home 的解析 | 是（index） |
 | `src/catalog/ports.ts` | 读 / 写文件系统端口与依赖注入形状 | 是（ports 子入口） |
-| `src/catalog/digest.ts` | 私有 BLAKE3 摘要 helper：`b3s:` 双 ETag 公式、多 chunk 组装、进程内摘要状态与损坏重建、失败显式抛错 | 否 |
+| `src/catalog/digest.ts` | BLAKE3 摘要 helper：`b3s:` 双 ETag 公式、多 chunk 组装、进程内摘要状态与损坏重建、失败显式抛错；并从 index 导出 `contentTokenOf`（配合 `canonicalManifestJson` 给 control 读面算规范 JSON 内容令牌），其余能力仍私有 | 仅 `contentTokenOf`（经 index） |
 | `src/catalog/lazy-load.ts` | 两个注册表共享的按项目根懒加载与失效 | 否 |
 
 | 符号 | 落点 | 契约 |

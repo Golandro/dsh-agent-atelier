@@ -30,12 +30,20 @@ import type {
   AliasRegistrySnapshot,
   AssemblyPlan,
   ChainResolution,
+  ModelDefinition,
   ModelSelectionPolicy,
 } from '../contract/index.ts'
 import type { ControlFileSystem } from '../catalog/ports.ts'
-import { errorMessage, UnknownAgentError } from './client-errors.ts'
+import { errorMessage, ResourceNotFoundError, UnknownAgentError } from './client-errors.ts'
 import { composeAgentDocument } from './compose.ts'
 import { resolveExplicitObservation, resolveInjectedObservation } from './health-observation.ts'
+import {
+  manifestTokenOfPromptLineage,
+  manifestTokenOfRegistryView,
+  manifestTokenOfState,
+  promptEntryEtagMap,
+} from './read-manifest.ts'
+import { agentResourceOf, modelResourceOf } from './read-resources.ts'
 import { applyRegistryEdit, type RegistryEditContext } from './registry-edit.ts'
 import { projectRegistryView } from './registry-view.ts'
 import { projectPromptLineage } from './prompt-lineage.ts'
@@ -47,6 +55,7 @@ import type {
   ComposedAgentDocument,
   ControlFinding,
   ControlSnapshot,
+  ControlStatePayload,
   DocumentEdit,
   RegistryEdit,
   WritePlan,
@@ -54,6 +63,17 @@ import type {
   WriteReport,
   WriteRejection,
 } from './types.ts'
+import type {
+  AgentCollectionPayload,
+  AgentDetailPayload,
+  AliasCollectionPayload,
+  AssembliesPayload,
+  ChunkPayload,
+  FindingsPayload,
+  ModelCollectionPayload,
+  ModelDetailPayload,
+  RegistryLayersPayload,
+} from './read-resources.ts'
 import type { ObservationResolver, ResolvedObservation } from './health-observation.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
@@ -101,6 +121,12 @@ export interface ControlDependencies {
    * per projection / chain-report call; never captured at construction.
    */
   readonly resolveObservations?: ObservationResolver | undefined
+}
+
+/** One token-bearing read answer from the core: value plus its content manifest token. */
+export interface ControlRead<Value> {
+  readonly value: Value
+  readonly token: string
 }
 
 /** The control face: six members, everything else is inside. */
@@ -167,6 +193,32 @@ export interface ControlCore {
    * observation, clock or cache is touched.
    */
   promptLineage(options?: { readonly cwd?: string | null | undefined }): Promise<PromptLineageView>
+  /** Content-manifest read of `/state`: `{cwd, scope}` plus its token. */
+  readState(options?: { readonly cwd?: string | null | undefined }): Promise<ControlRead<ControlStatePayload>>
+  /** Content-manifest read of the relation projection. */
+  readRegistryView(query: RegistryViewQuery, options?: { readonly cwd?: string | null | undefined }): Promise<ControlRead<RegistryView>>
+  /** Content-manifest read of the prompt inheritance projection. */
+  readPromptLineage(options?: { readonly cwd?: string | null | undefined }): Promise<ControlRead<PromptLineageView>>
+  /** Agent metadata collection without prompt bodies. */
+  listAgents(options?: { readonly cwd?: string | null | undefined }): Promise<AgentCollectionPayload>
+  /** Model metadata collection without prompt payloads. */
+  listModels(options?: { readonly cwd?: string | null | undefined }): Promise<ModelCollectionPayload>
+  /** Alias collection in merged snapshot order. */
+  listAliases(options?: { readonly cwd?: string | null | undefined }): Promise<AliasCollectionPayload>
+  /** One agent resource by provider id + origin + agent name. */
+  agentDetail(providerId: string, origin: string, agentName: string, options?: { readonly cwd?: string | null | undefined }): Promise<AgentDetailPayload>
+  /** One model resource by model name. */
+  modelDetail(modelName: string, options?: { readonly cwd?: string | null | undefined }): Promise<ModelDetailPayload>
+  /** One derived chunk of an agent body; unknown identities/slots throw `ResourceNotFoundError`. */
+  agentChunk(providerId: string, origin: string, agentName: string, slot: number, options?: { readonly cwd?: string | null | undefined }): Promise<ChunkPayload>
+  /** One derived chunk of a model's effective sysPrompt; unknown identities/slots throw `ResourceNotFoundError`. */
+  modelChunk(modelName: string, slot: number, options?: { readonly cwd?: string | null | undefined }): Promise<ChunkPayload>
+  /** Normalized findings projection for the scope. */
+  findings(options?: { readonly cwd?: string | null | undefined }): Promise<FindingsPayload>
+  /** Per-agent assembly projection for the scope. */
+  assemblies(options?: { readonly cwd?: string | null | undefined }): Promise<AssembliesPayload>
+  /** Raw registry layer projection for the scope. */
+  registryLayers(options?: { readonly cwd?: string | null | undefined }): Promise<RegistryLayersPayload>
 }
 
 /** One resolved call scope: the requested cwd and the single project root every surface uses. */
@@ -239,6 +291,51 @@ function scopeViewOf(scope: ResolvedScope): { readonly cwd: string | null; reado
   return { cwd: scope.requestedCwd, projectRoot: scope.projectRoot }
 }
 
+function findingsOf(
+  agents: readonly AgentDefinition[],
+  aliasSnapshot: AliasRegistrySnapshot,
+  agentDiagnostics: readonly AgentDiagnostic[],
+  aliasDiagnostics: readonly AliasDiagnostic[],
+): ControlFinding[] {
+  return [
+    ...agentDiagnostics.map((diagnostic) => ({ origin: 'agent-scan' as const, diagnostic })),
+    ...aliasDiagnostics.map((diagnostic) => ({ origin: 'registry-layer' as const, diagnostic })),
+    ...inspectAliasRegistry(aliasSnapshot, agents).map((finding) => ({ origin: 'cross-layer' as const, finding })),
+  ]
+}
+
+async function registryViewOf(
+  dependencies: ControlDependencies,
+  query: RegistryViewQuery,
+  options: { readonly cwd?: string | null | undefined } | undefined,
+): Promise<RegistryView> {
+  const inputs = await readControlInputs(dependencies, options)
+  const observation = resolveInjectedObservation(dependencies.resolveObservations)
+  return projectRegistryView({
+    agents: inputs.agents,
+    aliasSnapshot: inputs.aliasSnapshot,
+    registryLayers: inputs.aliasLayers,
+    aliasDiagnostics: inputs.aliasDiagnostics,
+    scope: scopeViewOf(inputs.scope),
+    cwd: inputs.scope.requestedCwd,
+  }, query, observation)
+}
+
+async function promptLineageOf(
+  dependencies: ControlDependencies,
+  options: { readonly cwd?: string | null | undefined } | undefined,
+): Promise<PromptLineageView> {
+  const inputs = await readControlInputs(dependencies, options)
+  return projectPromptLineage({
+    agents: inputs.agents,
+    aliasSnapshot: inputs.aliasSnapshot,
+    registryLayers: inputs.aliasLayers,
+    aliasDiagnostics: inputs.aliasDiagnostics,
+    scope: scopeViewOf(inputs.scope),
+    cwd: inputs.scope.requestedCwd,
+  })
+}
+
 /** Create the control core over the two registries and the write port. */
 export function createControlCore(dependencies: ControlDependencies): ControlCore {
   const resolveProjectRoot = (): string | undefined => dependencies.resolveProjectRoot?.()
@@ -248,11 +345,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const { scope, agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics } = await readControlInputs(dependencies, options)
       const cwd = scope.projectRoot ?? undefined
       // One normalized view; the UI renders it and never re-merges the families.
-      const findings: ControlFinding[] = [
-        ...agentDiagnostics.map((diagnostic) => ({ origin: 'agent-scan' as const, diagnostic })),
-        ...aliasDiagnostics.map((diagnostic) => ({ origin: 'registry-layer' as const, diagnostic })),
-        ...inspectAliasRegistry(aliasSnapshot, agents).map((finding) => ({ origin: 'cross-layer' as const, finding })),
-      ]
+      const findings = findingsOf(agents, aliasSnapshot, agentDiagnostics, aliasDiagnostics)
       return {
         agents,
         models: aliasSnapshot.models,
@@ -322,21 +415,27 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     },
 
     async registryView(query, options) {
-      const inputs = await readControlInputs(dependencies, options)
-      const observation = resolveInjectedObservation(dependencies.resolveObservations)
-      return projectRegistryView({
-        agents: inputs.agents,
-        aliasSnapshot: inputs.aliasSnapshot,
-        registryLayers: inputs.aliasLayers,
-        aliasDiagnostics: inputs.aliasDiagnostics,
-        scope: scopeViewOf(inputs.scope),
-        cwd: inputs.scope.requestedCwd,
-      }, query, observation)
+      return await registryViewOf(dependencies, query, options)
     },
 
     async promptLineage(options) {
+      return await promptLineageOf(dependencies, options)
+    },
+
+    async readState(options) {
+      const scope = await resolveScope(dependencies, options)
+      const value: ControlStatePayload = { cwd: scope.requestedCwd, scope: scopeViewOf(scope) }
+      return { value, token: manifestTokenOfState(value) }
+    },
+
+    async readRegistryView(query, options) {
+      const value = await registryViewOf(dependencies, query, options)
+      return { value, token: manifestTokenOfRegistryView(value) }
+    },
+
+    async readPromptLineage(options) {
       const inputs = await readControlInputs(dependencies, options)
-      return projectPromptLineage({
+      const value = projectPromptLineage({
         agents: inputs.agents,
         aliasSnapshot: inputs.aliasSnapshot,
         registryLayers: inputs.aliasLayers,
@@ -344,8 +443,139 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         scope: scopeViewOf(inputs.scope),
         cwd: inputs.scope.requestedCwd,
       })
+      const promptEntryEtags = promptEntryEtagMap(inputs.aliasSnapshot.models)
+      return { value, token: manifestTokenOfPromptLineage(value, promptEntryEtags) }
+    },
+
+    async listAgents(options) {
+      const scope = await resolveScope(dependencies, options)
+      const agents = await dependencies.agentRegistry.list({ cwd: scope.projectRoot ?? undefined })
+      return {
+        cwd: scope.requestedCwd,
+        scope: scopeViewOf(scope),
+        agents: agents.map(agentResourceOf),
+      }
+    },
+
+    async listModels(options) {
+      const scope = await resolveScope(dependencies, options)
+      const snapshot = await dependencies.aliasRegistry.snapshot({ cwd: scope.projectRoot ?? undefined })
+      return {
+        cwd: scope.requestedCwd,
+        scope: scopeViewOf(scope),
+        models: snapshot.models.map(modelResourceOf),
+      }
+    },
+
+    async listAliases(options) {
+      const scope = await resolveScope(dependencies, options)
+      const snapshot = await dependencies.aliasRegistry.snapshot({ cwd: scope.projectRoot ?? undefined })
+      return {
+        cwd: scope.requestedCwd,
+        scope: scopeViewOf(scope),
+        aliases: snapshot.aliases,
+      }
+    },
+
+    async agentDetail(providerId, origin, agentName, options) {
+      const scope = await resolveScope(dependencies, options)
+      const agent = await findAgentDefinition(dependencies, scope, providerId, origin, agentName)
+      return {
+        cwd: scope.requestedCwd,
+        scope: scopeViewOf(scope),
+        ...agentResourceOf(agent),
+      }
+    },
+
+    async modelDetail(modelName, options) {
+      const scope = await resolveScope(dependencies, options)
+      const model = await findModelDefinition(dependencies, scope, modelName)
+      return {
+        cwd: scope.requestedCwd,
+        scope: scopeViewOf(scope),
+        ...modelResourceOf(model),
+      }
+    },
+
+    async agentChunk(providerId, origin, agentName, slot, options) {
+      const scope = await resolveScope(dependencies, options)
+      const agent = await findAgentDefinition(dependencies, scope, providerId, origin, agentName)
+      const chunk = agent.digests.chunks.find((candidate) => candidate.slot === slot)
+      if (chunk === undefined) {
+        throw new ResourceNotFoundError(`unknown chunk slot: ${slot}`)
+      }
+      return { slot, etag: chunk.etag, text: agent.body }
+    },
+
+    async modelChunk(modelName, slot, options) {
+      const scope = await resolveScope(dependencies, options)
+      const model = await findModelDefinition(dependencies, scope, modelName)
+      const chunk = model.digests?.chunks.find((candidate) => candidate.slot === slot)
+      if (chunk === undefined) {
+        throw new ResourceNotFoundError(`unknown chunk slot: ${slot}`)
+      }
+      return { slot, etag: chunk.etag, text: model.sysPrompt ?? '' }
+    },
+
+    async findings(options) {
+      const { scope, agents, aliasSnapshot, agentDiagnostics, aliasDiagnostics } = await readControlInputs(dependencies, options)
+      return {
+        cwd: scope.requestedCwd,
+        scope: scopeViewOf(scope),
+        agentDiagnostics,
+        aliasDiagnostics,
+        findings: findingsOf(agents, aliasSnapshot, agentDiagnostics, aliasDiagnostics),
+      }
+    },
+
+    async assemblies(options) {
+      const { scope, agents } = await readControlInputs(dependencies, options)
+      return {
+        cwd: scope.requestedCwd,
+        scope: scopeViewOf(scope),
+        assemblies: await projectAssemblies(dependencies, agents, scope.projectRoot ?? undefined),
+      }
+    },
+
+    async registryLayers(options) {
+      const { scope, aliasLayers } = await readControlInputs(dependencies, options)
+      return {
+        cwd: scope.requestedCwd,
+        scope: scopeViewOf(scope),
+        registryLayers: aliasLayers,
+      }
     },
   }
+}
+
+async function findAgentDefinition(
+  dependencies: ControlDependencies,
+  scope: ResolvedScope,
+  providerId: string,
+  origin: string,
+  agentName: string,
+): Promise<AgentDefinition> {
+  const agents = await dependencies.agentRegistry.list({ cwd: scope.projectRoot ?? undefined })
+  const agent = agents.find((candidate) => (
+    candidate.providerId === providerId
+    && candidate.origin === origin
+    && candidate.agentName === agentName
+  ))
+  if (agent === undefined) {
+    throw new ResourceNotFoundError(`unknown agent resource: ${providerId}/${origin}/${agentName}`)
+  }
+  return agent
+}
+
+async function findModelDefinition(
+  dependencies: ControlDependencies,
+  scope: ResolvedScope,
+  modelName: string,
+): Promise<ModelDefinition> {
+  const snapshot = await dependencies.aliasRegistry.snapshot({ cwd: scope.projectRoot ?? undefined })
+  const model = snapshot.models.find((candidate) => candidate.modelName === modelName)
+  if (model === undefined) throw new ResourceNotFoundError(`unknown model resource: ${modelName}`)
+  return model
 }
 
 /** One resolved chain read: the document, the snapshot and the engine's answer, one generation. */

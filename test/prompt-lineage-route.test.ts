@@ -82,7 +82,7 @@ describe('GET /agent-atelier/prompt-lineage', () => {
 
     expect([...CONTROL_ROUTE_PATHS]).toContain(`${CONTROL_BASE_PATH}/prompt-lineage`)
     expect(result.status).toBe(200)
-    expect(result.headers?.etag).toMatch(/^W\/"/)
+    expect(result.headers?.etag).toMatch(/^"b3s:[A-Za-z0-9_-]{43}"$/u)
     const body = result.body as {
       cwd: string
       scope: { cwd: string; projectRoot: string }
@@ -190,7 +190,7 @@ describe('GET /agent-atelier/prompt-lineage', () => {
     const core = createRouteCore()
     const first = await getLineage(core, { cwd: PROJECT })
     const etag = first.headers?.etag as string
-    expect(etag).toMatch(/^W\/"/)
+    expect(etag).toMatch(/^"b3s:[A-Za-z0-9_-]{43}"$/u)
 
     const cached = await getLineage(core, { cwd: PROJECT }, { headers: { 'if-none-match': etag } })
     expect(cached.status).toBe(304)

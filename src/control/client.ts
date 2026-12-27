@@ -14,12 +14,6 @@
 import { planDirtyEdits, type ControlCore } from './core.ts'
 import { composeError, ControlClientError, reportOrThrow, throwIfAborted } from './client-errors.ts'
 import { normalizeEndpointCwd } from './endpoint.ts'
-import {
-  createReadTokenSource,
-  promptLineageTokenKey,
-  registryViewTokenKey,
-  stateTokenKey,
-} from './read-token.ts'
 
 import type { AgentChainReport } from './session.ts'
 import type { PromptPreviewView } from '../contract/index.ts'
@@ -88,9 +82,6 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
   const scopeOf = (call: ControlClientOptions | undefined) => ({ cwd: normalizeEndpointCwd(call?.cwd ?? options.cwd ?? null) })
   // Injected host read face (ticket 85); absent is honest, see MemoryControlClientOptions.
   const injectedPreview = options.preview
-  // Token reads and successful writes share one revision source and key
-  // builders with the endpoint handler (#209).
-  const tokens = createReadTokenSource()
 
   return {
     async snapshot(options) {
@@ -132,21 +123,18 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
         throw new ControlClientError(400, 'edit-rejected', first?.message ?? 'edit rejected', { rejections: plan.rejections })
       }
       const report = await core.commit(plan)
-      if (report.results.some((result) => result.ok)) tokens.bump()
       return reportOrThrow(report)
     },
 
     async applyRegistryEdit(edit, options) {
       throwIfAborted(options?.signal)
       const report = await core.applyRegistryEdit(edit, scopeOf(options))
-      if (report.results.some((result) => result.ok)) tokens.bump()
       return reportOrThrow(report)
     },
 
     async invalidate(options) {
       throwIfAborted(options?.signal)
       core.invalidate()
-      tokens.bump()
     },
 
     async promptPreview(agentName, options) {
@@ -167,22 +155,22 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
     async readSnapshot(options) {
       throwIfAborted(options?.signal)
       const scope = scopeOf(options)
-      const snapshot = await core.snapshot(scope)
-      return { kind: 'fresh', value: snapshot, token: tokens.tokenOf(...stateTokenKey(scope.cwd)) }
+      const read = await core.readState(scope)
+      return { kind: 'fresh', value: read.value, token: read.token }
     },
 
     async readRegistryView(query, options) {
       throwIfAborted(options?.signal)
       const scope = scopeOf(options)
-      const view = await core.registryView(query, scope)
-      return { kind: 'fresh', value: view, token: tokens.tokenOf(...registryViewTokenKey(scope.cwd, view.query)) }
+      const read = await core.readRegistryView(query, scope)
+      return { kind: 'fresh', value: read.value, token: read.token }
     },
 
     async readPromptLineage(options) {
       throwIfAborted(options?.signal)
       const scope = scopeOf(options)
-      const view = await core.promptLineage(scope)
-      return { kind: 'fresh', value: view, token: tokens.tokenOf(...promptLineageTokenKey(scope.cwd)) }
+      const read = await core.readPromptLineage(scope)
+      return { kind: 'fresh', value: read.value, token: read.token }
     },
   }
 

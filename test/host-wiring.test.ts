@@ -86,7 +86,18 @@ interface CallOptions {
 
 /** Dispatch one request with the standard headers unless a test overrides them. */
 async function call(core: ControlCore, pathname: string, options: CallOptions = {}): Promise<ControlDispatchResult> {
-  const method = options.method ?? (pathname.endsWith('/state') ? 'GET' : 'POST')
+  const readPath = pathname === '/agent-atelier/state'
+    || pathname === '/agent-atelier/registry-view'
+    || pathname === '/agent-atelier/prompt-lineage'
+    || pathname === '/agent-atelier/aliases'
+    || pathname === '/agent-atelier/findings'
+    || pathname === '/agent-atelier/assemblies'
+    || pathname === '/agent-atelier/registry-layers'
+    || pathname === '/agent-atelier/agents'
+    || pathname.startsWith('/agent-atelier/agents/')
+    || pathname === '/agent-atelier/models'
+    || pathname.startsWith('/agent-atelier/models/')
+  const method = options.method ?? (readPath ? 'GET' : 'POST')
   const input: ControlDispatchInput = {
     control: core,
     method,
@@ -124,7 +135,7 @@ const LIST_FIELD = (() => {
 })()
 
 describe('wire dispatcher', () => {
-  it('GET /state returns the snapshot with cwd and scan token', async () => {
+  it('GET /state returns only {cwd, scope} with its content ETag', async () => {
     const core = createCore()
     const result = await call(core, '/agent-atelier/state', {
       search: new URLSearchParams({ cwd: PROJECT }),
@@ -133,25 +144,28 @@ describe('wire dispatcher', () => {
     })
 
     expect(result.status).toBe(200)
-    const body = result.body as {
-      cwd: string
-      scanId: number
-      snapshot: {
-        agents: { agentName: string }[]
-        registryLayers: { source: string; path: string; models: { modelName: string }[] }[]
-      }
-    }
+    const body = result.body as { cwd: string; scope: { cwd: string; projectRoot: string } }
     expect(body.cwd).toBe(PROJECT)
-    expect(body.scanId).toBe(7)
-    expect(body.snapshot.agents.map((agent) => agent.agentName)).toEqual(['alpha'])
-    // The layered registry projection rides through /state untouched (ticket 57).
-    expect(body.snapshot.registryLayers.map((layer) => [layer.source, layer.path, layer.models.map((model) => model.modelName)])).toEqual([
+    expect(Object.keys(body).sort()).toEqual(['cwd', 'scope'])
+    expect(body.scope).toEqual({ cwd: PROJECT, projectRoot: PROJECT })
+    expect(result.headers?.etag).toMatch(/^"b3s:[A-Za-z0-9_-]{43}"$/u)
+
+    const layers = await call(core, '/agent-atelier/registry-layers', {
+      search: new URLSearchParams({ cwd: PROJECT }),
+      headers: {},
+    })
+    expect(layers.status).toBe(200)
+    expect(layers.headers).toBeUndefined()
+    const layersBody = layers.body as {
+      registryLayers: { source: string; path: string; models: { modelName: string }[] }[]
+    }
+    expect(layersBody.registryLayers.map((layer) => [layer.source, layer.path, layer.models.map((model) => model.modelName)])).toEqual([
       ['project-dsh', REGISTRY, ['gpt5']],
       ['user-dsh', join(HOME, 'agents', 'registry.yaml'), []],
     ])
   })
 
-  it('GET /state carries the per-agent assembly projection', async () => {
+  it('GET /assemblies carries the per-agent assembly projection without an HTTP ETag', async () => {
     const core = createInMemoryControlCore({
       projectRoot: PROJECT,
       dshHome: HOME,
@@ -162,15 +176,16 @@ describe('wire dispatcher', () => {
       },
       assembly: createAssemblyService(),
     })
-    const result = await call(core, '/agent-atelier/state', {
+    const result = await call(core, '/agent-atelier/assemblies', {
       search: new URLSearchParams({ cwd: PROJECT }),
       headers: {},
     })
 
     expect(result.status).toBe(200)
-    const body = result.body as { snapshot: { assemblies: Record<string, { sections: { name: string }[] }> } }
+    expect(result.headers).toBeUndefined()
+    const body = result.body as { assemblies: Record<string, { sections: { name: string }[] }> }
     // No sysPrompt on gpt5, so the plan has the persona row but no model row.
-    expect(body.snapshot.assemblies.alpha?.sections.map((section) => section.name)).toEqual([
+    expect(body.assemblies.alpha?.sections.map((section) => section.name)).toEqual([
       'channel:tools',
       'deployment:persona-prefix',
       'atelier:skills',
@@ -445,7 +460,7 @@ describe('wire dispatcher', () => {
 function throwingCore(): ControlCore {
   return {
     ...createCore(),
-    async snapshot() {
+    async readState() {
       throw new Error('snapshot failed')
     },
   }
@@ -593,7 +608,7 @@ function routeFor(routes: Map<string, HostRoute>, path = '/agent-atelier/state')
 /** Mount ui-host with an old-shaped connection and spy on the dispatcher and the row's logger. */
 function mountOldShapedConnection() {
   const { ctx, routes, control } = uiHostContext({ connection: { requestRejection: () => undefined } })
-  const snapshot = vi.spyOn(control, 'snapshot')
+  const snapshot = vi.spyOn(control, 'readState')
   const warn = vi.spyOn(ctx.logger, 'warn')
   applyUiHost(ctx)
   return { route: routeFor(routes), snapshot, warn }
@@ -636,13 +651,15 @@ async function requestThroughHost(
 const STATE_REQUEST = { method: 'GET', url: '/agent-atelier/state', headers: {} } as unknown as IncomingMessage
 
 describe('host row wiring', () => {
-  it('registers one exact route per control path with required host admission when connection is mounted', () => {
+  it('registers exact and prefix routes with required host admission when connection is mounted', () => {
     const { ctx, routes } = uiHostContext({ connection: { admit: () => ({ peer: { id: 'trusted' } }) } })
 
     applyUiHost(ctx)
 
     expect([...routes.keys()].sort()).toEqual([...CONTROL_ROUTE_PATHS].sort())
-    expect([...routes.values()].every((route) => route.kind === 'exact')).toBe(true)
+    for (const [path, route] of routes) {
+      expect(route.kind, path).toBe(path === '/agent-atelier/agents' || path === '/agent-atelier/models' ? 'prefix' : 'exact')
+    }
     expect([...routes.values()].every((route) => route.auth === 'required')).toBe(true)
   })
 
@@ -782,7 +799,7 @@ describe('host row wiring', () => {
   it('dispatches after host admission without calling connection.admit inside the handler', async () => {
     const admit = vi.fn(() => { throw new Error('the handler must not call connection.admit()') })
     const { ctx, routes, control } = uiHostContext({ connection: { admit } })
-    const snapshot = vi.spyOn(control, 'snapshot')
+    const snapshot = vi.spyOn(control, 'readState')
     applyUiHost(ctx)
     const route = routeFor(routes)
     expect(route.auth).toBe('required')
@@ -797,7 +814,7 @@ describe('host row wiring', () => {
 
   it.each([401, 403, 503] as const)('host denial %i reaches the client and never calls the dispatcher', async (status) => {
     const { ctx, routes, control } = uiHostContext({ connection: { admit: vi.fn() } })
-    const snapshot = vi.spyOn(control, 'snapshot')
+    const snapshot = vi.spyOn(control, 'readState')
     applyUiHost(ctx)
     const route = routeFor(routes)
     expect(route.auth).toBe('required')
@@ -811,7 +828,7 @@ describe('host row wiring', () => {
 
   it('accepts the host-admitted Peer at the direct handler seam without any connection dependency', async () => {
     const core = createCore()
-    const snapshot = vi.spyOn(core, 'snapshot')
+    const snapshot = vi.spyOn(core, 'readState')
     const res = fakeResponse()
     await handleControlRequest(
       STATE_REQUEST,
@@ -832,11 +849,11 @@ describe('wire scope fallback (ticket 37 / ADR-0007)', () => {
     expect(result.status).toBe(200)
     const body = result.body as {
       cwd: string | null
-      snapshot: { agents: unknown[]; scope?: { cwd: string | null; projectRoot: string | null } }
+      scope: { cwd: string | null; projectRoot: string | null }
     }
     expect(body.cwd).toBeNull()
-    expect(body.snapshot.agents).toEqual([])
-    expect(body.snapshot.scope).toMatchObject({ cwd: null, projectRoot: null })
+    expect(body.scope).toEqual({ cwd: null, projectRoot: null })
+    expect('snapshot' in body).toBe(false)
   })
 
   it('unusable cwd spellings degrade to user-global instead of failing', async () => {
@@ -871,8 +888,8 @@ describe('wire scope fallback (ticket 37 / ADR-0007)', () => {
     })
 
     expect(result.status).toBe(200)
-    const body = result.body as { snapshot: { scope?: { cwd: string | null; projectRoot: string | null } } }
-    expect(body.snapshot.scope).toEqual({ cwd: PROJECT, projectRoot: PROJECT })
+    const body = result.body as { scope: { cwd: string | null; projectRoot: string | null } }
+    expect(body.scope).toEqual({ cwd: PROJECT, projectRoot: PROJECT })
   })
 
   it('registry edits land in the requested workspace, not the host default', async () => {
@@ -927,9 +944,15 @@ describe('wire scope fallback (ticket 37 / ADR-0007)', () => {
         search: new URLSearchParams({ cwd: testCase.cwd }),
         headers: {},
       })
-      expect([state.status, view.status, lineage.status]).toEqual([200, 200, 200])
+      const layers = await call(core, '/agent-atelier/registry-layers', {
+        method: 'GET',
+        search: new URLSearchParams({ cwd: testCase.cwd }),
+        headers: {},
+      })
+      expect([state.status, view.status, lineage.status, layers.status]).toEqual([200, 200, 200, 200])
 
-      const stateBody = state.body as { snapshot: { scope: unknown; registryLayers: { source: string }[] } }
+      const stateBody = state.body as { scope: unknown }
+      const layersBody = layers.body as { registryLayers: { source: string }[] }
       const viewBody = view.body as {
         scope: unknown
         availability: { spaces: { project: boolean }; layers: Record<string, { present: boolean }> }
@@ -939,18 +962,18 @@ describe('wire scope fallback (ticket 37 / ADR-0007)', () => {
         layers: { source: string; path?: string; state: string }[]
         models: { name: string }[]
       }
-      expect(stateBody.snapshot.scope).toEqual(testCase.scope)
+      expect(stateBody.scope).toEqual(testCase.scope)
       expect(viewBody.scope).toEqual(testCase.scope)
       expect(lineageBody.scope).toEqual(testCase.scope)
 
       if (testCase.projectLayer) {
-        expect(stateBody.snapshot.registryLayers.map((layer) => layer.source)).toEqual(['project-dsh', 'user-dsh'])
+        expect(layersBody.registryLayers.map((layer) => layer.source)).toEqual(['project-dsh', 'user-dsh'])
         expect(viewBody.availability.spaces.project).toBe(true)
         expect(viewBody.availability.layers['project-dsh']?.present).toBe(true)
         expect(lineageBody.layers[0]).toMatchObject({ source: 'project-dsh', path: registry, state: 'declared' })
         expect(lineageBody.models.map((model) => model.name)).toContain('gpt5')
       } else {
-        expect(stateBody.snapshot.registryLayers.map((layer) => layer.source)).toEqual(['user-dsh'])
+        expect(layersBody.registryLayers.map((layer) => layer.source)).toEqual(['user-dsh'])
         expect(viewBody.availability.spaces.project).toBe(false)
         expect(viewBody.availability.layers['project-dsh']?.present).toBe(false)
         expect(lineageBody.layers[0]).toMatchObject({ source: 'project-dsh', state: 'not-scanned' })

@@ -13,7 +13,7 @@
 - **发现与身份**：Agent 文档、Agent 目录（agent-name）、发现根、Agent 注册表、预置技能、默认 Agent——把发现根里的 agent 目录读成 Agent 注册表可查询的定义。
 - **模型与别名**：模型条目（model entry）、别名（alias）、别名注册表（alias registry）、层（layer）、生效声明（effective declaration）、Dsh-default——registry.yaml 的真实模型条目、纯指针别名与跨层合并语义。
 - **校验信号**：诊断、发现（finding）——不阻断启动的问题记录与面向可修的信号。
-- **提示词摘要**：摘要状态（digest state）、分块摘要 / chunk ETag、entry ETag（条目摘要）——Agent 正文与模型生效 `sysPrompt` 的 BLAKE3 双 ETag 以加载代际保存在两个注册表内，供其他域只读消费。
+- **提示词摘要**：摘要状态（digest state）、分块摘要 / chunk ETag、entry ETag（条目摘要）——Agent 正文与模型生效 `sysPrompt` 的 BLAKE3 双 ETag 以加载代际保存在两个注册表内，供其他域只读消费；同一 helper 另导出 `contentTokenOf`，对 control 读面传入的规范 JSON 清单做 BLAKE3 输出 `b3s:` 内容令牌，字段分类仍归 control。
 
 ## 心智模型与不变量
 
@@ -27,6 +27,7 @@
 - **项目根先验存在**：`findProjectRoot` 先核对起点目录存在，不存在返回 `undefined`（不因祖先 `.git` 误报、也不回退请求目录）；两个 registry 把无项目根当作只扫用户层 / 只读全局层，读面与写面共用这一结果。
 - **没有 watcher**：首次查询按项目根记忆，provider 的 register / unregister / invalidate 会清缓存；并发查询共享在途加载，失败的加载不缓存。
 - **提示词摘要随读取代际**：Agent 原始正文（不含 frontmatter）恒有摘要（空正文 = 0 字节单 chunk）；模型生效 `sysPrompt` 缺失或空串 = 无 chunks / 无 entry ETag；摘要状态只在进程内随加载代际保存，不落盘、无 watcher、不以 mtime/stat 判新鲜，写成功 / `invalidate()` / 重启后由内容重建，缺失 / 损坏 / 版本不匹配丢弃重算且不导致读写失败；其他域只读结果上的 `digests`，不自行计算或维护状态（[ADR-0015](../adr/0015-blake3-prompt-digest.md)）。
+- **读面令牌规范化**：`contentTokenOf` 按 JSON 语义规范化清单：对象键按码元排序、数组保序、对象里值为 `undefined` 的属性省略、数组里的 `undefined` 变 `null`；非有限数、函数 / symbol / bigint / undefined 顶层值与循环引用显式抛 `DigestError`，不产出空令牌；哈希后端由 `src/catalog/digest.ts` 唯一持有。
 
 ## 何时用 / 何时不用
 
@@ -37,6 +38,7 @@
 
 - `src/catalog/index.ts`：跨域读取的唯一入口，导出两个注册表服务、文档读器、registry 读器、roots 与少量类型。
 - 公共 helper：`modelGroupOf` 导出 `modelGroup ?? modelName` 的单源组键规则，供 catalog 自身与 control 关系投影共用。
+- 公共 helper：`contentTokenOf`（经 `src/catalog/index.ts` 导出）给读面清单令牌提供 BLAKE3 原语，control 的 `read-manifest.ts` 只负责字段分类与提示词代位，不自行散列。
 - `src/catalog/ports.ts`：显式窄子入口，只给文件系统端口类型。providers 与 dsh/client 只需要端口，不需要整个 catalog，所以矩阵为它们开的是这个入口而不是 index。
 - **提示词摘要投影**：由私有 `src/catalog/digest.ts` 用唯一第三方运行期依赖 `@napi-rs/blake-hash` 1.4.0（仅服务端 Node ≥24，静态导入一次）计算；矩阵只放行该 helper 引用此依赖，浏览器/客户端不可达；`AgentDefinition.digests` 与 `ModelDefinition.digests` 随注册表只读结果暴露，其他域不得自行计算或保存摘要状态。
 - 链接：[catalog 开发说明](../../src/catalog/AGENTS.md)、[ADR-0015 摘要与内容令牌](../adr/0015-blake3-prompt-digest.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0005 文本手术](../adr/0005-text-surgery-serialization.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。

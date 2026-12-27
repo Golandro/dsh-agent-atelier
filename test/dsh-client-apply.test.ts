@@ -23,6 +23,7 @@ import { ATELIER_VIEW_IDS } from '../src/dsh/client/slot-contracts.ts'
 import { useTranslator } from '../src/client/ui-react/translator-runtime.tsx'
 import en from '../src/client/locales/en.ts'
 import zh from '../src/client/locales/zh.ts'
+import { snapshotReadPayloads } from './support/read-responses.ts'
 
 import type { AtelierLocaleFace } from '../src/client/index.ts'
 import type { ClientContext } from '../src/dsh/client/index.ts'
@@ -303,12 +304,13 @@ function renderMain(slots: FakeSlots): ReturnType<typeof render> {
 
 function createRpcNamespace(calls: string[]): Record<string, (...args: unknown[]) => Promise<unknown>> {
   const ok = (value: unknown): Promise<unknown> => Promise.resolve({ ok: true, value })
+  const payloads = snapshotReadPayloads(RENDER_STATE)
   return {
     snapshot: async (cwd?: unknown) => {
       calls.push(`rpc:snapshot:${typeof cwd === 'string' ? cwd : ''}`)
-      return ok({ value: { snapshot: RENDER_STATE }, token: 'W/"1:state"' })
+      return ok({ value: payloads['/agent-atelier/state'], etag: 'b3s:state' })
     },
-    registryView: async () => ok({ value: {}, token: 'W/"1:view"' }),
+    registryView: async () => ok({ value: {}, etag: 'b3s:view' }),
     compose: async () => ok({ cwd: null, document: {} }),
     chain: async () => ok({ cwd: null, report: {}, exhausted: false, healthObservation: { state: 'unavailable' } }),
     plan: async () => ok({ cwd: null, plan: { entries: [], rejections: [] } }),
@@ -319,7 +321,17 @@ function createRpcNamespace(calls: string[]): Record<string, (...args: unknown[]
       return ok({ ok: true, scanId: 1 })
     },
     promptPreview: async () => ok({}),
-    promptLineage: async () => ok({ value: { cwd: null, scope: { cwd: null, projectRoot: null }, layers: [], models: [] }, token: 'W/"1:lineage"' }),
+    promptLineage: async () => ok({ value: payloads['/agent-atelier/prompt-lineage'], etag: 'b3s:lineage' }),
+    listAgents: async () => ok(payloads['/agent-atelier/agents']),
+    listModels: async () => ok(payloads['/agent-atelier/models']),
+    listAliases: async () => ok(payloads['/agent-atelier/aliases']),
+    agentDetail: async () => ok(undefined),
+    modelDetail: async () => ok(undefined),
+    agentChunk: async () => ok(undefined),
+    modelChunk: async () => ok(undefined),
+    findings: async () => ok(payloads['/agent-atelier/findings']),
+    assemblies: async () => ok(payloads['/agent-atelier/assemblies']),
+    registryLayers: async () => ok(payloads['/agent-atelier/registry-layers']),
   }
 }
 
@@ -339,9 +351,12 @@ function remoteWithMount(namespace: unknown, onMount?: () => void, onDispose?: (
 
 function stubFetch(): { readonly urls: string[] } {
   const urls: string[] = []
+  const payloads = snapshotReadPayloads(RENDER_STATE)
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
-    return { ok: true, status: 200, text: async () => JSON.stringify({ snapshot: RENDER_STATE }) } as unknown as Response
+    const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    urls.push(href)
+    const pathname = new URL(href, 'http://atelier.test/').pathname
+    return { ok: true, status: 200, text: async () => JSON.stringify(payloads[pathname] ?? {}) } as unknown as Response
   }) as typeof fetch
   return { urls }
 }
@@ -394,16 +409,30 @@ describe('注册面', () => {
       agents: [], models: [], aliases: [], registryLayers: [], agentDiagnostics: [],
       aliasDiagnostics: [], findings: [], assemblies: {}, scope: { cwd: null, projectRoot: null },
     }
+    const payloads = snapshotReadPayloads(snapshot)
     globalThis.fetch = (async (input: RequestInfo | URL) => {
-      calls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
-      return { ok: true, status: 200, text: async () => JSON.stringify({ snapshot }) } as unknown as Response
+      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      calls.push(href)
+      const pathname = new URL(href, 'http://atelier.test/').pathname
+      return { ok: true, status: 200, text: async () => JSON.stringify(payloads[pathname] ?? {}) } as unknown as Response
     }) as typeof fetch
     try {
       await apply(context)
       const client = injectedFace(slots).controlClient
       expect(client).toBeDefined()
       await expect(client!.snapshot()).resolves.toEqual(snapshot)
-      expect(calls).toEqual(['agent-atelier/state'])
+      expect(calls).toHaveLength(8)
+      expect(new URL(calls[0]!, 'http://atelier.test/').pathname).toBe('/agent-atelier/state')
+      expect(new Set(calls.map((call) => new URL(call, 'http://atelier.test/').pathname))).toEqual(new Set([
+        '/agent-atelier/state',
+        '/agent-atelier/agents',
+        '/agent-atelier/models',
+        '/agent-atelier/aliases',
+        '/agent-atelier/findings',
+        '/agent-atelier/assemblies',
+        '/agent-atelier/registry-layers',
+        '/agent-atelier/prompt-lineage',
+      ]))
     } finally {
       globalThis.fetch = originalFetch
       context.dispose()
@@ -418,9 +447,10 @@ describe('注册面', () => {
       agents: [], models: [], aliases: [], registryLayers: [], agentDiagnostics: [],
       aliasDiagnostics: [], findings: [], assemblies: {}, scope: { cwd: null, projectRoot: null },
     }
+    const payloads = snapshotReadPayloads(snapshot)
     const namespace = {
-      snapshot: async () => ({ ok: true, value: { value: { cwd: null, scanId: 1, snapshot }, token: 'W/"1:state"' } }),
-      registryView: async () => ({ ok: true, value: { value: {}, token: 'W/"1:view"' } }),
+      snapshot: async () => ({ ok: true, value: { value: payloads['/agent-atelier/state'], etag: 'b3s:state' } }),
+      registryView: async () => ({ ok: true, value: { value: {}, etag: 'b3s:view' } }),
       compose: async () => ({ ok: true, value: { cwd: null, document: {} } }),
       chain: async () => ({ ok: true, value: { cwd: null, report: {}, exhausted: false, healthObservation: { state: 'unavailable' } } }),
       plan: async () => ({ ok: true, value: { cwd: null, plan: { entries: [], rejections: [] } } }),
@@ -428,7 +458,17 @@ describe('注册面', () => {
       applyRegistryEdit: async () => ({ ok: true, value: { cwd: null, report: { results: [] } } }),
       invalidate: async () => ({ ok: true, value: { ok: true, scanId: 1 } }),
       promptPreview: async () => ({ ok: true, value: {} }),
-      promptLineage: async () => ({ ok: true, value: { value: { cwd: null, scope: { cwd: null, projectRoot: null }, layers: [], models: [] }, token: 'W/"1:lineage"' } }),
+      promptLineage: async () => ({ ok: true, value: { value: payloads['/agent-atelier/prompt-lineage'], etag: 'b3s:lineage' } }),
+      listAgents: async () => ({ ok: true, value: payloads['/agent-atelier/agents'] }),
+      listModels: async () => ({ ok: true, value: payloads['/agent-atelier/models'] }),
+      listAliases: async () => ({ ok: true, value: payloads['/agent-atelier/aliases'] }),
+      agentDetail: async () => ({ ok: true, value: undefined }),
+      modelDetail: async () => ({ ok: true, value: undefined }),
+      agentChunk: async () => ({ ok: true, value: undefined }),
+      modelChunk: async () => ({ ok: true, value: undefined }),
+      findings: async () => ({ ok: true, value: payloads['/agent-atelier/findings'] }),
+      assemblies: async () => ({ ok: true, value: payloads['/agent-atelier/assemblies'] }),
+      registryLayers: async () => ({ ok: true, value: payloads['/agent-atelier/registry-layers'] }),
     }
     const remote: Record<string, unknown> = {
       $mount: async (contribution: unknown) => {

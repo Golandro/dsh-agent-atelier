@@ -59,9 +59,11 @@ function bridge(core: InMemoryControlCore): typeof fetch {
       signal: init?.signal ?? undefined,
       scanId: 1,
     })
-    return new Response(result.body === undefined ? null : JSON.stringify(result.body), {
+    return new Response(result.text ?? (result.body === undefined ? null : JSON.stringify(result.body)), {
       status: result.status,
-      headers: { 'content-type': 'application/json', ...(result.headers ?? {}) },
+      headers: result.text === undefined
+        ? { 'content-type': 'application/json', ...(result.headers ?? {}) }
+        : { ...(result.headers ?? {}) },
     })
   }
 }
@@ -113,6 +115,16 @@ function rpcRemoteOf(core: InMemoryControlCore): { readonly 'agent-atelier': Age
       invalidate: signal => wrap(() => service.invalidate(signal)),
       promptPreview: (agentName, cwd, signal) => wrap(() => service.promptPreview(agentName, cwd, signal)),
       promptLineage: (cwd, signal) => wrap(() => service.promptLineage(cwd, signal)),
+      listAgents: (cwd, signal) => wrap(() => service.listAgents(cwd, signal)),
+      listModels: (cwd, signal) => wrap(() => service.listModels(cwd, signal)),
+      listAliases: (cwd, signal) => wrap(() => service.listAliases(cwd, signal)),
+      agentDetail: (providerId, origin, agentName, cwd, signal) => wrap(() => service.agentDetail(providerId, origin, agentName, cwd, signal)),
+      modelDetail: (modelName, cwd, signal) => wrap(() => service.modelDetail(modelName, cwd, signal)),
+      agentChunk: (providerId, origin, agentName, slot, cwd, signal) => wrap(() => service.agentChunk(providerId, origin, agentName, slot, cwd, signal)),
+      modelChunk: (modelName, slot, cwd, signal) => wrap(() => service.modelChunk(modelName, slot, cwd, signal)),
+      findings: (cwd, signal) => wrap(() => service.findings(cwd, signal)),
+      assemblies: (cwd, signal) => wrap(() => service.assemblies(cwd, signal)),
+      registryLayers: (cwd, signal) => wrap(() => service.registryLayers(cwd, signal)),
     },
   }
 }
@@ -283,7 +295,7 @@ describe('control client adapters', () => {
     for (const error of errors) expect(isAbortError(error)).toBe(true)
   })
 
-  it('bumps the in-memory prompt-lineage token on successful writes and invalidate', async () => {
+  it('changes the content manifest token on successful writes but invalidate only clears caches', async () => {
     const pair = adapters()
     const tokenOf = async (): Promise<string> => {
       const read = await pair.memory.readPromptLineage()
@@ -301,7 +313,25 @@ describe('control client adapters', () => {
     expect(afterWrite).not.toBe(before)
 
     await pair.memory.invalidate()
-    expect(await tokenOf()).not.toBe(afterWrite)
+    expect(await tokenOf()).toBe(afterWrite)
+  })
+
+  it('readSnapshot returns the state payload {cwd, scope} and the same content token through all adapters', async () => {
+    const pair = adapters()
+    const [memory, http, rpc] = await Promise.all([
+      pair.memory.readSnapshot(),
+      pair.http.readSnapshot(),
+      pair.rpc.readSnapshot(),
+    ])
+    for (const read of [memory, http, rpc]) {
+      expect(read.kind).toBe('fresh')
+      if (read.kind !== 'fresh') throw new Error('expected fresh state read')
+      expect(read.value).toEqual({ cwd: PROJECT, scope: { cwd: PROJECT, projectRoot: PROJECT } })
+      expect(read.token).toMatch(/^b3s:[A-Za-z0-9_-]{43}$/u)
+    }
+    if (memory.kind !== 'fresh' || http.kind !== 'fresh' || rpc.kind !== 'fresh') throw new Error('expected fresh state reads')
+    expect(memory.token).toBe(http.token)
+    expect(rpc.token).toBe(http.token)
   })
 
   it('plan previews identical entries and rejections without writing', async () => {

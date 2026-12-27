@@ -1,12 +1,14 @@
 /**
- * Optional read-token capability of the browser control client (#200 / ADR-0014).
+ * Optional read-token capability of the browser control client (#200 / #249 / #255).
  *
  * `ControlClient` is the frozen adapter port; read-face tokens are added as an
  * optional capability, matching `PromptPreviewPort` and `RegistryViewPort`.
- * The RPC face passes the server token through for local invalidation and
- * cross-face switching; the REST face uses `ifNoneMatch` for a conditional
- * request and returns `not-modified` without a body when the token matches;
- * the in-memory adapter returns a fresh token from the shared token source.
+ * Tokens are opaque content manifest tokens (`b3s:` + base64url(BLAKE3(canonical
+ * JSON manifest))), compared by exact string; there is no weak comparison and
+ * no cross-face token equality requirement. The RPC face passes the server
+ * token through for local invalidation; the REST face sends `ifNoneMatch` as a
+ * quoted `If-None-Match` header and folds a matching 304 into `not-modified`
+ * without a body; the in-memory adapter returns the core's fresh manifest token.
  */
 import type { ControlClientOptions } from './client.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
@@ -14,14 +16,15 @@ import type { PromptLineagePort } from './prompt-lineage-port.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
 import type { RegistryViewPort } from './registry-view-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
-import type { ControlSnapshot } from './types.ts'
+import type { ControlStatePayload } from './types.ts'
 
 /** Per-call options of a token-aware read. */
 export interface ReadTokenOptions extends ControlClientOptions {
   /**
-   * Last seen server token. REST sends it as `If-None-Match`; the RPC face
-   * never makes a conditional request and returns a fresh answer with its token;
-   * the in-memory adapter also returns a fresh answer with its token.
+   * Last seen server logical token (unquoted). REST sends it as the quoted
+   * `If-None-Match` header; the RPC face never makes a conditional request and
+   * returns a fresh answer with its `etag`; the in-memory adapter also returns
+   * a fresh answer with its token.
    */
   readonly ifNoneMatch?: string | undefined
 }
@@ -50,20 +53,21 @@ export type ReadTokenResult<Value> = FreshReadTokenResult<Value> | NotModifiedRe
 /** Optional read-face capability on a `ControlClient`. */
 export interface ReadTokenPort {
   /**
-   * Read the scope snapshot with its invalidation token.
+   * Read the `/state` `{cwd, scope}` basic config mapping with its content
+   * manifest token.
    * @param options - scope, cancellation and optional prior token.
-   * @returns a fresh snapshot or REST not-modified.
+   * @returns a fresh state answer or REST not-modified.
    */
-  readSnapshot(options?: ReadTokenOptions): Promise<ReadTokenResult<ControlSnapshot>>
+  readSnapshot(options?: ReadTokenOptions): Promise<ReadTokenResult<ControlStatePayload>>
   /**
-   * Read one relation projection with its invalidation token.
+   * Read one relation projection with its content manifest token.
    * @param query - the relation-projection query.
    * @param options - scope, cancellation and optional prior token.
    * @returns a fresh projection or REST not-modified.
    */
   readRegistryView(query: RegistryViewQuery, options?: ReadTokenOptions): Promise<ReadTokenResult<RegistryView>>
   /**
-   * Read the prompt inheritance projection with its invalidation token.
+   * Read the prompt inheritance projection with its content manifest token.
    * @param options - scope, cancellation and optional prior token.
    * @returns a fresh projection or REST not-modified.
    */

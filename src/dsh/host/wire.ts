@@ -1,14 +1,24 @@
 /**
- * The agent-atelier wire contract (ticket 12): request validation, the ten
- * exact routes (state / compose / chain / plan / commit / registry / invalidate /
- * prompt-preview / registry-view / prompt-lineage), per-edit rejection semantics, and the status mapping. The
+ * The agent-atelier wire contract (ticket 12 / #255): request validation, the
+ * exact routes and the /agents + /models prefix resources, per-edit rejection
+ * semantics, and the status mapping. The
  * handler only validates the envelope → calls the shared control endpoint
  * handler → serializes the result; no domain rule is re-implemented here.
  *
  * Frozen shapes:
- *   GET  /agent-atelier/state?cwd=…        → { cwd, scanId, snapshot } (+ ETag)
+ *   GET  /agent-atelier/state?cwd=…        → { cwd, scope } (+ content ETag)
  *   GET  /agent-atelier/registry-view?space=…&kind=… → { cwd, scope, query, rows, counts, availability, groups?, healthObservation } (+ ETag)
  *   GET  /agent-atelier/prompt-lineage?cwd=… → PromptLineageView (+ ETag)
+ *   GET  /agent-atelier/agents?cwd=…       → { cwd, scope, agents } (no HTTP ETag)
+ *   GET  /agent-atelier/models?cwd=…       → { cwd, scope, models } (no HTTP ETag)
+ *   GET  /agent-atelier/aliases?cwd=…      → { cwd, scope, aliases } (no HTTP ETag)
+ *   GET  /agent-atelier/findings?cwd=…     → { cwd, scope, agentDiagnostics, aliasDiagnostics, findings }
+ *   GET  /agent-atelier/assemblies?cwd=…   → { cwd, scope, assemblies }
+ *   GET  /agent-atelier/registry-layers?cwd=… → { cwd, scope, registryLayers }
+ *   GET  /agent-atelier/agents/<provider>/<origin>/<name>?cwd=… → metadata + entryETag + chunks (no body, no HTTP ETag)
+ *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/chunks/<slot>?cwd=… → text/plain, strong ETag, exact 304/404
+ *   GET  /agent-atelier/models/<modelName>?cwd=… → metadata + entryETag + chunks (no sysPrompt, no HTTP ETag)
+ *   GET  /agent-atelier/models/<modelName>/chunks/<slot>?cwd=… → text/plain, strong ETag, exact 304/404
  *   POST /agent-atelier/compose {agentName}→ { cwd, document }
  *   POST /agent-atelier/chain {agentName}  → { cwd, report, exhausted } (exhaustion is data)
  *   POST /agent-atelier/plan {edits[]}     → { cwd, plan } (rejections are data)
@@ -29,9 +39,11 @@
  * `x-dsh-agent-atelier: 1` marker header; the three GET read routes (`state` /
  * `registry-view` / `prompt-lineage`) require neither marker, content-type, nor body. The read-only
  * fence is an explicit route set, never a coarse "non-mutation" check. The host
- * WebServer applies route admission (`auth`) before dispatch. The three GET read
- * routes carry the endpoint's weak invalidation token as `etag` and honour
- * `if-none-match` with a bodyless 304 (#199).
+ * WebServer applies route admission (`auth`) before dispatch. The three manifest
+ * GET routes carry their content token as a quoted strong `ETag` and honour an
+ * exact single-token `If-None-Match` with a bodyless 304; `*`, lists and weak
+ * tags never match. Chunk routes carry their chunk digest ETag and support the
+ * same exact conditional read.
  *
  * Unlike the three GET read routes, `/prompt-preview` (ticket 83) is a POST route
  * that changes no document, no registry entry and no session, but it is **not**
@@ -49,6 +61,7 @@ import {
   CLIENT_MARKER_HEADER,
   CLIENT_MARKER_VALUE,
   EndpointUnavailableError,
+  ResourceNotFoundError,
   UnknownAgentError,
   codeForReport,
   createControlHandler,
@@ -80,6 +93,7 @@ import {
 import type {
   ControlCore,
   ControlHandler,
+  ChunkPayload,
   DocumentEdit,
   EndpointCallOptions,
   EndpointRead,
@@ -93,8 +107,8 @@ import type { PromptPreview } from './prompt-preview.ts'
 /** Root of the plugin's exact route namespace. */
 export const CONTROL_BASE_PATH = '/agent-atelier'
 
-/** Local REST route declarations; exact paths and methods stay wire-owned. */
-const ROUTE_DECLARATIONS = [
+/** Local REST route declarations; exact and prefix paths stay wire-owned. */
+const EXACT_ROUTE_DECLARATIONS = [
   { path: `${CONTROL_BASE_PATH}/state`, name: 'state', methods: ['GET'], readOnlyFence: true },
   { path: `${CONTROL_BASE_PATH}/compose`, name: 'compose', methods: ['POST'], readOnlyFence: false },
   { path: `${CONTROL_BASE_PATH}/chain`, name: 'chain', methods: ['POST'], readOnlyFence: false },
@@ -105,10 +119,25 @@ const ROUTE_DECLARATIONS = [
   { path: `${CONTROL_BASE_PATH}/prompt-preview`, name: 'prompt-preview', methods: ['POST'], readOnlyFence: false },
   { path: `${CONTROL_BASE_PATH}/registry-view`, name: 'registry-view', methods: ['GET'], readOnlyFence: true },
   { path: `${CONTROL_BASE_PATH}/prompt-lineage`, name: 'prompt-lineage', methods: ['GET'], readOnlyFence: true },
+  { path: `${CONTROL_BASE_PATH}/aliases`, name: 'aliases', methods: ['GET'], readOnlyFence: true },
+  { path: `${CONTROL_BASE_PATH}/findings`, name: 'findings', methods: ['GET'], readOnlyFence: true },
+  { path: `${CONTROL_BASE_PATH}/assemblies`, name: 'assemblies', methods: ['GET'], readOnlyFence: true },
+  { path: `${CONTROL_BASE_PATH}/registry-layers`, name: 'registry-layers', methods: ['GET'], readOnlyFence: true },
 ] as const
 
-/** Exact paths registered on `ctx.webServer`; one route per operation. */
+/** Prefix resources shared by collection and item/chunk reads (#252). */
+const PREFIX_ROUTE_DECLARATIONS = [
+  { path: `${CONTROL_BASE_PATH}/agents`, name: 'agents', methods: ['GET'], readOnlyFence: true },
+  { path: `${CONTROL_BASE_PATH}/models`, name: 'models', methods: ['GET'], readOnlyFence: true },
+] as const
+
+const ROUTE_DECLARATIONS = [...EXACT_ROUTE_DECLARATIONS, ...PREFIX_ROUTE_DECLARATIONS] as const
+
+/** All route base paths registered on `ctx.webServer`; exact plus prefix resources. */
 export const CONTROL_ROUTE_PATHS = ROUTE_DECLARATIONS.map((route) => route.path) as unknown as RoutePaths<typeof ROUTE_DECLARATIONS>
+
+/** Prefix-registered resource bases (`/agents`, `/models`). */
+export const CONTROL_PREFIX_ROUTE_PATHS: readonly string[] = PREFIX_ROUTE_DECLARATIONS.map((route) => route.path)
 
 type RoutePaths<Routes extends readonly { readonly path: string }[]> = {
   readonly [K in keyof Routes]: Routes[K] extends { readonly path: infer Path extends string } ? Path : never
@@ -134,11 +163,22 @@ export {
  */
 export { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE }
 
+type ExactRouteName = (typeof EXACT_ROUTE_DECLARATIONS)[number]['name']
+type PrefixRouteName = (typeof PREFIX_ROUTE_DECLARATIONS)[number]['name']
 type RouteName = (typeof ROUTE_DECLARATIONS)[number]['name']
 
-const ROUTES: Readonly<Record<string, { readonly name: RouteName; readonly methods: readonly string[] }>> = Object.fromEntries(
-  ROUTE_DECLARATIONS.map((route) => [route.path, { name: route.name, methods: route.methods }]),
+const ROUTES: Readonly<Record<string, { readonly name: ExactRouteName; readonly methods: readonly string[] }>> = Object.fromEntries(
+  EXACT_ROUTE_DECLARATIONS.map((route) => [route.path, { name: route.name, methods: route.methods }]),
 )
+
+interface PrefixRoute {
+  readonly path: string
+  readonly name: PrefixRouteName
+  readonly methods: readonly string[]
+}
+
+const PREFIX_ROUTES: readonly PrefixRoute[] = [...PREFIX_ROUTE_DECLARATIONS]
+  .sort((left, right) => right.path.length - left.path.length)
 
 /** Explicit GET read-only routes: no mutation marker, content-type, or body. */
 const READ_ONLY_ROUTES: ReadonlySet<RouteName> = new Set(
@@ -154,7 +194,7 @@ export interface ControlDispatchInput {
   readonly headers: Readonly<Record<string, string | string[] | undefined>>
   readonly bodyText: string | null
   readonly signal?: AbortSignal | undefined
-  /** Monotonic per-route scan token, echoed to the client to reject stale reads. */
+  /** Monotonic per-route scan id, echoed only by invalidate / prompt-preview. */
   readonly scanId: number
   /**
    * The prompt-preview read face (ticket 83). It needs a live context to reach
@@ -170,11 +210,13 @@ export interface ControlDispatchInput {
   readonly handler?: ControlHandler | undefined
 }
 
-/** Status + JSON body (and optional response headers) the transport writes. */
+/** Status + JSON body (or raw text for chunks) and optional response headers. */
 export interface ControlDispatchResult {
   readonly status: number
-  /** The JSON body; `undefined` only on a bodyless 304 answer. */
+  /** The JSON body; `undefined` on bodyless 304/chunk answers. */
   readonly body: unknown
+  /** Raw response text for `text/plain` chunk answers; absent for JSON answers. */
+  readonly text?: string | undefined
   readonly headers?: Readonly<Record<string, string>> | undefined
 }
 
@@ -199,10 +241,14 @@ function callOf(input: ControlDispatchInput): EndpointCallOptions {
   }
 }
 
-const ROUTE_HANDLERS: Readonly<Record<RouteName, (input: ControlDispatchInput) => Promise<ControlDispatchResult>>> = {
+const ROUTE_HANDLERS: Readonly<Record<ExactRouteName, (input: ControlDispatchInput) => Promise<ControlDispatchResult>>> = {
   state: handleState,
   'registry-view': handleRegistryView,
   'prompt-lineage': handlePromptLineage,
+  aliases: handleAliases,
+  findings: handleFindings,
+  assemblies: handleAssemblies,
+  'registry-layers': handleRegistryLayers,
   compose: handleCompose,
   chain: handleChain,
   plan: handlePlan,
@@ -212,12 +258,30 @@ const ROUTE_HANDLERS: Readonly<Record<RouteName, (input: ControlDispatchInput) =
   'prompt-preview': handlePromptPreview,
 }
 
+const PREFIX_ROUTE_HANDLERS: Readonly<Record<PrefixRouteName, (input: ControlDispatchInput, pathname: string) => Promise<ControlDispatchResult>>> = {
+  agents: handleAgentsResource,
+  models: handleModelsResource,
+}
+
+interface MatchedPrefix extends PrefixRoute {
+  readonly base: string
+}
+
+function matchPrefix(pathname: string): MatchedPrefix | undefined {
+  for (const route of PREFIX_ROUTES) {
+    if (pathname === route.path || pathname.startsWith(`${route.path}/`)) return { ...route, base: route.path }
+  }
+  return undefined
+}
+
 /** Validate, dispatch, and serialize one request; never throws for request errors. */
 export async function dispatchControlRequest(input: ControlDispatchInput): Promise<ControlDispatchResult> {
-  const route = ROUTES[input.pathname]
+  const exact = ROUTES[input.pathname]
+  const prefix = exact === undefined ? matchPrefix(input.pathname) : undefined
+  const route = exact ?? prefix
   if (route === undefined) return fail(404, 'not-found', `unknown route: ${input.pathname}`)
   if (!route.methods.includes(input.method)) {
-    return fail(405, 'method-not-allowed', `method ${input.method} is not allowed on ${input.pathname}`)
+    return fail(405, 'method-not-allowed', `method ${input.method} is not allowed on ${input.pathname}`, {}, { allow: route.methods.join(', ') })
   }
 
   const readOnly = READ_ONLY_ROUTES.has(route.name)
@@ -237,9 +301,13 @@ export async function dispatchControlRequest(input: ControlDispatchInput): Promi
 
   try {
     throwIfAborted(input.signal)
-    return await ROUTE_HANDLERS[route.name](input)
+    if (exact !== undefined) return await ROUTE_HANDLERS[exact.name](input)
+    return await PREFIX_ROUTE_HANDLERS[(route as PrefixRoute).name](input, input.pathname)
   } catch (error) {
     if (isAbortError(error)) return fail(499, 'aborted', 'request cancelled')
+    if (error instanceof ResourceNotFoundError || error instanceof UnknownAgentError) {
+      return fail(404, 'not-found', errorMessage(error))
+    }
     return fail(500, 'internal', errorMessage(error))
   }
 }
@@ -269,27 +337,22 @@ async function handlePromptPreview(input: ControlDispatchInput): Promise<Control
   }
 }
 
-/** Project one read-face answer, honouring `if-none-match` with a bodyless 304. */
+/** Project one manifest read answer with a quoted strong ETag and exact If-None-Match. */
 function readResult<Value>(read: EndpointRead<Value>, headers: ControlDispatchInput['headers']): ControlDispatchResult {
-  const etag = read.token
-  const condition = header(headers, 'if-none-match')
-  if (condition !== undefined && ifNoneMatchMatches(condition, etag)) {
-    return { status: 304, body: undefined, headers: { etag } }
+  const etag = `"${read.etag}"`
+  const condition = singleHeader(headers, 'if-none-match')
+  if (condition !== undefined && ifNoneMatchMatches(condition, read.etag)) {
+    return { status: 304, body: undefined, headers: { etag, 'cache-control': 'no-store' } }
   }
   return { status: 200, body: read.value, headers: { etag } }
 }
 
-/** Weak comparison: an If-None-Match list matches the same opaque tag ignoring W/. */
+/** Exact single-token comparison: `*`, lists and weak tags never match. */
 function ifNoneMatchMatches(value: string, token: string): boolean {
-  const weak = (tag: string): string => (tag.startsWith('W/') ? tag.slice(2) : tag)
-  return value.split(',').some((candidate) => {
-    const trimmed = candidate.trim()
-    if (trimmed === '*') return true
-    return trimmed.length > 0 && weak(trimmed) === weak(token)
-  })
+  return value === `"${token}"`
 }
 
-/** `GET /state`: snapshot the scope, echo the requested cwd and scan token. */
+/** `GET /state`: echo the requested cwd and resolved scope with its manifest token. */
 async function handleState(input: ControlDispatchInput): Promise<ControlDispatchResult> {
   const cwd = readCwdFromSearch(input.search)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
@@ -311,6 +374,181 @@ async function handlePromptLineage(input: ControlDispatchInput): Promise<Control
   if (!read.ok) return fail(400, 'invalid-request', read.error)
   const result = await handlerOf(input).promptLineage(read.value, callOf(input))
   return readResult(result, input.headers)
+}
+
+const READ_QUERY_KEYS: ReadonlySet<string> = new Set(['cwd'])
+
+/** Strict `cwd`-only query reader shared by the resource and projection reads. */
+function readCwdOnlyQuery(search: URLSearchParams): ReadResult<string | null> {
+  const keys = readKnownQueryKeys(search, READ_QUERY_KEYS)
+  if (!keys.ok) return { ok: false, message: keys.error }
+  return readCwdFromSearch(search)
+}
+
+/** `GET /aliases`: merged alias collection, deterministic order, no HTTP ETag. */
+async function handleAliases(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  const cwd = readCwdOnlyQuery(input.search)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  return { status: 200, body: await handlerOf(input).listAliases(cwd.value, callOf(input)) }
+}
+
+/** `GET /findings`: normalized findings + raw diagnostics projection, no HTTP ETag. */
+async function handleFindings(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  const cwd = readCwdOnlyQuery(input.search)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  return { status: 200, body: await handlerOf(input).findings(cwd.value, callOf(input)) }
+}
+
+/** `GET /assemblies`: per-agent assembly projection, no HTTP ETag. */
+async function handleAssemblies(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  const cwd = readCwdOnlyQuery(input.search)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  return { status: 200, body: await handlerOf(input).assemblies(cwd.value, callOf(input)) }
+}
+
+/** `GET /registry-layers`: raw registry layer projection, no HTTP ETag. */
+async function handleRegistryLayers(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  const cwd = readCwdOnlyQuery(input.search)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  return { status: 200, body: await handlerOf(input).registryLayers(cwd.value, callOf(input)) }
+}
+
+function decodePathSegments(remainder: string): ReadResult<readonly string[]> {
+  if (remainder === '') return { ok: true, value: [] }
+  if (!remainder.startsWith('/')) return { ok: false, message: 'invalid resource path' }
+  const rawSegments = remainder.slice(1).split('/')
+  const decoded: string[] = []
+  for (const raw of rawSegments) {
+    let segment: string
+    try {
+      segment = decodeURIComponent(raw)
+    } catch {
+      return { ok: false, message: 'malformed percent-encoding in resource path' }
+    }
+    if (segment.length === 0 || segment.includes('/') || segment.includes('\\') || segment.includes('\0')) {
+      return { ok: false, message: 'invalid resource path segment' }
+    }
+    decoded.push(segment)
+  }
+  return { ok: true, value: decoded }
+}
+
+const AGENT_ORIGINS = ['built-in', 'user'] as const
+
+export function readProviderId(value: unknown): ReadResult<string> {
+  const read = readString(value, 'providerId', MAX_AGENT_NAME_LENGTH)
+  if (!read.ok) return read
+  if (read.value.length === 0) return { ok: false, message: 'providerId must not be empty' }
+  if (/[\\/]/u.test(read.value)) return { ok: false, message: 'providerId must not contain path separators' }
+  return read
+}
+
+export function readAgentOrigin(value: unknown): ReadResult<string> {
+  if (typeof value === 'string' && AGENT_ORIGINS.some((origin) => origin === value)) {
+    return { ok: true, value }
+  }
+  return { ok: false, message: `origin must be one of ${AGENT_ORIGINS.join(', ')}` }
+}
+
+export function readModelName(value: unknown): ReadResult<string> {
+  return readRegistryName(value, 'modelName')
+}
+
+export function readChunkSlot(value: unknown): ReadResult<number> {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    return { ok: false, message: 'slot must be a non-negative integer' }
+  }
+  return { ok: true, value }
+}
+
+function parseChunkSlotSegment(segment: string): number | undefined {
+  if (!/^(0|[1-9][0-9]*)$/u.test(segment)) return undefined
+  const slot = Number(segment)
+  return Number.isSafeInteger(slot) ? slot : undefined
+}
+
+/** `GET /agents`, `/agents/<provider>/<origin>/<name>` and its `/chunks/<slot>` subresource. */
+async function handleAgentsResource(input: ControlDispatchInput, pathname: string): Promise<ControlDispatchResult> {
+  const cwd = readCwdOnlyQuery(input.search)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const remainder = pathname.slice(`${CONTROL_BASE_PATH}/agents`.length)
+  const segments = decodePathSegments(remainder)
+  if (!segments.ok) return fail(400, 'invalid-request', segments.message)
+  const parts = segments.value
+  const handler = handlerOf(input)
+  if (parts.length === 0) {
+    return { status: 200, body: await handler.listAgents(cwd.value, callOf(input)) }
+  }
+  if (parts.length === 3) {
+    const [providerId, origin, agentName] = parts
+    const identity = readAgentIdentity(providerId, origin, agentName)
+    if (!identity.ok) return fail(400, 'invalid-request', identity.message)
+    return { status: 200, body: await handler.agentDetail(identity.value.providerId, identity.value.origin, identity.value.agentName, cwd.value, callOf(input)) }
+  }
+  if (parts.length === 5 && parts[3] === 'chunks') {
+    const [providerId, origin, agentName] = parts
+    const identity = readAgentIdentity(providerId, origin, agentName)
+    if (!identity.ok) return fail(400, 'invalid-request', identity.message)
+    const slot = parseChunkSlotSegment(parts[4] as string)
+    if (slot === undefined) return fail(404, 'not-found', `unknown chunk slot: ${parts[4]}`)
+    const chunk = await handler.agentChunk(identity.value.providerId, identity.value.origin, identity.value.agentName, slot, cwd.value, callOf(input))
+    return chunkResult(chunk, input.headers)
+  }
+  return fail(404, 'not-found', `unknown route: ${pathname}`)
+}
+
+/** `GET /models`, `/models/<modelName>` and its `/chunks/<slot>` subresource. */
+async function handleModelsResource(input: ControlDispatchInput, pathname: string): Promise<ControlDispatchResult> {
+  const cwd = readCwdOnlyQuery(input.search)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  const remainder = pathname.slice(`${CONTROL_BASE_PATH}/models`.length)
+  const segments = decodePathSegments(remainder)
+  if (!segments.ok) return fail(400, 'invalid-request', segments.message)
+  const parts = segments.value
+  const handler = handlerOf(input)
+  if (parts.length === 0) {
+    return { status: 200, body: await handler.listModels(cwd.value, callOf(input)) }
+  }
+  const modelName = readModelName(parts[0])
+  if (!modelName.ok) return fail(400, 'invalid-request', modelName.message)
+  if (parts.length === 1) {
+    return { status: 200, body: await handler.modelDetail(modelName.value, cwd.value, callOf(input)) }
+  }
+  if (parts.length === 3 && parts[1] === 'chunks') {
+    const slot = parseChunkSlotSegment(parts[2] as string)
+    if (slot === undefined) return fail(404, 'not-found', `unknown chunk slot: ${parts[2]}`)
+    const chunk = await handler.modelChunk(modelName.value, slot, cwd.value, callOf(input))
+    return chunkResult(chunk, input.headers)
+  }
+  return fail(404, 'not-found', `unknown route: ${pathname}`)
+}
+
+function readAgentIdentity(
+  providerIdRaw: unknown,
+  originRaw: unknown,
+  agentNameRaw: unknown,
+): ReadResult<{ readonly providerId: string; readonly origin: string; readonly agentName: string }> {
+  const providerId = readProviderId(providerIdRaw)
+  if (!providerId.ok) return providerId
+  const origin = readAgentOrigin(originRaw)
+  if (!origin.ok) return origin
+  const agentName = readAgentName(agentNameRaw)
+  if (!agentName.ok) return agentName
+  return { ok: true, value: { providerId: providerId.value, origin: origin.value, agentName: agentName.value } }
+}
+
+function chunkResult(chunk: ChunkPayload, headers: ControlDispatchInput['headers']): ControlDispatchResult {
+  const etag = `"${chunk.etag}"`
+  const condition = singleHeader(headers, 'if-none-match')
+  if (condition !== undefined && condition === etag) {
+    return { status: 304, body: undefined, headers: { etag, 'cache-control': 'no-store' } }
+  }
+  return {
+    status: 200,
+    body: undefined,
+    text: chunk.text,
+    headers: { 'content-type': 'text/plain; charset=utf-8', etag, 'cache-control': 'no-store' },
+  }
 }
 
 /** `POST /compose`: one agent document; unknown agent is 404. */
@@ -390,7 +628,7 @@ async function handleRegistry(input: ControlDispatchInput): Promise<ControlDispa
   return reportResult(result.cwd, result.report)
 }
 
-/** `POST /invalidate`: bump the read revision without reading the body. */
+/** `POST /invalidate`: clear registry scan/digest caches without advancing any token. */
 async function handleInvalidate(input: ControlDispatchInput): Promise<ControlDispatchResult> {
   const result = await handlerOf(input).invalidate(callOf(input))
   return { status: 200, body: result }
@@ -407,8 +645,18 @@ function reportResult(cwd: string | null, report: WriteReport): ControlDispatchR
 }
 
 /** One dispatched error body: `{ error: { code, message }, …details }`. */
-function fail(status: number, code: string, message: string, extra: Readonly<Record<string, unknown>> = {}): ControlDispatchResult {
-  return { status, body: { error: { code, message }, ...extra } }
+function fail(
+  status: number,
+  code: string,
+  message: string,
+  extra: Readonly<Record<string, unknown>> = {},
+  headers?: Readonly<Record<string, string>>,
+): ControlDispatchResult {
+  return {
+    status,
+    body: { error: { code, message }, ...extra },
+    ...(headers === undefined ? {} : { headers }),
+  }
 }
 
 function header(headers: Readonly<Record<string, string | string[] | undefined>>, name: string): string | undefined {
@@ -416,6 +664,16 @@ function header(headers: Readonly<Record<string, string | string[] | undefined>>
     if (key.toLowerCase() !== name) continue
     if (typeof value === 'string') return value
     if (Array.isArray(value)) return value[0]
+  }
+  return undefined
+}
+
+/** A header that accepts exactly one value; repeated/multi-valued headers never match conditions. */
+function singleHeader(headers: Readonly<Record<string, string | string[] | undefined>>, name: string): string | undefined {
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== name) continue
+    if (typeof value === 'string') return value
+    if (Array.isArray(value) && value.length === 1 && typeof value[0] === 'string') return value[0]
   }
   return undefined
 }

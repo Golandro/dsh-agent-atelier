@@ -68,6 +68,16 @@ function rpcRemoteOf(service: HostEndpointService): AgentAtelierRpcRemote {
     invalidate: signal => wrap(() => service.invalidate(signal)),
     promptPreview: (agentName, cwd, signal) => wrap(() => service.promptPreview(agentName, cwd, signal)),
     promptLineage: (cwd, signal) => wrap(() => service.promptLineage(cwd, signal)),
+    listAgents: (cwd, signal) => wrap(() => service.listAgents(cwd, signal)),
+    listModels: (cwd, signal) => wrap(() => service.listModels(cwd, signal)),
+    listAliases: (cwd, signal) => wrap(() => service.listAliases(cwd, signal)),
+    agentDetail: (providerId, origin, agentName, cwd, signal) => wrap(() => service.agentDetail(providerId, origin, agentName, cwd, signal)),
+    modelDetail: (modelName, cwd, signal) => wrap(() => service.modelDetail(modelName, cwd, signal)),
+    agentChunk: (providerId, origin, agentName, slot, cwd, signal) => wrap(() => service.agentChunk(providerId, origin, agentName, slot, cwd, signal)),
+    modelChunk: (modelName, slot, cwd, signal) => wrap(() => service.modelChunk(modelName, slot, cwd, signal)),
+    findings: (cwd, signal) => wrap(() => service.findings(cwd, signal)),
+    assemblies: (cwd, signal) => wrap(() => service.assemblies(cwd, signal)),
+    registryLayers: (cwd, signal) => wrap(() => service.registryLayers(cwd, signal)),
   }
   return { 'agent-atelier': namespace }
 }
@@ -99,9 +109,11 @@ function sharedPair(): SharedPair {
       signal: init?.signal ?? undefined,
       scanId: 1,
     })
-    return new Response(result.body === undefined ? null : JSON.stringify(result.body), {
+    return new Response(result.text ?? (result.body === undefined ? null : JSON.stringify(result.body)), {
       status: result.status,
-      headers: { 'content-type': 'application/json', ...(result.headers ?? {}) },
+      headers: result.text === undefined
+        ? { 'content-type': 'application/json', ...(result.headers ?? {}) }
+        : { ...(result.headers ?? {}) },
     })
   }
   return {
@@ -178,7 +190,8 @@ describe('RPC and REST read tokens', () => {
       pair.http.readPromptLineage(),
     ])
     expect(rpcAfter.token).toBe(httpAfter.token)
-    expect(rpcAfter.token).not.toBe(rpcSnapshot.token)
+    // `/state` only carries `{cwd, scope}`; a registry write does not change its manifest.
+    expect(rpcAfter.token).toBe(rpcSnapshot.token)
     expect(rpcLineageAfter.token).toBe(httpLineageAfter.token)
     expect(rpcLineageAfter.token).not.toBe(rpcLineage.token)
   })
@@ -190,7 +203,7 @@ describe('RPC and REST read tokens', () => {
     const count = pair.headers.length
     const cached = await pair.http.readSnapshot({ ifNoneMatch: fresh.token })
     expect(cached).toEqual({ kind: 'not-modified', token: fresh.token })
-    expect(pair.headers[count]?.['if-none-match']).toBe(fresh.token)
+    expect(pair.headers[count]?.['if-none-match']).toBe(`"${fresh.token}"`)
 
     const rpcFresh = await pair.rpc.readSnapshot({ ifNoneMatch: fresh.token })
     expect(rpcFresh.kind).toBe('fresh')
@@ -201,14 +214,14 @@ describe('RPC and REST read tokens', () => {
     const viewCount = pair.headers.length
     const cachedView = await pair.http.readRegistryView(viewQuery, { ifNoneMatch: view.token })
     expect(cachedView).toEqual({ kind: 'not-modified', token: view.token })
-    expect(pair.headers[viewCount]?.['if-none-match']).toBe(view.token)
+    expect(pair.headers[viewCount]?.['if-none-match']).toBe(`"${view.token}"`)
 
     const lineage = await pair.http.readPromptLineage()
     if (lineage.kind !== 'fresh') throw new Error('expected fresh lineage')
     const lineageCount = pair.headers.length
     const cachedLineage = await pair.http.readPromptLineage({ ifNoneMatch: lineage.token })
     expect(cachedLineage).toEqual({ kind: 'not-modified', token: lineage.token })
-    expect(pair.headers[lineageCount]?.['if-none-match']).toBe(lineage.token)
+    expect(pair.headers[lineageCount]?.['if-none-match']).toBe(`"${lineage.token}"`)
 
     const rpcLineage = await pair.rpc.readPromptLineage({ ifNoneMatch: lineage.token })
     expect(rpcLineage.kind).toBe('fresh')
@@ -370,7 +383,18 @@ describe('client Remote contribution', () => {
     }
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       calls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
-      return { ok: true, status: 200, text: async () => JSON.stringify({ snapshot: state }) } as unknown as Response
+      const url = new URL(calls[calls.length - 1]!, 'http://host/')
+      const payloads: Record<string, unknown> = {
+        '/agent-atelier/state': { cwd: PROJECT, scope: state.scope },
+        '/agent-atelier/agents': { cwd: PROJECT, scope: state.scope, agents: [] },
+        '/agent-atelier/models': { cwd: PROJECT, scope: state.scope, models: [] },
+        '/agent-atelier/aliases': { cwd: PROJECT, scope: state.scope, aliases: [] },
+        '/agent-atelier/findings': { cwd: PROJECT, scope: state.scope, agentDiagnostics: [], aliasDiagnostics: [], findings: [] },
+        '/agent-atelier/assemblies': { cwd: PROJECT, scope: state.scope, assemblies: {} },
+        '/agent-atelier/registry-layers': { cwd: PROJECT, scope: state.scope, registryLayers: [] },
+        '/agent-atelier/prompt-lineage': { cwd: PROJECT, scope: state.scope, layers: [], models: [] },
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify(payloads[url.pathname] ?? {}) } as unknown as Response
     }) as typeof fetch
     try {
       const noDisposer = await resolveClientControl({ remote: { $mount: async () => undefined }, cwd: PROJECT })
@@ -388,10 +412,10 @@ describe('client Remote contribution', () => {
       expect(rejected.mountDispose).toBeUndefined()
       await expect(rejected.client.snapshot()).resolves.toEqual(state)
 
-      expect(calls).toHaveLength(3)
-      for (const call of calls) {
+      expect(calls).toHaveLength(3 * 8)
+      for (const [index, call] of calls.entries()) {
         const url = new URL(call, 'http://host/')
-        expect(url.pathname).toBe('/agent-atelier/state')
+        if (index % 8 === 0) expect(url.pathname).toBe('/agent-atelier/state')
         expect(url.searchParams.get('cwd')).toBe(PROJECT)
       }
     } finally {

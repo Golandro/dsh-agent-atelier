@@ -166,10 +166,11 @@ describe('wire /chain and /state observation boundary', () => {
       scanId: 4,
     })
     expect(state.status).toBe(200)
-    const stateBody = state.body as { scanId: number; snapshot: { models: { modelName: string }[] } }
-    expect(Object.keys(state.body as object).sort()).toEqual(['cwd', 'scanId', 'snapshot'])
+    const stateBody = state.body as { cwd: string; scope: { cwd: string; projectRoot: string } }
+    expect(Object.keys(state.body as object).sort()).toEqual(['cwd', 'scope'])
+    expect(stateBody.cwd).toBe(PROJECT)
+    expect(stateBody.scope).toEqual({ cwd: PROJECT, projectRoot: PROJECT })
     expect('healthObservation' in (state.body as object)).toBe(false)
-    expect(stateBody.snapshot.models.every((model) => !('health' in model))).toBe(true)
   })
 })
 

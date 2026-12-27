@@ -43,6 +43,14 @@ export class UnknownAgentError extends Error {
   }
 }
 
+/** Thrown when a registry resource or chunk slot does not exist; both faces map it to 404/`not-found`. */
+export class ResourceNotFoundError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ResourceNotFoundError'
+  }
+}
+
 /** An abort that both browser `fetch` and the memory adapter can raise. */
 export function abortError(): Error {
   const error = new Error('The operation was aborted')

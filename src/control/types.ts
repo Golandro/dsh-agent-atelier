@@ -318,8 +318,21 @@ export interface ControlScope {
   readonly projectRoot: string | null
 }
 
+/** Payload of the `/state` read: the requested cwd plus the resolved scope. */
+export interface ControlStatePayload {
+  readonly cwd: string | null
+  readonly scope: ControlScope
+}
+
+/**
+ * One snapshot agent: the discovery metadata without the document body. The
+ * body moved to resource reads (entry detail + chunk subresources); snapshot
+ * consumers never receive it over HTTP/RPC.
+ */
+export type SnapshotAgent = Omit<AgentDefinition, 'body'> & { readonly body?: string | undefined }
+
 export interface ControlSnapshot {
-  readonly agents: readonly AgentDefinition[]
+  readonly agents: readonly SnapshotAgent[]
   /** Merged effective models: one entry per name, the first layer to declare it wins. */
   readonly models: readonly ModelDefinition[]
   /** Merged effective aliases: same order rule as {@link models}; the built-in pointer is last. */
@@ -365,7 +378,7 @@ export interface AgentListQuery {
 
 /** One list row: the agent plus its issue counts (hints weigh less than errors). */
 export interface AgentRow {
-  readonly agent: AgentDefinition
+  readonly agent: SnapshotAgent
   readonly errors: number
   readonly hints: number
 }

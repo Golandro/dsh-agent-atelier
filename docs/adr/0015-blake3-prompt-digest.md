@@ -27,8 +27,11 @@
 ### 4. 读面内容清单令牌与资源读取（实施 #255）
 
 - 三个读面 `/state`、`/registry-view`、`/prompt-lineage` 的令牌改为**内容清单令牌**：`b3s:` + base64url(BLAKE3(规范 JSON 清单))，按精确字符串比较；无弱 `W/` 语义。清单由该读面同一投影派生：业务/展示字段入清单，提示词载荷由精确覆盖的 entry ETag 代位，仅传输/采集字段（`scanId`、`observedAt`）剔除；scope 与查询形状入清单；完整列表不分页、不截断。
-- `/state` 瘦身为目标 `cwd` 的 `{cwd, scope}` 基本配置映射；registry query 列表/详情不设 HTTP ETag/304；资源读取拆回 registry query 与 REST 资源：详情 `/agents/<provider>/<origin>/<name>`、`/models/<modelName>` 返回元数据 + `entryETag` + `chunks: [{slot, etag}]` 而不含正文；正文 `.../chunks/<slot>` 为 `text/plain`、`ETag: "b3s:<chunkDigest>"`、支持精确 `If-None-Match`/304、纯派生且无物化依赖。
-- revision / 读键 / `tokens.bump()` 退役；`/invalidate` 只清扫描缓存并进入新加载代际；扫描缓存与未来 chunk 删除按各自资源 DELETE。304 只省 body 的序列化与传输，不宣称跳过清单/摘要计算。
+- `/state` 瘦身为目标 `cwd` 的 `{cwd, scope}` 基本配置映射；原聚合字段由新的只读投影端点承接（本票落定路径）：`GET /agent-atelier/findings`（`cwd/scope/agentDiagnostics/aliasDiagnostics/findings`）、`/assemblies`（`cwd/scope/assemblies`）、`/registry-layers`（`cwd/scope/registryLayers`）；它们与集合资源都不设 HTTP ETag/304。`scanId` 只保留在 `/invalidate` 与 `/prompt-preview`。
+- 资源读取拆回 REST 资源：集合 `GET /agents`、`/models`、`/aliases` 不设 HTTP ETag/304，确定性顺序并剔除 agent `body` / model `sysPrompt`；详情 `GET /agents/<providerId>/<origin>/<agentName>`（`origin` 为 `built-in` / `user`）与 `GET /models/<modelName>` 返回元数据 + `entryETag` + `chunks: [{slot, etag}]` 而不含正文（模型无提示词时 `entryETag: null`、`chunks: []`）；正文 `.../chunks/<slot>` 为 `text/plain; charset=utf-8`、强 `ETag: "b3s:<chunkDigest>"`、`Cache-Control: no-store`，精确 `If-None-Match` 命中 304（带 ETag、`Cache-Control: no-store`、无 body），槽位 / 条目不存在 404，旧 / 未知令牌按 200 新内容处理，`*` / 多值列表 / 无引号 / `W/` 都不匹配；chunk 每次从当前内容纯派生且无物化依赖。
+- 路由形态：三读面保持 exact；`/aliases`、`/findings`、`/assemblies`、`/registry-layers` 加入 exact；`/agents`、`/models` 作为 prefix 路由承接集合 / 详情 / chunk（`applyUiHost` 按 `CONTROL_PREFIX_ROUTE_PATHS` 注册 `kind: 'prefix'`）；所有只读资源 / 投影路由只接受 `cwd`（重复 / 未知 400），非法方法 405 带 `Allow: GET`。
+- 客户端兼容：`ControlSnapshot` 仍是冻结 `ControlClient.snapshot()` 的聚合值，HTTP/RPC 适配器并读 `/state` 与新读资源 / 投影 / `/prompt-lineage` 后用客户端纯组合（`src/control/read-resources.ts`）组装（不算摘要、不组装 entry；快照 agent 不带正文，模型 sysPrompt 取 lineage，digest 元数据取服务端 `entryETag`/`chunks`）；`ReadTokenPort` 保持三方法名与结果形状，`readSnapshot.value` 改为 `{cwd, scope}`，token 都是内容清单令牌。新增 RPC 方法与只读投影方法追加在旧 10 个之后，旧方法名保留；`src/control/endpoint-operations.ts` 是宿主 descriptor / 客户端 contribution 的单一来源。
+- revision / 读键 / `tokens.bump()` 退役（删除旧读面令牌源模块）；`/invalidate` 只清扫描缓存并进入新加载代际，不推进任何令牌；同一内容 invalidate 后重算仍得同令牌。304 只省 body 的序列化与传输，不宣称跳过清单/摘要计算（服务端仍执行清单 / 投影，测试与基准记录该行为）。v1 不提供 chunk 删除或 `DELETE /cache`；扫描缓存与未来 chunk 删除按各自资源 DELETE。
 
 ### 5. 写面摘要元数据与写后重算（实施 #256）
 
@@ -39,6 +42,7 @@
 
 - REST 与 RPC 是两个独立契约面：REST 走资源语义（名词路径、HTTP 方法/状态/表示、ETag 与条件请求），RPC 保持单端点（一个 namespace）+ 方法面，结果可带 `etag` 等数据但无 HTTP 条件语义；两面共享领域实现与令牌构造，不互相派生、不要求单射、不要求跨面同 token。
 - 迁移为一次性硬切，无格式协商；`b3s:` 前缀即版本；静态 chunk 服务不在范围。
+- 本票新增 RPC 能力按显式具名方法追加（`listAgents` / `listModels` / `listAliases` / `agentDetail` / `modelDetail` / `agentChunk` / `modelChunk` / `findings` / `assemblies` / `registryLayers`），不引入万能 `readResource`；RPC 读面 `etag` 不带引号作数据，REST 头只在传输层加引号。旧动作路由的资源化与清理（`/compose` 等）归 #258，本票不重做，也不新增 `DELETE /cache`。
 
 ### 7. 物化面只读接口
 
@@ -50,6 +54,7 @@
 
 - 性能在声明参考环境验收，不设跨硬件绝对毫秒 SLA：参考夹具 50 agent × 8 KiB + 50 model × 4 KiB（约 600 KiB）；压力夹具 1,000 × 1 KiB + 8 MiB。预算见 #250：冷/失效后全量摘要增量 p50 ≤10 ms；单条 ≤512 KiB chunk p50 ≤2 ms；启动静态导入相对基线 p50 ≤20 ms、最大 ≤50 ms；首个 hash ≤1 ms；加载后 RSS 增量 ≤32 MiB；同代热读复用摘要与清单；8 MiB 单载荷按线性时间完成。v1 不流式、不新增文件大小上限；额外瞬时内存上界为单条最大载荷 UTF-8 字节加常数，不保留正文副本。
 - 基准入口是 `scripts/bench-digest.mjs`（`pnpm run bench:digest`），**不进** `pnpm run check`；至少 5 次交错测量并记录环境、p50/min/max、错误计数与预算判定。功能性官方向量、提示词金标、失败关闭与依赖守卫仍在 `pnpm run check`。
+- 读面基准入口是 `scripts/bench-read.mjs`（`pnpm run bench:read`），**不进** `pnpm run check`；同样至少 5 次交错测量并记录环境、p50/min/max、错误计数与预算判定，覆盖同代热读清单序列化 + BLAKE3 增量相对同夹具基线读路径（预算 `max(5 ms, baseline p50 × 10%)`）、直接 handler / dispatcher 与真实 HTTP 层 200 / 304 的 TTFB、总耗时与 body bytes，以及 chunk 200 / 304；证据记录在 [读面验证记录](../agents/read-verification.md) 与 `docs/agents/read-benchmark.json`。
 - 验收证据：官方 BLAKE3 35 组已知答案向量（32 字节输出）+ 本仓提示词金标（空/缺席、单块、合成多块组装、重复块、顺序敏感、UTF-8 多字节与 CRLF、base64url 规范）+ 缺失平台二进制/加载失败/不支持平台的失败关闭负向测试 + 依赖守卫测试。硬门为 Linux x64 / Node 24.x 的 `pnpm run check`；其他平台与可用 Node ≥24 主版本实跑记录，未跑目标明确标为未验证（见 [docs/agents/digest-verification.md](../agents/digest-verification.md) 与 `docs/agents/digest-benchmark.json`）。
 - 指标观测只存在于基准脚本、测试与证据记录；生产代码不新增计时器、计数器、日志、特性开关或运行时遥测。正确性/位一致/失败关闭不通过直接拒绝；参考夹具预算未达标判为优化未达标，继续优化或另开后续票，不得静默跳过摘要、弱化 ETag、退回旧 revision 令牌或加运行时降级开关。仅超约定范围超大载荷或非常规硬件超标记录为已知边界，依赖/哈希失败仍显式报错。
 - 首包与基准层次：RPC 共享同一 handler，不单列 RPC 专属性能；直接 handler 层与真实 HTTP 层（200/304、TTFB、总耗时、body bytes）在 I2/I3 端到端基准中覆盖；本票基准覆盖依赖启动/RSS/首次调用、冷/热摘要、尺寸与压力夹具。
@@ -65,5 +70,5 @@
 
 - 决议票：[#244](https://github.com/Golandro/dsh-agent-atelier/issues/244)（范围与消费者）、[#245](https://github.com/Golandro/dsh-agent-atelier/issues/245)（分块模型与双 ETag）、[#246](https://github.com/Golandro/dsh-agent-atelier/issues/246)（ID/CID/盐边界）、[#247](https://github.com/Golandro/dsh-agent-atelier/issues/247)（状态、失效重建与位一致验收）、[#248](https://github.com/Golandro/dsh-agent-atelier/issues/248)（实现形态与启动成本）、[#249](https://github.com/Golandro/dsh-agent-atelier/issues/249)（读/写/迁移接缝）、[#250](https://github.com/Golandro/dsh-agent-atelier/issues/250)（性能、内存与证据口径）、[#251](https://github.com/Golandro/dsh-agent-atelier/issues/251)（物化只读接口）、[#253](https://github.com/Golandro/dsh-agent-atelier/issues/253)（交付落点与拆分）。
 - 源码：[src/contract/digests.ts](../../src/contract/digests.ts)、[src/contract/types.ts](../../src/contract/types.ts)、[src/catalog/digest.ts](../../src/catalog/digest.ts)、[src/catalog/discovery.ts](../../src/catalog/discovery.ts)、[src/catalog/alias-registry.ts](../../src/catalog/alias-registry.ts)。
-- 文档与验证：[catalog README](../catalog/README.md)、[catalog AGENTS](../../src/catalog/AGENTS.md)、[contract README](../contract/README.md)、[contract AGENTS](../../src/contract/AGENTS.md)、[摘要验证记录](../agents/digest-verification.md)、[GLOSSARY](../../GLOSSARY.md)。
+- 文档与验证：[catalog README](../catalog/README.md)、[catalog AGENTS](../../src/catalog/AGENTS.md)、[contract README](../contract/README.md)、[contract AGENTS](../../src/contract/AGENTS.md)、[摘要验证记录](../agents/digest-verification.md)、[读面验证记录](../agents/read-verification.md)、[GLOSSARY](../../GLOSSARY.md)。
 - 被取代/指针 ADR：[ADR-0014](0014-read-face-invalidation-token.md) 已被本文取代；[ADR-0013](0013-rpc-primary-face-zero-abstraction.md) 加修订指针；[ADR-0006](0006-compat-base-replacement-wide-subtype.md) 与 [ADR-0009](0009-prompt-preview-data-source.md) 加最小指针。

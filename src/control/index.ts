@@ -155,6 +155,7 @@ export type {
   ReadTokenResult,
   ReadTokenResultBase,
 } from './read-token-port.ts'
+export type { ChunkPayload } from './read-resources.ts'
 export {
   abortError,
   CLIENT_MARKER_HEADER,
@@ -163,6 +164,7 @@ export {
   ControlClientError,
   errorMessage,
   isAbortError,
+  ResourceNotFoundError,
   statusForWriteReport,
   throwIfAborted,
   UnknownAgentError,
@@ -183,6 +185,7 @@ export type {
   ControlFindingOrigin,
   ControlScope,
   ControlSnapshot,
+  ControlStatePayload,
   CrossLayerFinding,
   DeleteAliasRegistryEdit,
   DeleteModelRegistryEdit,
@@ -206,6 +209,7 @@ export type {
   SetBlockTextEdit,
   SetFrontmatterFieldEdit,
   SetSysPromptRegistryEdit,
+  SnapshotAgent,
   AddAliasRegistryEdit,
   AddModelRegistryEdit,
   RemapAliasRegistryEdit,

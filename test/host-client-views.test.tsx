@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 
 import { apply } from '../src/dsh/client/index.ts'
 import { hostRequire, installSlotBenchRuntime } from './support/client-host.ts'
+import { snapshotReadPayloads } from './support/read-responses.ts'
 
 import type { ReactNode } from 'react'
 
@@ -61,11 +62,15 @@ afterEach(() => {
 
 /** 挂载真实连接器 + 真实 slot bench，并渲染 main(keyed) 面板。 */
 async function mountPanel(): Promise<{ readonly bench: Bench; readonly locale: LocaleFace; readonly container: HTMLElement }> {
-  globalThis.fetch = (async () => ({
-    ok: true,
-    status: 200,
-    text: async () => JSON.stringify({ snapshot: EMPTY_SNAPSHOT }),
-  })) as unknown as typeof fetch
+  const payloads = snapshotReadPayloads(EMPTY_SNAPSHOT)
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const pathname = new URL(String(input), 'http://atelier.test/').pathname
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(payloads[pathname] ?? {}),
+    }
+  }) as unknown as typeof fetch
   const g = globalThis as unknown as Record<string, unknown>
   g.ResizeObserver ??= class {
     observe(): void {}

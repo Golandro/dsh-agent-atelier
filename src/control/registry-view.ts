@@ -16,7 +16,6 @@ import {
 } from '../contract/index.ts'
 
 import type {
-  AgentDefinition,
   AliasDeclaration,
   AliasDefinition,
   AliasDiagnostic,
@@ -50,6 +49,7 @@ import type {
   RegistryRelationContext,
 } from './registry-relation.ts'
 import type { ControlScope } from './types.ts'
+import type { SnapshotAgent } from './types.ts'
 
 export type { GroupFacts, GroupMemberFacts, GroupTriggerFacts, ReachAgent } from './registry-relation.ts'
 
@@ -232,7 +232,7 @@ export interface RegistryView {
 
 /** Everything the pure projection consumes; already read from one generation. */
 export interface RegistryViewInput {
-  readonly agents: readonly AgentDefinition[]
+  readonly agents: readonly SnapshotAgent[]
   readonly aliasSnapshot: AliasRegistrySnapshot
   readonly registryLayers: readonly AliasRegistryLayerSnapshot[]
   readonly aliasDiagnostics: readonly AliasDiagnostic[]

@@ -9,6 +9,7 @@ import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 
 import {
   EndpointUnavailableError,
+  ResourceNotFoundError,
   UnknownAgentError,
   codeForReport,
   statusForWriteReport,
@@ -25,7 +26,17 @@ import {
   REGISTRY_VIEW_SORTS,
 } from '../../contract/index.ts'
 import { MAX_QUERY_TEXT_LENGTH } from './limits.ts'
-import { isRecord, readAgentName, readCwdValue, readEdits, readRegistryEdit } from './wire.ts'
+import {
+  isRecord,
+  readAgentName,
+  readAgentOrigin,
+  readChunkSlot,
+  readCwdValue,
+  readEdits,
+  readModelName,
+  readProviderId,
+  readRegistryEdit,
+} from './wire.ts'
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {
@@ -154,6 +165,10 @@ const cwdCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.cwd, (value) => {
   return parsed('cwd', readCwdValue(value))
 })
 const agentNameCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.agentName, (value) => parsed('agentName', readAgentName(value)))
+const modelNameCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.modelName, (value) => parsed('modelName', readModelName(value)))
+const providerIdCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.providerId, (value) => parsed('providerId', readProviderId(value)))
+const originCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.origin, (value) => parsed('origin', readAgentOrigin(value)))
+const slotCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.slot, (value) => parsed('slot', readChunkSlot(value)))
 const editsCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.edits, (value) => parsed('edits', readEdits(value)))
 const registryEditCodec = strictCodec(ENDPOINT_PARAMETER_TYPE_SYMBOLS.edit, (value) => parsed('edit', readRegistryEdit(value)))
 const spaceCodec = strictEnum(ENDPOINT_PARAMETER_TYPE_SYMBOLS.space, 'space', REGISTRY_SPACES)
@@ -182,7 +197,7 @@ function expectReport(result: Record<string, unknown>, subject: string): void {
 
 function expectReadResult(value: unknown, subject: string): void {
   const result = expectRecord(value, subject)
-  if (typeof result.token !== 'string' || result.token.length === 0) throw new TypeError(`${subject}.token must be a nonempty string`)
+  if (typeof result.etag !== 'string' || result.etag.length === 0) throw new TypeError(`${subject}.etag must be a nonempty string`)
   expectRecord(result.value, `${subject}.value`)
 }
 
@@ -191,8 +206,7 @@ const snapshotResultCodec = strictCodec('dsh-agent-atelier#snapshot-read', (valu
   const read = value as Record<string, unknown>
   const inner = read.value as Record<string, unknown>
   expectCwd(inner, 'snapshot.value')
-  if (typeof inner.scanId !== 'number') throw new TypeError('snapshot.value.scanId must be a number')
-  expectRecord(inner.snapshot, 'snapshot.value.snapshot')
+  expectRecord(inner.scope, 'snapshot.value.scope')
   return value
 })
 
@@ -270,9 +284,77 @@ const promptPreviewResultCodec = strictCodec('dsh-agent-atelier#prompt-preview-r
   return value
 })
 
+function collectionCodec(symbol: string, subject: string, field: string): TypertCodec {
+  return strictCodec(symbol, (value) => {
+    const result = expectRecord(value, subject)
+    expectCwd(result, subject)
+    expectRecord(result.scope, `${subject}.scope`)
+    if (!Array.isArray(result[field])) throw new TypeError(`${subject}.${field} must be an array`)
+    return value
+  })
+}
+
+const listAgentsResultCodec = collectionCodec('dsh-agent-atelier#list-agents-result', 'listAgents', 'agents')
+const listModelsResultCodec = collectionCodec('dsh-agent-atelier#list-models-result', 'listModels', 'models')
+const listAliasesResultCodec = collectionCodec('dsh-agent-atelier#list-aliases-result', 'listAliases', 'aliases')
+
+function detailCodec(symbol: string, subject: string): TypertCodec {
+  return strictCodec(symbol, (value) => {
+    const result = expectRecord(value, subject)
+    expectCwd(result, subject)
+    expectRecord(result.scope, `${subject}.scope`)
+    if (result.entryETag !== null && typeof result.entryETag !== 'string') {
+      throw new TypeError(`${subject}.entryETag must be a string or null`)
+    }
+    if (!Array.isArray(result.chunks)) throw new TypeError(`${subject}.chunks must be an array`)
+    return value
+  })
+}
+
+const agentDetailResultCodec = detailCodec('dsh-agent-atelier#agent-detail-result', 'agentDetail')
+const modelDetailResultCodec = detailCodec('dsh-agent-atelier#model-detail-result', 'modelDetail')
+
+const chunkResultCodec = strictCodec('dsh-agent-atelier#chunk-result', (value) => {
+  const result = expectRecord(value, 'chunk')
+  if (typeof result.slot !== 'number') throw new TypeError('chunk.slot must be a number')
+  if (typeof result.etag !== 'string' || result.etag.length === 0) throw new TypeError('chunk.etag must be a nonempty string')
+  if (typeof result.text !== 'string') throw new TypeError('chunk.text must be a string')
+  return value
+})
+
+const findingsResultCodec = strictCodec('dsh-agent-atelier#findings-result', (value) => {
+  const result = expectRecord(value, 'findings')
+  expectCwd(result, 'findings')
+  expectRecord(result.scope, 'findings.scope')
+  for (const field of ['agentDiagnostics', 'aliasDiagnostics', 'findings']) {
+    if (!Array.isArray(result[field])) throw new TypeError(`findings.${field} must be an array`)
+  }
+  return value
+})
+
+const assembliesResultCodec = strictCodec('dsh-agent-atelier#assemblies-result', (value) => {
+  const result = expectRecord(value, 'assemblies')
+  expectCwd(result, 'assemblies')
+  expectRecord(result.scope, 'assemblies.scope')
+  expectRecord(result.assemblies, 'assemblies.assemblies')
+  return value
+})
+
+const registryLayersResultCodec = strictCodec('dsh-agent-atelier#registry-layers-result', (value) => {
+  const result = expectRecord(value, 'registryLayers')
+  expectCwd(result, 'registryLayers')
+  expectRecord(result.scope, 'registryLayers.scope')
+  if (!Array.isArray(result.registryLayers)) throw new TypeError('registryLayers.registryLayers must be an array')
+  return value
+})
+
 const parameterCodecs: Readonly<Record<EndpointParameterKind, TypertCodec>> = {
   cwd: cwdCodec,
   agentName: agentNameCodec,
+  modelName: modelNameCodec,
+  providerId: providerIdCodec,
+  origin: originCodec,
+  slot: slotCodec,
   edits: editsCodec,
   edit: registryEditCodec,
   space: spaceCodec,
@@ -294,6 +376,16 @@ const resultCodecs: Readonly<Record<EndpointResultCodecKey, TypertCodec>> = {
   invalidate: invalidateResultCodec,
   promptPreview: promptPreviewResultCodec,
   promptLineage: promptLineageResultCodec,
+  listAgents: listAgentsResultCodec,
+  listModels: listModelsResultCodec,
+  listAliases: listAliasesResultCodec,
+  agentDetail: agentDetailResultCodec,
+  modelDetail: modelDetailResultCodec,
+  agentChunk: chunkResultCodec,
+  modelChunk: chunkResultCodec,
+  findings: findingsResultCodec,
+  assemblies: assembliesResultCodec,
+  registryLayers: registryLayersResultCodec,
 }
 
 /** One host-bound endpoint: its service binding, strict descriptors and Typert contribution. */
@@ -325,6 +417,16 @@ export interface HostEndpointService {
   invalidate(...args: Parameters<AgentAtelierRpcNamespace['invalidate']>): ReturnType<ControlHandler['invalidate']>
   promptPreview(...args: Parameters<AgentAtelierRpcNamespace['promptPreview']>): ReturnType<ControlHandler['promptPreview']>
   promptLineage(...args: Parameters<AgentAtelierRpcNamespace['promptLineage']>): ReturnType<ControlHandler['promptLineage']>
+  listAgents(...args: Parameters<AgentAtelierRpcNamespace['listAgents']>): ReturnType<ControlHandler['listAgents']>
+  listModels(...args: Parameters<AgentAtelierRpcNamespace['listModels']>): ReturnType<ControlHandler['listModels']>
+  listAliases(...args: Parameters<AgentAtelierRpcNamespace['listAliases']>): ReturnType<ControlHandler['listAliases']>
+  agentDetail(...args: Parameters<AgentAtelierRpcNamespace['agentDetail']>): ReturnType<ControlHandler['agentDetail']>
+  modelDetail(...args: Parameters<AgentAtelierRpcNamespace['modelDetail']>): ReturnType<ControlHandler['modelDetail']>
+  agentChunk(...args: Parameters<AgentAtelierRpcNamespace['agentChunk']>): ReturnType<ControlHandler['agentChunk']>
+  modelChunk(...args: Parameters<AgentAtelierRpcNamespace['modelChunk']>): ReturnType<ControlHandler['modelChunk']>
+  findings(...args: Parameters<AgentAtelierRpcNamespace['findings']>): ReturnType<ControlHandler['findings']>
+  assemblies(...args: Parameters<AgentAtelierRpcNamespace['assemblies']>): ReturnType<ControlHandler['assemblies']>
+  registryLayers(...args: Parameters<AgentAtelierRpcNamespace['registryLayers']>): ReturnType<ControlHandler['registryLayers']>
 }
 
 /** Structural mirror of the host `typert` service contribution contract. */
@@ -354,6 +456,9 @@ function translateError(error: unknown, cwd: string | null): unknown {
     return new RemoteError('agent-atelier/unavailable', error.message, { cwd })
   }
   if (error instanceof UnknownAgentError) {
+    return new RemoteError('agent-atelier/not-found', error.message, { cwd })
+  }
+  if (error instanceof ResourceNotFoundError) {
     return new RemoteError('agent-atelier/not-found', error.message, { cwd })
   }
   return error
@@ -471,6 +576,59 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
 
     async promptLineage(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptLineage']> {
       return await capture(cwd ?? null, () => handler.promptLineage(cwd, { signal }))
+    },
+
+    async listAgents(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['listAgents']> {
+      return await capture(cwd ?? null, () => handler.listAgents(cwd, { signal }))
+    },
+
+    async listModels(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['listModels']> {
+      return await capture(cwd ?? null, () => handler.listModels(cwd, { signal }))
+    },
+
+    async listAliases(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['listAliases']> {
+      return await capture(cwd ?? null, () => handler.listAliases(cwd, { signal }))
+    },
+
+    async agentDetail(
+      providerId: string,
+      origin: string,
+      agentName: string,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): ReturnType<ControlHandler['agentDetail']> {
+      return await capture(cwd ?? null, () => handler.agentDetail(providerId, origin, agentName, cwd, { signal }))
+    },
+
+    async modelDetail(modelName: string, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['modelDetail']> {
+      return await capture(cwd ?? null, () => handler.modelDetail(modelName, cwd, { signal }))
+    },
+
+    async agentChunk(
+      providerId: string,
+      origin: string,
+      agentName: string,
+      slot: number,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): ReturnType<ControlHandler['agentChunk']> {
+      return await capture(cwd ?? null, () => handler.agentChunk(providerId, origin, agentName, slot, cwd, { signal }))
+    },
+
+    async modelChunk(modelName: string, slot: number, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['modelChunk']> {
+      return await capture(cwd ?? null, () => handler.modelChunk(modelName, slot, cwd, { signal }))
+    },
+
+    async findings(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['findings']> {
+      return await capture(cwd ?? null, () => handler.findings(cwd, { signal }))
+    },
+
+    async assemblies(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['assemblies']> {
+      return await capture(cwd ?? null, () => handler.assemblies(cwd, { signal }))
+    },
+
+    async registryLayers(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['registryLayers']> {
+      return await capture(cwd ?? null, () => handler.registryLayers(cwd, { signal }))
     },
   } satisfies Omit<HostEndpointService, 'typertRemote'>
 

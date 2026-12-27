@@ -2,7 +2,7 @@
   "version": 1,
   "command": "node scripts/check.mjs --write-doc-index-baseline",
   "values": {
-    "documents": 62,
+    "documents": 63,
     "quickStarts": 3,
     "learn": 5,
     "guides": 3,
@@ -11,7 +11,7 @@
     "domains": 9,
     "moduleAgents": 5,
     "reference": 12,
-    "agents": 7,
+    "agents": 8,
     "adr": 15
   }
 }

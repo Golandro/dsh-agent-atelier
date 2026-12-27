@@ -1,0 +1,366 @@
+import { join } from 'node:path'
+
+import { describe, expect, it, vi } from 'vitest'
+import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
+
+import { createControlHandler } from '../src/control/index.ts'
+import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
+import { CONTROL_BASE_PATH, dispatchControlRequest } from '../src/dsh/host/wire.ts'
+import { createInMemoryControlCore } from './support/memory.ts'
+
+import type { AgentAtelierRpcRemote, RpcControlResult } from '../src/control/index.ts'
+import type { InMemoryControlCore } from './support/memory.ts'
+import type { ControlDispatchResult } from '../src/dsh/host/wire.ts'
+import type { HostEndpointService } from '../src/dsh/host/endpoint.ts'
+
+const PROJECT = '/res-proj'
+const HOME = '/res-home'
+const AGENTS = join(PROJECT, '.dsh', 'agents')
+const USER_AGENTS = join(HOME, 'agents')
+const REGISTRY = join(AGENTS, 'registry.yaml')
+const USER_REGISTRY = join(USER_AGENTS, 'registry.yaml')
+const ALPHA_DOC = join(AGENTS, 'alpha', 'alpha.agent.md')
+const BETA_DOC = join(USER_AGENTS, 'beta', 'beta.agent.md')
+
+const REGISTRY_TEXT = [
+  'models:',
+  '  chat:',
+  '    provider: openai',
+  '    model: gpt-5',
+  '    sysPrompt: "system prompt\\nline two"',
+  '  empty:',
+  '    provider: openai',
+  '    model: gpt-4o-mini',
+  '    sysPrompt: ""',
+  '  no-prompt:',
+  '    provider: vendor',
+  '    model: retired',
+  '  shared:',
+  '    provider: openai',
+  '    model: gpt-4o',
+  '    sysPrompt: project prompt',
+  'aliases:',
+  '  smart: [chat, no-prompt]',
+  '  other: [empty]',
+].join('\n')
+
+const USER_REGISTRY_TEXT = [
+  'models:',
+  '  shared:',
+  '    provider: openai',
+  '    model: gpt-4o-mini',
+  '    sysPrompt: user prompt',
+].join('\n')
+
+function createCore(): InMemoryControlCore {
+  return createInMemoryControlCore({
+    projectRoot: PROJECT,
+    dshHome: HOME,
+    files: {
+      [join(PROJECT, '.git')]: '',
+      [REGISTRY]: REGISTRY_TEXT,
+      [USER_REGISTRY]: USER_REGISTRY_TEXT,
+      [ALPHA_DOC]: '---\nname: Alpha\nmodelOrder: [smart]\n---\nAlpha body\n',
+      [BETA_DOC]: '---\nname: Beta\nmodelOrder: [other]\n---\nBeta body\n',
+    },
+  })
+}
+
+async function read(
+  core: InMemoryControlCore,
+  pathname: string,
+  options: { readonly search?: URLSearchParams | Record<string, string>; readonly headers?: Record<string, string>; readonly method?: string } = {},
+): Promise<ControlDispatchResult> {
+  return await dispatchControlRequest({
+    control: core,
+    method: options.method ?? 'GET',
+    pathname,
+    search: options.search instanceof URLSearchParams ? options.search : new URLSearchParams(options.search ?? {}),
+    headers: options.headers ?? {},
+    bodyText: null,
+    scanId: 1,
+  })
+}
+
+function errorCode(result: ControlDispatchResult): string | undefined {
+  return (result.body as { error?: { code?: string } }).error?.code
+}
+
+interface FailureLike { readonly code: string; readonly message: string; readonly details?: unknown }
+function isFailureLike(value: unknown): value is FailureLike {
+  return typeof value === 'object' && value !== null
+    && typeof (value as { code?: unknown }).code === 'string'
+    && typeof (value as { message?: unknown }).message === 'string'
+}
+
+function rpcRemoteOf(service: HostEndpointService): AgentAtelierRpcRemote {
+  const wrap = async <T>(run: () => Promise<T>): Promise<RpcControlResult<T>> => {
+    try {
+      return { ok: true, value: await run() }
+    } catch (error) {
+      if (isFailureLike(error)) return { ok: false, error: { code: error.code, message: error.message, details: error.details } }
+      throw error
+    }
+  }
+  return {
+    'agent-atelier': {
+      snapshot: (cwd, signal) => wrap(() => service.snapshot(cwd, signal)),
+      registryView: (space, kind, text, onlyIssues, sort, direction, cwd, signal) =>
+        wrap(() => service.registryView(space, kind, text, onlyIssues, sort, direction, cwd, signal)),
+      compose: (agentName, cwd, signal) => wrap(() => service.compose(agentName, cwd, signal)),
+      chain: (agentName, cwd, signal) => wrap(() => service.chain(agentName, cwd, signal)),
+      plan: (edits, cwd, signal) => wrap(() => service.plan(edits, cwd, signal)),
+      commit: (edits, cwd, signal) => wrap(() => service.commit(edits, cwd, signal)),
+      applyRegistryEdit: (edit, cwd, signal) => wrap(() => service.applyRegistryEdit(edit, cwd, signal)),
+      invalidate: signal => wrap(() => service.invalidate(signal)),
+      promptPreview: (agentName, cwd, signal) => wrap(() => service.promptPreview(agentName, cwd, signal)),
+      promptLineage: (cwd, signal) => wrap(() => service.promptLineage(cwd, signal)),
+      listAgents: (cwd, signal) => wrap(() => service.listAgents(cwd, signal)),
+      listModels: (cwd, signal) => wrap(() => service.listModels(cwd, signal)),
+      listAliases: (cwd, signal) => wrap(() => service.listAliases(cwd, signal)),
+      agentDetail: (providerId, origin, agentName, cwd, signal) => wrap(() => service.agentDetail(providerId, origin, agentName, cwd, signal)),
+      modelDetail: (modelName, cwd, signal) => wrap(() => service.modelDetail(modelName, cwd, signal)),
+      agentChunk: (providerId, origin, agentName, slot, cwd, signal) => wrap(() => service.agentChunk(providerId, origin, agentName, slot, cwd, signal)),
+      modelChunk: (modelName, slot, cwd, signal) => wrap(() => service.modelChunk(modelName, slot, cwd, signal)),
+      findings: (cwd, signal) => wrap(() => service.findings(cwd, signal)),
+      assemblies: (cwd, signal) => wrap(() => service.assemblies(cwd, signal)),
+      registryLayers: (cwd, signal) => wrap(() => service.registryLayers(cwd, signal)),
+    },
+  }
+}
+
+describe('read resource collections and details', () => {
+  it('GET /agents, /models and /aliases return deterministic metadata without prompt bodies or HTTP ETags', async () => {
+    const core = createCore()
+    const alpha = await core.agentDetail('project-dsh', 'user', 'alpha', { cwd: PROJECT })
+    const agents = await read(core, `${CONTROL_BASE_PATH}/agents`, { search: { cwd: PROJECT }, headers: { 'if-none-match': '"anything"' } })
+    expect(agents.status).toBe(200)
+    expect(agents.headers).toBeUndefined()
+    const agentsBody = agents.body as { cwd: string; scope: object; agents: Record<string, unknown>[] }
+    expect(agentsBody.cwd).toBe(PROJECT)
+    expect(agentsBody.agents.map((agent) => agent.agentName)).toEqual(['alpha', 'beta'])
+    for (const agent of agentsBody.agents) {
+      expect('body' in agent).toBe(false)
+      expect('digests' in agent).toBe(false)
+      expect(typeof agent.entryETag).toBe('string')
+      expect(agent.chunks).toEqual([{ slot: 0, etag: expect.any(String) }])
+    }
+    const { cwd: _cwd, scope: _scope, ...alphaResource } = alpha
+    expect(agentsBody.agents[0]).toMatchObject(alphaResource)
+    expect(await read(core, `${CONTROL_BASE_PATH}/agents`, { search: { cwd: PROJECT } })).toEqual(agents)
+
+    const snapshot = await core.snapshot({ cwd: PROJECT })
+    const models = await read(core, `${CONTROL_BASE_PATH}/models`, { search: { cwd: PROJECT }, headers: { 'if-none-match': '"anything"' } })
+    expect(models.status).toBe(200)
+    expect(models.headers).toBeUndefined()
+    const modelsBody = models.body as { models: Record<string, unknown>[] }
+    expect(modelsBody.models.map((model) => model.modelName)).toEqual(['chat', 'empty', 'no-prompt', 'shared'])
+    for (const model of modelsBody.models) {
+      expect('sysPrompt' in model).toBe(false)
+      expect('digests' in model).toBe(false)
+    }
+    const chatModel = modelsBody.models.find((model) => model.modelName === 'chat')
+    const snapshotChat = snapshot.models.find((model) => model.modelName === 'chat')
+    expect(chatModel?.entryETag).toBe(snapshotChat?.digests?.entryETag)
+    expect(chatModel?.chunks).toEqual(snapshotChat?.digests?.chunks)
+    const noPrompt = modelsBody.models.find((model) => model.modelName === 'no-prompt')
+    expect(noPrompt).toMatchObject({ entryETag: null, chunks: [] })
+
+    const aliases = await read(core, `${CONTROL_BASE_PATH}/aliases`, { search: { cwd: PROJECT } })
+    expect(aliases.status).toBe(200)
+    expect(aliases.headers).toBeUndefined()
+    expect((aliases.body as { aliases: { alias: string }[] }).aliases.map((alias) => alias.alias)).toEqual(['smart', 'other'])
+  })
+
+  it('details expose metadata + entryETag + ordered chunks without prompt text, never 304/ETag', async () => {
+    const core = createCore()
+    const agent = await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha`, { search: { cwd: PROJECT }, headers: { 'if-none-match': '*' } })
+    expect(agent.status).toBe(200)
+    expect(agent.headers).toBeUndefined()
+    const agentBody = agent.body as Record<string, unknown>
+    expect(agentBody.agentName).toBe('alpha')
+    expect('body' in agentBody).toBe(false)
+    expect(agentBody.chunks).toEqual([{ slot: 0, etag: expect.any(String) }])
+    expect(typeof agentBody.entryETag).toBe('string')
+
+    const model = await read(core, `${CONTROL_BASE_PATH}/models/chat`, { search: { cwd: PROJECT }, headers: { 'if-none-match': '*' } })
+    expect(model.status).toBe(200)
+    expect(model.headers).toBeUndefined()
+    const modelBody = model.body as Record<string, unknown>
+    expect('sysPrompt' in modelBody).toBe(false)
+    expect(modelBody.entryETag).toBe((await core.modelDetail('chat', { cwd: PROJECT })).entryETag)
+    expect(modelBody.chunks).toEqual([{ slot: 0, etag: expect.any(String) }])
+
+    const noPrompt = await read(core, `${CONTROL_BASE_PATH}/models/no-prompt`, { search: { cwd: PROJECT } })
+    expect(noPrompt.status).toBe(200)
+    expect(noPrompt.body).toMatchObject({ entryETag: null, chunks: [] })
+
+    expect((await read(core, `${CONTROL_BASE_PATH}/agents/user-dsh/user/alpha`, { search: { cwd: PROJECT } })).status).toBe(404)
+    expect((await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/ghost`, { search: { cwd: PROJECT } })).status).toBe(404)
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/ghost`, { search: { cwd: PROJECT } })).status).toBe(404)
+    expect(errorCode(await read(core, `${CONTROL_BASE_PATH}/models/ghost`, { search: { cwd: PROJECT } }))).toBe('not-found')
+    expect((await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/other/alpha`, { search: { cwd: PROJECT } })).status).toBe(400)
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/bad%2Fname`, { search: { cwd: PROJECT } })).status).toBe(400)
+  })
+
+  it('rejects unknown/duplicate query keys and non-GET methods on resource routes', async () => {
+    const core = createCore()
+    for (const pathname of [`${CONTROL_BASE_PATH}/agents`, `${CONTROL_BASE_PATH}/models`, `${CONTROL_BASE_PATH}/aliases`]) {
+      expect((await read(core, pathname, { search: { foo: '1' } })).status).toBe(400)
+      expect((await read(core, pathname, { search: new URLSearchParams([['cwd', PROJECT], ['cwd', PROJECT]]) })).status).toBe(400)
+      const post = await read(core, pathname, { method: 'POST' })
+      expect(post.status).toBe(405)
+      expect(post.headers?.allow).toBe('GET')
+    }
+    const detailPost = await read(core, `${CONTROL_BASE_PATH}/models/chat`, { method: 'POST', search: { cwd: PROJECT } })
+    expect(detailPost.status).toBe(405)
+    expect(detailPost.headers?.allow).toBe('GET')
+    expect((await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha/extra`, { search: { cwd: PROJECT } })).status).toBe(404)
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/chat/extra`, { search: { cwd: PROJECT } })).status).toBe(404)
+  })
+
+  it('soft-falls back malformed cwd on read resources without failing', async () => {
+    const core = createCore()
+    const result = await read(core, `${CONTROL_BASE_PATH}/models`, { search: { cwd: 'relative/path' } })
+    expect(result.status).toBe(200)
+    const body = result.body as { cwd: null; scope: { cwd: null; projectRoot: null }; models: { modelName: string }[] }
+    expect(body.cwd).toBeNull()
+    expect(body.scope).toEqual({ cwd: null, projectRoot: null })
+    // The malformed cwd degrades to user-global: only the user layer's shared model remains.
+    expect(body.models.map((model) => model.modelName)).toEqual(['shared'])
+  })
+})
+
+describe('derived chunk subresources', () => {
+  it('serves agent and model chunks as text/plain with strong ETags and exact 304', async () => {
+    const core = createCore()
+    const agent = await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha/chunks/0`, { search: { cwd: PROJECT } })
+    expect(agent.status).toBe(200)
+    expect(agent.headers?.['content-type']).toBe('text/plain; charset=utf-8')
+    expect(agent.headers?.['cache-control']).toBe('no-store')
+    expect(agent.headers?.etag).toMatch(/^"b3s:[A-Za-z0-9_-]{43}"$/u)
+    const alphaSnapshot = await core.snapshot({ cwd: PROJECT })
+    expect(agent.text).toBe(alphaSnapshot.agents.find((candidate) => candidate.agentName === 'alpha')?.body)
+    expect(agent.body).toBeUndefined()
+    const agentDetail = await core.agentDetail('project-dsh', 'user', 'alpha', { cwd: PROJECT })
+    expect(agent.headers?.etag).toBe(`"${agentDetail.chunks[0]?.etag}"`)
+
+    const model = await read(core, `${CONTROL_BASE_PATH}/models/chat/chunks/0`, { search: { cwd: PROJECT } })
+    expect(model.status).toBe(200)
+    expect(model.text).toBe('system prompt\nline two')
+    expect(model.headers?.['content-type']).toBe('text/plain; charset=utf-8')
+    const modelDetail = await core.modelDetail('chat', { cwd: PROJECT })
+    expect(model.headers?.etag).toBe(`"${modelDetail.chunks[0]?.etag}"`)
+
+    const cached = await read(core, `${CONTROL_BASE_PATH}/models/chat/chunks/0`, {
+      search: { cwd: PROJECT },
+      headers: { 'if-none-match': model.headers?.etag as string },
+    })
+    expect(cached.status).toBe(304)
+    expect(cached.text).toBeUndefined()
+    expect(cached.body).toBeUndefined()
+    expect(cached.headers?.etag).toBe(model.headers?.etag)
+    expect(cached.headers?.['cache-control']).toBe('no-store')
+
+    for (const condition of ['*', '"b3s:unknown"', `W/${model.headers?.etag as string}`, `${model.headers?.etag as string}, "b3s:other"`]) {
+      const stale = await read(core, `${CONTROL_BASE_PATH}/models/chat/chunks/0`, { search: { cwd: PROJECT }, headers: { 'if-none-match': condition } })
+      expect(stale.status).toBe(200)
+      expect(stale.text).toBe('system prompt\nline two')
+      expect(stale.headers?.etag).toBe(model.headers?.etag)
+    }
+  })
+
+  it('404s missing slots/entries and derives chunks purely from current content without prior entry reads', async () => {
+    const core = createCore()
+    const missingSlot = await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha/chunks/1`, { search: { cwd: PROJECT } })
+    expect(missingSlot.status).toBe(404)
+    expect(errorCode(missingSlot)).toBe('not-found')
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/no-prompt/chunks/0`, { search: { cwd: PROJECT } })).status).toBe(404)
+    expect((await read(core, `${CONTROL_BASE_PATH}/models/chat/chunks/not-a-slot`, { search: { cwd: PROJECT } })).status).toBe(404)
+    expect((await read(core, `${CONTROL_BASE_PATH}/agents/user-dsh/user/alpha/chunks/0`, { search: { cwd: PROJECT } })).status).toBe(404)
+
+    const before = new Map(core.files)
+    const first = await read(core, `${CONTROL_BASE_PATH}/models/shared/chunks/0`, { search: { cwd: PROJECT } })
+    expect(first.text).toBe('project prompt')
+    expect(core.files).toEqual(before)
+
+    const write = await dispatchControlRequest({
+      control: core,
+      method: 'POST',
+      pathname: `${CONTROL_BASE_PATH}/registry`,
+      search: new URLSearchParams(),
+      headers: { 'content-type': 'application/json', 'x-dsh-agent-atelier': '1' },
+      bodyText: JSON.stringify({ edit: { kind: 'setSysPrompt', modelName: 'shared', sysPrompt: 'next prompt' }, cwd: PROJECT }),
+      scanId: 2,
+    })
+    expect(write.status).toBe(200)
+    const oldToken = await read(core, `${CONTROL_BASE_PATH}/models/shared/chunks/0`, {
+      search: { cwd: PROJECT },
+      headers: { 'if-none-match': first.headers?.etag as string },
+    })
+    expect(oldToken.status).toBe(200)
+    expect(oldToken.text).toBe('next prompt')
+    expect(oldToken.headers?.etag).not.toBe(first.headers?.etag)
+  })
+})
+
+describe('RPC read resources', () => {
+  it('mirrors REST collection/detail/chunk payloads with etag data and not-found errors', async () => {
+    const core = createCore()
+    const endpoint = createHostEndpoint(createControlHandler({ core }))
+    const remote = rpcRemoteOf(endpoint.service)['agent-atelier']!
+    const restAgents = (await read(core, `${CONTROL_BASE_PATH}/agents`, { search: { cwd: PROJECT } })).body
+    const rpcAgents = await remote.listAgents(PROJECT)
+    expect(rpcAgents).toEqual({ ok: true, value: restAgents })
+    const restModels = (await read(core, `${CONTROL_BASE_PATH}/models`, { search: { cwd: PROJECT } })).body
+    expect(await remote.listModels(PROJECT)).toEqual({ ok: true, value: restModels })
+    const restAliases = (await read(core, `${CONTROL_BASE_PATH}/aliases`, { search: { cwd: PROJECT } })).body
+    expect(await remote.listAliases(PROJECT)).toEqual({ ok: true, value: restAliases })
+
+    const restDetail = (await read(core, `${CONTROL_BASE_PATH}/models/chat`, { search: { cwd: PROJECT } })).body
+    expect(await remote.modelDetail('chat', PROJECT)).toEqual({ ok: true, value: restDetail })
+    const restAgentDetail = (await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha`, { search: { cwd: PROJECT } })).body
+    expect(await remote.agentDetail('project-dsh', 'user', 'alpha', PROJECT)).toEqual({ ok: true, value: restAgentDetail })
+
+    const chunk = await remote.modelChunk('chat', 0, PROJECT)
+    expect(chunk).toEqual({ ok: true, value: { slot: 0, etag: expect.any(String), text: 'system prompt\nline two' } })
+    const badChunk = await remote.modelChunk('chat', 9, PROJECT)
+    expect(badChunk.ok).toBe(false)
+    if (!badChunk.ok) expect(badChunk.error.code).toBe('agent-atelier/not-found')
+    const badAgent = await remote.agentDetail('missing', 'user', 'alpha', PROJECT)
+    expect(badAgent.ok).toBe(false)
+    if (!badAgent.ok) expect(badAgent.error.code).toBe('agent-atelier/not-found')
+
+    const restFindings = (await read(core, `${CONTROL_BASE_PATH}/findings`, { search: { cwd: PROJECT } })).body
+    expect(await remote.findings(PROJECT)).toEqual({ ok: true, value: restFindings })
+    const restLayers = (await read(core, `${CONTROL_BASE_PATH}/registry-layers`, { search: { cwd: PROJECT } })).body
+    expect(await remote.registryLayers(PROJECT)).toEqual({ ok: true, value: restLayers })
+    const restAssemblies = (await read(core, `${CONTROL_BASE_PATH}/assemblies`, { search: { cwd: PROJECT } })).body
+    expect(await remote.assemblies(PROJECT)).toEqual({ ok: true, value: restAssemblies })
+
+    const failure = await endpoint.service.modelDetail('ghost', PROJECT).catch((error: unknown) => error)
+    expect(remoteErrorOf(failure)?.code).toBe('agent-atelier/not-found')
+  })
+})
+
+describe('conditional manifest reads still compute the manifest on 304', () => {
+  it('calls the handler even when If-None-Match matches and omits only the body', async () => {
+    const core = createCore()
+    const handler = createControlHandler({ core })
+    const spy = vi.spyOn(core, 'readRegistryView')
+    const query = { space: 'merged' as const, kind: 'model' as const, cwd: PROJECT }
+    const first = await dispatchControlRequest({
+      control: core, handler, method: 'GET', pathname: `${CONTROL_BASE_PATH}/registry-view`,
+      search: new URLSearchParams(query), headers: {}, bodyText: null, scanId: 1,
+    })
+    expect(first.status).toBe(200)
+    spy.mockClear()
+    const cached = await dispatchControlRequest({
+      control: core, handler, method: 'GET', pathname: `${CONTROL_BASE_PATH}/registry-view`,
+      search: new URLSearchParams(query), headers: { 'if-none-match': first.headers?.etag as string }, bodyText: null, scanId: 2,
+    })
+    expect(cached.status).toBe(304)
+    expect(cached.body).toBeUndefined()
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+})

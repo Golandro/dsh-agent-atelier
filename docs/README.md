@@ -148,6 +148,7 @@
 | [harness-facts.md](agents/harness-facts.md) | 宿主事实与路径；参考库，按节选读 |
 | [dsh-upgrade.md](agents/dsh-upgrade.md) | DSH 升版 SOP：pin 真相源、验收口径与配套记录 |
 | [digest-verification.md](agents/digest-verification.md) | 提示词摘要内核验证记录：官方向量/金标、依赖守卫、基准与平台/Node 矩阵 |
+| [read-verification.md](agents/read-verification.md) | 读面内容清单与读资源验证记录：清单预算、真实 HTTP 200/304 证据、资源语义与回路 |
 
 同目录的 `workspace.*`、`label-colors.*` 是工具配对数据，不是独立规范文档。
 

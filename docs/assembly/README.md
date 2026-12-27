@@ -25,7 +25,7 @@ Agent 会话启动时，把「已解析的 agent + 装配配置」变成一份�
 - **只执行 system 行**：sink 只挂载 `executable === true` 的行；其余通道是 06/07/native 的规划锚点。`model-sys` 仅在 `sysPrompt` 非空时出现；`deployment:persona-prefix` 空正文也注册，用于遮蔽部署级人设。
 - **原生名边界**：直接与宿主 `ctx.systemPrompt` 交互的数据使用原生名 `SystemPrompt` / `PromptSection` / `AssembleContext`；`Assembly*` 领域名只用于规划与投影。`PromptSection.complete` 保留但当前不接线。
 - **挂载生命周期**：注册 scope-visible、scope-lifetime；同 scope 第二次挂载先 dispose 旧注册再整组替换，并发挂载串行化；中途失败回滚并 reject，不留半挂载；`dispose()` 幂等，插件卸载走宿主 effect；注册零持久化。
-- **缺 key 即不可用**：`ControlSnapshot.assemblies` 缺 key 表示链不可解析或装配服务未挂载，不编造规划；`GET /state` 由快照自然携带，不新增 route。
+- **缺 key 即不可用**：`ControlSnapshot.assemblies` 与 `GET /assemblies` 的 `assemblies` 缺 key 表示链不可解析或装配服务未挂载，不编造规划；`/state` 已缩为 `{cwd, scope}`，装配投影由只读投影端点 `GET /agent-atelier/assemblies` 承接（无 HTTP ETag）。
 - **读侧不重跑装配**：提示词预览消费宿主装配产物与注册侧账本，只做分段投影；不重算层合并、不事后归因。详见 [prompt-preview.md](../reference/prompt-preview.md)。
 
 ## 何时用 / 何时不用

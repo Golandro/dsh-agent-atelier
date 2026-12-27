@@ -45,6 +45,7 @@
     "test:summary": "node scripts/test-summary.mjs",
     "test:script": "vitest run --config vitest.script.config.ts",
     "bench:digest": "node scripts/bench-digest.mjs",
+    "bench:read": "node scripts/bench-read.mjs",
     "check:static": "node scripts/check.mjs",
     "check": "node scripts/check.mjs --summary && pnpm run --silent typecheck && pnpm run --silent test:summary",
     "proto": "vite --config prototype/settings-ui/vite.config.ts --host 127.0.0.1 --port 4188",

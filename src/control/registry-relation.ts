@@ -12,7 +12,6 @@ import { modelGroupOf } from '../catalog/index.ts'
 import { routeKey } from '../resolve/index.ts'
 
 import type {
-  AgentDefinition,
   AliasDeclaration,
   AliasDefinition,
   AliasDiagnostic,
@@ -27,6 +26,7 @@ import type {
   ModelRoute,
 } from '../contract/index.ts'
 import { isReadOnlyModelEntry } from './model-entry.ts'
+import type { SnapshotAgent } from './types.ts'
 
 /** How one effective model entry lost availability: its own switch, group fold, or not at all. */
 export type ModelEffectiveDisabledBy = 'declaration' | 'group' | null
@@ -76,7 +76,7 @@ export interface DeclaredEntry<T> extends AliasRegistryLayerRef {
 
 /** Same-generation inputs shared by every relation projection. */
 export interface RegistryRelationInput {
-  readonly agents: readonly AgentDefinition[]
+  readonly agents: readonly SnapshotAgent[]
   readonly aliasSnapshot: AliasRegistrySnapshot
   readonly registryLayers: readonly AliasRegistryLayerSnapshot[]
   readonly aliasDiagnostics: readonly AliasDiagnostic[]
@@ -84,7 +84,7 @@ export interface RegistryRelationInput {
 
 /** The indexes and raw inputs every relation derivation consumes. */
 export interface RegistryRelationContext {
-  readonly agents: readonly AgentDefinition[]
+  readonly agents: readonly SnapshotAgent[]
   readonly snapshot: AliasRegistrySnapshot
   readonly layers: readonly AliasRegistryLayerSnapshot[]
   readonly diagnostics: readonly AliasDiagnostic[]

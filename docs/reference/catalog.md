@@ -632,6 +632,49 @@
 - [ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
 - [docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)
 
+
+## contentTokenOf
+
+### 1. 一句话职责
+
+`contentTokenOf` 把一份已构造好的读面清单对象规范化后做 BLAKE3，返回 `b3s:` + base64url 的内容令牌；它只提供摘要原语，不决定哪些字段应进入清单（字段分类与提示词代位归 control 的 `read-manifest.ts`）。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/catalog/digest.ts`；经 `src/catalog/index.ts`（域公共入口）导出，不属于 `src/catalog/ports.ts` 窄入口，也不进入浏览器可达链。
+- **配套**：`canonicalManifestJson(manifest)` 与 `contentTokenOf(manifest)` 都在同文件；底层复用 `chunkDigestOf` / `formatDigestEtag` 与唯一静态导入的 `@napi-rs/blake-hash` 1.4.0（失败显式抛 `DigestError`，不回退 WASM / 纯 JS）。
+- **消费者**：`src/control/read-manifest.ts` 的三读面清单令牌（`/state`、`/registry-view`、`/prompt-lineage`）；benchmark `scripts/bench-read.mjs` 与 `test/read-manifest.test.ts`。
+
+### 3. 行为契约
+
+- 输入可为任意 JSON 形状的清单：对象键按 UTF-16 码元排序，数组保持顺序，对象中值为 `undefined` 的属性省略（JSON 语义），数组中的 `undefined` 写成 `null`；字符串 / 键经 `JSON.stringify` 转义，数字要求有限值。
+- 输出为 `b3s:` + 43 字符无填充 base64url（32 字节 BLAKE3 摘要的前缀/格式与 chunk / entry ETag 相同），对同一规范化字节串稳定；不同清单（含键顺序以外差异）改变令牌。
+- 非 JSON 值（顶层 `undefined` / 函数 / symbol / bigint / 非有限数字）与循环引用抛 `DigestError`，不返回空串或占位令牌；哈希后端异常同样冒泡。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数、无状态、无缓存、不读写文件；同输入同输出不依赖进程 / 平台（BLAKE3 位一致前提同 [ADR-0015](../adr/0015-blake3-prompt-digest.md)）。
+- 不在 `contentTokenOf` 里排序数组或剔除业务字段：清单构造与字段分类是调用方责任；不要用它替代 entry ETag 公式（entry ETag 对原始 32 字节 chunk 摘要组装后再哈希，不是对 JSON 哈希）。
+
+### 5. 错误与失败语义
+
+- 非法 JSON 值 / 循环引用 / 后端失败抛 `DigestError`（`name === 'DigestError'`）；不静默降级为无令牌。`read-manifest.ts` 的守恒错误 `ManifestFieldClassificationError` 在调用本函数前独立抛出，不会被吞成内容令牌。
+
+### 6. 扩展点
+
+- 清单字段分类或提示词代位规则变化应在 control 的 `read-manifest.ts` 与 ADR/测试中改，不修改本函数的规范 JSON 规则；若未来确有非 JSON 值需进入令牌，必须先扩展契约并重新评估整条读面哈希边界。
+
+### 7. 示例或测试指针
+
+- 测试：`test/read-manifest.test.ts`（三面清单令牌格式、键顺序稳定、observedAt 剔除、提示词代位与未分类字段守卫）、`test/catalog-digest.test.ts`（BLAKE3 向量、ETag 格式与失败关闭）、`scripts/bench-read.mjs`（清单序列化 + BLAKE3 的预算测量）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [catalog README](../catalog/README.md)、[control README](../control/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)
+- [ADR-0015 提示词摘要与读面内容令牌](../adr/0015-blake3-prompt-digest.md)、[GLOSSARY](../../GLOSSARY.md)
+
+
 ## AgentDocumentError
 
 ### 1. 一句话职责

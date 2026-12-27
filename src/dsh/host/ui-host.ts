@@ -15,7 +15,7 @@ import { AGENT_CONTROL_SERVICE } from '../../contract/index.ts'
 import { createControlHandler, errorMessage, isAbortError } from '../../control/index.ts'
 import { installHostEndpoint } from './endpoint.ts'
 import { createPromptPreview } from './prompt-preview.ts'
-import { CONTROL_ROUTE_PATHS, MAX_BODY_BYTES, dispatchControlRequest } from './wire.ts'
+import { CONTROL_PREFIX_ROUTE_PATHS, CONTROL_ROUTE_PATHS, MAX_BODY_BYTES, dispatchControlRequest } from './wire.ts'
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
@@ -33,7 +33,7 @@ type HostPeer = unknown
 
 /** The structural slice of `ctx.webServer` this row registers on. */
 interface HostWebRoute {
-  readonly kind: 'exact'
+  readonly kind: 'exact' | 'prefix'
   readonly path: string
   readonly auth: HostAuthPolicy
   readonly handler: (req: IncomingMessage, res: ServerResponse, peer?: HostPeer) => void | Promise<void>
@@ -81,10 +81,11 @@ export function applyUiHost(ctx: Context): void {
     handler,
     preview,
   }
+  const prefixRoutes = new Set<string>(CONTROL_PREFIX_ROUTE_PATHS)
   for (const path of CONTROL_ROUTE_PATHS) {
     ctx.effect(() =>
       webServer.register({
-        kind: 'exact',
+        kind: prefixRoutes.has(path) ? 'prefix' : 'exact',
         path,
         auth,
         handler: (req, res, peer) => handleControlRequest(req, res, dependencies, peer),
@@ -185,8 +186,13 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body))
 }
 
-/** Write one dispatcher answer; a 304 or absent body ends without a JSON body. */
-function sendResult(res: ServerResponse, result: { readonly status: number; readonly body?: unknown; readonly headers?: Readonly<Record<string, string>> | undefined }): void {
+/** Write one dispatcher answer; a 304 or absent body ends without a body, text answers stay raw. */
+function sendResult(res: ServerResponse, result: {
+  readonly status: number
+  readonly body?: unknown
+  readonly text?: string | undefined
+  readonly headers?: Readonly<Record<string, string>> | undefined
+}): void {
   if (res.headersSent) {
     res.destroy()
     return
@@ -195,12 +201,21 @@ function sendResult(res: ServerResponse, result: { readonly status: number; read
   if (result.headers !== undefined) {
     for (const [name, value] of Object.entries(result.headers)) res.setHeader(name, value)
   }
-  if (result.status === 304 || result.body === undefined) {
+  if (result.status === 304 || (result.body === undefined && result.text === undefined)) {
     res.end()
     return
   }
+  if (result.text !== undefined) {
+    if (result.headers === undefined || !Object.keys(result.headers).some((name) => name.toLowerCase() === 'content-type')) {
+      res.setHeader('content-type', 'text/plain; charset=utf-8')
+    }
+    res.end(result.text)
+    return
+  }
   res.setHeader('content-type', 'application/json; charset=utf-8')
-  res.setHeader('cache-control', 'no-store')
+  if (result.headers === undefined || !Object.keys(result.headers).some((name) => name.toLowerCase() === 'cache-control')) {
+    res.setHeader('cache-control', 'no-store')
+  }
   res.end(JSON.stringify(result.body))
 }
 

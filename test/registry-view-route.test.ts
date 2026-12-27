@@ -75,6 +75,7 @@ describe('GET /agent-atelier/registry-view', () => {
 
     expect([...CONTROL_ROUTE_PATHS]).toContain(`${CONTROL_BASE_PATH}/registry-view`)
     expect(result.status).toBe(200)
+    expect(result.headers?.etag).toMatch(/^"b3s:[A-Za-z0-9_-]{43}"$/u)
     const body = result.body as {
       cwd: string
       scope: { cwd: string; projectRoot: string }
@@ -272,7 +273,23 @@ describe('GET /agent-atelier/registry-view', () => {
     expect(row?.health).toBe(candidate?.health)
   })
 
-  it('keeps GET /state unchanged while adding the new route to the same read-only family', async () => {
+  it('excludes observedAt from the content manifest token while keeping it in the response', async () => {
+    let observedAt = 1000
+    const resolveObservations: ObservationResolver = () => ({
+      observations: { routes: [{ route: { provider: 'openai', model: 'gpt-5' }, failures: 2 }] },
+      observedAt,
+    })
+    const core = createRouteCore({ resolveObservations })
+    const first = await getView(core, { space: 'merged', kind: 'model', cwd: PROJECT })
+    observedAt = 2000
+    const second = await getView(core, { space: 'merged', kind: 'model', cwd: PROJECT })
+    expect(first.headers?.etag).toMatch(/^"b3s:/u)
+    expect(second.headers?.etag).toBe(first.headers?.etag)
+    expect((first.body as { healthObservation: { observedAt: number } }).healthObservation.observedAt).toBe(1000)
+    expect((second.body as { healthObservation: { observedAt: number } }).healthObservation.observedAt).toBe(2000)
+  })
+
+  it('keeps GET /state on the slim {cwd, scope} shape in the same read-only family', async () => {
     const core = createRouteCore()
     const state = await dispatchControlRequest({
       control: core,
@@ -284,7 +301,8 @@ describe('GET /agent-atelier/registry-view', () => {
       scanId: 7,
     })
     expect(state.status).toBe(200)
-    expect(Object.keys(state.body as object).sort()).toEqual(['cwd', 'scanId', 'snapshot'])
+    expect(Object.keys(state.body as object).sort()).toEqual(['cwd', 'scope'])
+    expect(state.headers?.etag).toMatch(/^"b3s:[A-Za-z0-9_-]{43}"$/u)
     expect('healthObservation' in (state.body as object)).toBe(false)
   })
 })

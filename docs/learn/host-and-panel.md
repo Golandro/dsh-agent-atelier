@@ -16,7 +16,7 @@
 
 ### 控制路由
 
-`/agent-atelier/*` 固定 HTTP 路由集合及其信封校验、mutation 标记头、宿主 WebServer 路由准入（`auth`）与请求大小上限（[`CONTROL_ROUTE_PATHS`](../reference/dsh.md#controlroutepaths)、[`dispatchControlRequest`](../reference/dsh.md#dispatchcontrolrequest)）。它只校验信封并调用 control 公共面，不实现域规则；cwd 缺失或坏值退到用户全局，非字符串才是 400。
+`/agent-atelier/*` 固定 HTTP 路由集合及其信封校验、mutation 标记头、宿主 WebServer 路由准入（`auth`）与请求大小上限（[`CONTROL_ROUTE_PATHS`](../reference/dsh.md#controlroutepaths)、[`dispatchControlRequest`](../reference/dsh.md#dispatchcontrolrequest)）。三读面 `/state`、`/registry-view`、`/prompt-lineage` 返回带引号强 `ETag` 的内容清单令牌并按精确 `If-None-Match` 回 304；`/agents`、`/models` 是读资源 prefix 路由（集合 / 详情 / `chunks/<slot>`），读资源与 `/aliases`、`/findings`、`/assemblies`、`/registry-layers` 投影不设 HTTP ETag。它只校验信封并调用 control 公共面，不实现域规则；cwd 缺失或坏值退到用户全局，非字符串才是 400。
 
 ### slots 注册
 

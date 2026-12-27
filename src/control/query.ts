@@ -8,8 +8,8 @@
  * used to be rewritten inline by the list it now serves.
  */
 import { AGENT_SOURCE_RANK } from '../contract/index.ts'
-import type { AgentDefinition, AgentSource } from '../contract/index.ts'
-import type { AgentListQuery, AgentRow } from './types.ts'
+import type { AgentSource } from '../contract/index.ts'
+import type { AgentListQuery, AgentRow, SnapshotAgent } from './types.ts'
 
 /**
  * The layer rank the `layer` axis sorts by: the one contract table (簇 F),
@@ -55,7 +55,7 @@ function issueWeight(row: AgentRow): number {
 }
 
 /** Size of the agent's model chain: the alias order plus the legacy chain. */
-function chainSize(agent: AgentDefinition): number {
+function chainSize(agent: SnapshotAgent): number {
   return (agent.modelOrder?.length ?? 0) + (agent.model?.length ?? 0)
 }
 
@@ -67,6 +67,6 @@ function layerOf(source: AgentSource): NonNullable<AgentListQuery['layer']> {
 }
 
 /** The lowercase haystack a text filter matches against. */
-function haystack(agent: AgentDefinition): string {
+function haystack(agent: SnapshotAgent): string {
   return `${agent.agentName}\n${agent.name}\n${agent.description}`.toLowerCase()
 }

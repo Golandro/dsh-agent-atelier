@@ -135,6 +135,16 @@ function rpcRemoteOf(service: HostEndpointService): AgentAtelierRpcRemote {
     invalidate: signal => wrap(() => service.invalidate(signal)),
     promptPreview: (agentName, cwd, signal) => wrap(() => service.promptPreview(agentName, cwd, signal)),
     promptLineage: (cwd, signal) => wrap(() => service.promptLineage(cwd, signal)),
+    listAgents: (cwd, signal) => wrap(() => service.listAgents(cwd, signal)),
+    listModels: (cwd, signal) => wrap(() => service.listModels(cwd, signal)),
+    listAliases: (cwd, signal) => wrap(() => service.listAliases(cwd, signal)),
+    agentDetail: (providerId, origin, agentName, cwd, signal) => wrap(() => service.agentDetail(providerId, origin, agentName, cwd, signal)),
+    modelDetail: (modelName, cwd, signal) => wrap(() => service.modelDetail(modelName, cwd, signal)),
+    agentChunk: (providerId, origin, agentName, slot, cwd, signal) => wrap(() => service.agentChunk(providerId, origin, agentName, slot, cwd, signal)),
+    modelChunk: (modelName, slot, cwd, signal) => wrap(() => service.modelChunk(modelName, slot, cwd, signal)),
+    findings: (cwd, signal) => wrap(() => service.findings(cwd, signal)),
+    assemblies: (cwd, signal) => wrap(() => service.assemblies(cwd, signal)),
+    registryLayers: (cwd, signal) => wrap(() => service.registryLayers(cwd, signal)),
   }
   return { 'agent-atelier': namespace }
 }
@@ -238,15 +248,31 @@ describe('cwd soft-boundary contract across faces (#212)', () => {
     expect(seen).toEqual(['/override', PROJECT])
 
     const urls: string[] = []
+    const scope = { cwd: '/override', projectRoot: null }
+    const payloads: Record<string, unknown> = {
+      '/agent-atelier/state': { cwd: PROJECT, scope },
+      '/agent-atelier/agents': { cwd: PROJECT, scope, agents: [] },
+      '/agent-atelier/models': { cwd: PROJECT, scope, models: [] },
+      '/agent-atelier/aliases': { cwd: PROJECT, scope, aliases: [] },
+      '/agent-atelier/findings': { cwd: PROJECT, scope, agentDiagnostics: [], aliasDiagnostics: [], findings: [] },
+      '/agent-atelier/assemblies': { cwd: PROJECT, scope, assemblies: {} },
+      '/agent-atelier/registry-layers': { cwd: PROJECT, scope, registryLayers: [] },
+      '/agent-atelier/prompt-lineage': { cwd: PROJECT, scope, layers: [], models: [] },
+    }
     const http = createHttpControlClient({
       cwd: PROJECT,
       fetchImpl: async (input) => {
-      urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
-      return new Response(JSON.stringify({ snapshot: { agents: [], models: [], aliases: [], registryLayers: [], agentDiagnostics: [], aliasDiagnostics: [], findings: [], assemblies: {}, scope: { cwd: null, projectRoot: null } } }), { status: 200 })
+        const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        urls.push(href)
+        const pathname = new URL(href, 'http://host').pathname
+        return new Response(JSON.stringify(payloads[pathname]), { status: 200 })
       },
     })
     await http.snapshot({ cwd: '/override' })
     await http.snapshot()
-    expect(urls.map((url) => new URL(url, 'http://host').searchParams.get('cwd'))).toEqual(['/override', PROJECT])
+    expect(urls.map((url) => new URL(url, 'http://host').searchParams.get('cwd'))).toEqual([
+      ...Array.from({ length: 8 }, () => '/override'),
+      ...Array.from({ length: 8 }, () => PROJECT),
+    ])
   })
 })

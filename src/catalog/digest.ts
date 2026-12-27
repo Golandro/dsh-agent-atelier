@@ -205,3 +205,42 @@ export function promptDigestsFor(
   state.set(resourceId, record)
   return exposeRecord(record)
 }
+
+/**
+ * Canonical JSON for one read-face manifest: object keys sorted by code unit,
+ * arrays keep their order, undefined object properties are omitted (JSON
+ * semantics), and non-JSON values or cycles fail explicitly.
+ */
+export function canonicalManifestJson(value: unknown): string {
+  return canonicalJsonValue(value, new Set())
+}
+
+/** Content token of a canonical JSON manifest: `b3s:` + base64url(BLAKE3(UTF-8 bytes)). */
+export function contentTokenOf(manifest: unknown): string {
+  const canonical = canonicalManifestJson(manifest)
+  return formatDigestEtag(chunkDigestOf(canonical))
+}
+
+function canonicalJsonValue(value: unknown, seen: Set<object>): string {
+  if (value === null) return 'null'
+  if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value)
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new DigestError('manifest JSON does not allow non-finite numbers')
+    return JSON.stringify(value)
+  }
+  if (typeof value !== 'object') {
+    throw new DigestError(`manifest JSON does not allow ${typeof value} values`)
+  }
+  if (seen.has(value)) throw new DigestError('manifest JSON must not contain cycles')
+  seen.add(value)
+  try {
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => item === undefined ? 'null' : canonicalJsonValue(item, seen)).join(',')}]`
+    }
+    const record = value as Record<string, unknown>
+    const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort()
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJsonValue(record[key], seen)}`).join(',')}}`
+  } finally {
+    seen.delete(value)
+  }
+}

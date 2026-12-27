@@ -9,9 +9,18 @@
  * {@link ControlClientError}.
  */
 import { abortError, CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientError } from './client-errors.ts'
+import { composeControlSnapshot } from './read-resources.ts'
 
 import type { ControlClientOptions } from './client.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
+import type {
+  AgentCollectionPayload,
+  AliasCollectionPayload,
+  AssembliesPayload,
+  FindingsPayload,
+  ModelCollectionPayload,
+  RegistryLayersPayload,
+} from './read-resources.ts'
 import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
 import type { AgentChainReport } from './session.ts'
 import type { HealthObservation } from './health-observation.ts'
@@ -19,6 +28,7 @@ import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type {
   ComposedAgentDocument,
   ControlSnapshot,
+  ControlStatePayload,
   DocumentEdit,
   RegistryEdit,
   WritePlan,
@@ -45,7 +55,7 @@ export interface HttpControlClientOptions {
 
 type JsonRecord = Record<string, unknown>
 
-/** The HTTP adapter: one `ControlClient` over the ten exact routes. */
+/** The HTTP adapter: one `ControlClient` over the control routes (manifest reads, read resources, projections and mutation actions). */
 export function createHttpControlClient(options: HttpControlClientOptions = {}): ReadTokenCapableControlClient {
   const baseUrl = trimTrailingSlash(options.baseUrl ?? DEFAULT_BASE_URL)
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
@@ -124,9 +134,9 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     query?: Readonly<Record<string, string | undefined>>,
   ): Promise<ReadTokenResult<Value>> {
     const ifNoneMatch = call?.ifNoneMatch
-    const extra = ifNoneMatch === undefined ? undefined : { 'if-none-match': ifNoneMatch }
+    const extra = ifNoneMatch === undefined ? undefined : { 'if-none-match': `"${ifNoneMatch}"` }
     const { response, parsed } = await requestRaw(endpoint, 'GET', undefined, call, query, extra)
-    const token = etagOf(response) ?? (response.status === 304 ? ifNoneMatch : undefined)
+    const token = logicalEtagOf(response) ?? (response.status === 304 ? ifNoneMatch : undefined)
     if (response.status === 304) {
       if (token === undefined || token.length === 0) {
         throw new ControlClientError(500, 'internal', 'control route 304 response is missing an etag')
@@ -140,20 +150,49 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     return { kind: 'fresh', value: parse(parsed), token }
   }
 
-  function snapshotValue(body: JsonRecord): ControlSnapshot {
-    return readField<ControlSnapshot>(body, 'snapshot')
+  function stateValue(body: JsonRecord): ControlStatePayload {
+    if (body.cwd !== null && typeof body.cwd !== 'string') {
+      throw new ControlClientError(500, 'internal', 'control route response has an invalid "cwd"')
+    }
+    if (!isRecord(body.scope)) {
+      throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "scope"')
+    }
+    return body as unknown as ControlStatePayload
   }
 
   function registryViewValue(body: JsonRecord): RegistryView {
     return readRegistryView(body)
   }
+
+  async function composedSnapshot(call: ControlClientOptions | undefined): Promise<ControlSnapshot> {
+    const state = stateValue(await request('state', 'GET', undefined, call))
+    const [agentsBody, modelsBody, aliasesBody, findingsBody, assembliesBody, layersBody, lineageBody] = await Promise.all([
+      request('agents', 'GET', undefined, call),
+      request('models', 'GET', undefined, call),
+      request('aliases', 'GET', undefined, call),
+      request('findings', 'GET', undefined, call),
+      request('assemblies', 'GET', undefined, call),
+      request('registry-layers', 'GET', undefined, call),
+      request('prompt-lineage', 'GET', undefined, call),
+    ])
+    return composeControlSnapshot({
+      state,
+      agents: readCollectionPayload<AgentCollectionPayload>(agentsBody, 'agents'),
+      models: readCollectionPayload<ModelCollectionPayload>(modelsBody, 'models'),
+      aliases: readCollectionPayload<AliasCollectionPayload>(aliasesBody, 'aliases'),
+      findings: readFindingsPayload(findingsBody),
+      assemblies: readAssembliesPayload(assembliesBody),
+      registryLayers: readRegistryLayersPayload(layersBody),
+      promptLineage: readPromptLineage(lineageBody),
+    })
+  }
   return {
     async snapshot(call) {
-      return snapshotValue(await request('state', 'GET', undefined, call))
+      return await composedSnapshot(call)
     },
 
     async readSnapshot(call) {
-      return await requestRead('state', snapshotValue, call)
+      return await requestRead('state', stateValue, call)
     },
 
     async compose(agentName, call) {
@@ -286,6 +325,57 @@ function etagOf(response: Response): string | undefined {
   const headers = response.headers as Headers | undefined
   const value = typeof headers?.get === 'function' ? headers.get('etag') : undefined
   return value === null ? undefined : value
+}
+
+/** HTTP ETags travel quoted; clients keep the unquoted logical token. */
+function logicalEtagOf(response: Response): string | undefined {
+  const raw = etagOf(response)
+  if (raw === undefined) return undefined
+  const match = /^"([^"]+)"$/u.exec(raw)
+  return match?.[1]
+}
+
+function expectScope(body: JsonRecord, subject: string): void {
+  if (body.cwd !== null && typeof body.cwd !== 'string') {
+    throw new ControlClientError(500, 'internal', `control route ${subject} has an invalid "cwd"`)
+  }
+  if (!isRecord(body.scope)) {
+    throw new ControlClientError(500, 'internal', `control route ${subject} is missing or invalid "scope"`)
+  }
+}
+
+function readCollectionPayload<T extends { readonly cwd: string | null; readonly scope: object }>(body: JsonRecord, field: string): T {
+  expectScope(body, field)
+  if (!Array.isArray(body[field])) {
+    throw new ControlClientError(500, 'internal', `control route ${field} is missing or invalid "${field}"`)
+  }
+  return body as unknown as T
+}
+
+function readFindingsPayload(body: JsonRecord): FindingsPayload {
+  expectScope(body, 'findings')
+  for (const field of ['agentDiagnostics', 'aliasDiagnostics', 'findings']) {
+    if (!Array.isArray(body[field])) {
+      throw new ControlClientError(500, 'internal', `control route findings is missing or invalid "${field}"`)
+    }
+  }
+  return body as unknown as FindingsPayload
+}
+
+function readAssembliesPayload(body: JsonRecord): AssembliesPayload {
+  expectScope(body, 'assemblies')
+  if (!isRecord(body.assemblies)) {
+    throw new ControlClientError(500, 'internal', 'control route assemblies is missing or invalid "assemblies"')
+  }
+  return body as unknown as AssembliesPayload
+}
+
+function readRegistryLayersPayload(body: JsonRecord): RegistryLayersPayload {
+  expectScope(body, 'registry-layers')
+  if (!Array.isArray(body.registryLayers)) {
+    throw new ControlClientError(500, 'internal', 'control route registry-layers is missing or invalid "registryLayers"')
+  }
+  return body as unknown as RegistryLayersPayload
 }
 
 function trimTrailingSlash(value: string): string {

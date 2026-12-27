@@ -247,15 +247,15 @@
 
 ### 2. 定义 / 入口
 
-- **函数、类型与出口**：`src/dsh/host/wire.ts` 的 `dispatchControlRequest`、`ControlDispatchInput`、`ControlDispatchResult`；同文件持有本地 `ROUTE_DECLARATIONS` 声明表、由它派生的 `CONTROL_BASE_PATH`（`/agent-atelier`）/ `CONTROL_ROUTE_PATHS` / `RouteName` / `ROUTES` / `READ_ONLY_ROUTES`、各校验上限常量，以及 `CLIENT_MARKER_HEADER` / `CLIENT_MARKER_VALUE` 的宿主侧转出（唯一定义在 `src/control/client-errors.ts`）。本函数与类型仅经 `src/dsh/host/index.ts`（域公共入口）导出，不在 bundle 兼容入口 `src/index.ts` 导出。
-- **传输适配器**：`src/dsh/host/ui-host.ts` 的 `applyUiHost` 把每条 exact 路由注册到 `ctx.webServer` 并声明宿主 `auth` 准入：有 `connection` 服务时 `required`、完全缺席时 `anonymous`；handler 接收宿主传入的 Peer 参数。`handleControlRequest` 读取有上限的 UTF-8 请求体、创建 response-close 的 `AbortController`，然后调用本分发器；准入由宿主 WebServer 在进入 handler 前完成。`applyUiHost` 需要的 `agentControl` / `webServer` 缺席时只 warn、不挂路由、不使插件激活失败；挂载了旧形状 `connection` 而无人响应 `webserver/authorize` 时，路由仍声明 `required`，由宿主返回 503。
+- **函数、类型与出口**：`src/dsh/host/wire.ts` 的 `dispatchControlRequest`、`ControlDispatchInput`、`ControlDispatchResult`；同文件持有本地 `EXACT_ROUTE_DECLARATIONS` + `PREFIX_ROUTE_DECLARATIONS` 声明表、由它们派生的 `CONTROL_BASE_PATH`（`/agent-atelier`）/ `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` / `RouteName` / `ROUTES` / `READ_ONLY_ROUTES`、各校验上限常量，以及 `CLIENT_MARKER_HEADER` / `CLIENT_MARKER_VALUE` 的宿主侧转出（唯一定义在 `src/control/client-errors.ts`）。本函数与类型仅经 `src/dsh/host/index.ts`（域公共入口）导出，不在 bundle 兼容入口 `src/index.ts` 导出。
+- **传输适配器**：`src/dsh/host/ui-host.ts` 的 `applyUiHost` 把 exact 路由与 `/agents`、`/models` 两个 prefix 路由注册到 `ctx.webServer` 并声明宿主 `auth` 准入：有 `connection` 服务时 `required`、完全缺席时 `anonymous`；handler 接收宿主传入的 Peer 参数。`handleControlRequest` 读取有上限的 UTF-8 请求体、创建 response-close 的 `AbortController`，然后调用本分发器；准入由宿主 WebServer 在进入 handler 前完成。`applyUiHost` 需要的 `agentControl` / `webServer` 缺席时只 warn、不挂路由、不使插件激活失败；挂载了旧形状 `connection` 而无人响应 `webserver/authorize` 时，路由仍声明 `required`，由宿主返回 503。
 
 ### 3. 行为契约
 
 **信封与路由**
 
-- 固定 10 条 exact 路径：`GET /agent-atelier/state`、`GET /agent-atelier/registry-view` 与 `GET /agent-atelier/prompt-lineage` 构成显式只读路由集合，不要求 mutation marker、JSON `content-type` 或请求体；`POST` 的 `compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview` 全部走 mutation 围栏（即使 `prompt-preview` 不改文档，它仍要求 POST 信封，并会在宿主上真正运行 assembly waterfall，响应体带 `sideEffects` 说明）。
-- 路径不属于 `ROUTES` → 404 `not-found`；方法不符 → 405 `method-not-allowed`。mutation 缺少 `x-dsh-agent-atelier: 1` → 403 `forbidden`；`content-type` 不以大小写不敏感的 `application/json` 开头 → 415 `unsupported-media-type`；`bodyText` 缺席或为 `null` → 400 `invalid-request`；UTF-8 字节数超过 `MAX_BODY_BYTES`（1 MiB）→ 413 `payload-too-large`。
+- 固定 14 条 exact 路径 + 2 条 prefix 路径：`GET /agent-atelier/state`、`/registry-view`、`/prompt-lineage` 与读资源 / 投影 `GET /aliases`、`/findings`、`/assemblies`、`/registry-layers` 以及 `GET /agents…`、`GET /models…` 构成显式只读路由集合，不要求 mutation marker、JSON `content-type` 或请求体；`POST` 的 `compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview` 全部走 mutation 围栏（即使 `prompt-preview` 不改文档，它仍要求 POST 信封，并会在宿主上真正运行 assembly waterfall，响应体带 `sideEffects` 说明）。分发先按 exact 路径匹配，再按最长 prefix 匹配；非允许方法返回 405 且带 `Allow: GET`。
+- 路径不属于 `ROUTES` / prefix 集合 → 404 `not-found`；方法不符 → 405 `method-not-allowed`（带 `Allow`）。mutation 缺少 `x-dsh-agent-atelier: 1` → 403 `forbidden`；`content-type` 不以大小写不敏感的 `application/json` 开头 → 415 `unsupported-media-type`；`bodyText` 缺席或为 `null` → 400 `invalid-request`；UTF-8 字节数超过 `MAX_BODY_BYTES`（1 MiB）→ 413 `payload-too-large`。
 - 请求类失败都返回 `{ error: { code, message } }` 形态的结果对象，不抛异常；进入业务后 `throwIfAborted` 检测取消，abort 映射 499 `aborted`，其他未归类的抛出映射 500 `internal`。
 
 **字段校验**
@@ -263,6 +263,7 @@
 - `cwd` 是软边界：GET 查询串重复给 `cwd` → 400；POST 中 `cwd` 非字符串 → 400；`undefined` / `null` / 空串 / 超过 `MAX_CWD_LENGTH`（4096）/ 含 NUL / 非绝对路径都归一为 `null`（user-global），不使请求失败；`readCwdValue` 只保留非字符串信封策略，字符串软规则委托 `src/control/endpoint.ts` 的 `normalizeEndpointCwd`。响应回显归一化后的 `cwd`。
 - `GET /agent-atelier/registry-view` 的查询串：`space`（`merged` / `project` / `user`）与 `kind`（`alias` / `model`）必填且为枚举；`sort`（`name` / `refs` / `layer`）与 `direction`（`asc` / `desc`）非法值 400；四组允许值取自 contract 查询枚举表，查询键集由共享参数 spec 与 `keyof RegistryViewQuery` 编译期对齐；`onlyIssues` 只接受小写 `true` / `false`；`text` 上限 1024 字符，trim 后为空不过滤；任意未知参数或任意重复已知参数（含 `cwd`）400；缺必填、非法值与超长都返回 400 `invalid-request`；坏 `cwd` 仍按上面的软边界回退 `null`，响应 `query` 回显含默认值与 trim 后 `text` 的规范查询。
 - `GET /agent-atelier/prompt-lineage` 的查询串：只接受 `cwd` 且至多一次；任意未知参数或重复 `cwd` 返回 400 `invalid-request`；坏 / 缺失 `cwd` 按软边界回退 `null`（user-global）。RPC 侧 `promptLineage` 的 strict codec 同样只接受可省略的 `cwd`，非字符串值是 `TypeError`。
+- 读资源与投影查询串：`/aliases`、`/findings`、`/assemblies`、`/registry-layers`、`/agents`、`/models` 及其子路径都只接受 `cwd` 且至多一次（未知 / 重复参数 400）；`providerId` / agentName / `modelName` / `slot` 段做路径解码、空值 / 分隔符 / 枚举 / 槽位非负整数校验，非法段返回 400 `invalid-request`（或 404 表示未知路径）；`/agents/<providerId>/<origin>/<agentName>` 三元身份缺一或 origin 不是 `built-in` / `user` → 400；槽位不存在或未知条目 → 404 `not-found`。
 - `agentName` 必须是非空字符串、不超过 128 字符、不含 NUL、不是 `.` / `..`、不含路径分隔符；`edits` 必须为数组且不超过 `MAX_EDITS`（200）。
 - `DocumentEdit` 只有 `setBlockText` 与 `setFrontmatterField`：前者 `blockId` 仅 `frontmatter` / `prose`，`text` 不超过 `MAX_TEXT_LENGTH`（512 KiB）；后者 `field` 必须属于 `FRONTMATTER_FIELD_KEYS`，值可为字符串、字符串数组或 `undefined`（`null` 归一为 `undefined`），单值不超过 `MAX_FIELD_VALUE_LENGTH`（64 KiB），数组不超过 `MAX_FIELD_ITEMS`（64）。
 - `RegistryEdit` 接受 7 种 kind：`setAvailable`、`setSysPrompt`、`remapAlias`、`deleteAlias`、`deleteModel`、`addAlias`、`addModel`（control 侧的命名判别联合，`RegistryEditBase` 共享判别字段）。名字字段必须匹配 `[A-Za-z0-9_.-]+`；只有 `addAlias` / `addModel` 的 `source` 接受 `AliasRegistryLayerSource`（contract `ALIAS_REGISTRY_LAYER_SOURCES` 中的 `project-dsh` / `user-dsh`），`readLayerSource` 直接查同一张表并按表生成错误文案。`REGISTRY_EDIT_READERS` 以 `RegistryEdit['kind']` 为键类型，新增 kind 未补 reader 会在编译期失败。
@@ -271,9 +272,13 @@
 
 | 路由 | 成功响应与异常语义 |
 | --- | --- |
-| `GET state` | 调用 `control.snapshot({ cwd })`，返回 `{ cwd, scanId, snapshot }`；`cwd` 重复是 400。 |
-| `GET registry-view` | 校验查询串后调用 `control.registryView(query, { cwd })`，返回 200 的 `RegistryView`（`cwd` / `scope` / `query` / `rows` / `counts` / `availability` / 可选 `groups` / `healthObservation`）；无 mutation marker / body 要求；`project` 无根按请求空间返回空行与零计数并标 `availability.spaces.project=false`，不回退 `merged`。 |
-| `GET prompt-lineage` | 严格校验查询串后调用 handler 的 `promptLineage(cwd)`，返回 200 的 `PromptLineageView`（`cwd` / `scope` / `layers` / `models`）；无 mutation marker / body 要求；`etag` 响应头与 `if-none-match` 弱比较回 304 且无 body；不触达预览 / 装配 / 观测。 |
+| `GET state` | 调用 handler 的 `state(cwd)`，返回 200 的 `{ cwd, scope }` 与带引号强 `ETag`（内容清单令牌，精确 `If-None-Match` 命中回 304 无 body 且 `Cache-Control: no-store`）；`cwd` 重复是 400；不再返回 `scanId` / `snapshot`。 |
+| `GET registry-view` | 校验查询串后调用 handler 的 `registryView(query, cwd)`，返回 200 的 `RegistryView`（`cwd` / `scope` / `query` / `rows` / `counts` / `availability` / 可选 `groups` / `healthObservation`）与带引号内容清单 `ETag`（精确 304）；无 mutation marker / body 要求；`project` 无根按请求空间返回空行与零计数并标 `availability.spaces.project=false`，不回退 `merged`。 |
+| `GET prompt-lineage` | 严格校验查询串后调用 handler 的 `promptLineage(cwd)`，返回 200 的 `PromptLineageView`（`cwd` / `scope` / `layers` / `models`）与带引号内容清单 `ETag`（精确 304，`Cache-Control: no-store`）；无 mutation marker / body 要求；不触达预览 / 装配 / 观测。 |
+| `GET aliases` / `GET findings` / `GET assemblies` / `GET registry-layers` | 只读投影端点：返回 `{ cwd, scope, aliases / agentDiagnostics+aliasDiagnostics+findings / assemblies / registryLayers }`；无 HTTP `ETag` / 304，查询只接受 `cwd`。 |
+| `GET agents` / `GET models` | 集合：返回 `{ cwd, scope, agents / models }`，顺序确定、剔除正文 / `sysPrompt`、每项带服务端 `entryETag` 与 `chunks`；无 HTTP `ETag` / 304。 |
+| `GET agents/<providerId>/<origin>/<agentName>` / `GET models/<modelName>` | 详情：同样剔除正文，只给元数据 + `entryETag` + 有序 `chunks`；未知身份 404 `not-found`；无 HTTP `ETag` / 304。 |
+| `GET agents/<providerId>/<origin>/<agentName>/chunks/<slot>` / `GET models/<modelName>/chunks/<slot>` | 纯派生分块：`text/plain; charset=utf-8`，强 `ETag: "<chunk etag>"`，`Cache-Control: no-store`；精确 `If-None-Match` 304 无 body；槽位不存在 / 条目未知 404；旧 / 未知令牌、`*`、列表、无引号、`W/` 均 200 新内容。 |
 | `POST compose` | 返回 `{ cwd, document }`；`UnknownAgentError` → 404 `not-found`。 |
 | `POST chain` | 返回 `{ cwd, report, exhausted, healthObservation }`；观测面 `ready`（含空台账）时把当前观测与同一 `observedAt` 传给链解析，候选带 `health`；`unavailable` / `error`（`observation-read-failed` / `observation-invalid-shape`）时候选不带 `health` 且仍为 200，不转 503；链耗尽仍是 200 数据；未知 agent → 404。 |
 | `POST plan` | `planDirtyEdits` 的逐条拒绝作为 `{ cwd, plan }` 的 200 数据返回，不写入。 |
@@ -290,26 +295,26 @@
 ### 4. 不变量与状态 / 生命周期
 
 - **纯分发且先信封后业务**：本函数不读写 `req` / `res`、不发网络、不访问文件系统；路由、方法、mutation 围栏、`content-type`、请求体存在性/大小先于 JSON 解析与业务调用，错误路径不触碰 control。同一输入（含 `scanId` 与 `signal`）产生同一状态/响应对象，唯一外部副作用来自 control / preview 服务。
-- **scanId 只回显**：分发器只把调用方给的 `scanId` 原样放进 state / invalidate / preview 响应；单调计数与每个宿主行的生命周期由 `applyUiHost` 持有。
+- **scanId 只回显**：`scanId` 不再进入 `/state` 响应；分发器只把它原样放进 `invalidate` / `prompt-preview` 响应；单调计数与每个宿主行的生命周期由 `applyUiHost` 持有。
 - **无写入的 plan 与拒绝 commit**：`plan` 永远只返回计划；`commit` 存在拒绝时先返回 400，绝不调用 `control.commit`。
-- **取消与路由同步**：`signal` 传入 control 与 `preview.preview`，response close 由 `ui-host` 触发 abort；`CONTROL_ROUTE_PATHS` / `ROUTES` / `READ_ONLY_ROUTES` 与分发 handler map 都由 `ROUTE_DECLARATIONS` 单表派生，`CONTROL_ROUTE_PATHS` 是 `applyUiHost` 注册的 exact 路径清单，测试对齐数量与集合；分发查 `ROUTE_HANDLERS` 穷举映射表（`invalidate` 独立 handler，不读 body）；三条 GET 读面共用 `readResult` 的 ETag / 304 投影。
+- **取消与路由同步**：`signal` 传入 control 与 `preview.preview`，response close 由 `ui-host` 触发 abort；`CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` / `ROUTES` / `READ_ONLY_ROUTES` 与分发 handler map 由 `EXACT_ROUTE_DECLARATIONS` + `PREFIX_ROUTE_DECLARATIONS` 派生，`applyUiHost` 按路径清单注册 exact / prefix，测试对齐数量与集合；分发查穷举 `ROUTE_HANDLERS` / `PREFIX_ROUTE_HANDLERS`（`invalidate` 独立 handler，不读 body）；三条 GET 读面共用 `readResult` 的带引号强 ETag / 精确 304 投影，304 仍执行 handler（重算清单）只省 body。
 
 ### 5. 错误与失败语义
 
-- **请求错误不 throw**：格式、路由、围栏、限制与未知 agent 等请求类问题都转成 `ControlDispatchResult` 状态；业务调用抛出的非 abort 异常在 catch 中变成 500 `internal`（消息经 `errorMessage` 规整），abort 变 499 `aborted`。状态集合为 404 `not-found`、405 `method-not-allowed`、403 `forbidden`、415 `unsupported-media-type`、400 `invalid-request`（含 commit 编辑被拒）、413 `payload-too-large`、503 `unavailable`、499 `aborted`、500 `internal`。
+- **请求错误不 throw**：格式、路由、围栏、限制、未知 agent 与未知读资源等请求类问题都转成 `ControlDispatchResult` 状态；业务调用抛出的非 abort 异常在 catch 中变成 500 `internal`（消息经 `errorMessage` 规整），abort 变 499 `aborted`。状态集合为 404 `not-found`、405 `method-not-allowed`、403 `forbidden`、415 `unsupported-media-type`、400 `invalid-request`（含 commit 编辑被拒）、413 `payload-too-large`、503 `unavailable`、499 `aborted`、500 `internal`。
 - **写报告与预览降级不是异常**：commit / registry 的宿主失败以 report 结果返回，按 404 / 409 / 500 映射并携带 `report`；预览读面的缺服务、缺会话、缺模型选择、装配失败等降级档由 `preview.preview` 自答为 200 响应中的 `degraded` 数据，分发器只额外把未知 agent 映射为 404、读面未挂载映射为 503；`/chain` 的观测面未挂载 / 读取失败也是 200 数据中的 `healthObservation` 状态，不映射 503。
 - **路由准入**：控制路由在注册时声明宿主 WebServer 的 `auth` 策略——有 `connection` 服务时 `required`、完全缺席时 `anonymous`。准入集中在宿主 WebServer 的 `webserver/authorize`：拒绝时返回 401/403/503 且在进入本分发器前结束，只有获准的请求（连同选定的 Peer）到达 handler；旧形状 `connection` 没有授权决策时按 `required` 返回 503。请求体在传输层先做有界读取，超限和 abort 也可在进分发器前返回 413 / 499。
 
 ### 6. 扩展点
 
-- 新增路由：向 `src/dsh/host/wire.ts` 的 `ROUTE_DECLARATIONS` 追加声明并补 `ROUTE_HANDLERS` 的穷举 handler（`CONTROL_ROUTE_PATHS` / `ROUTES` / `READ_ONLY_ROUTES` 自动派生），再同步客户端适配器；只读 GET 严格查询参照 `registry-view` / `prompt-lineage` 的未知 / 重复参数校验；`applyUiHost` 会遍历路径清单注册 exact 路由，不能依赖通配匹配。新增 RPC 方法则同步 `ENDPOINT_OPERATIONS`、`AgentAtelierRpcNamespace` 与两端显式方法体。观测面通过 `ControlDependencies.resolveObservations` 注入，wire 只序列化顶层 `healthObservation`，不自行读时钟或判定健康。
+- 新增路由：向 `src/dsh/host/wire.ts` 的 `EXACT_ROUTE_DECLARATIONS` / `PREFIX_ROUTE_DECLARATIONS` 追加声明并补对应穷举 handler（路径表 / `ROUTES` / `READ_ONLY_ROUTES` 自动派生），再同步客户端适配器；只读 GET 严格查询参照 `registry-view` / `prompt-lineage` 的未知 / 重复参数校验；`applyUiHost` 按路径清单注册 exact 或 prefix 路由，不靠无约束通配。新增 RPC 方法则同步 `ENDPOINT_OPERATIONS`、`AgentAtelierRpcNamespace` 与两端显式方法体。观测面通过 `ControlDependencies.resolveObservations` 注入，wire 只序列化顶层 `healthObservation`，不自行读时钟或判定健康。
 - 新增编辑种类：`DocumentEdit` / `RegistryEdit` 的新 kind 必须同时补上 `readEdit` 或 `REGISTRY_EDIT_READERS` 的 reader；后者以键类型做穷尽检查，漏掉 reader 会编译失败。
 - 调整限制：在 `wire.ts` 的具名上限常量处改，并让 `ui-host` 的传输层读取上限与之一致；不要在 handler 内嵌私有限制。
 - 预览扩展：`preview` 注入是可缺省的读面端口；新读能力走 `PromptPreview` 的实现与 `createPromptPreview`，wire 只做信封校验和状态映射，不重写投影；领域规则继续落在 `control` / `catalog` / `assembly` 公共入口，wire 不复制合并、编辑或链解析逻辑。
 
 ### 7. 示例或测试指针
 
-- **传输与测试**：传输与挂载见 `src/dsh/host/ui-host.ts` 的 `applyUiHost` / `handleControlRequest` 与 `src/dsh/host/plugin.ts`。测试：`test/host-wiring.test.ts`（路由集合、宿主 `auth` 声明、字段校验、状态映射、`cwd` 回退、路由注册与卸载）；`test/registry-view-route.test.ts`（GET `/registry-view` 查询校验、坏 cwd、只读与 `/state` 回归）；`test/prompt-lineage-route.test.ts`（GET `/prompt-lineage` 严格查询、坏 cwd、只读、ETag / 304、写后失效与不触达预览 / 装配 / 观测）；`test/health-observation.test.ts`（`/chain` 顶层观测状态与 `/state` 形状回归）；`test/prompt-preview-route/wire.test.ts`（预览路由与活表接线）；`test/prompt-preview-port.test.ts`（读面端口）；`test/i18n-diagnostic-emit.test.ts`（tier A 诊断消息键经 wire 透传）；`test/control-client.test.ts`（HTTP 适配器与服务端契约一致）。
+- **传输与测试**：传输与挂载见 `src/dsh/host/ui-host.ts` 的 `applyUiHost` / `handleControlRequest` 与 `src/dsh/host/plugin.ts`。测试：`test/host-wiring.test.ts`（路由集合、prefix/exact 注册、宿主 `auth` 声明、字段校验、状态映射、`cwd` 回退、投影端点）；`test/registry-view-route.test.ts`（GET `/registry-view` 查询校验、坏 cwd、只读、内容清单 ETag / `observedAt` 剔除与 `/state` 回归）；`test/prompt-lineage-route.test.ts`（GET `/prompt-lineage` 严格查询、坏 cwd、只读、强 ETag / 304、写后变化与不触达预览 / 装配 / 观测）；`test/read-resources.test.ts`（集合 / 详情 / chunk 200/304/404 / 纯派生 / RPC 镜像 / 304 仍重算清单）；`test/read-manifest.test.ts`（清单守恒与代位守卫）；`test/health-observation.test.ts`（`/chain` 顶层观测状态与 `/state` 形状回归）；`test/prompt-preview-route/wire.test.ts`（预览路由与活表接线）；`test/prompt-preview-port.test.ts`（读面端口）；`test/i18n-diagnostic-emit.test.ts`（tier A 诊断消息键经 `/findings` 透传）；`test/control-client.test.ts`（HTTP 适配器与服务端契约一致）。
 
 ### 8. 相关链接
 
@@ -321,19 +326,19 @@
 
 ### 1. 一句话职责
 
-`CONTROL_ROUTE_PATHS` 是 dsh 控制面在 `ctx.webServer` 上注册的 10 条 exact 路由的冻结清单；它回答“控制面占用了哪些精确路径”，不回答各路径的方法或业务语义（方法表与处理器仍在 `wire.ts`）。
+`CONTROL_ROUTE_PATHS` 是 dsh 控制面在 `ctx.webServer` 上注册的 16 条路径（14 条 exact + 2 条 prefix）的冻结清单；它回答“控制面占用了哪些已知路径”，不回答各路径的方法或业务语义（方法表与处理器仍在 `wire.ts`；prefix 集合另由 `CONTROL_PREFIX_ROUTE_PATHS` 标出）。
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/dsh/host/wire.ts` 中由本地 `ROUTE_DECLARATIONS` 单表派生的只读路径元组，元素都由 `CONTROL_BASE_PATH`（`/agent-atelier`）拼接：`state`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview`、`registry-view`、`prompt-lineage`。
+- **定义**：`src/dsh/host/wire.ts` 中由本地 `EXACT_ROUTE_DECLARATIONS` + `PREFIX_ROUTE_DECLARATIONS` 派生的只读路径元组，元素都由 `CONTROL_BASE_PATH`（`/agent-atelier`）拼接：`state`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview`、`registry-view`、`prompt-lineage`、`aliases`、`findings`、`assemblies`、`registry-layers`、`agents`（prefix）、`models`（prefix）。`CONTROL_PREFIX_ROUTE_PATHS` 是其中 prefix 路径 `['/agent-atelier/agents', '/agent-atelier/models']` 的子集清单。
 - **导出**：`src/dsh/host/index.ts`（域公共入口）导出；bundle 兼容入口没有导出它。`CONTROL_BASE_PATH` 同样在同处定义并由 host 入口导出。
-- **消费者**：`src/dsh/host/ui-host.ts` 的 `applyUiHost` 遍历该清单逐条注册 exact 路由；`src/dsh/host/wire.ts` 的 `ROUTES` 与 `READ_ONLY_ROUTES` 由同一张声明表派生，`ROUTE_HANDLERS` 按 `RouteName` 穷举分发。
+- **消费者**：`src/dsh/host/ui-host.ts` 的 `applyUiHost` 遍历该清单，按 `CONTROL_PREFIX_ROUTE_PATHS` 注册 `kind: 'prefix'`，其余注册 `kind: 'exact'`；`src/dsh/host/wire.ts` 的 `ROUTES` 与 `READ_ONLY_ROUTES` 由同一张声明表派生，`ROUTE_HANDLERS` / `PREFIX_ROUTE_HANDLERS` 分别按 `RouteName` / prefix 名穷举分发。
 
 ### 3. 行为契约
 
-- 清单顺序固定为 `state → compose → chain → plan → commit → registry → invalidate → prompt-preview → registry-view → prompt-lineage`；每个元素是完整的绝对 pathname（包含 `/agent-atelier` 前缀），不是相对段。
-- 清单只表示“已挂路由”，不包含方法：`/state`、`/registry-view` 与 `/prompt-lineage` 是 GET（显式只读集合），其余七条是 POST；mutation 围栏、JSON `content-type`、请求体大小限制由 `dispatchControlRequest` 的显式只读集合 / 方法判定应用，而不是由路径清单本身携带，也不会误免 `prompt-preview` 的 POST 围栏。
-- `applyUiHost` 对每条路径都注册 `kind: 'exact'`，不会匹配子路径或前缀通配；注册 disposer 挂在本行的 `ctx.effect` 上，随行卸载撤销。
+- 清单顺序固定为 exact 声明顺序（`state → compose → chain → plan → commit → registry → invalidate → prompt-preview → registry-view → prompt-lineage → aliases → findings → assemblies → registry-layers`）再接 prefix 声明顺序（`agents → models`）；每个元素是完整的绝对 pathname（包含 `/agent-atelier` 前缀），不是相对段。
+- 清单只表示“已挂路由”，不包含方法：`/state`、`/registry-view`、`/prompt-lineage`、`/aliases`、`/findings`、`/assemblies`、`/registry-layers` 与两个资源前缀是 GET（显式只读集合），其余七条是 POST；mutation 围栏、`content-type`、请求体大小限制由 `dispatchControlRequest` 的显式只读集合 / 方法判定应用，而不是由路径清单本身携带，也不会误免 `prompt-preview` 的 POST 围栏。
+- `applyUiHost` 对 exact 路径注册 `kind: 'exact'`，对 `/agents` / `/models` 注册 `kind: 'prefix'`（能匹配其下详情与 chunk 子路径，未知子路径仍 404）；注册 disposer 挂在本行的 `ctx.effect` 上，随行卸载撤销。
 - 宿主缺少 `agentControl` 或 `webServer` 时 `applyUiHost` warn 并直接返回，因此清单中的路由一条都不注册；`connection` 服务存在但形状不对时路由仍注册并声明 `required`，没有 `webserver/authorize` 决策时由宿主返回 503。
 - 分发器遇到清单内但不属于 `ROUTES` 的路径仍会 404；遇到方法不符返回 405 `method-not-allowed`。
 
@@ -353,14 +358,14 @@
 
 ### 6. 扩展点
 
-- 新增控制路由：向 `ROUTE_DECLARATIONS` 追加 pathname / 方法 / 名称 / `readOnlyFence`，在 `ROUTE_HANDLERS` 增加穷举 handler，并在 `ui-host` 的预览 / 依赖接线中提供所需服务，再同步客户端适配器与测试；不要分别手改派生清单。
+- 新增控制路由：向 `EXACT_ROUTE_DECLARATIONS` 或 `PREFIX_ROUTE_DECLARATIONS` 追加 pathname / 方法 / 名称 / `readOnlyFence`，在对应 `ROUTE_HANDLERS` / `PREFIX_ROUTE_HANDLERS` 增加穷举 handler，并在 `ui-host` 的预览 / 依赖接线中提供所需服务，再同步客户端适配器与测试；不要分别手改派生清单或 `CONTROL_PREFIX_ROUTE_PATHS`。
 - 调整基础路径：改 `CONTROL_BASE_PATH` 会影响全部元素与客户端调用；不得只改其中一条，保持“一个命名空间、一组预算好的路径”这一形状。
 - 变更路由方法：改 `ROUTES` 的方法数组并同步客户端和 mutation 围栏测试；路径清单本身不记录方法。
-- 不要为子路径增加通配路由；该控制的契约是 exact pathname。
+- 不要为无界子路径增加通配；只有 `/agents` 与 `/models` 两个声明过的 prefix 面内部按有限段解析，其他控制路径保持 exact pathname。
 
 ### 7. 示例或测试指针
 
-- 注册消费：`src/dsh/host/ui-host.ts` 的 `applyUiHost`；分发方法表：`src/dsh/host/wire.ts` 的 `ROUTE_DECLARATIONS` / `ROUTES` / `ROUTE_HANDLERS`。
+- 注册消费：`src/dsh/host/ui-host.ts` 的 `applyUiHost`；分发方法表：`src/dsh/host/wire.ts` 的 `EXACT_ROUTE_DECLARATIONS` / `PREFIX_ROUTE_DECLARATIONS` / `ROUTES` / `ROUTE_HANDLERS` / `PREFIX_ROUTE_HANDLERS`。
 - 测试：`test/host-wiring.test.ts`（注册集合、数量、方法/状态）、`test/plugin.test.ts`（`role: 'ui-host'` 只挂控制路由且数量匹配）、`test/prompt-preview-route/wire.test.ts`（预览路由接入后仍按统一清单注册）、`test/prompt-lineage-route.test.ts`（继承读面接入后仍按统一清单注册）。
 
 ### 8. 相关链接

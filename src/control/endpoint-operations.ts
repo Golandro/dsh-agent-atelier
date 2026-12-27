@@ -1,18 +1,22 @@
 /**
  * Browser-safe RPC operation metadata for the agent-atelier endpoint (#212).
  *
- * This module is the single source for the ten RPC method names, each
+ * This module is the single source for the twenty RPC method names, each
  * operation's ordered business parameters (name, optionality, parameter kind
  * and typeSymbol), its cancellation flag and its result-codec key. It is pure
  * data: no runtime import/export-from, no host package, no Node module, no
  * projection graph. Host and client codecs stay in their own layers and are
- * looked up from these keys; REST exact routes are not derived from this table.
+ * looked up from these keys; REST exact / prefix routes are not derived from this table.
  */
 
 /** Business-parameter kinds shared by the host and client codec maps. */
 export type EndpointParameterKind =
   | 'cwd'
   | 'agentName'
+  | 'modelName'
+  | 'providerId'
+  | 'origin'
+  | 'slot'
   | 'edits'
   | 'edit'
   | 'space'
@@ -34,6 +38,10 @@ export interface EndpointOperationParameter {
 export const ENDPOINT_PARAMETER_TYPE_SYMBOLS = {
   cwd: 'dsh-agent-atelier#cwd',
   agentName: 'dsh-agent-atelier#agent-name',
+  modelName: 'dsh-agent-atelier#model-name',
+  providerId: 'dsh-agent-atelier#provider-id',
+  origin: 'dsh-agent-atelier#agent-origin',
+  slot: 'dsh-agent-atelier#chunk-slot',
   edits: 'dsh-agent-atelier#document-edits',
   edit: 'dsh-agent-atelier#registry-edit',
   space: 'dsh-agent-atelier#registry-space',
@@ -54,6 +62,26 @@ const agentName = {
   name: 'agentName',
   paramKind: 'agentName',
   typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.agentName,
+} as const satisfies EndpointOperationParameter
+const modelName = {
+  name: 'modelName',
+  paramKind: 'modelName',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.modelName,
+} as const satisfies EndpointOperationParameter
+const providerId = {
+  name: 'providerId',
+  paramKind: 'providerId',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.providerId,
+} as const satisfies EndpointOperationParameter
+const origin = {
+  name: 'origin',
+  paramKind: 'origin',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.origin,
+} as const satisfies EndpointOperationParameter
+const slot = {
+  name: 'slot',
+  paramKind: 'slot',
+  typeSymbol: ENDPOINT_PARAMETER_TYPE_SYMBOLS.slot,
 } as const satisfies EndpointOperationParameter
 const edits = {
   name: 'edits',
@@ -151,6 +179,56 @@ export const ENDPOINT_OPERATIONS = {
     parameters: [cwd],
     cancellation: true,
     resultCodecKey: 'promptLineage',
+  },
+  listAgents: {
+    parameters: [cwd],
+    cancellation: true,
+    resultCodecKey: 'listAgents',
+  },
+  listModels: {
+    parameters: [cwd],
+    cancellation: true,
+    resultCodecKey: 'listModels',
+  },
+  listAliases: {
+    parameters: [cwd],
+    cancellation: true,
+    resultCodecKey: 'listAliases',
+  },
+  agentDetail: {
+    parameters: [providerId, origin, agentName, cwd],
+    cancellation: true,
+    resultCodecKey: 'agentDetail',
+  },
+  modelDetail: {
+    parameters: [modelName, cwd],
+    cancellation: true,
+    resultCodecKey: 'modelDetail',
+  },
+  agentChunk: {
+    parameters: [providerId, origin, agentName, slot, cwd],
+    cancellation: true,
+    resultCodecKey: 'agentChunk',
+  },
+  modelChunk: {
+    parameters: [modelName, slot, cwd],
+    cancellation: true,
+    resultCodecKey: 'modelChunk',
+  },
+  findings: {
+    parameters: [cwd],
+    cancellation: true,
+    resultCodecKey: 'findings',
+  },
+  assemblies: {
+    parameters: [cwd],
+    cancellation: true,
+    resultCodecKey: 'assemblies',
+  },
+  registryLayers: {
+    parameters: [cwd],
+    cancellation: true,
+    resultCodecKey: 'registryLayers',
   },
 } as const
 

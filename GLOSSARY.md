@@ -290,6 +290,21 @@ _Avoid_: 项目根 / 扫描 cwd（目录不是条目落点）、损坏层的写�
 _Owner_: control
 _Avoid_: 读面失效令牌 / 读令牌 / revision / 读键（旧称，已退役）、内容哈希（不是整段响应哈希）、弱 ETag（无 `W/` 比较）
 
+**读资源（read resource）**:
+REST 读面的资源化读取：`GET /agent-atelier/agents` / `/models` / `/aliases` 集合（确定性顺序、完整不分页、剔除 agent `body` 与 model `sysPrompt`）、`/agents/<providerId>/<origin>/<agentName>` 与 `/models/<modelName>` 详情（元数据 + `entryETag` + 有序 `chunks`，不含正文）、以及 `.../chunks/<slot>` 正文子资源。集合、详情与投影端点不设 HTTP `ETag` / 304；chunk 带强 `ETag` 与精确条件请求。资源身份稳定、每次从当前注册表内容纯派生；v1 不提供资源删除或 `DELETE /cache`。
+_Owner_: control
+_Avoid_: `/state` 快照聚合（旧形状已退役）、RPC 万能 `readResource`、HTTP 列表分页 / 截断
+
+**chunk 子资源（chunk subresource）**:
+`GET /agent-atelier/agents/<providerId>/<origin>/<agentName>/chunks/<slot>` 与 `/models/<modelName>/chunks/<slot>`：`text/plain; charset=utf-8`，强 `ETag: "b3s:<chunkDigest>"`，精确单令牌 `If-None-Match` 命中回 304（带 ETag、`Cache-Control: no-store`、无 body），槽位 / 条目不存在 404，旧或未知令牌、`*`、多值列表、无引号、`W/` 都按 200 新内容；每次从当前内容派生、不依赖先读详情或物化缓存。
+_Owner_: control
+_Avoid_: 静态 chunk 文件 / 物化依赖（v1 不采用）、整段响应哈希、弱 ETag
+
+**读面投影端点（read projection endpoint）**:
+承接 `/state` 瘦身后原聚合字段的只读 HTTP 端点：`GET /agent-atelier/findings`（诊断与 findings）、`/assemblies`（逐 agent 装配计划）、`/registry-layers`（原始层投影）；响应统一带 `cwd` / `scope`，与原读面同源同代；都不设 HTTP `ETag` / 304。
+_Owner_: control
+_Avoid_: 把聚合字段塞回 `/state`、客户端重算 findings / assemblies / layers
+
 **摘要状态（digest state）**:
 提示词摘要按加载代际保存在进程内的状态：覆盖 Agent 原始正文与模型生效 `sysPrompt` 的 UTF-8 字节；不落盘、无 watcher，写成功 / `invalidate()` / 重启后由内容重建，缺失、损坏或版本不符即丢弃重算；缺失依赖或加载失败必须显式失败，不静默回退。摘要 helper 内化在资源注册表读写面，其他模块只读消费。
 _Owner_: catalog

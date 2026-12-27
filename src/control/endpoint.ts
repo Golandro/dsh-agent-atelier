@@ -4,30 +4,39 @@
  * takes the caller's business arguments plus a soft `cwd`, calls the control
  * core, and returns domain data. Failures keep the control domain shapes:
  * plan rejections and write reports are data; hard failures are the domain
- * errors the core throws. Read answers carry one server-authoritative
- * invalidation token (a weak ETag-style revision token, never a content hash).
+ * errors the core throws. The three manifest read faces (`state`,
+ * `registryView`, `promptLineage`) carry one server-authoritative content
+ * manifest token (`b3s:` + base64url(BLAKE3(canonical JSON manifest))); token
+ * values are opaque data here, with HTTP quoting belonging to the wire. Read
+ * resources return payloads without an `etag`; chunk payloads carry their own
+ * chunk etag as data, and unknown entries / slots raise `ResourceNotFoundError`.
  */
 import { isAbsolute } from 'node:path'
 
 import { throwIfAborted } from './client-errors.ts'
 import { planDirtyEdits } from './core.ts'
-import {
-  createReadTokenSource,
-  promptLineageTokenKey,
-  registryViewTokenKey,
-  stateTokenKey,
-} from './read-token.ts'
 
 import type { PromptPreviewResponse } from '../contract/index.ts'
 import type { ControlCore } from './core.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
+import type {
+  AgentCollectionPayload,
+  AgentDetailPayload,
+  AliasCollectionPayload,
+  AssembliesPayload,
+  ChunkPayload,
+  FindingsPayload,
+  ModelCollectionPayload,
+  ModelDetailPayload,
+  RegistryLayersPayload,
+} from './read-resources.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { AgentChainReport } from './session.ts'
 import type {
   ComposedAgentDocument,
-  ControlSnapshot,
   DocumentEdit,
   RegistryEdit,
+  ControlStatePayload,
   WritePlan,
   WriteRejection,
   WriteReport,
@@ -36,10 +45,10 @@ import type {
 /** Largest cwd accepted by the soft workspace scope boundary. */
 export const MAX_CWD_LENGTH = 4096
 
-/** One read-face answer plus its server-authoritative invalidation token. */
+/** One manifest read-face answer plus its server-authoritative content token (unquoted). */
 export interface EndpointRead<Value> {
   readonly value: Value
-  readonly token: string
+  readonly etag: string
 }
 
 /** The prompt-preview port is not mounted on this host row. */
@@ -66,7 +75,7 @@ export interface ControlPreviewPort {
 /** Per-call transport context; none of it is business input. */
 export interface EndpointCallOptions {
   readonly signal?: AbortSignal | undefined
-  /** Wire request scan token echoed by `state` / `invalidate` / `promptPreview`. */
+  /** Wire request scan token echoed by `invalidate` / `promptPreview`. */
   readonly scanId?: number | undefined
   /** Direct override of the handler-level preview port. */
   readonly preview?: ControlPreviewPort | undefined
@@ -93,12 +102,8 @@ export interface ReportEndpointResult extends CommitEndpointResultBase {
 /** Commit's domain answer: planning rejections stay data; only planned commits return a report. */
 export type CommitEndpointResult = PlanRejectedEndpointResult | ReportEndpointResult
 
-/** Payload of the `/state` read. */
-export interface EndpointStatePayload {
-  readonly cwd: string | null
-  readonly scanId: number
-  readonly snapshot: ControlSnapshot
-}
+/** Payload of the `/state` read: the requested cwd plus the resolved scope. */
+export type EndpointStatePayload = ControlStatePayload
 
 /** Payload of a compose / document read. */
 export interface EndpointComposePayload {
@@ -175,6 +180,29 @@ export interface ControlHandler {
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
   ): Promise<EndpointRead<PromptLineageView>>
+  listAgents(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<AgentCollectionPayload>
+  listModels(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<ModelCollectionPayload>
+  listAliases(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<AliasCollectionPayload>
+  agentDetail(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<AgentDetailPayload>
+  modelDetail(modelName: string, cwd: string | null | undefined, call?: EndpointCallOptions): Promise<ModelDetailPayload>
+  agentChunk(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    slot: number,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<ChunkPayload>
+  modelChunk(modelName: string, slot: number, cwd: string | null | undefined, call?: EndpointCallOptions): Promise<ChunkPayload>
+  findings(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<FindingsPayload>
+  assemblies(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<AssembliesPayload>
+  registryLayers(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<RegistryLayersPayload>
 }
 
 /** Everything the handler is built over. */
@@ -203,33 +231,25 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
     localScanId += 1
     return localScanId
   })
-  const tokens = createReadTokenSource()
 
   const scanIdOf = (call: EndpointCallOptions | undefined): number => call?.scanId ?? nextScanId()
   const guard = (call: EndpointCallOptions | undefined): void => {
     throwIfAborted(call?.signal)
   }
-  const reportChanged = (report: WriteReport): boolean => report.results.some((result) => result.ok)
 
   return {
     async state(cwd, call) {
       guard(call)
       const scope = normalizeEndpointCwd(cwd)
-      const snapshot = await deps.core.snapshot({ cwd: scope })
-      return {
-        value: { cwd: scope, scanId: scanIdOf(call), snapshot },
-        token: tokens.tokenOf(...stateTokenKey(scope)),
-      }
+      const read = await deps.core.readState({ cwd: scope })
+      return { value: read.value, etag: read.token }
     },
 
     async registryView(query, cwd, call) {
       guard(call)
       const scope = normalizeEndpointCwd(cwd)
-      const view = await deps.core.registryView(query, { cwd: scope })
-      return {
-        value: view,
-        token: tokens.tokenOf(...registryViewTokenKey(scope, view.query)),
-      }
+      const read = await deps.core.readRegistryView(query, { cwd: scope })
+      return { value: read.value, etag: read.token }
     },
 
     async compose(agentName, cwd, call) {
@@ -259,7 +279,6 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
       const plan = await planDirtyEdits(deps.core, edits, { cwd: scope })
       if (plan.rejections.length > 0) return { kind: 'plan-rejected', cwd: scope, rejections: plan.rejections }
       const report = await deps.core.commit(plan)
-      if (reportChanged(report)) tokens.bump()
       return { kind: 'report', cwd: scope, report }
     },
 
@@ -267,14 +286,12 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
       guard(call)
       const scope = normalizeEndpointCwd(cwd)
       const report = await deps.core.applyRegistryEdit(edit, { cwd: scope })
-      if (reportChanged(report)) tokens.bump()
       return { cwd: scope, report }
     },
 
     async invalidate(call) {
       guard(call)
       deps.core.invalidate()
-      tokens.bump()
       return { ok: true, scanId: scanIdOf(call) }
     },
 
@@ -294,11 +311,58 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
     async promptLineage(cwd, call) {
       guard(call)
       const scope = normalizeEndpointCwd(cwd)
-      const view = await deps.core.promptLineage({ cwd: scope })
-      return {
-        value: view,
-        token: tokens.tokenOf(...promptLineageTokenKey(scope)),
-      }
+      const read = await deps.core.readPromptLineage({ cwd: scope })
+      return { value: read.value, etag: read.token }
+    },
+
+    async listAgents(cwd, call) {
+      guard(call)
+      return await deps.core.listAgents({ cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async listModels(cwd, call) {
+      guard(call)
+      return await deps.core.listModels({ cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async listAliases(cwd, call) {
+      guard(call)
+      return await deps.core.listAliases({ cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async agentDetail(providerId, origin, agentName, cwd, call) {
+      guard(call)
+      return await deps.core.agentDetail(providerId, origin, agentName, { cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async modelDetail(modelName, cwd, call) {
+      guard(call)
+      return await deps.core.modelDetail(modelName, { cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async agentChunk(providerId, origin, agentName, slot, cwd, call) {
+      guard(call)
+      return await deps.core.agentChunk(providerId, origin, agentName, slot, { cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async modelChunk(modelName, slot, cwd, call) {
+      guard(call)
+      return await deps.core.modelChunk(modelName, slot, { cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async findings(cwd, call) {
+      guard(call)
+      return await deps.core.findings({ cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async assemblies(cwd, call) {
+      guard(call)
+      return await deps.core.assemblies({ cwd: normalizeEndpointCwd(cwd) })
+    },
+
+    async registryLayers(cwd, call) {
+      guard(call)
+      return await deps.core.registryLayers({ cwd: normalizeEndpointCwd(cwd) })
     },
   }
 }

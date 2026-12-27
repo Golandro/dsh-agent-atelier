@@ -1,13 +1,13 @@
 /**
- * The RPC adapter of the browser control client port (#200).
+ * The RPC adapter of the browser control client port (#200 / #255).
  *
  * Browser-safe by construction: it has no runtime host-package import and
  * receives the Client Remote service instance from the connector. The remote
  * namespace is read through the structural slice below, so the control matrix
  * stays free of `@deepseek-ai/*` imports. Every call folds the Remote result
  * branch back onto `ControlClientError` reject semantics; cancellation is the
- * shared `AbortError`. Read answers pass the server invalidation token through
- * for local invalidation and cross-face switching.
+ * shared `AbortError`. Manifest read answers pass the server content token
+ * through as `etag` data; there is no HTTP conditional semantics on this face.
  */
 import {
   abortError,
@@ -18,6 +18,7 @@ import {
   throwIfAborted,
 } from './client-errors.ts'
 import { previewViewOf } from './preview.ts'
+import { composeControlSnapshot } from './read-resources.ts'
 
 import type { ControlClientOptions } from './client.ts'
 import type {
@@ -29,10 +30,22 @@ import type {
   EndpointStatePayload,
 } from './endpoint.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
+import type {
+  AgentCollectionPayload,
+  AgentDetailPayload,
+  AliasCollectionPayload,
+  AssembliesPayload,
+  ChunkPayload,
+  FindingsPayload,
+  ModelCollectionPayload,
+  ModelDetailPayload,
+  RegistryLayersPayload,
+} from './read-resources.ts'
 import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type {
   ControlSnapshot,
+  ControlStatePayload,
   DocumentEdit,
   RegistryEdit,
   WriteRejection,
@@ -77,10 +90,10 @@ export type RpcControlResult<Value> = RpcControlSuccess<Value> | RpcControlFailu
 /** Payload of an RPC chain call: the same shape as the endpoint's chain answer. */
 export interface RpcChainPayload extends EndpointChainPayload {}
 
-/** One read-face RPC answer plus its server invalidation token. */
+/** One manifest read-face RPC answer plus its unquoted content token data field. */
 export interface RpcEndpointRead<Value> {
   readonly value: Value
-  readonly token: string
+  readonly etag: string
 }
 
 /** Structural slice of the agent-atelier Remote namespace. */
@@ -134,6 +147,29 @@ export interface AgentAtelierRpcNamespace {
     cwd?: string | null,
     signal?: AbortSignal,
   ): Promise<RpcControlResult<RpcEndpointRead<PromptLineageView>>>
+  listAgents(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<AgentCollectionPayload>>
+  listModels(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<ModelCollectionPayload>>
+  listAliases(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<AliasCollectionPayload>>
+  agentDetail(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<AgentDetailPayload>>
+  modelDetail(modelName: string, cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<ModelDetailPayload>>
+  agentChunk(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    slot: number,
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<ChunkPayload>>
+  modelChunk(modelName: string, slot: number, cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<ChunkPayload>>
+  findings(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<FindingsPayload>>
+  assemblies(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<AssembliesPayload>>
+  registryLayers(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<RegistryLayersPayload>>
 }
 
 /** Structural slice of the Client Remote service the connector passes in. */
@@ -182,9 +218,9 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
     }
   }
 
-  async function freshSnapshot(call: ReadTokenOptions | undefined): Promise<Extract<ReadTokenResult<ControlSnapshot>, { kind: 'fresh' }>> {
+  async function freshState(call: ReadTokenOptions | undefined): Promise<Extract<ReadTokenResult<ControlStatePayload>, { kind: 'fresh' }>> {
     const read = await invoke((namespace, cwd, signal) => namespace.snapshot(cwd, signal), call)
-    return { kind: 'fresh', value: read.value.snapshot, token: read.token }
+    return { kind: 'fresh', value: read.value, token: read.etag }
   }
 
   async function freshRegistryView(
@@ -201,17 +237,40 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
       cwd,
       signal,
     ), call)
-    return { kind: 'fresh', value: read.value, token: read.token }
+    return { kind: 'fresh', value: read.value, token: read.etag }
   }
 
   async function freshPromptLineage(call: ReadTokenOptions | undefined): Promise<Extract<ReadTokenResult<PromptLineageView>, { kind: 'fresh' }>> {
     const read = await invoke((namespace, cwd, signal) => namespace.promptLineage(cwd, signal), call)
-    return { kind: 'fresh', value: read.value, token: read.token }
+    return { kind: 'fresh', value: read.value, token: read.etag }
+  }
+
+  async function composedSnapshot(call: ControlClientOptions | undefined): Promise<ControlSnapshot> {
+    const state = await invoke((namespace, cwd, signal) => namespace.snapshot(cwd, signal), call)
+    const [agents, models, aliases, findings, assemblies, registryLayers, promptLineage] = await Promise.all([
+      invoke((namespace, cwd, signal) => namespace.listAgents(cwd, signal), call),
+      invoke((namespace, cwd, signal) => namespace.listModels(cwd, signal), call),
+      invoke((namespace, cwd, signal) => namespace.listAliases(cwd, signal), call),
+      invoke((namespace, cwd, signal) => namespace.findings(cwd, signal), call),
+      invoke((namespace, cwd, signal) => namespace.assemblies(cwd, signal), call),
+      invoke((namespace, cwd, signal) => namespace.registryLayers(cwd, signal), call),
+      invoke((namespace, cwd, signal) => namespace.promptLineage(cwd, signal), call),
+    ])
+    return composeControlSnapshot({
+      state: state.value,
+      agents,
+      models,
+      aliases,
+      findings,
+      assemblies,
+      registryLayers,
+      promptLineage: promptLineage.value,
+    })
   }
 
   return {
     async snapshot(call) {
-      return (await freshSnapshot(call)).value
+      return await composedSnapshot(call)
     },
 
     async compose(agentName, call) {
@@ -257,7 +316,7 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
     },
 
     async readSnapshot(call) {
-      return await freshSnapshot(call)
+      return await freshState(call)
     },
 
     async readRegistryView(query, call) {

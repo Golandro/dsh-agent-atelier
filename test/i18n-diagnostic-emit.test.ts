@@ -50,7 +50,7 @@ const diagnosticKeys = Object.keys(zh).filter((key) => key.startsWith('diagnosti
 
 
 describe('wire：键与参数真的过了 JSON，不是只在内存对象上', () => {
-  it('state 路由的回答里，每条诊断都带着自己的键', async () => {
+  it('findings 路由的回答里，每条诊断都带着自己的键', async () => {
     const fixture = createControlFixture({
       projectRoot: '/emit-wire',
       dshHome: '/emit-wire-home',
@@ -62,7 +62,7 @@ describe('wire：键与参数真的过了 JSON，不是只在内存对象上', (
     const result = await dispatchControlRequest({
       control: fixture.createCore(),
       method: 'GET',
-      pathname: CONTROL_ROUTE_PATHS[0],
+      pathname: `${CONTROL_ROUTE_PATHS[0]?.replace(/\/state$/u, '')}/findings`,
       search: new URLSearchParams({ cwd: fixture.projectRoot }),
       headers: {},
       bodyText: null,
@@ -72,9 +72,9 @@ describe('wire：键与参数真的过了 JSON，不是只在内存对象上', (
     expect(result.status).toBe(200)
     // 走一遍真的 JSON 往返：`undefined` 会被 JSON 丢掉，所以「键在」必须靠值证明。
     const wire = JSON.parse(JSON.stringify(result.body)) as {
-      snapshot: { agentDiagnostics: { code: string; message: string; messageKey?: string }[] }
+      agentDiagnostics: { code: string; message: string; messageKey?: string }[]
     }
-    const byCode = new Map(wire.snapshot.agentDiagnostics.map((entry) => [entry.code, entry]))
+    const byCode = new Map(wire.agentDiagnostics.map((entry) => [entry.code, entry]))
 
     expect(byCode.get('misplaced-file')?.messageKey).toBe('diagnostic.agent.misplacedFile')
     expect(byCode.get('invalid-agent-name')?.messageKey).toBe('diagnostic.agent.invalidAgentName')

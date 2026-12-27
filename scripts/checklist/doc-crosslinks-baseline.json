@@ -3,10 +3,10 @@
   "command": "node scripts/check.mjs --write-doc-crosslinks-baseline",
   "values": {
     "files": 11,
-    "mentions": 72,
-    "linkedMentions": 72,
-    "entries": 182,
-    "entriesWithLearnLink": 182,
-    "learnLinks": 226
+    "mentions": 73,
+    "linkedMentions": 73,
+    "entries": 184,
+    "entriesWithLearnLink": 184,
+    "learnLinks": 228
   }
 }

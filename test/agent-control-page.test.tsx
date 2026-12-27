@@ -18,6 +18,7 @@ import { createHttpControlClient } from '../src/control/http-client.ts'
 import { testT } from './support/i18n.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
 import { testViews } from './support/views.tsx'
+import { snapshotReadPayloads } from './support/read-responses.ts'
 
 import type { AgentControlPageProps } from '../src/client/index.ts'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -186,11 +187,14 @@ beforeEach(() => {
   vi.mocked(createHttpControlClient).mockClear()
   reply = snapshot({ cwd: '/work/alpha', projectRoot: '/work/alpha' })
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    fetchCalls.push(String(input))
+    const href = String(input)
+    fetchCalls.push(href)
+    const payloads = snapshotReadPayloads(reply)
+    const pathname = new URL(href, 'http://atelier.test/').pathname
     return {
       ok: true,
       status: 200,
-      text: async () => JSON.stringify({ snapshot: reply }),
+      text: async () => JSON.stringify(payloads[pathname] ?? {}),
     } as unknown as Response
   }) as typeof fetch
   const g = globalThis as unknown as Record<string, unknown>
@@ -264,7 +268,7 @@ describe('面板壳：宿主 hook 数据链', () => {
 
   it('快照失败态的「重试」是宿主 Button，点击后重新请求并能恢复', async () => {
     let attempts = 0
-    globalThis.fetch = (async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
       attempts += 1
       if (attempts === 1) {
         return {
@@ -273,10 +277,12 @@ describe('面板壳：宿主 hook 数据链', () => {
           text: async () => JSON.stringify({ error: { code: 'internal', message: 'boom' } }),
         } as unknown as Response
       }
+      const payloads = snapshotReadPayloads(reply)
+      const pathname = new URL(String(input), 'http://atelier.test/').pathname
       return {
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ snapshot: reply }),
+        text: async () => JSON.stringify(payloads[pathname] ?? {}),
       } as unknown as Response
     }) as typeof fetch
     const view = render(<AgentControlPage {...pageProps({ items: [ALPHA], phase: 'ready' })} />)
@@ -360,9 +366,10 @@ describe('面板壳：宿主 hook 数据链', () => {
       const bodyText = typeof init?.body === 'string' ? init.body : undefined
       const body = bodyText === undefined ? undefined : JSON.parse(bodyText) as Record<string, unknown>
       requests.push({ url, method: init?.method ?? 'GET', body })
-      let payload: unknown = {}
+      const readPayloads = snapshotReadPayloads(SEAT_STATE)
+      let payload: unknown = readPayloads[url.pathname] ?? {}
       switch (url.pathname) {
-        case '/agent-atelier/state': payload = { snapshot: SEAT_STATE }; break
+        case '/agent-atelier/aliases': payload = readPayloads['/agent-atelier/aliases']; break
         case '/agent-atelier/compose': payload = { document: SEAT_DOC }; break
         case '/agent-atelier/plan': payload = { plan: SEAT_PLAN }; break
         case '/agent-atelier/commit': payload = { report: SEAT_REPORT }; break
@@ -377,7 +384,6 @@ describe('面板壳：宿主 hook 数据链', () => {
             rows: [], healthObservation: { state: 'unavailable' },
           }
           break
-        default: payload = {}
       }
       return { ok: true, status: 200, text: async () => JSON.stringify(payload) } as unknown as Response
     }) as typeof fetch

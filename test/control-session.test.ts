@@ -74,7 +74,8 @@ async function definitionOf(core: InMemoryControlCore, agentName: string): Promi
   const snapshot = await core.snapshot({ cwd: PROJECT })
   const definition = snapshot.agents.find((agent) => agent.agentName === agentName)
   if (definition === undefined) throw new Error(`fixture is missing ${agentName}`)
-  return definition
+  // Core snapshots still carry the full AgentDefinition (including `body`).
+  return definition as AgentDefinition
 }
 
 /** The registry half a caller reads: exactly what the engine consumes. */
