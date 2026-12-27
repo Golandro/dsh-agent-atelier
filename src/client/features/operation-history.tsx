@@ -15,7 +15,8 @@ import { useTranslator } from '../ui-react/translator-runtime.tsx'
 import { panelViewId } from '../ui-core/panel-types.ts'
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
 import { diagnosticText } from '../../control/diagnostic-text.ts'
-import type { WritePlan, WriteReport } from '../../control/index.ts'
+import type { WritePlan } from '../../control/index.ts'
+import type { DiagnosticWire } from '../../contract/index.ts'
 import type { ReactNode } from 'react'
 import type { BoundTransText } from '../ui-react/trans-text.tsx'
 
@@ -31,16 +32,25 @@ export interface OperationHistoryProps {
   readonly hidden?: boolean
 }
 
-/** 一条操作历史：报告 + 产生它时的范围标签。 */
+/** 一条写入结果行（新后端资源写的成功行 / 报告行 / 拒绝行统一成这一形状）。 */
+export interface HistoryResultRow extends DiagnosticWire {
+  readonly ok: boolean
+  readonly file?: string | undefined
+  readonly unchanged?: boolean | undefined
+  readonly code?: string | undefined
+  readonly message?: string | undefined
+}
+
+/** 一条操作历史：结果行 + 产生它时的范围标签。 */
 export interface HistoryEntry {
-  readonly report: WriteReport
+  readonly results: readonly HistoryResultRow[]
   /** 写入时的范围名：工作区标题或「用户全局」。 */
   readonly workspace: string
 }
 
 export function OperationHistory(props: OperationHistoryProps): ReactNode {
   const { t, T } = useTranslator()
-  const fileCount = props.reports.reduce((n, entry) => n + entry.report.results.length, 0)
+  const fileCount = props.reports.reduce((n, entry) => n + entry.results.length, 0)
   const empty = props.reports.length === 0 && props.plan === null
 
   return (
@@ -87,7 +97,7 @@ function renderPendingPlan(T: BoundTransText, plan: WritePlan): ReactNode {
   )
 }
 
-/** 一次 commit 的 WriteReport：逐文件 ok / 失败（code + message）。 */
+/** 一次提交的结果行：逐文件 ok / 失败（code + message）。 */
 function renderReport(t: HistoryT, entry: HistoryEntry, index: number): ReactNode {
   return (
     <section key={index} className="history-sec">
@@ -96,8 +106,8 @@ function renderReport(t: HistoryT, entry: HistoryEntry, index: number): ReactNod
         {' '}
         <Tag tone="neutral">{entry.workspace}</Tag>
       </h5>
-      {entry.report.results.map((result, i) => {
-        const file = result.ok ? result.file : (result.file ?? t('history.unknownFile'))
+      {entry.results.map((result, i) => {
+        const file = result.file ?? t('history.unknownFile')
         return (
           <div key={i} className="write-row">
             <Tag tone={result.ok ? 'success' : 'danger'}>
@@ -106,7 +116,7 @@ function renderReport(t: HistoryT, entry: HistoryEntry, index: number): ReactNod
             <code className="fs-path">{file}</code>
             {!result.ok && (
               <span className="dim">
-                {`${result.code} · ${diagnosticText(t, result, result.message)}`}
+                {`${result.code ?? ''} · ${diagnosticText(t, result, result.message ?? '')}`}
               </span>
             )}
           </div>

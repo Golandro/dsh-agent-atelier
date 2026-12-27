@@ -213,22 +213,19 @@ describe('顾问面板：tier A 发现按渲染点翻译', () => {
 /* ── 渲染点 ②：写结果行（操作历史 / 写反馈） ────────────────────── */
 
 describe('操作历史：写失败行按渲染点翻译', () => {
-  const report = {
-    results: [{
-      ok: false as const,
-      file: '/fixtures/registry.yaml',
-      code: 'conflict' as const,
-      message: 'file changed on disk since it was composed: /fixtures/registry.yaml',
-      messageKey: 'diagnostic.write.conflict.changedOnDisk' as const,
-      params: { file: '/fixtures/registry.yaml' },
-    }],
-    digests: [],
-  }
+  const results = [{
+    ok: false as const,
+    file: '/fixtures/registry.yaml',
+    code: 'conflict' as const,
+    message: 'file changed on disk since it was composed: /fixtures/registry.yaml',
+    messageKey: 'diagnostic.write.conflict.changedOnDisk' as const,
+    params: { file: '/fixtures/registry.yaml' },
+  }]
 
   function renderHistory(t: typeof testT): string {
     return withTranslator(t, () => renderToStaticMarkup(h(OperationHistory, {
       plan: null,
-      reports: [{ report, workspace: 'Alpha' }],
+      reports: [{ results, workspace: 'Alpha' }],
     })))
   }
 
@@ -253,10 +250,9 @@ describe('操作历史：写失败行按渲染点翻译', () => {
         code: 'io-error' as const,
         message: 'EACCES: permission denied',
       }],
-      digests: [],
     }
     const html = withTranslator(testTEn, () => renderToStaticMarkup(h(OperationHistory, {
-      plan: null, reports: [{ report: plain, workspace: 'Alpha' }],
+      plan: null, reports: [{ results: plain.results, workspace: 'Alpha' }],
     })))
     expect(text(html)).toContain('EACCES: permission denied')
     noBareKey(text(html))
@@ -502,20 +498,24 @@ describe('写反馈：写结果行的 message 按渲染点翻译', () => {
 })
 
 describe('写通道把 messageKey 透传到 UI 行', () => {
-  it('rowFromResult 不丢 messageKey / params', async () => {
+  it('资源写计划拒绝行不丢 messageKey / params', async () => {
     const { createRegistryWriter } = await import('../src/client/ui-core/registry-writes.ts')
     const writer = createRegistryWriter({
-      applyRegistryEdit: async () => ({
-        results: [{
-          ok: false as const,
-          file: '/fixtures/registry.yaml',
+      planModelWrite: async () => ({
+        entries: [],
+        rejections: [{
           code: 'invalid-edit' as const,
           message: 'model "ghost" is not in /fixtures/registry.yaml',
           messageKey: 'diagnostic.write.invalidEdit.modelNotInFile' as const,
           params: { modelName: 'ghost', file: '/fixtures/registry.yaml' },
+          editIndex: 0,
+          file: '/fixtures/registry.yaml',
         }],
-        digests: [],
+        base: 'base',
       }),
+      applyModelWrite: async () => { throw new Error('must not apply') },
+      planAliasWrite: async () => { throw new Error('unexpected alias plan') },
+      applyAliasWrite: async () => { throw new Error('unexpected alias apply') },
       reloadAfterWrite: async () => { throw new Error('must not reload') },
     })
     const outcome = await writer.run([{ kind: 'deleteModel', modelName: 'ghost' }], { signal: new AbortController().signal })

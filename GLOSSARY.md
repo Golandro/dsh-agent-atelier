@@ -343,6 +343,11 @@ _Avoid_: 扩冻结 `ControlClient` 成员、客户端自算摘要 / 组装 entry
 _Owner_: control
 _Avoid_: 扩冻结 `ControlClient` 成员、客户端从快照推导预览名单、把集合读当写面
 
+**agent 资源读端口（AgentResourceReadPort）**:
+#257 的控制客户端可选严格身份读能力（不扩冻结 `ControlClient`）：`readAgentDocument` / `readAgentChainReport` / `readAgentPromptPreview` 按 `providerId` / `origin` / `agentName` 三元身份读取；REST 走规范 `.../document` / `.../chain-report` / `.../prompt-previews`，RPC 走既有规范 `compose` / `chain` / `promptPreview`，内存委托 core 严格身份读取；界面翼编辑器 / 链报告 / 提示词预览经 `agentIdentityOf` 解析身份后消费，旧按名动作路由只作兼容。
+_Owner_: control
+_Avoid_: 扩冻结 `ControlClient` 成员、按名回落旧动作路由、在页面拼 REST 路径
+
 **刷新信号（refreshKey）**:
 #268 的页面显式刷新信号：`useWorkspaceReload` 只在一次成功快照回读替换后递增，经 `RegistryViewProps.refreshKey` 传给 registry 两页驱动投影 / 继承 / `/agents` 名单重取；`RegistryWriteOutcome` 不再携带快照，回读失败经 `reloadError` 触发本地重试；失败 / 拒绝 / 零写不推进。
 _Owner_: client
@@ -552,7 +557,7 @@ _Owner_: dsh
 _Avoid_: RPC 主面 / REST 薄包装（旧称，已由 #249 修订）、统一通道（会误读成单一传输）、seam 层（已裁决零抽象）
 
 **客户端控制端口**:
-浏览器控制客户端的端口面：冻结的 `ControlClient` 加可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort`），内存、HTTP 与 RPC 三个适配器实现同一端口（含 `promptLineage` 与 `readPromptLineage`）；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回 `ControlClientError` / `AbortError`。读面令牌为内容清单令牌，不要求跨面同值，客户端不计算摘要或组装 entry。
+浏览器控制客户端的端口面：冻结的 `ControlClient` 加可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `AgentReadPort` / `AgentResourceReadPort` / `ReadTokenPort` / `GroupSelectionPort` / `GroupAvailabilityPort` / `ResourceWritePort`），内存、HTTP 与 RPC 三个适配器实现同一端口（含 `promptLineage` 与 `readPromptLineage`）；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回 `ControlClientError` / `AbortError`。读面令牌为内容清单令牌，不要求跨面同值，客户端不计算摘要或组装 entry。
 _Owner_: control
 _Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）
 

@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-import { hasPromptPreview, previewHandlerOf } from '../../src/client/ui-core/preview-request.ts'
+import { previewHandlerOf } from '../../src/client/ui-core/preview-request.ts'
 import { PromptPreviewPanel } from '../../src/client/chunks/registry/prompt-preview.tsx'
 import { INITIAL_PREVIEW_PANEL_STATE } from '../../src/client/chunks/registry/prompt-preview-model.ts'
 import { fullView } from './fixtures.ts'
@@ -64,39 +64,47 @@ describe('chunk-contracts 的预览接缝', () => {
 
 describe('主壳注入预览回调（chunk 拿不到 http-client）', () => {
   it('客户端没有预览读面时返回 undefined（不假装可用）', () => {
-    expect(previewHandlerOf(undefined, '/work')).toBeUndefined()
-    expect(previewHandlerOf({}, '/work')).toBeUndefined()
-    expect(previewHandlerOf({ promptPreview: 'not-a-function' }, '/work')).toBeUndefined()
-    expect(hasPromptPreview(null)).toBe(false)
-    expect(hasPromptPreview({})).toBe(false)
+    expect(previewHandlerOf(undefined, '/work', [])).toBeUndefined()
+    expect(previewHandlerOf({}, '/work', [])).toBeUndefined()
+    expect(previewHandlerOf({ readAgentPromptPreview: 'not-a-function' }, '/work', [])).toBeUndefined()
   })
 
-  it('有读面时把 agentName 与当前 cwd / signal 原样递过去', async () => {
-    const calls: { agentName: string; cwd?: string | undefined; signal?: AbortSignal | undefined }[] = []
+  it('有读面时把严格身份与当前 cwd / signal 原样递过去', async () => {
+    const calls: { identity: unknown; cwd?: string | undefined; signal?: AbortSignal | undefined }[] = []
     const view = fullView()
     const client = {
-      async promptPreview(agentName: string, options?: { readonly cwd?: string | undefined; readonly signal?: AbortSignal | undefined }) {
-        calls.push({ agentName, cwd: options?.cwd, signal: options?.signal })
+      async readAgentPromptPreview(
+        identity: { readonly providerId: string; readonly origin: string; readonly agentName: string },
+        options?: { readonly cwd?: string | undefined; readonly signal?: AbortSignal | undefined },
+      ) {
+        calls.push({ identity, cwd: options?.cwd, signal: options?.signal })
         return view
       },
     }
-    expect(hasPromptPreview(client)).toBe(true)
-    const handler = previewHandlerOf(client, '/work')
+    const agents = [{ agentName: 'fast-agent', providerId: 'fs', origin: 'user' as const }]
+    const handler = previewHandlerOf(client, '/work', agents)
     expect(handler).toBeDefined()
     const controller = new AbortController()
     const answer = await handler!('fast-agent', controller.signal)
     expect(answer).toBe(view)
-    expect(calls).toEqual([{ agentName: 'fast-agent', cwd: '/work', signal: controller.signal }])
+    expect(calls).toEqual([{
+      identity: { providerId: 'fs', origin: 'user', agentName: 'fast-agent' },
+      cwd: '/work',
+      signal: controller.signal,
+    }])
   })
 
   it('cwd 缺省（用户全局）时如实传 undefined，不编路径', async () => {
     let seenCwd: string | undefined | null = 'unset'
     const handler = previewHandlerOf({
-      async promptPreview(_agentName: string, options?: { readonly cwd?: string | undefined }) {
+      async readAgentPromptPreview(
+        _identity: { readonly providerId: string; readonly origin: string; readonly agentName: string },
+        options?: { readonly cwd?: string | undefined },
+      ) {
         seenCwd = options?.cwd
         return fullView()
       },
-    }, undefined)
+    }, undefined, [{ agentName: 'fast-agent', providerId: 'fs', origin: 'user' as const }])
     await handler!('fast-agent')
     expect(seenCwd).toBeUndefined()
   })

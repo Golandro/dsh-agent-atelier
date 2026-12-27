@@ -11,6 +11,7 @@
  * without a body; the in-memory adapter returns the core's fresh manifest token.
  */
 import type { AgentReadPort } from './agent-read-port.ts'
+import type { AgentResourceReadPort } from './agent-resource-read-port.ts'
 import type { ControlClientOptions } from './client.ts'
 import type { GroupAvailabilityPort } from './group-availability-port.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
@@ -84,7 +85,7 @@ export interface ReadTokenPort {
  * structural guard; use `isReadTokenCapable` to test only the `ReadTokenPort`
  * capability.
  */
-export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & AgentReadPort & ReadTokenPort & GroupAvailabilityPort & ResourceWritePort
+export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & AgentReadPort & AgentResourceReadPort & ReadTokenPort & GroupAvailabilityPort & ResourceWritePort
 
 /**
  * Structural guard for the `ReadTokenPort` capability: true only when the three

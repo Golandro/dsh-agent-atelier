@@ -36,13 +36,13 @@ editor / list / registry 三个懒加载的浏览器发布产物：源码层三�
 
 ### 草稿写管线
 
-面板草稿按「工作空间 + agent」或「范围 + 模型名」分桶，统一走 `/plan` 预览再 `/commit` 落盘的客户端写路径；写失败保留草稿并折叠 wire 报告，成功批次后回读一次。写面算法本身见 [编辑与写回](writing.md) 的写入计划。
+面板草稿按「工作空间 + agent」或「范围 + 模型名」分桶，统一走新后端单实体资源写面的 plan → apply 客户端写路径：编辑器读取 agent 文档经 [`AgentResourceReadPort`](../reference/control.md#agentresourcereadport) 的规范资源路由，保存走 [`ResourceWritePort`](../reference/control.md#resourcewriteport) 的 `planAgentWrite` / `applyAgentWrite`（带 plan base）；模型 / 别名编辑由 registry 写通道按目标资源分派到 model / alias 资源 plan/apply；写失败保留草稿并把拒绝或写阶段 report 折成结果行，成功批次后回读一次。旧 `/plan` → `/commit` 与 `/registry` 路由仅作兼容保留。写面算法本身见 [编辑与写回](writing.md) 的写入计划。
 
 ## 一份完整链路
 
 1. 安装入口把 [宿主插件行](#宿主插件行)放进 profile，core 行提供两个注册表与 `agentControl`，provider 行注册文件系统来源，assembly 行提供兼容组装，summon 行注册 `summon_agent`，ui-host 行只挂 [控制路由](#控制路由)。
 2. 面板通过 [slots 注册](#slots-注册)出现在侧栏，`agentAtelier.views` 的四个内置条目常驻渲染；页面加载 [面板 chunk](#面板-chunk)，通过 [`ControlClient`](../reference/control.md#controlclient) 调用固定路由。
-3. 用户编辑时，客户端走草稿写管线发 `/plan` 与 `/commit`；control 生成 [写入计划](writing.md#写入计划)并原子落盘，结果回到操作历史。
+3. 用户编辑时，客户端走单实体资源写面（agent 文档与模型 / 别名资源各自 plan 取 base 再 apply）；control 生成 [写入计划](writing.md#写入计划)并原子落盘，成功结果行回到操作历史。
 
 <details>
 <summary>为什么宿主服务走结构化镜像</summary>

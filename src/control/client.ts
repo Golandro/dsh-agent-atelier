@@ -325,10 +325,34 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
       }
     },
 
+    async readAgentDocument(target, options) {
+      throwIfAborted(options?.signal)
+      try {
+        return await core.compose(target.agentName, {
+          ...scopeOf(options),
+          identity: { providerId: target.providerId, origin: target.origin },
+        })
+      } catch (error) {
+        throw composeError(error)
+      }
+    },
+
     async chainReport(agentName, options) {
       throwIfAborted(options?.signal)
       try {
         return await core.chainReport(agentName, scopeOf(options))
+      } catch (error) {
+        throw composeError(error)
+      }
+    },
+
+    async readAgentChainReport(target, options) {
+      throwIfAborted(options?.signal)
+      try {
+        return await core.chainReport(target.agentName, {
+          ...scopeOf(options),
+          identity: { providerId: target.providerId, origin: target.origin },
+        })
       } catch (error) {
         throw composeError(error)
       }
@@ -434,6 +458,18 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
     async promptPreview(agentName, options) {
       throwIfAborted(options?.signal)
       return await previewOf(agentName, options)
+    },
+
+    async readAgentPromptPreview(target, options) {
+      throwIfAborted(options?.signal)
+      if (injectedPreview !== undefined) {
+        try {
+          await core.agentDetail(target.providerId, target.origin, target.agentName, scopeOf(options))
+        } catch (error) {
+          throw composeError(error)
+        }
+      }
+      return await previewOf(target.agentName, options)
     },
 
     async registryView(query, options) {

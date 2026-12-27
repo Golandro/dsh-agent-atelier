@@ -753,8 +753,22 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
       return result.document
     },
 
+    async readAgentDocument(target, call) {
+      const result = await invoke((namespace, cwd, signal) => namespace.compose(target.agentName, cwd, signal), call)
+      return result.document
+    },
+
     async chainReport(agentName, call) {
       const result = await invoke((namespace, cwd, signal) => namespace.chain(agentName, cwd, signal), call)
+      return {
+        report: result.report,
+        exhausted: result.exhausted,
+        healthObservation: result.healthObservation,
+      }
+    },
+
+    async readAgentChainReport(target, call) {
+      const result = await invoke((namespace, cwd, signal) => namespace.chain(target.agentName, cwd, signal), call)
       return {
         report: result.report,
         exhausted: result.exhausted,
@@ -784,6 +798,11 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
     async promptPreview(agentName, call) {
       const response = await invoke((namespace, cwd, signal) => namespace.promptPreview(agentName, cwd, signal), call)
       return previewViewOf(response, agentName)
+    },
+
+    async readAgentPromptPreview(target, call) {
+      const response = await invoke((namespace, cwd, signal) => namespace.promptPreview(target.agentName, cwd, signal), call)
+      return previewViewOf(response, target.agentName)
     },
 
     async registryView(query, call) {

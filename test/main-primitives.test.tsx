@@ -303,13 +303,10 @@ describe('顾问面板：标签与按钮走宿主原语', () => {
 describe('操作历史：标签走宿主 Tag', () => {
   it('工作空间范围与写入结果标签带 data-tone，不再挂旧 tag 类', () => {
     const reports: readonly HistoryEntry[] = [{
-      report: {
-        results: [
-          { ok: true, file: '/tmp/a.agent.md' },
-          { ok: false, file: '/tmp/b.agent.md', code: 'io-error' as const, message: 'denied' },
-        ],
-        digests: [],
-      },
+      results: [
+        { ok: true, file: '/tmp/a.agent.md' },
+        { ok: false, file: '/tmp/b.agent.md', code: 'io-error' as const, message: 'denied' },
+      ],
       workspace: 'Alpha 工作区',
     }]
     const html = withTranslator(testT, () => renderToStaticMarkup(h(OperationHistory, { plan: null, reports })))

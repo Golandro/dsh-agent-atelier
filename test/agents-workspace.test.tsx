@@ -108,7 +108,25 @@ function Probe(): ReactNode {
   )
 }
 
-function clientWith(overrides: Partial<ControlClient> = {}): ControlClient {
+type WorkspaceClient = ControlClient & {
+  readonly readAgentDocument: ReturnType<typeof vi.fn>
+  readonly readAgentChainReport: ReturnType<typeof vi.fn>
+  readonly readAgentPromptPreview: ReturnType<typeof vi.fn>
+  readonly planAgentWrite: ReturnType<typeof vi.fn>
+  readonly applyAgentWrite: ReturnType<typeof vi.fn>
+  readonly planModelWrite: ReturnType<typeof vi.fn>
+  readonly applyModelWrite: ReturnType<typeof vi.fn>
+  readonly planAliasWrite: ReturnType<typeof vi.fn>
+  readonly applyAliasWrite: ReturnType<typeof vi.fn>
+}
+
+const APPLIED = {
+  status: 200 as const,
+  resource: { path: '/work/alpha/alpha.agent.md' },
+  unchanged: false,
+}
+
+function clientWith(overrides: Partial<WorkspaceClient> = {}): WorkspaceClient {
   return {
     snapshot: vi.fn(async (options) => snapshotAt(options?.cwd)),
     compose: vi.fn(async () => DOC),
@@ -117,6 +135,15 @@ function clientWith(overrides: Partial<ControlClient> = {}): ControlClient {
     commit: vi.fn(async () => REPORT),
     applyRegistryEdit: vi.fn(async () => REPORT),
     invalidate: vi.fn(async () => {}),
+    readAgentDocument: vi.fn(async () => DOC),
+    readAgentChainReport: vi.fn(async () => ({ report: {}, exhausted: false, healthObservation: { state: 'unavailable' } })),
+    readAgentPromptPreview: vi.fn(async () => ({ agentName: 'alpha' })),
+    planAgentWrite: vi.fn(async () => PLAN),
+    applyAgentWrite: vi.fn(async () => APPLIED),
+    planModelWrite: vi.fn(async () => PLAN),
+    applyModelWrite: vi.fn(async () => APPLIED),
+    planAliasWrite: vi.fn(async () => PLAN),
+    applyAliasWrite: vi.fn(async () => APPLIED),
     ...overrides,
   }
 }
@@ -155,15 +182,15 @@ function setupRuntime(): void {
 }
 
 describe('AgentsWorkspace 拆分后的关键行为', () => {
-  it('切换工作空间走统一回读链，选中按工作空间分桶，切回时重新 compose', async () => {
+  it('切换工作空间走统一回读链，选中按工作空间分桶，切回时重新读文档', async () => {
     setupRuntime()
     const client = clientWith()
     const view = renderWorkspace(client)
     const probe = () => view.getByTestId('probe')
 
     fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
-    await waitFor(() => expect(client.compose).toHaveBeenCalled())
-    expect(vi.mocked(client.compose).mock.calls[0]?.[1]).toMatchObject({ cwd: '/work/alpha' })
+    await waitFor(() => expect(client.readAgentDocument).toHaveBeenCalled())
+    expect(client.readAgentDocument.mock.calls[0]?.[1]).toMatchObject({ cwd: '/work/alpha' })
     await waitFor(() => expect(probe().getAttribute('data-selected')).toBe('alpha'))
 
     fireEvent.click(view.getByRole('combobox'))
@@ -180,7 +207,7 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
     await waitFor(() => expect(probe().getAttribute('data-cwd')).toBe('/work/alpha'))
     await waitFor(() => expect(probe().getAttribute('data-selected')).toBe('alpha'))
     await waitFor(() => expect(
-      vi.mocked(client.compose).mock.calls.some((call) => call[1]?.cwd === '/work/alpha'),
+      client.readAgentDocument.mock.calls.some((call) => (call[1] as { cwd?: string } | undefined)?.cwd === '/work/alpha'),
     ).toBe(true))
     expect(sessionStorage.getItem(SCOPE_STORAGE_KEY)).toBe('ws-alpha')
   })

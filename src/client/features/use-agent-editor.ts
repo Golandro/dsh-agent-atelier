@@ -7,10 +7,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ControlClientError, errorMessage, isAbortError } from '../../control/client-errors.ts'
+import { agentDocumentReaderOf, agentIdentityOf, agentWriterOf } from '../ui-core/agent-identity.ts'
+import { useTranslator } from '../ui-react/translator-runtime.tsx'
 
-import type { ControlClient, ComposedAgentDocument, DocumentEdit, WriteReport } from '../../control/index.ts'
+import type { ControlClient, ComposedAgentDocument, DocumentEdit, WriteResult } from '../../control/index.ts'
 import type { DocState, SaveState } from './editor-parts.tsx'
-import type { HistoryEntry } from './operation-history.tsx'
+import type { HistoryEntry, HistoryResultRow } from './operation-history.tsx'
+import type { AgentIdentitySource } from '../ui-core/agent-identity.ts'
 
 /** 一个工作空间内部的状态：选中项与草稿（切回时原样还原）。 */
 interface ScopeLocalState {
@@ -23,6 +26,8 @@ const EMPTY_LOCAL_STATE: ScopeLocalState = Object.freeze({ selected: null, draft
 
 export interface AgentEditorInput {
   readonly client: ControlClient
+  /** Current agent rows, used to resolve the strict provider/origin/name identity. */
+  readonly agents: readonly AgentIdentitySource[]
   readonly cwd: string | undefined
   /** 当前范围桶键（工作空间 + 全局哨兵），草稿与选中按它分桶。 */
   readonly scopeKey: string
@@ -56,12 +61,14 @@ export interface AgentEditorController {
 
 export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
   const { client, cwd, scopeKey, workspaceTitle } = input
+  const { t } = useTranslator()
 
   /* ── 选中与文档（按工作空间分桶） ── */
   const [localStates, setLocalStates] = useState<Record<string, ScopeLocalState>>({})
   const local = localStates[scopeKey] ?? EMPTY_LOCAL_STATE
   const selected = local.selected
   const drafts = local.drafts
+  const selectedIdentity = selected === null ? undefined : agentIdentityOf(input.agents, selected)
   const [doc, setDoc] = useState<ComposedAgentDocument | null>(null)
   const [docState, setDocState] = useState<DocState>('idle')
   const [docError, setDocError] = useState('')
@@ -94,7 +101,18 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
     }
     const controller = new AbortController()
     setDocState('loading')
-    client.compose(selected, { signal: controller.signal, cwd })
+    const reader = agentDocumentReaderOf(client)
+    if (reader === undefined) {
+      setDocState('error')
+      setDocError(t('panel.editor.documentReadUnavailable'))
+      return () => controller.abort()
+    }
+    if (selectedIdentity === undefined) {
+      setDocState('error')
+      setDocError(t('panel.editor.unknownAgent', { name: selected }))
+      return () => controller.abort()
+    }
+    reader.readAgentDocument(selectedIdentity, { signal: controller.signal, cwd })
       .then((next) => {
         if (controller.signal.aborted) return
         setDoc(next)
@@ -106,7 +124,7 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
         setDocError(errorMessage(error))
       })
     return () => controller.abort()
-  }, [client, selected, composeAttempt, cwd])
+  }, [client, selected, selectedIdentity?.providerId, selectedIdentity?.origin, selectedIdentity?.agentName, composeAttempt, cwd])
 
   const draftsForAgent = selected !== null ? (drafts[selected] ?? EMPTY_DRAFTS) : EMPTY_DRAFTS
   const dirtyCount = Object.keys(draftsForAgent).length
@@ -136,15 +154,23 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
     setSave((prev) => (prev.status === 'planned' ? { status: 'idle' } : prev))
   }
 
-  /* ── 保存流程：drafts → edits → /plan → 预览 → /commit ── */
+  /* ── 保存流程：drafts → edits → planAgentWrite 预览 → applyAgentWrite ── */
 
   const runPlan = (edits: readonly DocumentEdit[]): void => {
     if (selected === null) return
+    const writer = agentWriterOf(client)
+    if (writer === undefined || selectedIdentity === undefined) {
+      const message = writer === undefined
+        ? t('panel.editor.writeUnavailable')
+        : t('panel.editor.unknownAgent', { name: selected })
+      setSave({ status: 'failed', message })
+      return
+    }
     writeAbortRef.current?.abort()
     const controller = new AbortController()
     writeAbortRef.current = controller
     setSave({ status: 'planning' })
-    client.plan(selected, edits, { signal: controller.signal, cwd })
+    writer.planAgentWrite(selectedIdentity, edits, { signal: controller.signal, cwd })
       .then((plan) => {
         if (!controller.signal.aborted) setSave({ status: 'planned', plan, edits })
       })
@@ -203,14 +229,27 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
   const confirmCommit = (): void => {
     if (save.status !== 'planned' || save.plan.rejections.length > 0) return
     const { plan, edits } = save
+    const writer = agentWriterOf(client)
+    if (writer === undefined || selected === null || selectedIdentity === undefined) {
+      const message = writer === undefined
+        ? t('panel.editor.writeUnavailable')
+        : t('panel.editor.unknownAgent', { name: selected ?? '' })
+      setSave({ status: 'failed', message })
+      return
+    }
     writeAbortRef.current?.abort()
     const controller = new AbortController()
     writeAbortRef.current = controller
     setSave({ status: 'committing', plan, edits })
-    client.commit(edits, { signal: controller.signal, cwd })
-      .then((report) => {
+    writer.applyAgentWrite(selectedIdentity, edits, {
+      signal: controller.signal,
+      cwd,
+      ...(plan.base === undefined ? {} : { base: plan.base }),
+    })
+      .then((outcome) => {
         if (controller.signal.aborted) return
-        recordReport(report)
+        const file = outcome.resource?.path ?? plan.entries[0]?.file ?? ''
+        recordResults([{ ok: true, file, ...(outcome.unchanged ? { unchanged: true } : {}) }])
         // 成功后重新 compose（编辑器对账到已保存文本）并只清已提交块的草稿。
         clearCommittedDrafts(edits)
         setSave({ status: 'idle' })
@@ -218,15 +257,16 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || isAbortError(error)) return
-        // 适配层把「任一文件失败」表达为携带 report 的 ControlClientError，照常入账。
+        // 写阶段失败携带完整 report；计划拒绝 / stale-plan 只有错误数据，不入操作历史。
         const report = error instanceof ControlClientError ? error.report : undefined
-        if (report !== undefined) recordReport(report)
+        if (report !== undefined) recordResults(reportResults(report.results))
         setSave({ status: 'failed', message: errorMessage(error) })
       })
   }
 
-  const recordReport = (report: WriteReport): void => {
-    setReports((prev) => [{ report, workspace: workspaceTitle }, ...prev])
+  const recordResults = (results: readonly HistoryResultRow[]): void => {
+    if (results.length === 0) return
+    setReports((prev) => [{ results, workspace: workspaceTitle }, ...prev])
   }
 
   const clearCommittedDrafts = (edits: readonly DocumentEdit[]): void => {
@@ -273,4 +313,18 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
     requestCompose,
     resetSave,
   }
+}
+
+/** Map legacy-shaped report rows onto the UI history row shape. */
+function reportResults(results: readonly WriteResult[]): readonly HistoryResultRow[] {
+  return results.map((result) => result.ok
+    ? { ok: true, file: result.file, ...(result.unchanged === true ? { unchanged: true } : {}) }
+    : {
+        ok: false,
+        ...(result.file === undefined ? {} : { file: result.file }),
+        code: result.code,
+        message: result.message,
+        ...(result.messageKey === undefined ? {} : { messageKey: result.messageKey }),
+        ...(result.params === undefined ? {} : { params: result.params }),
+      })
 }

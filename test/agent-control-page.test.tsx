@@ -22,7 +22,7 @@ import { snapshotReadPayloads } from './support/read-responses.ts'
 
 import type { AgentControlPageProps } from '../src/client/index.ts'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AgentChainReport, AgentCollectionPayload, ComposedAgentDocument, ControlClient, ControlSnapshot, PromptLineageView, RegistryView, RegistryViewQuery, WritePlan, WriteReport } from '../src/control/index.ts'
+import type { AgentChainReport, AgentCollectionPayload, AgentResourceIdentity, ComposedAgentDocument, ControlClient, ControlSnapshot, DocumentEdit, PromptLineageView, RegistryEdit, RegistryView, RegistryViewQuery, WritePlan, WriteReport } from '../src/control/index.ts'
 import type { PromptPreviewView } from '../src/contract/index.ts'
 import type { SessionListLike, WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
 import type { ReactNode } from 'react'
@@ -89,9 +89,25 @@ const SEAT_DOC: ComposedAgentDocument = {
 const SEAT_PLAN: WritePlan = {
   entries: [{ agentName: 'alpha', file: '/work/alpha/alpha.agent.md', content: 'changed', blockIds: ['prose'], baseText: 'original' }],
   rejections: [],
+  base: 'base:1',
 }
 
 const SEAT_REPORT: WriteReport = { results: [{ ok: true, file: '/work/alpha/alpha.agent.md' }], digests: [] }
+const SEAT_OUTCOME = {
+  status: 200 as const,
+  resource: { path: '/work/alpha/alpha.agent.md' },
+  unchanged: false,
+}
+const MODEL_PLAN: WritePlan = {
+  entries: [{ file: '/work/alpha/.dsh/agents/registry.yaml', content: 'changed', blockIds: [], baseText: 'original' }],
+  rejections: [],
+  base: 'model-base:1',
+}
+const MODEL_OUTCOME = {
+  status: 200 as const,
+  resource: { path: '/work/alpha/.dsh/agents/registry.yaml' },
+  unchanged: false,
+}
 
 function hookOver<T>(value: T | undefined): SnapshotSelectorHook<T> {
   return <S,>(selector: (snapshot: T) => S): S => selector(value as T)
@@ -109,10 +125,20 @@ function pageProps(workspaces: WorkspaceListLike | undefined, sessions: SessionL
 
 type SeatClient = ControlClient & {
   listAgents(options?: { cwd?: string; signal?: AbortSignal }): Promise<AgentCollectionPayload>
-  promptPreview(agentName: string, options?: { cwd?: string; signal?: AbortSignal }): Promise<PromptPreviewView>
   promptLineage(options?: { cwd?: string; signal?: AbortSignal }): Promise<PromptLineageView>
   registryView(query: RegistryViewQuery, options?: { cwd?: string; signal?: AbortSignal }): Promise<RegistryView>
+  readAgentDocument(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<ComposedAgentDocument>
+  readAgentChainReport(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<AgentChainReport>
+  readAgentPromptPreview(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<PromptPreviewView>
+  planAgentWrite(identity: AgentResourceIdentity, edits: readonly DocumentEdit[], options?: { cwd?: string; signal?: AbortSignal }): Promise<WritePlan>
+  applyAgentWrite(identity: AgentResourceIdentity, edits: readonly DocumentEdit[], options?: { cwd?: string; signal?: AbortSignal; base?: string }): Promise<typeof SEAT_OUTCOME>
+  planModelWrite(modelName: string, edits: readonly RegistryEdit[], options?: { cwd?: string; signal?: AbortSignal }): Promise<WritePlan>
+  applyModelWrite(modelName: string, edits: readonly RegistryEdit[], options?: { cwd?: string; signal?: AbortSignal; base?: string }): Promise<typeof MODEL_OUTCOME>
+  planAliasWrite(alias: string, edits: readonly RegistryEdit[], options?: { cwd?: string; signal?: AbortSignal }): Promise<WritePlan>
+  applyAliasWrite(alias: string, edits: readonly RegistryEdit[], options?: { cwd?: string; signal?: AbortSignal; base?: string }): Promise<typeof MODEL_OUTCOME>
 }
+
+const LEGACY_METHODS = ['compose', 'chainReport', 'plan', 'commit', 'applyRegistryEdit'] as const
 
 interface Call {
   readonly method: keyof SeatClient
@@ -137,9 +163,41 @@ function createSeatClient(): { readonly client: SeatClient; readonly calls: Call
       record('listAgents', options)
       return { cwd: '/work/alpha', scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' }, agents: [] }
     },
-    async promptPreview(agentName, options) {
-      record('promptPreview', agentName, options)
-      return { agentName } as unknown as PromptPreviewView
+    async readAgentDocument(identity, options) {
+      record('readAgentDocument', identity, options)
+      return SEAT_DOC
+    },
+    async readAgentChainReport(identity, options) {
+      record('readAgentChainReport', identity, options)
+      return { report: {}, exhausted: false, healthObservation: { state: 'unavailable' } } as unknown as AgentChainReport
+    },
+    async readAgentPromptPreview(identity, options) {
+      record('readAgentPromptPreview', identity, options)
+      return { agentName: identity.agentName } as unknown as PromptPreviewView
+    },
+    async planAgentWrite(identity, edits, options) {
+      record('planAgentWrite', identity, edits, options)
+      return SEAT_PLAN
+    },
+    async applyAgentWrite(identity, edits, options) {
+      record('applyAgentWrite', identity, edits, options)
+      return SEAT_OUTCOME
+    },
+    async planModelWrite(modelName, edits, options) {
+      record('planModelWrite', modelName, edits, options)
+      return MODEL_PLAN
+    },
+    async applyModelWrite(modelName, edits, options) {
+      record('applyModelWrite', modelName, edits, options)
+      return MODEL_OUTCOME
+    },
+    async planAliasWrite(alias, edits, options) {
+      record('planAliasWrite', alias, edits, options)
+      return MODEL_PLAN
+    },
+    async applyAliasWrite(alias, edits, options) {
+      record('applyAliasWrite', alias, edits, options)
+      return MODEL_OUTCOME
     },
     async promptLineage(options) {
       record('promptLineage', options)
@@ -320,16 +378,16 @@ describe('面板壳：宿主 hook 数据链', () => {
     expect(calls[0]?.args[0]).toMatchObject({ cwd: '/work/alpha' })
 
     fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
-    await waitFor(() => expect(calls.some((call) => call.method === 'compose')).toBe(true))
+    await waitFor(() => expect(calls.some((call) => call.method === 'readAgentDocument')).toBe(true))
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-doc-ready')).toBe('yes'))
 
     fireEvent.click(view.getByRole('button', { name: 'draft' }))
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-dirty')).toBe('1'))
     fireEvent.click(view.getByRole('button', { name: 'save-all' }))
-    await waitFor(() => expect(calls.some((call) => call.method === 'plan')).toBe(true))
+    await waitFor(() => expect(calls.some((call) => call.method === 'planAgentWrite')).toBe(true))
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-save')).toBe('planned'))
     fireEvent.click(view.getByRole('button', { name: 'commit' }))
-    await waitFor(() => expect(calls.some((call) => call.method === 'commit')).toBe(true))
+    await waitFor(() => expect(calls.some((call) => call.method === 'applyAgentWrite')).toBe(true))
 
     fireEvent.click(view.getByRole('button', { name: 'chain' }))
     fireEvent.click(view.getByRole('button', { name: 'preview' }))
@@ -337,15 +395,16 @@ describe('面板壳：宿主 hook 数据链', () => {
     fireEvent.click(view.getByRole('button', { name: 'agent-list' }))
     fireEvent.click(view.getByRole('button', { name: 'registry-view' }))
     expect(view.getByTestId('runtime-probe').getAttribute('data-agent-list')).toBe('yes')
-    await waitFor(() => expect(calls.some((call) => call.method === 'chainReport')).toBe(true))
-    await waitFor(() => expect(calls.some((call) => call.method === 'promptPreview')).toBe(true))
+    await waitFor(() => expect(calls.some((call) => call.method === 'readAgentChainReport')).toBe(true))
+    await waitFor(() => expect(calls.some((call) => call.method === 'readAgentPromptPreview')).toBe(true))
     await waitFor(() => expect(calls.some((call) => call.method === 'promptLineage')).toBe(true))
     await waitFor(() => expect(calls.some((call) => call.method === 'listAgents')).toBe(true))
     await waitFor(() => expect(calls.some((call) => call.method === 'registryView')).toBe(true))
 
     const snapshotsBeforeWrite = calls.filter((call) => call.method === 'snapshot').length
     fireEvent.click(view.getByRole('button', { name: 'registry-write' }))
-    await waitFor(() => expect(calls.some((call) => call.method === 'applyRegistryEdit')).toBe(true))
+    await waitFor(() => expect(calls.some((call) => call.method === 'planModelWrite')).toBe(true))
+    await waitFor(() => expect(calls.some((call) => call.method === 'applyModelWrite')).toBe(true))
     await waitFor(() => expect(calls.filter((call) => call.method === 'snapshot').length).toBeGreaterThan(snapshotsBeforeWrite))
 
     const snapshotsBeforeRefresh = calls.filter((call) => call.method === 'snapshot').length
@@ -353,15 +412,29 @@ describe('面板壳：宿主 hook 数据链', () => {
     await waitFor(() => expect(calls.some((call) => call.method === 'invalidate')).toBe(true))
     await waitFor(() => expect(calls.filter((call) => call.method === 'snapshot').length).toBeGreaterThan(snapshotsBeforeRefresh))
 
-    for (const method of Object.keys(client) as (keyof SeatClient)[]) {
+    const expectedMethods: readonly (keyof SeatClient)[] = [
+      'snapshot', 'readAgentDocument', 'planAgentWrite', 'applyAgentWrite',
+      'readAgentChainReport', 'readAgentPromptPreview', 'promptLineage',
+      'listAgents', 'registryView', 'planModelWrite', 'applyModelWrite', 'invalidate',
+    ]
+    for (const method of expectedMethods) {
       expect(calls.some((call) => call.method === method), `${method} 应走注入的 client`).toBe(true)
+    }
+    for (const method of LEGACY_METHODS) {
+      expect(calls.some((call) => call.method === method), `旧方法 ${method} 不应再被调用`).toBe(false)
+    }
+    const identityCalls = calls.filter((call) => ['readAgentDocument', 'readAgentChainReport', 'readAgentPromptPreview', 'planAgentWrite', 'applyAgentWrite'].includes(String(call.method)))
+    for (const call of identityCalls) {
+      expect(call.args[0]).toEqual({ providerId: 'fs', origin: 'user', agentName: 'alpha' })
     }
     for (const call of calls) {
       const options = call.args.find((arg) => typeof arg === 'object' && arg !== null && 'cwd' in arg) as { cwd?: string } | undefined
       expect(options?.cwd).toBe('/work/alpha')
     }
     expect(calls.filter((call) => call.method === 'invalidate')).toHaveLength(1)
-    expect(calls.some((call) => call.method === 'commit' && (call.args[0] as unknown[]).length === 1)).toBe(true)
+    const applyCall = calls.find((call) => call.method === 'applyAgentWrite')
+    expect((applyCall?.args[1] as unknown[]).length).toBe(1)
+    expect(applyCall?.args[2]).toMatchObject({ base: 'base:1' })
     expect(fetchCalls).toEqual([])
     expect(vi.mocked(createHttpControlClient)).not.toHaveBeenCalled()
   })
@@ -376,7 +449,7 @@ describe('面板壳：宿主 hook 数据链', () => {
     await waitFor(() => expect(view.container.textContent).toContain('智能体工坊'))
   })
 
-  it('HTTP 回退的后续控制调用：compose / plan / commit / invalidate / 预览 / 关系投影都带 cwd', async () => {
+  it('HTTP 回退的后续控制调用全部走新后端资源路由与查询串 cwd，旧动作路由零调用', async () => {
     interface RequestRecord {
       readonly url: URL
       readonly method: string
@@ -388,19 +461,31 @@ describe('面板壳：宿主 hook 数据链', () => {
       const url = new URL(raw, 'http://atelier.test/')
       const bodyText = typeof init?.body === 'string' ? init.body : undefined
       const body = bodyText === undefined ? undefined : JSON.parse(bodyText) as Record<string, unknown>
-      requests.push({ url, method: init?.method ?? 'GET', body })
+      const method = init?.method ?? 'GET'
+      requests.push({ url, method, body })
+      if (url.pathname === '/agent-atelier/cache') {
+        return {
+          ok: true,
+          status: 204,
+          headers: new Headers(),
+          text: async () => '',
+        } as unknown as Response
+      }
       const readPayloads = snapshotReadPayloads(SEAT_STATE)
       let payload: unknown = readPayloads[url.pathname] ?? {}
       switch (url.pathname) {
         case '/agent-atelier/aliases': payload = readPayloads['/agent-atelier/aliases']; break
-        case '/agent-atelier/compose': payload = { document: SEAT_DOC }; break
-        case '/agent-atelier/plan': payload = { plan: SEAT_PLAN }; break
-        case '/agent-atelier/commit': payload = { report: SEAT_REPORT }; break
-        case '/agent-atelier/registry': payload = { report: SEAT_REPORT }; break
-        case '/agent-atelier/chain': payload = { report: {}, exhausted: false, healthObservation: { state: 'unavailable' } }; break
-        case '/agent-atelier/prompt-preview':
+        case '/agent-atelier/agents/fs/user/alpha/document': payload = { cwd: '/work/alpha', document: SEAT_DOC }; break
+        case '/agent-atelier/agents/fs/user/alpha/write-plans': payload = SEAT_PLAN; break
+        case '/agent-atelier/agents/fs/user/alpha': payload = SEAT_OUTCOME.resource; break
+        case '/agent-atelier/agents/fs/user/alpha/chain-report':
+          payload = { cwd: '/work/alpha', report: {}, exhausted: false, healthObservation: { state: 'unavailable' } }
+          break
+        case '/agent-atelier/agents/fs/user/alpha/prompt-previews':
           payload = { cwd: '/work/alpha', assembledAt: '', scanId: 1, segments: {}, sideEffects: [], notes: [] }
           break
+        case '/agent-atelier/models/gpt5/write-plans': payload = MODEL_PLAN; break
+        case '/agent-atelier/models/gpt5': payload = MODEL_OUTCOME.resource; break
         case '/agent-atelier/registry-view':
           payload = {
             cwd: '/work/alpha', scope: {}, query: {}, counts: {}, availability: {},
@@ -421,15 +506,15 @@ describe('面板壳：宿主 hook 数据链', () => {
     await waitFor(() => expect(hasPath('/agent-atelier/state')).toBe(true))
 
     fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
-    await waitFor(() => expect(hasPath('/agent-atelier/compose')).toBe(true))
+    await waitFor(() => expect(hasPath('/agent-atelier/agents/fs/user/alpha/document')).toBe(true))
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-doc-ready')).toBe('yes'))
     fireEvent.click(view.getByRole('button', { name: 'draft' }))
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-dirty')).toBe('1'))
     fireEvent.click(view.getByRole('button', { name: 'save-all' }))
-    await waitFor(() => expect(hasPath('/agent-atelier/plan')).toBe(true))
+    await waitFor(() => expect(hasPath('/agent-atelier/agents/fs/user/alpha/write-plans')).toBe(true))
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-save')).toBe('planned'))
     fireEvent.click(view.getByRole('button', { name: 'commit' }))
-    await waitFor(() => expect(hasPath('/agent-atelier/commit')).toBe(true))
+    await waitFor(() => expect(requests.some((request) => request.url.pathname === '/agent-atelier/agents/fs/user/alpha' && request.method === 'PATCH')).toBe(true))
 
     fireEvent.click(view.getByRole('button', { name: 'chain' }))
     fireEvent.click(view.getByRole('button', { name: 'preview' }))
@@ -438,26 +523,41 @@ describe('面板壳：宿主 hook 数据链', () => {
     fireEvent.click(view.getByRole('button', { name: 'registry-view' }))
     const stateCallsBeforeWrite = requests.filter((request) => request.url.pathname === '/agent-atelier/state').length
     fireEvent.click(view.getByRole('button', { name: 'registry-write' }))
-    await waitFor(() => expect(hasPath('/agent-atelier/registry')).toBe(true))
+    await waitFor(() => expect(hasPath('/agent-atelier/models/gpt5/write-plans')).toBe(true))
+    await waitFor(() => expect(requests.some((request) => request.url.pathname === '/agent-atelier/models/gpt5' && request.method === 'PATCH')).toBe(true))
     await waitFor(() => expect(
       requests.filter((request) => request.url.pathname === '/agent-atelier/state').length,
     ).toBeGreaterThan(stateCallsBeforeWrite))
     fireEvent.click(view.getByRole('button', { name: '刷新目录' }))
     for (const pathname of [
-      '/agent-atelier/chain',
-      '/agent-atelier/prompt-preview',
+      '/agent-atelier/agents/fs/user/alpha/chain-report',
+      '/agent-atelier/agents/fs/user/alpha/prompt-previews',
       '/agent-atelier/prompt-lineage',
       '/agent-atelier/agents',
       '/agent-atelier/registry-view',
-      '/agent-atelier/registry',
-      '/agent-atelier/invalidate',
+      '/agent-atelier/cache',
     ]) {
       await waitFor(() => expect(hasPath(pathname), `${pathname} 应发出 HTTP 请求`).toBe(true))
     }
 
+    for (const legacyPath of [
+      '/agent-atelier/compose',
+      '/agent-atelier/chain',
+      '/agent-atelier/prompt-preview',
+      '/agent-atelier/plan',
+      '/agent-atelier/commit',
+      '/agent-atelier/registry',
+      '/agent-atelier/invalidate',
+    ]) {
+      expect(hasPath(legacyPath), `${legacyPath} 旧动作路由不应再被调用`).toBe(false)
+    }
+    const cacheRequest = requests.find((request) => request.url.pathname === '/agent-atelier/cache')
+    expect(cacheRequest?.method).toBe('DELETE')
+    expect(cacheRequest?.url.searchParams.has('cwd')).toBe(false)
     for (const request of requests) {
-      if (request.method === 'GET') expect(request.url.searchParams.get('cwd')).toBe('/work/alpha')
-      else expect(request.body).toMatchObject({ cwd: '/work/alpha' })
+      if (request.url.pathname === '/agent-atelier/cache') continue
+      expect(request.url.searchParams.get('cwd'), `${request.method} ${request.url.pathname} 应带查询串 cwd`).toBe('/work/alpha')
+      expect(request.body ?? {}).not.toHaveProperty('cwd')
     }
     expect(vi.mocked(createHttpControlClient)).toHaveBeenCalledTimes(1)
   })

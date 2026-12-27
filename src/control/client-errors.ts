@@ -240,6 +240,6 @@ export function reportOrThrow(report: WriteReport): WriteReport {
 /** Map a compose failure onto the wire-shaped error the HTTP adapter produces. */
 export function composeError(error: unknown): ControlClientError {
   const message = errorMessage(error)
-  const unknown = error instanceof UnknownAgentError
+  const unknown = error instanceof UnknownAgentError || error instanceof ResourceNotFoundError
   return new ControlClientError(unknown ? 404 : 500, unknown ? 'not-found' : 'internal', message)
 }

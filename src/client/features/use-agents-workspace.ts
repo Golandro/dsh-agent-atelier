@@ -5,6 +5,8 @@
  * 只向页面容器与纯视图交付纯数据与回调；不直接渲染，不持有宿主 renderer。
  */
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { ControlClientError } from '../../control/client-errors.ts'
+import { agentChainReaderOf, agentIdentityOf } from '../ui-core/agent-identity.ts'
 import { agentListHandlerOf } from '../ui-core/agent-list-request.ts'
 import { groupAvailabilityHandlerOf } from '../ui-core/group-availability-request.ts'
 import { routeFocusRequest } from '../ui-core/panel-focus.ts'
@@ -34,7 +36,6 @@ import type {
   ControlClient,
   ControlSnapshot,
   ComposedAgentDocument,
-  RegistryEdit,
 } from '../../control/index.ts'
 import type {
   AgentListHandler,
@@ -43,8 +44,9 @@ import type {
   PromptPreviewHandler,
   PromptLineageHandler,
   RegistryDestination,
+  RegistryChainHandler,
   RegistryViewHandler,
-  RegistryWriteOutcome,
+  RegistryWriteHandler,
 } from '../../dsh/client/chunk-contracts.ts'
 import type { ReloadState } from '../ui-core/panel-types.ts'
 import type { FocusPending } from '../ui-core/panel-focus.ts'
@@ -103,9 +105,9 @@ export interface AgentsWorkspaceController {
   readonly pendingFocus: FocusPending | null
   readonly handleFocusConsumed: () => void
   readonly handleFocusRequest: (focus: PanelFocus, destination?: RegistryDestination) => void
-  readonly handleRegistryWrite: (edits: readonly RegistryEdit[]) => Promise<RegistryWriteOutcome>
+  readonly handleRegistryWrite: RegistryWriteHandler | undefined
   readonly registryWriteBusy: boolean
-  readonly handleChainReport: (agentName: string, signal?: AbortSignal) => ReturnType<ControlClient['chainReport']>
+  readonly handleChainReport: RegistryChainHandler | undefined
   readonly handleRegistryView: RegistryViewHandler | undefined
   readonly handleGroupAvailability: GroupAvailabilityHandler | undefined
   readonly handlePromptLineage: PromptLineageHandler | undefined
@@ -137,6 +139,15 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
   const [bootNotice, setBootNotice] = useState<ScopeNotice | undefined>(props.initialNotice)
   const workspaceTitle = workspaceChoiceLabel(t, choice)
 
+  const recomposeRef = useRef<(() => void) | null>(null)
+  const onRecompose = useCallback((): void => { recomposeRef.current?.() }, [])
+  const { snapshot, snapshotCwd, refreshKey, reload, reloadSnapshot, runReload } = useWorkspaceReload({
+    client: props.client,
+    initialSnapshot: props.initialSnapshot,
+    initialChoice: props.initialChoice,
+    onRecompose,
+  })
+
   const {
     selected,
     draftsForAgent,
@@ -159,17 +170,12 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     resetSave,
   } = useAgentEditor({
     client: props.client,
+    agents: snapshot.agents,
     cwd,
     scopeKey,
     workspaceTitle,
   })
-
-  const { snapshot, snapshotCwd, refreshKey, reload, reloadSnapshot, runReload } = useWorkspaceReload({
-    client: props.client,
-    initialSnapshot: props.initialSnapshot,
-    initialChoice: props.initialChoice,
-    onRecompose: requestCompose,
-  })
+  recomposeRef.current = requestCompose
 
   const { registryWriteBusy, handleRegistryWrite, abortRegistryWrite } = useWorkspaceRegistryWrite({
     client: props.client,
@@ -231,10 +237,17 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
    * 别名详情的链诊断（票 64）：复用 /agent-atelier/chain 读面（票 58），不新开
    * 路由、不重跑解析；cwd 跟随当前工作空间，signal 让页内切换中止在途请求。
    */
-  const handleChainReport = useCallback(
-    (agentName: string, signal?: AbortSignal) => props.client.chainReport(agentName, { cwd, signal }),
-    [props.client, cwd],
-  )
+  const handleChainReport = useMemo<RegistryChainHandler | undefined>(() => {
+    const reader = agentChainReaderOf(props.client)
+    if (reader === undefined) return undefined
+    return async (agentName, signal) => {
+      const identity = agentIdentityOf(snapshot.agents, agentName)
+      if (identity === undefined) {
+        throw new ControlClientError(404, 'not-found', `unknown agent: "${agentName}"`)
+      }
+      return await reader.readAgentChainReport(identity, { cwd, signal })
+    }
+  }, [props.client, cwd, snapshot.agents])
 
   /**
    * 系统提示词预览（票 85）：宿主读面的一次按需调用，cwd 跟随当前工作空间。
@@ -244,8 +257,8 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
    * 不重跑装配、不重跑层合并。
    */
   const handlePreviewRequest = useMemo<PromptPreviewHandler | undefined>(
-    () => previewHandlerOf(props.client, cwd),
-    [props.client, cwd],
+    () => previewHandlerOf(props.client, cwd, snapshot.agents),
+    [props.client, cwd, snapshot.agents],
   )
 
   /** 模型关联的关系投影读面：cwd 跟随当前工作空间，signal 让切换查询中止旧请求。 */

@@ -1,48 +1,37 @@
 /**
- * 预览读面的页面侧接线（票 85）。
+ * 预览读面的页面侧接线（票 85 / #257 前端切换）。
  *
- * 谁调什么：
- * - chunk 只认 `onPreviewRequest(agentName, signal?)`，返回**已投影好的**分段视图；
- * - 主壳（page.tsx）是唯一持有 `ControlClient` 的地方，所以回调必须在这里造；
- * - 宿主读面把原始装配产物投影成 `PromptSegmentsView`（`buildPromptSegments` 在
- *   `src/assembly/`，主壳按 import 矩阵读不到，chunk 更读不到）。
+ * chunk 只认 `onPreviewRequest(agentName, signal?)`，返回已投影好的分段视图；
+ * 主壳把可选 `AgentResourceReadPort` 的 `readAgentPromptPreview` 绑定为处理器，
+ * 由当前 agent 行进严格 `providerId / origin / agentName` 身份后调用规范资源路由
+ * `POST /agent-atelier/agents/<provider>/<origin>/<name>/prompt-previews`（RPC 面为
+ * 既有规范方法 `promptPreview`）。不再调用旧 `/prompt-preview` 动作路由。
  *
- * 本模块只做接线与形状收窄，不重跑装配、不重跑层合并、不自己投影。
- *
- * 为什么用结构切片而不是 `ControlClient` 的成员：控制端口的成员表是**冻结**的
- * （`test/plugin.test.ts` 钉住），预览走 wire 的路由层、不进 control 端口
- * （brief §8 #9）。所以这里按结构读一个可选的 `promptPreview`：端口上有就接线，
- * 没有就如实返回 `undefined`，面板据此禁用按钮并说明「没有接入预览读面」——
- * 不假装可用，也不在客户端发明一次装配。
+ * 能力缺席时如实返回 `undefined`（面板禁用按钮并说明未接入）；不改写宿主投影，
+ * 不重跑装配、不重跑层合并。
  */
+import { ControlClientError } from '../../control/client-errors.ts'
+import { agentIdentityOf, agentPromptPreviewReaderOf } from './agent-identity.ts'
+
 import type { PromptPreviewHandler, PromptPreviewView } from '../../dsh/client/chunk-contracts.ts'
-import type { PromptPreviewPort } from '../../control/index.ts'
+import type { AgentIdentitySource } from './agent-identity.ts'
 
-/**
- * 预览读面的结构切片由 `src/control/preview.ts` 拥有（`PromptPreviewPort`），
- * 这里只 re-export 给主壳用——**不保留第二份定义**。client 本来就可以读 control
- * 的公共入口（import 矩阵 `CLIENT_ENTRIES`），没有理由在 ui-core 再抄一份。
- */
-export type { PromptPreviewPort }
+/** 预览读面的结构切片由 `src/control/preview.ts` 拥有；这里只 re-export 类型。 */
+export type { PromptPreviewPort } from '../../control/index.ts'
 
-/** 客户端是否带了预览读面（结构判定，不看实现类型）。 */
-export function hasPromptPreview(client: unknown): client is PromptPreviewPort {
-  if (client === null || typeof client !== 'object') return false
-  const candidate = (client as { promptPreview?: unknown }).promptPreview
-  return typeof candidate === 'function'
-}
-
-/**
- * 造一个页面侧的预览回调；客户端没有预览读面时返回 `undefined`。
- *
- * `cwd` 跟随页面当前工作空间（与 `chainReport` 同一条口径）：切空间后预览读的
- * 必须是新空间的 agent 文档。
- */
+/** 页面侧的预览回调：从当前 agent 行解析严格身份后再走规范资源读面。 */
 export function previewHandlerOf(
   client: unknown,
   cwd: string | undefined,
+  agents: readonly AgentIdentitySource[],
 ): PromptPreviewHandler | undefined {
-  if (!hasPromptPreview(client)) return undefined
-  return async (agentName: string, signal?: AbortSignal): Promise<PromptPreviewView> =>
-    await client.promptPreview(agentName, { cwd, signal })
+  const reader = agentPromptPreviewReaderOf(client)
+  if (reader === undefined) return undefined
+  return async (agentName: string, signal?: AbortSignal): Promise<PromptPreviewView> => {
+    const identity = agentIdentityOf(agents, agentName)
+    if (identity === undefined) {
+      throw new ControlClientError(404, 'not-found', `unknown agent: "${agentName}"`)
+    }
+    return await reader.readAgentPromptPreview(identity, { cwd, signal })
+  }
 }

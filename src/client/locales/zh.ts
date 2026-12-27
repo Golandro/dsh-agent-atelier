@@ -145,6 +145,9 @@ const zh = {
   'panel.editor.nothingToWrite': '（无可写入内容）',
   'panel.editor.docLoading': '正在加载文档…',
   'panel.editor.docFailed': '文档加载失败：{message}',
+  'panel.editor.unknownAgent': '未找到 agent「{name}」',
+  'panel.editor.documentReadUnavailable': '没有接入文档资源读面。',
+  'panel.editor.writeUnavailable': '没有接入资源写面。',
   // ── 列表 chunk 的挂载态（在壳里，与 registry.mount.* 同形）──
   'list.mount.loading': '列表加载中…',
   'list.mount.failed': '列表加载失败：{message}',

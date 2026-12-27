@@ -1,24 +1,18 @@
 /**
- * The single client-side registry write channel (ticket 62).
+ * The single client-side registry write channel (#257 frontend switch).
  *
- * Every registry mutation the panel performs goes through this module: it
- * wraps the control client's `applyRegistryEdit` (one POST per edit), turns
- * each host report or wire failure into one UI-vocabulary row, and triggers
- * exactly one post-write read-back after a batch with at least one success.
- *
- * The writer owns no transport of its own and never calls `/invalidate`:
- * `/agent-atelier/registry` already invalidates the host registry, so the only
- * thing left after a write is the page's reload pipeline (a plain
- * `GET /agent-atelier/state`, which advances the page refresh signal). One
- * writer instance allows one batch in flight; a second submission is answered
- * with `busy` and sends nothing.
- *
- * React-free and chunk-free: the lazy registry views receive the page's
- * `onRegistryWrite` callback through `chunk-contracts`, never this module.
+ * Every registry mutation the panel performs goes through this module; it now
+ * drives the canonical single-entity resource write face (`planModelWrite` /
+ * `applyModelWrite` and `planAliasWrite` / `applyAliasWrite`) instead of the
+ * legacy `/registry` / `applyRegistryEdit` member: each edit is planned for
+ * its model or alias resource, applied with the plan base, and folded back
+ * into the UI's existing per-edit result rows. One post-write read-back runs
+ * after a batch with at least one successful row. The write is abortable and
+ * write failures stay data (only abort rejects).
  */
 import { ControlClientError, errorMessage, isAbortError, throwIfAborted } from '../../control/client-errors.ts'
 
-import type { RegistryEdit, WriteReport, WriteResult } from '../../control/index.ts'
+import type { RegistryEdit, ResourceWritePort, WriteFailureCode, WritePlan, WriteRejection } from '../../control/index.ts'
 import type { RegistryWriteFailureCode, RegistryWriteOutcome, RegistryWriteRow } from '../../dsh/client/chunk-contracts.ts'
 
 /** One batch's scope and cancellation. */
@@ -29,16 +23,16 @@ export interface RegistryWriteCallOptions {
   readonly signal: AbortSignal
 }
 
-/** The two effects the writer composes; the page supplies both. */
+/** The canonical resource write operations plus the one post-write reload. */
 export interface RegistryWriteDependencies {
-  applyRegistryEdit(
-    edit: RegistryEdit,
-    options: { readonly cwd?: string | undefined; readonly signal?: AbortSignal | undefined },
-  ): Promise<WriteReport>
+  readonly planModelWrite: ResourceWritePort['planModelWrite']
+  readonly applyModelWrite: ResourceWritePort['applyModelWrite']
+  readonly planAliasWrite: ResourceWritePort['planAliasWrite']
+  readonly applyAliasWrite: ResourceWritePort['applyAliasWrite']
   /**
-   * The one post-write read-back. Must be snapshot-only (no `/invalidate`);
-   * the page binds it to the invalidate:false branch of its single reload and
-   * advances the page `refreshKey` only when it resolves.
+   * The one post-write read-back. The page binds it to the invalidate:false
+   * branch of its single reload and advances the page `refreshKey` only when
+   * it resolves.
    */
   reloadAfterWrite(options: {
     readonly cwd?: string | undefined
@@ -61,7 +55,7 @@ export const REGISTRY_WRITE_BUSY: RegistryWriteOutcome = {
   changedCount: 0,
 }
 
-/** Create the registry write channel over the control client and the page reload. */
+/** Create the registry write channel over the resource write face and the page reload. */
 export function createRegistryWriter(dependencies: RegistryWriteDependencies): RegistryWriter {
   let inFlight = false
 
@@ -94,22 +88,48 @@ export function createRegistryWriter(dependencies: RegistryWriteDependencies): R
   }
 }
 
-/** One edit's raw report or failure, mapped into zero or more UI rows. */
+/** One edit's target resource: model or alias name from the edit itself. */
+function targetOfEdit(edit: RegistryEdit): { readonly kind: 'model' | 'alias'; readonly name: string } {
+  switch (edit.kind) {
+    case 'setAvailable':
+    case 'setSysPrompt':
+    case 'setModelGroup':
+    case 'addModel':
+    case 'deleteModel':
+      return { kind: 'model', name: edit.modelName }
+    case 'remapAlias':
+    case 'addAlias':
+    case 'deleteAlias':
+      return { kind: 'alias', name: edit.alias }
+  }
+}
+
+/** Plan one edit, surface its rejections as rows, otherwise apply it with the plan base. */
 async function applyOne(
   dependencies: RegistryWriteDependencies,
   edit: RegistryEdit,
   editIndex: number,
   options: RegistryWriteCallOptions,
 ): Promise<readonly RegistryWriteRow[]> {
+  const target = targetOfEdit(edit)
+  const call = { cwd: options.cwd, signal: options.signal }
   try {
-    const report = await dependencies.applyRegistryEdit(edit, {
-      cwd: options.cwd,
-      signal: options.signal,
-    })
-    return rowsFromReport(report, editIndex)
+    const plan: WritePlan = target.kind === 'model'
+      ? await dependencies.planModelWrite(target.name, [edit], call)
+      : await dependencies.planAliasWrite(target.name, [edit], call)
+    throwIfAborted(options.signal)
+    if (plan.rejections.length > 0) {
+      return plan.rejections.map((rejection) => rowFromRejection(rejection, editIndex))
+    }
+    const writeOptions = plan.base === undefined ? call : { ...call, base: plan.base }
+    const outcome = target.kind === 'model'
+      ? await dependencies.applyModelWrite(target.name, [edit], writeOptions)
+      : await dependencies.applyAliasWrite(target.name, [edit], writeOptions)
+    const file = (outcome.resource as { readonly path?: string } | undefined)?.path ?? plan.entries[0]?.file ?? ''
+    return [{ ok: true, editIndex, file, ...(outcome.unchanged ? { unchanged: true as const } : {}) }]
   } catch (error) {
     if (isAbortError(error)) throw error
-    return rowsFromError(error, editIndex)
+    return await failureRows(error, editIndex)
   }
 }
 
@@ -134,22 +154,25 @@ async function reloadAndCollect(
   }
 }
 
-/**
- * Map a 200 report. The registry route returns one row per edit; a zero-row
- * report is a protocol breach, so it stays zero rows (no fabricated result).
- */
-function rowsFromReport(report: WriteReport, editIndex: number): readonly RegistryWriteRow[] {
-  return report.results.map((result) => rowFromResult(result, editIndex))
+function rowFromRejection(rejection: WriteRejection, editIndex: number): RegistryWriteRow {
+  return {
+    ok: false,
+    editIndex,
+    file: rejection.file,
+    code: rejection.code as WriteFailureCode,
+    message: rejection.message,
+    ...(rejection.messageKey === undefined ? {} : { messageKey: rejection.messageKey }),
+    ...(rejection.params === undefined ? {} : { params: rejection.params }),
+  }
 }
 
-/**
- * A non-2xx. 409 and 5xx keep the exact report rows (the only statuses whose
- * rows the spec trusts); every other status is pinned by the envelope mapping,
- * so a hostile or drifted report row cannot bypass 400/403/404/413/415.
- */
-function rowsFromError(error: unknown, editIndex: number): readonly RegistryWriteRow[] {
+/** Map one non-2xx resource write failure into UI result rows. */
+async function failureRows(error: unknown, editIndex: number): Promise<readonly RegistryWriteRow[]> {
   if (error instanceof ControlClientError) {
-    if (error.status === 409 || error.status >= 500) {
+    if (error.rejections !== undefined) {
+      return error.rejections.map((rejection) => rowFromRejection(rejection, editIndex))
+    }
+    if (error.report !== undefined) {
       const failures = reportFailures(error.report, editIndex)
       if (failures.length > 0) return failures
     }
@@ -171,17 +194,14 @@ function rowsFromError(error: unknown, editIndex: number): readonly RegistryWrit
 }
 
 /** Only failed report rows survive a non-2xx; a non-2xx cannot have written ok rows. */
-function reportFailures(report: WriteReport | undefined, editIndex: number): readonly RegistryWriteRow[] {
-  if (report === undefined) return []
+function reportFailures(report: NonNullable<ControlClientError['report']>, editIndex: number): readonly RegistryWriteRow[] {
   return report.results
     .map((result) => rowFromResult(result, editIndex))
     .filter((row) => !row.ok)
 }
 
-function rowFromResult(result: WriteResult, editIndex: number): RegistryWriteRow {
+function rowFromResult(result: NonNullable<ControlClientError['report']>['results'][number], editIndex: number): RegistryWriteRow {
   if (result.ok) return { ok: true, editIndex, file: result.file }
-  // messageKey / params 是 #99 放上 wire 的 tier A 载荷，必须随行透传到渲染点；
-  // 在这里丢掉就等于让渲染点只能读到英文 message（#105）。
   return {
     ok: false,
     editIndex,

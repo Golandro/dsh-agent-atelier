@@ -300,7 +300,7 @@ describe('操作历史视图', () => {
   })
 
   it('逐条呈现真实 commit 报告与产生它的工作空间', () => {
-    const reports: HistoryEntry[] = [{ report: { results: [{ ok: true, file: '/tmp/default.agent.md' }], digests: [] }, workspace: 'Alpha 工作区' }]
+    const reports: HistoryEntry[] = [{ results: [{ ok: true, file: '/tmp/default.agent.md' }], workspace: 'Alpha 工作区' }]
     const html = withTranslator(testT, () => renderToStaticMarkup(h(OperationHistory, { plan: null, reports })))
     expect(html).toContain('已写入')
     expect(html).toContain('/tmp/default.agent.md')

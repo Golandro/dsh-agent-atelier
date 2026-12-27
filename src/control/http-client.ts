@@ -197,6 +197,10 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     return `agents/${encodeResourcePathSegment(target.providerId)}/${encodeResourcePathSegment(target.origin)}/${encodeResourcePathSegment(target.agentName)}${suffix}`
   }
 
+  function agentResourceEndpoint(target: AgentResourceIdentity, suffix: string): string {
+    return `agents/${encodeResourcePathSegment(target.providerId)}/${encodeResourcePathSegment(target.origin)}/${encodeResourcePathSegment(target.agentName)}/${suffix}`
+  }
+
   function modelWriteEndpoint(modelName: string, suffix = ''): string {
     return `models/${encodeResourcePathSegment(modelName)}${suffix}`
   }
@@ -278,11 +282,26 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       return readField<ComposedAgentDocument>(body, 'document')
     },
 
+    async readAgentDocument(target, call) {
+      const body = await request(agentResourceEndpoint(target, 'document'), 'GET', undefined, call)
+      return readField<ComposedAgentDocument>(body, 'document')
+    },
+
     async chainReport(agentName, call) {
       const body = await request('chain', 'POST', { agentName }, call)
       const report = readField<ChainResolutionReport>(body, 'report')
       // Two wire fields, one domain shape: the exhausted flag is checked, not
       // defaulted, so a schema drift cannot read as "the chain resolved".
+      const exhausted = body.exhausted
+      if (typeof exhausted !== 'boolean') {
+        throw new ControlClientError(500, 'internal', 'control route response is missing "exhausted"')
+      }
+      return { report, exhausted, healthObservation: readHealthObservation(body) } satisfies AgentChainReport
+    },
+
+    async readAgentChainReport(target, call) {
+      const body = await request(agentResourceEndpoint(target, 'chain-report'), 'GET', undefined, call)
+      const report = readField<ChainResolutionReport>(body, 'report')
       const exhausted = body.exhausted
       if (typeof exhausted !== 'boolean') {
         throw new ControlClientError(500, 'internal', 'control route response is missing "exhausted"')
@@ -315,6 +334,11 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       return previewViewOf(body as unknown as PromptPreviewResponse, agentName)
     },
 
+    async readAgentPromptPreview(target, call) {
+      const body = await request(agentResourceEndpoint(target, 'prompt-previews'), 'POST', undefined, call, undefined, 'query')
+      return previewViewOf(body as unknown as PromptPreviewResponse, target.agentName)
+    },
+
     async registryView(query, call) {
       const body = await request('registry-view', 'GET', undefined, call, registryViewQueryParams(query))
       return readRegistryView(body)
@@ -339,7 +363,8 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     },
 
     async invalidate(call) {
-      await request('invalidate', 'POST', {}, call)
+      const cacheCall = call?.signal === undefined ? undefined : { signal: call.signal }
+      await request('cache', 'DELETE', undefined, cacheCall, undefined, 'body')
     },
 
 // refused_by: statement_fold · collision: none (1 contested hunk(s), neither side deleted the other's lines)

@@ -3135,3 +3135,130 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [ControlClient 参考](./control.md#controlclient)、[ResourceWritePort 参考](./control.md#resourcewriteport)、[dsh README](../dsh/README.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)
+
+## AgentResourceReadPort
+
+### 1. 一句话职责
+
+`AgentResourceReadPort` 是控制客户端上的可选严格身份读能力：按 `providerId` / `origin` / `agentName` 三元身份读取一份 agent 文档、该 agent 的链报告与系统提示词预览；它不扩冻结的 `ControlClient`，也不按名字回落到旧动作路由。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/agent-resource-read-port.ts`（`AgentResourceReadPort`）；经 `src/control/index.ts` type-only 导出。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`ReadTokenCapableControlClient` 包含它。
+- **对端**：REST 走规范资源路由 `GET /agent-atelier/agents/<provider>/<origin>/<name>/document`、`GET .../chain-report` 与 `POST .../prompt-previews`（`cwd` 走严格查询）；RPC 走既有规范方法 `compose`、`chain`、`promptPreview`（不新增 RPC 方法名）。
+- **UI 消费**：`src/client/ui-core/agent-identity.ts` 从当前 agent 行解析严格身份；编辑器读文档、提示词预览与链报告分别经该文件的能力切片绑定到 `AgentResourceReadPort`，规范路由不再由旧 `/compose` / `/chain` / `/prompt-preview` 承载。
+
+### 3. 行为契约
+
+- 不修改冻结的 `ControlClient` 成员表；调用语义与 `ControlClientOptions` 一致（预取消检查、`cwd` 覆盖、`AbortSignal` 透传、错误映射）。
+- REST 适配器按路径段百分号编码三元身份，查询只带 `cwd`；文档与链报告是只读 GET 且不带 mutation 头；预览是 `POST .../prompt-previews`，只带 marker + JSON content-type 且无业务请求体，`cwd` 走查询串。
+- 内存适配器委托 core 的严格身份读取并把 `ResourceNotFoundError` / `UnknownAgentError` 折为 404 `not-found`；RPC 适配器按名字调用 `compose` / `chain` / `promptPreview` 并保持其返回形状；三适配器共享同一组 DTO 与契约测试。
+- 返回的文档、链报告与预览视图分别是既有 `ComposedAgentDocument`、`AgentChainReport` 与预览 DTO；客户端不重跑解析 / 装配，也不在本地重建身份。
+
+### 4. 不变量与状态 / 生命周期
+
+- 可选能力、无内部缓存；每次调用独立请求，可中止；`cwd` 缺失沿用客户端构造默认值，不编造路径。
+- 身份解析只来自调用方显式传入的三元身份；不读取或修补快照；未知身份不会回落到按名查找（REST 与内存面严格校验，RPC 面受既有按名方法约束）。
+
+### 5. 错误与失败语义
+
+- 未知身份在 REST / 内存面映射 404 `not-found`；预览读面未挂载或宿主装配面不可用映射 503 `unavailable`；传输 / 协议失败映射 `ControlClientError`，预取消与中途取消为 `AbortError`。
+- 文档读取失败、链报告不可计算等错误原样冒泡到调用方，不在端口内吞成空数据。
+
+### 6. 扩展点
+
+- 新增严格身份读能力先扩本端口与各适配器、共享契约测试与 `docs/reference/control.md`，再经 `src/client/ui-core/agent-identity.ts` 的切片接入页面；不要在页面或 chunk 内直接拼 REST 路径。
+- RPC 面继续复用既有规范方法名；如未来新增 RPC 方法，须走 `ENDPOINT_OPERATIONS` 与宿主 strict descriptor 的统一登记。
+
+### 7. 示例或测试指针
+
+- 测试：`test/agent-resource-read-port.test.ts`（内存 / HTTP / RPC 同值、规范路由与 RPC 方法调用、404 与 abort）、`test/agent-control-page.test.tsx`（页面只调新能力、旧方法零调用）、`test/prompt-preview-ui/preview-seam.test.ts`（预览 binder 的身份与 `cwd` / `signal` 透传）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [AgentReadPort 参考](./control.md#agentreadport)、[ResourceWritePort 参考](./control.md#resourcewriteport)、[AgentAtelierRpcNamespace 参考](./control.md#agentatelierrpcnamespace)、[control README](../control/README.md)、[client README](../client/README.md)
+
+## AgentResourceIdentity
+
+### 1. 一句话职责
+
+`AgentResourceIdentity` 是 agent 资源的严格三元身份：一个 provider、一个来源层与一个 agent 名的组合；它解决同名 agent 跨来源时“读到 / 写到哪一个资源”的问题，不表达展示字段或权限。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/read-resources.ts`（browser-safe 纯类型，不依赖 Node）；经 `src/control/index.ts` type-only 导出。
+- **使用方**：REST 资源路由 `/agent-atelier/agents/<provider>/<origin>/<name>` 及其 `document` / `chain-report` / `prompt-previews` / `chunks` / `write-plans` 子资源；RPC 的 `planAgentWrite` / `applyAgentWrite` 与客户端 `AgentResourceReadPort`、`ResourceWritePort`；`src/client/ui-core/agent-identity.ts` 从 agent 行解析该三元组。
+
+### 3. 行为契约
+
+- 三个分量共同定位同一资源；`providerId` 与 `origin` 缺一不可，都不接受空值占位。REST 路径段由客户端逐段百分号编码、服务端严格解码并校验控制字符与编码错误。
+- 与服务端 `AgentResource` / `AgentDetailPayload` / 写报告摘要目标 `agent:` 指向同一资源；同名但不同 `providerId` 或 `origin` 视为不同资源。
+- `origin` 取值域与 contract 的 `AgentOrigin` 一致；展示名、来源层展示词与文件路径不属于身份。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据标识，无状态、无生命周期；一次读取或写入内保持不变；不跨调用缓存。
+- 来源层变化或 provider 重注册不会静默改写已解析身份；调用方必须从当前读取的真实 agent 行重新解析。
+
+### 5. 错误与失败语义
+
+- 非法身份分量在 REST 路径校验处返回 400 `invalid-request`；合法但不存在的三元组返回 404 `not-found`（严格身份读）或由资源写信封映射为相应错误。
+- 不做按名回落：名字唯一不能代替身份，旧按名路由是独立兼容面。
+
+### 6. 扩展点
+
+- 新资源或新子资源复用同一身份三元组与路径编码助手；不要另造第二套身份字段名或客户端路径拼接。
+- 若未来出现第四维身份，须同时修改 contract、wire 路由、RPC 参数与端口类型并更新本条目。
+
+### 7. 示例或测试指针
+
+- 测试：`test/read-resources.test.ts`（严格身份读与 404）、`test/resource-write-face.test.ts`（身份失配 400 / 未知资源）、`test/agent-resource-read-port.test.ts`（身份读与 404）、`test/agent-control-page.test.tsx`（页面传入三元身份）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)、[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [AgentResourceReadPort 参考](./control.md#agentresourcereadport)、[ResourceWriteRequest 参考](./control.md#resourcewriterequest)、[AgentAtelierRpcNamespace 参考](./control.md#agentatelierrpcnamespace)、[control README](../control/README.md)
+
+## AgentAtelierRpcRemote
+
+### 1. 一句话职责
+
+`AgentAtelierRpcRemote` 是浏览器侧看到的 Remote 服务结构：它只声明可选的 `agent-atelier` 命名字段，承载 RPC 控制客户端的命名空间切片；它不封装服务发现、连接或结果校验，也不属于冻结的 `ControlClient`。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/rpc-client.ts`（browser-safe 窄子入口）；经 `src/control/index.ts` type-only 导出。
+- **构成**：唯一属性是 `agent-atelier?`，值为 `AgentAtelierRpcNamespace`（二十九方法的位置参数、结果与取消信号）。
+- **使用方**：`createRpcControlClient` 的构造选项 `remote`；连接器从宿主 `ctx.get('remote')` 取出的 Remote 对象；测试伪造 Remote 时也按此结构提供命名空间。
+
+### 3. 行为契约
+
+- 命名空间缺席时 RPC 适配器的调用以 503 `unavailable` 拒绝（`the agent-atelier RPC namespace is not mounted`）；属性存在但方法缺失时同样在调用边界失败。
+- 只描述结构，不保证宿主是否安装了 Typert 或 RPC contribution；是否可用由连接器选面与宿主 `installHostEndpoint` 决定。
+- 值类型与 `AgentAtelierRpcNamespace` 保持单一来源；结构不携带运行时方法与额外宿主字段。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯类型切片，无状态；Remote 实例生命周期归宿主连接器管理，本类型不缓存也不订阅。
+- 客户端选面（REST / RPC）不因本类型存在自动发生；由 `selectControlSurface` 与连接器探测决定。
+
+### 5. 错误与失败语义
+
+- 本类型本身不抛错；`createRpcControlClient` 把缺失命名空间 / 方法折为 `ControlClientError`（503 / 400 等），把 RPC 失败按 `controlErrorOf` 折回 `AbortError` 或带状态与详情（`rejections` / `report`）的 `ControlClientError`。
+- 连接器本地 `$mount` 失败时回落到 REST 适配器，不把结构不完整的 Remote 交给调用方硬用。
+
+### 6. 扩展点
+
+- 新增 RPC 契约先扩 `ENDPOINT_OPERATIONS`、宿主 strict descriptor / service 与 `AgentAtelierRpcNamespace`，本类型随之只暴露同一命名空间键；不要在 Remote 结构上另造方法路径或 REST 镜像字段。
+- 保持 `agent-atelier` 为唯一命名空间键；不新增第二个 RPC 命名空间别名。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-rpc-surface.test.ts`（贡献与命名空间方法对齐）、`test/resource-write-port-contract.test.ts`（RPC 适配器契约）、`test/agent-resource-read-port.test.ts`（Remote 命名空间调用 `compose` / `chain` / `promptPreview`）、`test/dsh-client-apply.test.ts`（连接器选面与 Remote 挂载）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [AgentAtelierRpcNamespace 参考](./control.md#agentatelierrpcnamespace)、[createRpcControlClient 参考](./control.md#createrpccontrolclient)、[ReadTokenCapableControlClient 参考](./control.md#readtokencapablecontrolclient)、[control README](../control/README.md)
