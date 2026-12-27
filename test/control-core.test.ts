@@ -115,6 +115,18 @@ describe('control core over the in-memory adapter', () => {
     expect(origins).toContain('cross-layer')
     const cross = snapshot.findings.find((finding) => finding.origin === 'cross-layer')
     expect(cross !== undefined && cross.finding.code === 'unknown-alias').toBe(true)
+
+    // Lightweight counts follow the same attribution rules: no-agentName
+    // injected scan diagnostics and registry-layer diagnostics are not counted.
+    const collection = await core.listAgents({ cwd: PROJECT })
+    expect(collection.agents.map((agent) => [agent.agentName, agent.diagnostics])).toEqual([
+      ['gamma', { errors: 1, hints: 0 }],
+      ['beta', { errors: 0, hints: 1 }],
+    ])
+    const gammaDetail = await core.agentDetail('project-dsh', 'user', 'gamma', { cwd: PROJECT })
+    expect(gammaDetail.diagnostics).toEqual({ errors: 1, hints: 0 })
+    const betaDetail = await core.agentDetail('user-dsh', 'user', 'beta', { cwd: PROJECT })
+    expect(betaDetail.diagnostics).toEqual({ errors: 0, hints: 1 })
   })
 
   it('omits the workspace layer from a user-global snapshot', async () => {

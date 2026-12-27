@@ -448,6 +448,7 @@ describe('REST resource routes (#258)', () => {
     const handler = createControlHandler({ core })
     const detail = await handler.agentDetail(PROVIDER, ORIGIN, NAME, PROJECT)
     expect(detail.agentName).toBe(NAME)
+    expect(detail.diagnostics).toEqual({ errors: 0, hints: 1 })
     expect(detail.framing).toEqual({ kind: 'fenced', opening: '---\n', closing: '---\n' })
     expect(detail.blocks.map((block) => [block.id, block.kind])).toEqual([['frontmatter', 'frontmatter'], ['prose', 'prose']])
     const chunks = await handler.agentChunks(PROVIDER, ORIGIN, NAME, PROJECT)

@@ -91,6 +91,7 @@ const DOC: AgentDetailPayload = {
   extra: {},
   entryETag: 'b3s:entry',
   chunks: [{ slot: 0, etag: 'b3s:chunk' }],
+  diagnostics: { errors: 0, hints: 0 },
   cwd: '/work/alpha',
   scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' },
   framing: { kind: 'plain' },

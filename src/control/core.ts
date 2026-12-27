@@ -18,7 +18,6 @@
  */
 import { join, resolve, sep } from 'node:path'
 
-import { inspectAliasRegistry } from '../catalog/index.ts'
 import { resolveModelChain } from '../resolve/index.ts'
 
 import type {
@@ -58,7 +57,9 @@ import {
   manifestTokenOfState,
   promptEntryEtagMap,
 } from './read-manifest.ts'
-import { agentResourceOf, modelResourceOf } from './read-resources.ts'
+import { agentResourceOf, modelResourceOf, ZERO_AGENT_DIAGNOSTICS } from './read-resources.ts'
+import type { AgentDiagnosticsCounts } from './read-resources.ts'
+import { agentDiagnosticCountsOf, controlFindingsOf } from './agent-diagnostics.ts'
 import { projectRegistryView } from './registry-view.ts'
 import { projectPromptLineage } from './prompt-lineage.ts'
 import { readGroupFacts } from './group-read.ts'
@@ -101,7 +102,6 @@ import {
 import { createPolicyManagement, type PolicyManagement } from './policy-managers.ts'
 import type {
   ComposedAgentDocument,
-  ControlFinding,
   ControlSnapshot,
   ControlStatePayload,
   DocumentEdit,
@@ -443,19 +443,6 @@ async function readControlInputs(
 
 function scopeViewOf(scope: ResolvedScope): { readonly cwd: string | null; readonly projectRoot: string | null } {
   return { cwd: scope.requestedCwd, projectRoot: scope.projectRoot }
-}
-
-function findingsOf(
-  agents: readonly AgentDefinition[],
-  aliasSnapshot: AliasRegistrySnapshot,
-  agentDiagnostics: readonly AgentDiagnostic[],
-  aliasDiagnostics: readonly AliasDiagnostic[],
-): ControlFinding[] {
-  return [
-    ...agentDiagnostics.map((diagnostic) => ({ origin: 'agent-scan' as const, diagnostic })),
-    ...aliasDiagnostics.map((diagnostic) => ({ origin: 'registry-layer' as const, diagnostic })),
-    ...inspectAliasRegistry(aliasSnapshot, agents).map((finding) => ({ origin: 'cross-layer' as const, finding })),
-  ]
 }
 
 async function registryViewOf(
@@ -1157,7 +1144,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const { scope, agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics } = await readControlInputs(dependencies, options)
       const cwd = scope.projectRoot ?? undefined
       // One normalized view; the UI renders it and never re-merges the families.
-      const findings = findingsOf(agents, aliasSnapshot, agentDiagnostics, aliasDiagnostics)
+      const findings = controlFindingsOf(agents, aliasSnapshot, agentDiagnostics, aliasDiagnostics)
       return {
         agents,
         models: aliasSnapshot.models,
@@ -1548,11 +1535,11 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
     async listAgents(options) {
       const scope = await resolveScope(dependencies, options)
-      const agents = await dependencies.agentRegistry.list({ cwd: scope.projectRoot ?? undefined })
+      const { agents, counts } = await readAgentResourceInputs(dependencies, scope.projectRoot)
       return {
         cwd: scope.requestedCwd,
         scope: scopeViewOf(scope),
-        agents: agents.map(agentResourceOf),
+        agents: agents.map((agent) => agentResourceOf(agent, counts.get(agent.agentName) ?? ZERO_AGENT_DIAGNOSTICS)),
       }
     },
 
@@ -1578,12 +1565,20 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
     async agentDetail(providerId, origin, agentName, options) {
       const scope = await resolveScope(dependencies, options)
-      const agent = await findAgentDefinition(dependencies, scope.projectRoot ?? undefined, providerId, origin, agentName)
+      const { agents, counts } = await readAgentResourceInputs(dependencies, scope.projectRoot)
+      const agent = agents.find((candidate) => (
+        candidate.providerId === providerId
+        && candidate.origin === origin
+        && candidate.agentName === agentName
+      ))
+      if (agent === undefined) {
+        throw new ResourceNotFoundError(`unknown agent resource: ${providerId}/${origin}/${agentName}`)
+      }
       const document = await composeStoredAgentDocument(dependencies, agent)
       return {
         cwd: scope.requestedCwd,
         scope: scopeViewOf(scope),
-        ...agentResourceOf(agent),
+        ...agentResourceOf(agent, counts.get(agent.agentName) ?? ZERO_AGENT_DIAGNOSTICS),
         framing: document.framing,
         blocks: document.blocks,
       }
@@ -1639,7 +1634,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         scope: scopeViewOf(scope),
         agentDiagnostics,
         aliasDiagnostics,
-        findings: findingsOf(agents, aliasSnapshot, agentDiagnostics, aliasDiagnostics),
+        findings: controlFindingsOf(agents, aliasSnapshot, agentDiagnostics, aliasDiagnostics),
       }
     },
 
@@ -1680,6 +1675,23 @@ async function findAgentDefinition(
     throw new ResourceNotFoundError(`unknown agent resource: ${providerId}/${origin}/${agentName}`)
   }
   return agent
+}
+
+/** One same-generation read of the inputs behind agent resources and their counts (#278). */
+async function readAgentResourceInputs(
+  dependencies: ControlDependencies,
+  projectRoot: string | null,
+): Promise<{
+  readonly agents: readonly AgentDefinition[]
+  readonly counts: ReadonlyMap<string, AgentDiagnosticsCounts>
+}> {
+  const cwd = projectRoot ?? undefined
+  const [agents, aliasSnapshot, agentDiagnostics] = await Promise.all([
+    dependencies.agentRegistry.list({ cwd }),
+    dependencies.aliasRegistry.snapshot({ cwd }),
+    dependencies.agentRegistry.diagnostics({ cwd }),
+  ])
+  return { agents, counts: agentDiagnosticCountsOf(agents, aliasSnapshot, agentDiagnostics) }
 }
 
 /** Read now and compose one agent's stored bytes into the editable document. */

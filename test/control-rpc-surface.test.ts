@@ -17,6 +17,7 @@ import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 
 import type {
+  AgentResourceIdentity,
   AgentAtelierRpcNamespace,
   AgentAtelierRpcRemote,
   ReadTokenCapableControlClient,
@@ -169,6 +170,23 @@ describe('control surface selection', () => {
 })
 
 describe('RPC and REST read tokens', () => {
+  it('returns the same lightweight agent diagnostics over RPC listAgents/agentDetail and REST', async () => {
+    const pair = sharedPair()
+    const identity: AgentResourceIdentity = { providerId: 'project-dsh', origin: 'user', agentName: 'alpha' }
+    const [rpcList, httpList, rpcDetail, httpDetail] = await Promise.all([
+      pair.rpc.listAgents(),
+      pair.http.listAgents(),
+      pair.rpc.readAgentDetail(identity),
+      pair.http.readAgentDetail(identity),
+    ])
+    expect(rpcList).toEqual(httpList)
+    expect(rpcDetail).toEqual(httpDetail)
+    expect(httpList.agents[0]?.diagnostics).toEqual({ errors: 0, hints: 1 })
+    expect(httpDetail.diagnostics).toEqual(httpList.agents[0]?.diagnostics)
+    expect('findings' in httpDetail).toBe(false)
+    expect('diagnostics' in (await pair.core.snapshot({ cwd: PROJECT })).models[0]!).toBe(false)
+  })
+
   it('return the same token for the same logical state on snapshot and registry view', async () => {
     const pair = sharedPair()
     const [rpcSnapshot, httpSnapshot] = await Promise.all([pair.rpc.readSnapshot(), pair.http.readSnapshot()])

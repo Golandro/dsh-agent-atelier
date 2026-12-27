@@ -174,7 +174,22 @@ function malformedHandler(): ControlHandler {
       return { value: { cwd: null, scope: {}, layers: 'no', models: [] }, etag: 'b3s:bad' }
     },
     async agentDetail() {
-      return { cwd: null, scope: {}, entryETag: 7, chunks: [] }
+      return {
+        cwd: null,
+        scope: {},
+        entryETag: 'b3s:entry',
+        chunks: [],
+        framing: { kind: 'plain' },
+        blocks: [],
+        diagnostics: { errors: 0, hints: 1.5 },
+      }
+    },
+    async listAgents() {
+      return {
+        cwd: null,
+        scope: {},
+        agents: [{ diagnostics: { errors: -1, hints: 0 } }],
+      }
     },
     async modelChunk() {
       return { slot: 0, etag: '', text: 'no' }
@@ -267,7 +282,8 @@ describe('strict result codec runtime validation (#213)', () => {
         ['snapshot', ns.snapshot!(null), /snapshot\.value\.scope must be an object/u],
         ['registryView', ns.registryView!('merged', 'model', undefined, undefined, undefined, undefined, null), /registryView\.value must be an object/u],
         ['promptLineage', ns.promptLineage!(null), /promptLineage\.value\.layers must be an array/u],
-        ['agentDetail', ns.agentDetail!('project-dsh', 'user', 'alpha', null), /agentDetail\.entryETag must be a string or null/u],
+        ['listAgents', ns.listAgents!(null), /listAgents\.agents\[0\]\.diagnostics\.errors must be a nonnegative integer/u],
+        ['agentDetail', ns.agentDetail!('project-dsh', 'user', 'alpha', null), /agentDetail\.diagnostics\.hints must be a nonnegative integer/u],
         ['modelChunk', ns.modelChunk!('chat', 0, null), /chunk\.etag must be a nonempty string/u],
         ['agentChunks', ns.agentChunks!('project-dsh', 'user', 'alpha', null), /agentChunks\[0\]\.etag must be a nonempty string/u],
         ['modelChunks', ns.modelChunks!('chat', null), /modelChunks must be an array/u],

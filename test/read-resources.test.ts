@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 
-import { createControlHandler } from '../src/control/index.ts'
+import { createControlHandler, createMemoryControlClient } from '../src/control/index.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { CONTROL_BASE_PATH, dispatchControlRequest } from '../src/dsh/host/wire.ts'
 import { createInMemoryControlCore } from './support/memory.ts'
@@ -161,6 +161,8 @@ describe('read resource collections and details', () => {
       expect('digests' in agent).toBe(false)
       expect(typeof agent.entryETag).toBe('string')
       expect(agent.chunks).toEqual([{ slot: 0, etag: expect.any(String) }])
+      expect(agent.diagnostics).toEqual({ errors: 0, hints: 0 })
+      expect('findings' in agent).toBe(false)
     }
     const { cwd: _cwd, scope: _scope, framing: _framing, blocks: _blocks, ...alphaResource } = alpha
     expect(agentsBody.agents[0]).toMatchObject(alphaResource)
@@ -202,6 +204,7 @@ describe('read resource collections and details', () => {
     expect(agentBody.chunks).toEqual([{ slot: 0, etag: expect.any(String) }])
     expect(typeof agentBody.entryETag).toBe('string')
     expect(agentBody.framing).toEqual({ kind: 'fenced', opening: '---\n', closing: '---\n' })
+    expect(agentBody.diagnostics).toEqual({ errors: 0, hints: 0 })
     expect(agentBody.blocks).toEqual([
       { id: 'frontmatter', kind: 'frontmatter', file: ALPHA_DOC, text: 'name: Alpha\nmodelOrder: [smart]\n' },
       { id: 'prose', kind: 'prose', file: ALPHA_DOC, text: 'Alpha body\n' },
@@ -259,6 +262,100 @@ describe('read resource collections and details', () => {
     expect(body.scope).toEqual({ cwd: null, projectRoot: null })
     // The malformed cwd degrades to user-global: only the user layer's shared model remains.
     expect(body.models.map((model) => model.modelName)).toEqual(['shared'])
+  })
+
+  it('counts same-generation diagnostics on collection rows and detail like deriveRows, without findings detail', async () => {
+    const countProject = '/count-proj'
+    const countHome = '/count-home'
+    const countAgents = join(countProject, '.dsh', 'agents')
+    const countUserAgents = join(countHome, 'agents')
+    const core = createInMemoryControlCore({
+      projectRoot: countProject,
+      dshHome: countHome,
+      files: {
+        [join(countProject, '.git')]: '',
+        [join(countAgents, 'registry.yaml')]: [
+          'models:',
+          '  gpt5: { provider: openai, model: gpt-5 }',
+          'aliases:',
+          '  smart: [gpt5]',
+        ].join('\n'),
+        // Reserved declaration yields a registry-layer diagnostic; never counted.
+        [join(countUserAgents, 'registry.yaml')]: 'aliases:\n  dsh-default: [gpt5]\n',
+        // Scan hint (unexpected-id) + cross-layer error (unknown alias).
+        [join(countAgents, 'alpha', 'alpha.agent.md')]: '---\nname: Alpha\nid: legacy\nmodelOrder: [missing-alias]\n---\nAlpha body\n',
+        // Flat document: agent-scan error attributed to alpha.
+        [join(countAgents, 'alpha.agent.md')]: 'flat\n',
+        // Scan hint (no-model-order).
+        [join(countAgents, 'beta', 'beta.agent.md')]: '---\nname: Beta\n---\nBeta body\n',
+        // Clean agent: counts must still carry zero entries.
+        [join(countAgents, 'gamma', 'gamma.agent.md')]: '---\nname: Gamma\nmodelOrder: [smart]\n---\nGamma body\n',
+        // Cross-layer hint (raw-model-escape).
+        [join(countAgents, 'delta', 'delta.agent.md')]: [
+          '---',
+          'name: Delta',
+          'model:',
+          '  - { provider: deepseek, model: deepseek-chat }',
+          '---',
+          'Delta body',
+          '',
+        ].join('\n'),
+      },
+    })
+    // Manual deriveRows-style fold over the full findings projection.
+    const snapshot = await core.snapshot({ cwd: countProject })
+    const expected = new Map<string, { errors: number; hints: number }>()
+    for (const entry of snapshot.findings) {
+      let name: string | undefined
+      let bucket: 'errors' | 'hints' | undefined
+      if (entry.origin === 'cross-layer' && entry.finding.agentName !== undefined) {
+        name = entry.finding.agentName
+        bucket = entry.finding.severity === 'error' ? 'errors' : 'hints'
+      } else if (entry.origin === 'agent-scan' && entry.diagnostic.agentName !== undefined) {
+        name = entry.diagnostic.agentName
+        bucket = entry.diagnostic.code === 'unexpected-id' || entry.diagnostic.code === 'no-model-order' ? 'hints' : 'errors'
+      }
+      if (name === undefined || bucket === undefined) continue
+      const counts = expected.get(name) ?? { errors: 0, hints: 0 }
+      counts[bucket] += 1
+      expected.set(name, counts)
+    }
+    expect(snapshot.findings.some((entry) => entry.origin === 'registry-layer')).toBe(true)
+    expect(expected.get('alpha')).toEqual({ errors: 2, hints: 1 })
+    expect(expected.get('beta')).toEqual({ errors: 0, hints: 1 })
+    expect(expected.get('delta')).toEqual({ errors: 0, hints: 1 })
+
+    const collection = await read(core, `${CONTROL_BASE_PATH}/agents`, { search: { cwd: countProject } })
+    expect(collection.status).toBe(200)
+    const rows = (collection.body as { agents: { agentName: string; diagnostics: { errors: number; hints: number }; findings?: unknown }[] }).agents
+    for (const row of rows) {
+      expect(row.diagnostics).toEqual(expected.get(row.agentName) ?? { errors: 0, hints: 0 })
+      expect(row.findings).toBeUndefined()
+    }
+    const gamma = rows.find((row) => row.agentName === 'gamma')
+    expect(gamma?.diagnostics).toEqual({ errors: 0, hints: 0 })
+
+    // Detail mirrors the collection row count.
+    const detail = await read(core, `${CONTROL_BASE_PATH}/agents/project-dsh/user/alpha`, { search: { cwd: countProject } })
+    expect(detail.status).toBe(200)
+    expect((detail.body as { diagnostics: unknown }).diagnostics).toEqual(rows.find((row) => row.agentName === 'alpha')?.diagnostics)
+
+    // Memory adapter and RPC expose the same values.
+    const memory = await createMemoryControlClient(core, { cwd: countProject }).listAgents()
+    expect(memory.agents.map((agent) => [agent.agentName, agent.diagnostics])).toEqual(
+      rows.map((row) => [row.agentName, row.diagnostics]),
+    )
+    const endpoint = createHostEndpoint(createControlHandler({ core }))
+    const remote = rpcRemoteOf(endpoint.service)['agent-atelier']!
+    const rpcCollection = await remote.listAgents(countProject)
+    expect(rpcCollection).toEqual({ ok: true, value: collection.body })
+    const rpcDetail = await remote.agentDetail('project-dsh', 'user', 'alpha', countProject)
+    expect(rpcDetail).toEqual({ ok: true, value: detail.body })
+
+    // The full /findings projection is unchanged by the lightweight counts.
+    const findings = await read(core, `${CONTROL_BASE_PATH}/findings`, { search: { cwd: countProject } })
+    expect(findings.status).toBe(200)
+    expect((findings.body as { findings: unknown[] }).findings.length).toBeGreaterThan(0)
   })
 })
 

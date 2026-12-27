@@ -9,12 +9,30 @@ import type { ControlSnapshot } from '../../src/control/index.ts'
 
 const FALLBACK_AGENT_ETAG = 'b3s:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 
-function agentResourceOf(agent: ControlSnapshot['agents'][number]): Record<string, unknown> {
+function diagnosticsOf(snapshot: ControlSnapshot, agentName: string): { errors: number; hints: number } {
+  let errors = 0
+  let hints = 0
+  for (const entry of snapshot.findings) {
+    if (entry.origin === 'cross-layer') {
+      if (entry.finding.agentName !== agentName) continue
+      if (entry.finding.severity === 'error') errors += 1
+      else hints += 1
+    } else if (entry.origin === 'agent-scan') {
+      if (entry.diagnostic.agentName !== agentName) continue
+      if (entry.diagnostic.code === 'unexpected-id' || entry.diagnostic.code === 'no-model-order') hints += 1
+      else errors += 1
+    }
+  }
+  return { errors, hints }
+}
+
+function agentResourceOf(snapshot: ControlSnapshot, agent: ControlSnapshot['agents'][number]): Record<string, unknown> {
   const { body: _body, digests, ...metadata } = agent as AgentDefinition
   return {
     ...metadata,
     entryETag: digests?.entryETag ?? FALLBACK_AGENT_ETAG,
     chunks: digests?.chunks ?? [],
+    diagnostics: diagnosticsOf(snapshot, agent.agentName),
   }
 }
 
@@ -32,7 +50,7 @@ export function snapshotReadPayloads(snapshot: ControlSnapshot): Record<string, 
   const cwd = scope.cwd
   return {
     '/agent-atelier/state': { cwd, scope },
-    '/agent-atelier/agents': { cwd, scope, agents: snapshot.agents.map(agentResourceOf) },
+    '/agent-atelier/agents': { cwd, scope, agents: snapshot.agents.map((agent) => agentResourceOf(snapshot, agent)) },
     '/agent-atelier/models': { cwd, scope, models: snapshot.models.map(modelResourceOf) },
     '/agent-atelier/aliases': { cwd, scope, aliases: snapshot.aliases },
     '/agent-atelier/findings': {

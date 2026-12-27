@@ -474,8 +474,8 @@
 | `registryView` | 接收 `RegistryViewQuery` 与可选 `cwd`，经与 `snapshot` 共用的同代输入 helper 读取 agents / 合并快照 / 层投影 / 层诊断；模型类别再在同代读取中经 `group-read.ts` 消费策略管理器解析与存储列举，把组选择 / 管理归属 / 来源指针 / 诊断与顶层孤儿诊断传入纯投影，委托 `projectRegistryView` 计算三空间 × 两类别行、层关系、池、fan-in / reach、组折叠与组选择事实、计数、可用性与查询结果，并读取一次注入观测得到顶层 `healthObservation`；不调用 assemblies、不缓存、不写回 `available`。 |
 | `promptLineage` | 可选 `cwd`，经同一 `readControlInputs` 读取同代 agents / 合并快照 / 层投影 / 层诊断后委托 `projectPromptLineage`，返回全部生效模型条目、层继承栈、写落点、层状态 / 诊断与关联事实；不读取注入观测、不调用 assemblies / 预览、不缓存、不写盘。 |
 | `readState` / `readRegistryView` / `readPromptLineage` | 返回 `{ value, token }`：分别投影 `{cwd, scope}`、关系投影、提示词继承投影，并由同一响应内容构造 `b3s:` 内容清单令牌（清单分类和守恒守卫在 `src/control/read-manifest.ts`；提示词继承的 entry ETag 取同代模型 digest，不重新散列）。 |
-| `listAgents` / `listModels` / `listAliases` | 返回 `{ cwd, scope, agents / models / aliases }` 集合；确定性顺序，agent / model 项用 `agentResourceOf` / `modelResourceOf` 剔除正文并带 `entryETag` + `chunks`；别名集合保持合并顺序。 |
-| `agentDetail` / `modelDetail` | 分别按 `providerId + origin + agentName` 与 `modelName` 解析当前范围资源，返回元数据 + `entryETag` + 有序 `chunks`（不含正文）；`agentDetail` 另带字节精确的 `framing` 与 `blocks` 供编辑器组合文档；未知身份抛 `ResourceNotFoundError`。 |
+| `listAgents` / `listModels` / `listAliases` | 返回 `{ cwd, scope, agents / models / aliases }` 集合；确定性顺序，agent / model 项用 `agentResourceOf` / `modelResourceOf` 剔除正文并带 `entryETag` + `chunks`，agent 项另带轻量 `diagnostics: { errors, hints }` 计数（同代 `agents` + `aliasSnapshot` + `agentDiagnostics`，与 `/findings` 共用规则）；别名集合保持合并顺序。 |
+| `agentDetail` / `modelDetail` | 分别按 `providerId + origin + agentName` 与 `modelName` 解析当前范围资源，返回元数据 + `entryETag` + 有序 `chunks`（不含正文）；`agentDetail` 另带与集合同值的 `diagnostics` 计数与字节精确的 `framing` / `blocks` 供编辑器组合文档；未知身份抛 `ResourceNotFoundError`。 |
 | `agentChunks` / `modelChunks` | 按同一身份返回全部提示词载荷分块裸数组 `[{ slot, text, etag }]`，槽位升序；agent 空正文 = 单槽 0 字节块，model 缺 / 空 `sysPrompt` = `[]`；未知身份抛 `ResourceNotFoundError`。 |
 | `agentChunk` / `modelChunk` | 按同一身份与槽位从当前内容派生 `{ slot, etag, text }`（模型无 `sysPrompt` 或槽位不存在抛 `ResourceNotFoundError`）；不依赖先读详情或物化缓存。 |
 | `findings` / `assemblies` / `registryLayers` | 只读投影端点：复用 `readControlInputs` 返回 `{ cwd, scope, ... }` 的归一化 findings + 两类诊断、逐 agent 装配计划、原始层投影；承接原 `/state` 聚合字段且不恢复进 `/state`。 |
@@ -1061,7 +1061,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 1. 一句话职责
 
-`AgentCollectionPayload` 是 `GET /agent-atelier/agents` 的读资源集合响应：`cwd`、`scope` 与 `AgentResource[]`（仅元数据、服务端 `entryETag` 与 `chunks`，不含正文）；它不计算摘要、不组装 entry，也不参与写面。
+`AgentCollectionPayload` 是 `GET /agent-atelier/agents` 的读资源集合响应：`cwd`、`scope` 与 `AgentResource[]`（仅元数据、服务端 `entryETag` 与 `chunks`、轻量 `diagnostics` 计数，不含正文）；它不计算摘要、不组装 entry，也不参与写面。
 
 ### 2. 定义 / 入口
 
@@ -1072,7 +1072,8 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 3. 行为契约
 
 - `cwd` 是归一化后的软边界回显（缺失 / 坏值退用户全局），`scope` 与同代 `state` / 投影读面同源；`agents` 按服务端读取顺序给出，客户端不重排、不重算。
-- 每个 `AgentResource` 是 `AgentDefinition` 去掉正文与 `digests` 后加服务端 `entryETag` 与有序 `chunks`；客户端不散列、不组装 entry、不把摘要当作规则。
+- 每个 `AgentResource` 是 `AgentDefinition` 去掉正文与 `digests` 后加服务端 `entryETag`、有序 `chunks` 与 `diagnostics: { errors, hints }`；`diagnostics` 两项始终存在（含 0）、为非负整数、不携带逐条明细，由同代 `agents` + `aliasSnapshot` + `agentDiagnostics` 经与 `/findings` 共用的纯计数 helper 得出（只计带 `agentName` 的 `agent-scan` 与 `cross-layer`；`unexpected-id` / `no-model-order` 归 hint、其余 agent-scan 归 error，cross-layer 按 `severity`；`registry-layer` 与无 `agentName` 的 finding 不计）；客户端不散列、不组装 entry、不把摘要当作规则。
+- 集合行与详情（`AgentDetailPayload`）的 `diagnostics` 同值；完整 `/findings` 端点不变，`/agents` 查询仍只收 `cwd`（筛选 / 排序由客户端 `evaluateAgentQuery` 按计数求值，不下推服务端）；`/models`、`/aliases` 不加 `diagnostics`。宿主 strict result codec 校验集合每行与详情的 `diagnostics.errors` / `diagnostics.hints` 为非负整数，畸形结果被拒。
 - 集合读是只读 GET：不要求 mutation marker / JSON content-type，不触发 `/invalidate`，无 HTTP ETag/304（缓存失效走消费方自己的读取状态机）。
 
 ### 4. 不变量与状态 / 生命周期
@@ -1091,7 +1092,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 7. 示例或测试指针
 
-- 测试：`test/agent-read-port.test.ts`（内存 / HTTP / RPC 同值、GET 查询与 abort）、`test/read-resources.test.ts`（REST/RPC 读资源镜像与 304 共存）、`test/agent-list-request.test.ts`（页面接线与缺省能力）、`test/registry-prompts-view.test.tsx`（预览名单四态、可中止、失败重试与选择校正）。
+- 测试：`test/agent-read-port.test.ts`（内存 / HTTP / RPC 同值与 `diagnostics`、GET 查询与 abort）、`test/read-resources.test.ts`（REST/RPC 读资源镜像与计数口径、304 共存）、`test/host-result-codec-runtime.test.ts`（畸形 `diagnostics` 被宿主 strict codec 拒绝）、`test/agent-list-request.test.ts`（页面接线与缺省能力）、`test/registry-prompts-view.test.tsx`（预览名单四态、可中止、失败重试与选择校正）。
 
 ### 8. 相关链接
 
@@ -1102,7 +1103,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 1. 一句话职责
 
-`AgentDetailPayload` 是 `GET /agent-atelier/agents/<provider>/<origin>/<name>` 与 RPC `agentDetail` 的父资源详情响应：`AgentResource` 元数据 + 服务端 `entryETag` / 有序 `chunks` + 编辑器所需字节精确 `framing` 与 `blocks`，另带 `cwd` / `scope`；它不含 agent 正文，`.../document` 资源已删除。
+`AgentDetailPayload` 是 `GET /agent-atelier/agents/<provider>/<origin>/<name>` 与 RPC `agentDetail` 的父资源详情响应：`AgentResource` 元数据 + 服务端 `entryETag` / 有序 `chunks` + 轻量 `diagnostics` 计数 + 编辑器所需字节精确 `framing` 与 `blocks`，另带 `cwd` / `scope`；它不含 agent 正文，`.../document` 资源已删除。
 
 ### 2. 定义 / 入口
 
@@ -1113,6 +1114,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 3. 行为契约
 
 - `cwd` / `scope` 与其它读面同代；`entryETag` 与 `chunks` 来自 catalog 读模型，`chunks` 按 slot 升序，agent 空正文仍为单槽 0 字节块；客户端不计算摘要、不组装 entry。
+- `diagnostics` 继承 `AgentResource` 的同形状 `{ errors, hints }`（两项始终存在、非负整数、无逐条明细），与同范围集合行同值；宿主 strict result codec 同样校验详情字段。
 - `framing` 为 `{ kind: 'plain' }` 或 `{ kind: 'fenced', opening, closing }`，`blocks` 为 frontmatter / 原始 prose 块（每块 `id` / `kind` / `file` / `text`）；两者按原始文件字节成块，未编辑的文档可逐字节往返，CRLF 保留。
 - 集合 `GET /agent-atelier/agents` 仍不含 `framing` / `blocks` 与正文；`.../chunks` 数组另由 `ChunkPayload` 描述。详情读是只读 GET，无 HTTP `ETag` / 304；未知三元身份 404 `not-found`，非法路径段 400，查询只收 `cwd`（重复 / 未知 400）。
 
@@ -1130,7 +1132,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 7. 示例或测试指针
 
-- 测试：`test/read-resources.test.ts`（父详情 `framing` / `blocks` 字节精确与集合不含块、删除 `/document` 404）、`test/agent-resource-read-port.test.ts`（三适配器同值）、`test/agent-control-page.test.tsx`（编辑器只请求父详情）、`test/rest-action-resources.test.ts`（REST 路由与严格身份）、`test/resource-write-face.test.ts`（写响应仍为旧资源表示）。
+- 测试：`test/read-resources.test.ts`（父详情 `framing` / `blocks` 字节精确、计数与集合同值、集合不含块、删除 `/document` 404）、`test/agent-resource-read-port.test.ts`（三适配器同值）、`test/host-result-codec-runtime.test.ts`（畸形详情 `diagnostics` 被拒）、`test/agent-control-page.test.tsx`（编辑器只请求父详情）、`test/rest-action-resources.test.ts`（REST 路由与严格身份）、`test/resource-write-face.test.ts`（写响应仍为旧资源表示）。
 
 ### 8. 相关链接
 

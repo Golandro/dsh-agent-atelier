@@ -379,9 +379,14 @@ _Owner_: control
 _Avoid_: 读面失效令牌 / 读令牌 / revision / 读键（旧称，已退役）、内容哈希（不是整段响应哈希）、弱 ETag（无 `W/` 比较）
 
 **读资源（read resource）**:
-REST 读面的资源化读取：`GET /agent-atelier/agents` / `/models` / `/aliases` 集合（确定性顺序、完整不分页、剔除 agent `body` 与 model `sysPrompt`）、`/agents/<providerId>/<origin>/<agentName>` 详情（元数据 + `entryETag` + 有序 `chunks` + 字节精确 `framing` / `blocks`）、`/models/<modelName>` 详情（元数据 + `entryETag` + 有序 `chunks`）、`GET .../chunks` 提示词载荷分块数组（agent / model 裸 JSON 数组 `[{slot,text,etag}]`，槽位升序；agent 空正文为单槽 0 字节块，model 缺 / 空 `sysPrompt` 为 `[]`；无 HTTP `ETag` / 304）、`.../chunks/<slot>` 正文子资源，以及 `GET .../chain-report`、`POST .../prompt-previews`（无 HTTP `ETag` / 304，沿用原动作表示）；`.../document` 已删除。集合、详情、chunks 数组、派生资源与投影端点不设 HTTP `ETag` / 304；chunk 槽位带强 `ETag` 与精确条件请求。资源身份稳定、每次从当前注册表内容纯派生；v1 不提供物化 chunk 删除，扫描缓存失效由 `DELETE /agent-atelier/cache` 承接。
+REST 读面的资源化读取：`GET /agent-atelier/agents` / `/models` / `/aliases` 集合（确定性顺序、完整不分页、剔除 agent `body` 与 model `sysPrompt`）、`/agents` 集合每行与 `/agents/<providerId>/<origin>/<agentName>` 详情带轻量 `diagnostics: { errors, hints }` 计数（见「诊断计数」）、详情（元数据 + `entryETag` + 有序 `chunks` + `diagnostics` + 字节精确 `framing` / `blocks`）、`/models/<modelName>` 详情（元数据 + `entryETag` + 有序 `chunks`）、`GET .../chunks` 提示词载荷分块数组（agent / model 裸 JSON 数组 `[{slot,text,etag}]`，槽位升序；agent 空正文为单槽 0 字节块，model 缺 / 空 `sysPrompt` 为 `[]`；无 HTTP `ETag` / 304）、`.../chunks/<slot>` 正文子资源，以及 `GET .../chain-report`、`POST .../prompt-previews`（无 HTTP `ETag` / 304，沿用原动作表示）；`.../document` 已删除。集合、详情、chunks 数组、派生资源与投影端点不设 HTTP `ETag` / 304；chunk 槽位带强 `ETag` 与精确条件请求。资源身份稳定、每次从当前注册表内容纯派生；v1 不提供物化 chunk 删除，扫描缓存失效由 `DELETE /agent-atelier/cache` 承接。
 _Owner_: control
 _Avoid_: `/state` 快照聚合（旧形状已退役）、RPC 万能 `readResource`、HTTP 列表分页 / 截断、把兼容 alias 当成第二套响应格式
+
+**诊断计数（agent diagnostics counts）**:
+`AgentResource`（`/agents` 集合每行与 agent 详情）上的轻量 `diagnostics: { errors, hints }`：两项始终存在（含 0）、为非负整数、不携带逐条明细；由服务端从同代 `agents` + `aliasSnapshot` + `agentDiagnostics` 经与 `/findings` 共用的纯计数规则计算——只计带 `agentName` 的 `agent-scan` 与 `cross-layer`（`unexpected-id` / `no-model-order` 归 hint，其余 agent-scan 归 error；cross-layer 按 `severity`），`registry-layer` 与无 `agentName` 的 finding 不计；集合行与详情同值，宿主 strict result codec 校验非负整数，`/findings` 完整端点与 `/agents` 查询参数（仍只收 `cwd`）不变，`/models` / `/aliases` 不加；客户端列表消费计数筛选 / 排序（`onlyIssues`/issues 排序按 `errors + hints` 本地求值，不新增服务端查询参数）。
+_Owner_: control
+_Avoid_: 把计数当完整 findings、在行上携带逐条诊断明细、`/models` 或 `/aliases` 加 `diagnostics`、服务端新增 `onlyIssues` / `sort` 查询参数、客户端重扫 findings 计数
 
 **缓存失效资源（cache resource）**:
 `DELETE /agent-atelier/cache?cwd=…`：清 registry 扫描 / 摘要缓存的规范资源：作用域键是解析后的 projectRoot（子目录共享同一项目根）或用户全局 `''`，只清该 key 在两个 registry 的 lazy memo 与 digestStates，其他 key 不动；`cwd` 查询遵守软边界（缺失 / 坏 / 不存在走用户全局），重复 / 未知参数 400；幂等、成功 204 无 body；仅要求 mutation marker 头，不要求 JSON content-type 或 body；其他方法 405 带 `Allow: DELETE`；不产出 ETag、不推进任何读令牌。旧 `POST /invalidate` 保留为兼容入口且保持原有全局清空行为（仍返回 `{ok: true, scanId}`）。写面按实际受影响作用域级联失效：项目层写只清该 projectRoot；用户层写或跨层 / 无法判定清用户全局 `''` + 全部 projectRoot key；提供方变更 / HMR / 旧 `/invalidate` / 测试夹具仍走全清入口。

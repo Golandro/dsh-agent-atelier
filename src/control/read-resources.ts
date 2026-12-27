@@ -28,10 +28,21 @@ import type {
 } from './types.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
 
+/** Lightweight per-agent diagnostics counts carried by every agent resource (#278). */
+export interface AgentDiagnosticsCounts {
+  readonly errors: number
+  readonly hints: number
+}
+
+/** Counts for an agent with no attributable diagnostics; both fields always present. */
+export const ZERO_AGENT_DIAGNOSTICS: AgentDiagnosticsCounts = { errors: 0, hints: 0 }
+
 /** One agent resource: discovery metadata plus server digests, never the body. */
 export interface AgentResource extends Omit<AgentDefinition, 'body' | 'digests'> {
   readonly entryETag: string
   readonly chunks: readonly PromptChunkDigest[]
+  /** Lightweight diagnostic counts; no per-finding detail. */
+  readonly diagnostics: AgentDiagnosticsCounts
 }
 
 /** One model resource: effective-entry metadata plus server digests, never `sysPrompt`. */
@@ -129,10 +140,13 @@ export interface SnapshotReadInput {
   readonly promptLineage: PromptLineageView
 }
 
-/** Strip the prompt body from an agent definition and expose its server digests. */
-export function agentResourceOf(agent: AgentDefinition): AgentResource {
+/** Strip the prompt body from an agent definition and expose its server digests and counts. */
+export function agentResourceOf(
+  agent: AgentDefinition,
+  diagnostics: AgentDiagnosticsCounts = ZERO_AGENT_DIAGNOSTICS,
+): AgentResource {
   const { body: _body, digests, ...metadata } = agent
-  return { ...metadata, entryETag: digests.entryETag, chunks: digests.chunks }
+  return { ...metadata, entryETag: digests.entryETag, chunks: digests.chunks, diagnostics }
 }
 
 /** Strip the prompt from a model definition and expose its server digests (or absence). */
@@ -154,7 +168,7 @@ export function modelResourceOf(model: ModelDefinition): ModelResource {
 export function composeControlSnapshot(input: SnapshotReadInput): ControlSnapshot {
   const sysPrompts = new Map(input.promptLineage.models.map((model) => [model.name, model.sysPrompt] as const))
   const agents: SnapshotAgent[] = input.agents.agents.map((agent) => {
-    const { entryETag, chunks, ...metadata } = agent
+    const { entryETag, chunks, diagnostics: _diagnostics, ...metadata } = agent
     return { ...metadata, digests: { entryETag, chunks } }
   })
   const models: ModelDefinition[] = input.models.models.map((model) => {

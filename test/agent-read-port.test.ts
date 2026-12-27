@@ -29,7 +29,7 @@ function createCore(): InMemoryControlCore {
     files: {
       [join(PROJECT, '.git')]: '',
       [join(AGENTS, 'registry.yaml')]: 'models:\n  fast: { provider: acme, model: chat }\n',
-      [join(AGENTS, 'alpha', 'alpha.agent.md')]: '---\nname: Alpha\n---\nAlpha body\n',
+      [join(AGENTS, 'alpha', 'alpha.agent.md')]: '---\nname: Alpha\nmodelOrder: [missing-alias]\n---\nAlpha body\n',
       [join(AGENTS, 'beta', 'beta.agent.md')]: '---\nname: Beta\n---\nBeta body\n',
     },
   })
@@ -96,7 +96,10 @@ describe('agent-read port adapters (#268)', () => {
       expect('body' in agent).toBe(false)
       expect(typeof agent.entryETag).toBe('string')
       expect(Array.isArray(agent.chunks)).toBe(true)
+      expect(agent.diagnostics).toEqual({ errors: expect.any(Number), hints: expect.any(Number) })
     }
+    expect(memory.agents.find((agent) => agent.agentName === 'alpha')?.diagnostics).toEqual({ errors: 1, hints: 0 })
+    expect(memory.agents.find((agent) => agent.agentName === 'beta')?.diagnostics).toEqual({ errors: 0, hints: 1 })
   })
 
   it('sends GET /agents with the cwd query and no mutation headers', async () => {

@@ -396,11 +396,37 @@ function collectionCodec(symbol: string, subject: string, field: string): Typert
   })
 }
 
-const listAgentsResultCodec = collectionCodec('dsh-agent-atelier#list-agents-result', 'listAgents', 'agents')
+/** Agent diagnostics counts must always be present nonnegative integers (#278). */
+function expectAgentDiagnostics(value: unknown, subject: string): void {
+  const diagnostics = expectRecord(value, subject)
+  for (const field of ['errors', 'hints']) {
+    const count = diagnostics[field]
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+      throw new TypeError(`${subject}.${field} must be a nonnegative integer`)
+    }
+  }
+}
+
+const listAgentsResultCodec = strictResultCodec('dsh-agent-atelier#list-agents-result', (value) => {
+  const result = expectRecord(value, 'listAgents')
+  expectCwd(result, 'listAgents')
+  expectRecord(result.scope, 'listAgents.scope')
+  if (!Array.isArray(result.agents)) throw new TypeError('listAgents.agents must be an array')
+  for (const [index, raw] of result.agents.entries()) {
+    const agent = expectRecord(raw, `listAgents.agents[${index}]`)
+    expectAgentDiagnostics(agent.diagnostics, `listAgents.agents[${index}].diagnostics`)
+  }
+  return value
+})
 const listModelsResultCodec = collectionCodec('dsh-agent-atelier#list-models-result', 'listModels', 'models')
 const listAliasesResultCodec = collectionCodec('dsh-agent-atelier#list-aliases-result', 'listAliases', 'aliases')
 
-function detailCodec(symbol: string, subject: string, requiresDocument = false): TypertCodec {
+function detailCodec(
+  symbol: string,
+  subject: string,
+  requiresDocument = false,
+  requiresAgentDiagnostics = false,
+): TypertCodec {
   return strictResultCodec(symbol, (value) => {
     const result = expectRecord(value, subject)
     expectCwd(result, subject)
@@ -409,6 +435,7 @@ function detailCodec(symbol: string, subject: string, requiresDocument = false):
       throw new TypeError(`${subject}.entryETag must be a string or null`)
     }
     if (!Array.isArray(result.chunks)) throw new TypeError(`${subject}.chunks must be an array`)
+    if (requiresAgentDiagnostics) expectAgentDiagnostics(result.diagnostics, `${subject}.diagnostics`)
     if (requiresDocument) {
       const framing = expectRecord(result.framing, `${subject}.framing`)
       if (framing.kind !== 'plain' && framing.kind !== 'fenced') {
@@ -432,7 +459,7 @@ function detailCodec(symbol: string, subject: string, requiresDocument = false):
   })
 }
 
-const agentDetailResultCodec = detailCodec('dsh-agent-atelier#agent-detail-result', 'agentDetail', true)
+const agentDetailResultCodec = detailCodec('dsh-agent-atelier#agent-detail-result', 'agentDetail', true, true)
 const modelDetailResultCodec = detailCodec('dsh-agent-atelier#model-detail-result', 'modelDetail')
 
 function readChunkValue(value: unknown, subject: string): void {
