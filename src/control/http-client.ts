@@ -394,7 +394,6 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       await request('cache', 'DELETE', undefined, call, undefined, 'query')
     },
 
-// refused_by: statement_fold · collision: none (1 contested hunk(s), neither side deleted the other's lines)
     async planGroupSelection(requestBody, call) {
       const cwd = call?.cwd ?? options.cwd ?? requestBody.cwd
       const payload = { ...groupSelectionBodyOf(requestBody), ...(cwd === undefined ? {} : { cwd }) }
