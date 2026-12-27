@@ -62,9 +62,12 @@ export class EndpointUnavailableError extends Error {
 /** One preview request handed to the injected read face. */
 export interface ControlPreviewRequest {
   readonly agentName: string
+  /** `null` means user-global; the resource route supplies a strict identity. */
   readonly cwd: string | null
   readonly scanId: number
   readonly signal?: AbortSignal | undefined
+  /** Optional strict provider/origin identity used by the resource route (#258). */
+  readonly identity?: { readonly providerId: string; readonly origin: string } | undefined
 }
 
 /** Structural mirror of the host prompt-preview port the handler consumes. */
@@ -150,7 +153,23 @@ export interface ControlHandler {
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
   ): Promise<EndpointComposePayload>
+  /** Resource-addressed document read (#258): strict provider/origin/name identity. */
+  agentDocument(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<EndpointComposePayload>
   chain(
+    agentName: string,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<EndpointChainPayload>
+  /** Resource-addressed chain report (#258): strict provider/origin/name identity. */
+  agentChainReport(
+    providerId: string,
+    origin: string,
     agentName: string,
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
@@ -172,6 +191,14 @@ export interface ControlHandler {
   ): Promise<EndpointRegistryPayload>
   invalidate(call?: EndpointCallOptions): Promise<EndpointInvalidatePayload>
   promptPreview(
+    agentName: string,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<PromptPreviewResponse>
+  /** Resource-addressed prompt preview (#258): strict provider/origin/name identity. */
+  agentPromptPreview(
+    providerId: string,
+    origin: string,
     agentName: string,
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
@@ -259,10 +286,27 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
       return { cwd: scope, document }
     },
 
+    async agentDocument(providerId, origin, agentName, cwd, call) {
+      guard(call)
+      const scope = normalizeEndpointCwd(cwd)
+      const document = await deps.core.compose(agentName, { cwd: scope, identity: { providerId, origin } })
+      return { cwd: scope, document }
+    },
+
     async chain(agentName, cwd, call) {
       guard(call)
       const scope = normalizeEndpointCwd(cwd)
       const { report, exhausted, healthObservation } = await deps.core.chainReport(agentName, { cwd: scope })
+      return { cwd: scope, report, exhausted, healthObservation }
+    },
+
+    async agentChainReport(providerId, origin, agentName, cwd, call) {
+      guard(call)
+      const scope = normalizeEndpointCwd(cwd)
+      const { report, exhausted, healthObservation } = await deps.core.chainReport(agentName, {
+        cwd: scope,
+        identity: { providerId, origin },
+      })
       return { cwd: scope, report, exhausted, healthObservation }
     },
 
@@ -305,6 +349,20 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
         cwd: scope,
         scanId: scanIdOf(call),
         signal: call?.signal,
+      })
+    },
+
+    async agentPromptPreview(providerId, origin, agentName, cwd, call) {
+      guard(call)
+      const scope = normalizeEndpointCwd(cwd)
+      const preview = call?.preview ?? deps.preview
+      if (preview === undefined) throw new EndpointUnavailableError()
+      return await preview.preview({
+        agentName,
+        cwd: scope,
+        scanId: scanIdOf(call),
+        signal: call?.signal,
+        identity: { providerId, origin },
       })
     },
 

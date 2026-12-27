@@ -41,6 +41,7 @@ import { AGENT_ASSEMBLY_SERVICE, AGENT_CONTROL_SERVICE, PROMPT_PREVIEW_SIDE_EFFE
 import { buildPromptSegments, emptyPromptSegments, planAssembly } from '../../assembly/index.ts'
 import {
   ChainExhaustedError,
+  ResourceNotFoundError,
   UnknownAgentError,
   errorMessage,
   isAbortError,
@@ -78,6 +79,8 @@ export interface PromptPreviewRequest {
   /** 本次请求的扫描令牌，原样回显。 */
   readonly scanId: number
   readonly signal?: AbortSignal | undefined
+  /** 资源路由的严格 provider/origin 身份（#258）；旧兼容路由不给。 */
+  readonly identity?: { readonly providerId: string; readonly origin: string } | undefined
 }
 
 /** 读面本体：一个方法，四档降级 + ①的残缺形态。 */
@@ -192,12 +195,13 @@ async function previewOnce(
     // instant to chain resolution; an empty ledger contributes nothing.
     session = await control.composeSession(request.agentName, {
       cwd: request.cwd,
+      ...(request.identity === undefined ? {} : { identity: request.identity }),
       ...previewObservation(resolveObservations),
     })
   } catch (error) {
     if (isAbortError(error)) throw error
-    // 未知 agent 是调用方的错，不是能力缺失：交给 wire 映射成 404。
-    if (error instanceof UnknownAgentError) throw error
+    // 未知 agent / 未知三元身份是调用方的错，不是能力缺失：交给 wire 映射成 404。
+    if (error instanceof UnknownAgentError || error instanceof ResourceNotFoundError) throw error
     if (error instanceof ChainExhaustedError) return chainExhausted(request, error)
     // ④ registry 读不到：空态 + 错误，绝不吞成 500。
     return emptyState(request, error)

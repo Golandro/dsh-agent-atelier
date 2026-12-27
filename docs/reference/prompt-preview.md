@@ -12,7 +12,7 @@
 | 改数据来源 | [ADR-0009](../adr/0009-prompt-preview-data-source.md) |
 | 查为什么不能事后归因 | [GLOSSARY](../../GLOSSARY.md) 的「来源（Source）」词条与 `src/assembly/segments.ts` |
 | 查装配本身 | [assembly README](../assembly/README.md) |
-| 查预览读面 | `src/dsh/host/prompt-preview.ts`；路由见 [dsh README](../dsh/README.md) |
+| 查预览读面 | `src/dsh/host/prompt-preview.ts`；规范资源 `POST /agent-atelier/agents/<provider>/<origin>/<name>/prompt-previews` 与兼容 alias `POST /agent-atelier/prompt-preview` 见 [dsh README](../dsh/README.md) |
 | 查客户端渲染 | [client README](../client/README.md) |
 
 ## 2. 概念索引

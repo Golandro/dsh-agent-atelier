@@ -146,8 +146,16 @@ export interface ControlCore {
    * root, and `undefined` falls back to the host default.
    */
   snapshot(options?: { readonly cwd?: string | null | undefined }): Promise<ControlSnapshot>
-  /** One agent document as the editor reads it; throws when the agent (or its file) is gone. */
-  compose(agentName: string, options?: { readonly cwd?: string | null | undefined }): Promise<ComposedAgentDocument>
+  /**
+   * One agent document as the editor reads it; throws when the agent (or its
+   * file) is gone. An optional strict `identity` (#258) selects the exact
+   * provider/origin/agentName resource and throws `ResourceNotFoundError` when
+   * that triple is unknown.
+   */
+  compose(agentName: string, options?: {
+    readonly cwd?: string | null | undefined
+    readonly identity?: { readonly providerId: string; readonly origin: string } | undefined
+  }): Promise<ComposedAgentDocument>
   /** Pure: edits → per-file write plan plus rejections. No I/O. */
   plan(doc: ComposedAgentDocument, edits: readonly DocumentEdit[]): WritePlan
   /**
@@ -409,7 +417,9 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
     async compose(agentName, options) {
       const { projectRoot } = await resolveScope(dependencies, options)
-      const definition = await dependencies.agentRegistry.get(agentName, { cwd: projectRoot ?? undefined })
+      const definition = options?.identity === undefined
+        ? await dependencies.agentRegistry.get(agentName, { cwd: projectRoot ?? undefined })
+        : await findAgentDefinition(dependencies, projectRoot ?? undefined, options.identity.providerId, options.identity.origin, agentName)
       if (definition === undefined) throw new UnknownAgentError(agentName)
       const baseText = await dependencies.fileSystem.readTextFile(definition.path)
       if (baseText === undefined) throw new Error(`agent document is unreadable: ${definition.path}`)
@@ -525,7 +535,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
     async agentDetail(providerId, origin, agentName, options) {
       const scope = await resolveScope(dependencies, options)
-      const agent = await findAgentDefinition(dependencies, scope, providerId, origin, agentName)
+      const agent = await findAgentDefinition(dependencies, scope.projectRoot ?? undefined, providerId, origin, agentName)
       return {
         cwd: scope.requestedCwd,
         scope: scopeViewOf(scope),
@@ -545,7 +555,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
     async agentChunk(providerId, origin, agentName, slot, options) {
       const scope = await resolveScope(dependencies, options)
-      const agent = await findAgentDefinition(dependencies, scope, providerId, origin, agentName)
+      const agent = await findAgentDefinition(dependencies, scope.projectRoot ?? undefined, providerId, origin, agentName)
       const chunk = agent.digests.chunks.find((candidate) => candidate.slot === slot)
       if (chunk === undefined) {
         throw new ResourceNotFoundError(`unknown chunk slot: ${slot}`)
@@ -596,12 +606,12 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
 async function findAgentDefinition(
   dependencies: ControlDependencies,
-  scope: ResolvedScope,
+  projectRoot: string | undefined,
   providerId: string,
   origin: string,
   agentName: string,
 ): Promise<AgentDefinition> {
-  const agents = await dependencies.agentRegistry.list({ cwd: scope.projectRoot ?? undefined })
+  const agents = await dependencies.agentRegistry.list({ cwd: projectRoot })
   const agent = agents.find((candidate) => (
     candidate.providerId === providerId
     && candidate.origin === origin
@@ -648,8 +658,11 @@ async function resolveAgentChain(
   // One read each, in parallel: the registries memoise per root, so the
   // document and the snapshot a caller resolves against are the ones this
   // call was answered from — never a half-refreshed pair.
+  const identity = options?.identity
   const [definition, snapshot] = await Promise.all([
-    dependencies.agentRegistry.get(agentName, { cwd }),
+    identity === undefined
+      ? dependencies.agentRegistry.get(agentName, { cwd })
+      : findAgentDefinition(dependencies, cwd, identity.providerId, identity.origin, agentName),
     dependencies.aliasRegistry.snapshot({ cwd }),
   ])
   if (definition === undefined) throw new UnknownAgentError(agentName)

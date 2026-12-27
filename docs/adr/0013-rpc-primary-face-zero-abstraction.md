@@ -4,9 +4,11 @@
 
 **修订（#209）**：REST 固定路由清单由九条增至十条——新增只读 `GET /agent-atelier/prompt-lineage`，作为第 10 个 `ControlHandler` 操作 `promptLineage` 与 RPC 双面暴露；RPC 主面、两面入口形状不同与不互相派生的决定不变。
 
-**修订（#212）**：RPC 方法名与业务参数元数据（顺序、可选性、参数种类、参数 `typeSymbol`）、`cancellation` 与结果 codec 键收敛到浏览器安全的纯数据表，宿主 strict descriptor 与客户端手写 contribution 由同一张表派生；REST exact 路由与 `READ_ONLY_ROUTES` 围栏仍由 `wire.ts` 本地声明、不从 RPC 派生，也不建跨面 endpoint ↔ path 映射表；`ControlHandler`、宿主 service 薄方法与三适配器保留显式实现，「零抽象」不变。
+**修订（#212）**：RPC 方法名与业务参数元数据（顺序、可选性、参数种类、参数 `typeSymbol`）、`cancellation` 与结果 codec 键收敛到浏览器安全的纯数据表，宿主 strict descriptor 与客户端手写 contribution 由同一张表派生；REST exact 路由与显式只读围栏仍由 `wire.ts` 本地声明（#258 起扩展为按具体路径 / 子资源的信封策略）、不从 RPC 派生，也不建跨面 endpoint ↔ path 映射表；`ControlHandler`、宿主 service 薄方法与三适配器保留显式实现，「零抽象」不变。
 
 **修订（#254 / [ADR-0015](0015-blake3-prompt-digest.md)）**：读面令牌由 revision 弱验证器改为内容清单令牌（`b3s:` + base64url(BLAKE3(规范 JSON 清单))），三读面保留，registry query 列表/详情不设 HTTP ETag，资源读取与 304 语义按 ADR-0015；RPC 主面、零抽象、两面入口形状不同与不互相派生的决定不变。
+
+**修订（#258 / [ADR-0015](0015-blake3-prompt-digest.md) §6）**：读/派生动作路由资源化（`agents/<provider>/<origin>/<name>/document`、`.../chain-report`、`.../prompt-previews`、`DELETE /agent-atelier/cache`）并保留旧路由为兼容 alias；RPC 仍为单一 `agent-atelier` 命名空间与现有 20 个方法名（不增删改、不按 REST 路径派生、不建映射表），结果 `etag` 仍只作数据；零抽象与 REST 薄包装决定不变。
 
 ## 背景
 

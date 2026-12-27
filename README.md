@@ -24,7 +24,7 @@ New to the concepts? Read [Learn](docs/learn/README.md) in order. Task recipes l
 | Package | `dsh-agent-atelier` |
 | Bundle rows | `agent-atelier-core`, `agent-atelier-provider-fs`, `agent-atelier-assembly`, `agent-atelier-summon`, `agent-atelier-ui` (`cordis.patch.yml`) |
 | Services | `agentRegistry` · `aliasRegistry` · `agentProviders` · `agentControl` · `agentAssembly` |
-| Control routes | `/agent-atelier/state` · `compose` · `chain` · `plan` · `commit` · `registry` · `invalidate` · `prompt-preview`（8 条） |
+| Control routes | 17 条：读面 / 资源 `state` · `registry-view` · `prompt-lineage` · `aliases` · `findings` · `assemblies` · `registry-layers` · `agents`（prefix：集合 / 详情 / `document` / `chain-report` / `prompt-previews` / `chunks/<slot>`）· `models`（prefix）· `DELETE cache`；旧动作路由 `compose` · `chain` · `plan` · `commit` · `registry` · `invalidate` · `prompt-preview` 保留为兼容 alias（完整清单见 `CONTROL_ROUTE_PATHS`） |
 | GUI panel | sidebar 「智能体工坊」, id `agent-atelier`, order 5 |
 | Agent document | `<root>/<agent-name>/<agent-name>.agent.md` (ADR-0002) |
 | Discovery roots | `.dsh/agents`, `.agents/agents` (project) · `$DSH_HOME/agents`, `$DSH_AGENTS_HOME/agents` (user) · bundled — low rank wins |

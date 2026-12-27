@@ -312,9 +312,19 @@ _Owner_: control
 _Avoid_: 读面失效令牌 / 读令牌 / revision / 读键（旧称，已退役）、内容哈希（不是整段响应哈希）、弱 ETag（无 `W/` 比较）
 
 **读资源（read resource）**:
-REST 读面的资源化读取：`GET /agent-atelier/agents` / `/models` / `/aliases` 集合（确定性顺序、完整不分页、剔除 agent `body` 与 model `sysPrompt`）、`/agents/<providerId>/<origin>/<agentName>` 与 `/models/<modelName>` 详情（元数据 + `entryETag` + 有序 `chunks`，不含正文）、以及 `.../chunks/<slot>` 正文子资源。集合、详情与投影端点不设 HTTP `ETag` / 304；chunk 带强 `ETag` 与精确条件请求。资源身份稳定、每次从当前注册表内容纯派生；v1 不提供资源删除或 `DELETE /cache`。
+REST 读面的资源化读取：`GET /agent-atelier/agents` / `/models` / `/aliases` 集合（确定性顺序、完整不分页、剔除 agent `body` 与 model `sysPrompt`）、`/agents/<providerId>/<origin>/<agentName>` 与 `/models/<modelName>` 详情（元数据 + `entryETag` + 有序 `chunks`，不含正文）、`.../chunks/<slot>` 正文子资源，以及由动作派生的资源 `GET .../document`、`GET .../chain-report`、`POST .../prompt-previews`（无 HTTP `ETag` / 304，沿用原动作表示）。集合、详情、派生资源与投影端点不设 HTTP `ETag` / 304；chunk 带强 `ETag` 与精确条件请求。资源身份稳定、每次从当前注册表内容纯派生；v1 不提供物化 chunk 删除，扫描缓存失效由 `DELETE /agent-atelier/cache` 承接。
 _Owner_: control
-_Avoid_: `/state` 快照聚合（旧形状已退役）、RPC 万能 `readResource`、HTTP 列表分页 / 截断
+_Avoid_: `/state` 快照聚合（旧形状已退役）、RPC 万能 `readResource`、HTTP 列表分页 / 截断、把兼容 alias 当成第二套响应格式
+
+**缓存失效资源（cache resource）**:
+`DELETE /agent-atelier/cache`：清 registry 扫描 / 摘要缓存的规范资源，全局无 `cwd` 作用域、幂等、成功 204 无 body；仅要求 mutation marker 头，不要求 JSON content-type 或 body；其他方法 405 带 `Allow: DELETE`；不产出 ETag、不推进任何读令牌。旧 `POST /invalidate` 是保留一个发布窗口的兼容 alias（仍返回 `{ok: true, scanId}`），两者由同一清缓存实现驱动。
+_Owner_: control
+_Avoid_: chunk 删除（未来物化存储的另一套资源）、读令牌 bump、带 cwd 的失效
+
+**动作路由兼容别名（action route compat alias）**:
+旧读/派生动作路由 `POST /agent-atelier/compose`、`/chain`、`/prompt-preview`、`/invalidate` 保留为规范资源路由（`.../document`、`.../chain-report`、`.../prompt-previews`、`DELETE /cache`）的兼容入口至少一个发布窗口（或到下一个破坏性版本）：旧请求体 / 响应形状 / 状态不变、不双响应、不做格式协商或特性开关，且与新规范路由由同一领域实现驱动。旧写路由 `/plan`、`/commit`、`/registry` 继续作为 legacy 兼容 adapter，不新增 REST 写资源；兼容窗口后先移除旧读 / 派生 alias，旧写路由待新写面与客户端迁移后最后下线。
+_Owner_: dsh
+_Avoid_: 双写双响应、格式协商、靠别名派生新的 RPC 方法名
 
 **chunk 子资源（chunk subresource）**:
 `GET /agent-atelier/agents/<providerId>/<origin>/<agentName>/chunks/<slot>` 与 `/models/<modelName>/chunks/<slot>`：`text/plain; charset=utf-8`，强 `ETag: "b3s:<chunkDigest>"`，精确单令牌 `If-None-Match` 命中回 304（带 ETag、`Cache-Control: no-store`、无 body），槽位 / 条目不存在 404，旧或未知令牌、`*`、多值列表、无引号、`W/` 都按 200 新内容；每次从当前内容派生、不依赖先读详情或物化缓存。

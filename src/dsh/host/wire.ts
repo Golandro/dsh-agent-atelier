@@ -16,16 +16,20 @@
  *   GET  /agent-atelier/assemblies?cwd=…   → { cwd, scope, assemblies }
  *   GET  /agent-atelier/registry-layers?cwd=… → { cwd, scope, registryLayers }
  *   GET  /agent-atelier/agents/<provider>/<origin>/<name>?cwd=… → metadata + entryETag + chunks (no body, no HTTP ETag)
+ *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/document?cwd=… → { cwd, document } (canonical; no HTTP ETag)
+ *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/chain-report?cwd=… → { cwd, report, exhausted, healthObservation } (canonical; no HTTP ETag)
+ *   POST /agent-atelier/agents/<provider>/<origin>/<name>/prompt-previews?cwd=… → prompt preview (canonical; marker + JSON content-type)
  *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/chunks/<slot>?cwd=… → text/plain, strong ETag, exact 304/404
  *   GET  /agent-atelier/models/<modelName>?cwd=… → metadata + entryETag + chunks (no sysPrompt, no HTTP ETag)
  *   GET  /agent-atelier/models/<modelName>/chunks/<slot>?cwd=… → text/plain, strong ETag, exact 304/404
- *   POST /agent-atelier/compose {agentName}→ { cwd, document }
- *   POST /agent-atelier/chain {agentName}  → { cwd, report, exhausted } (exhaustion is data)
+ *   DELETE /agent-atelier/cache             → 204 no body (canonical; marker header only, global, idempotent)
+ *   POST /agent-atelier/compose {agentName}→ { cwd, document } (compat alias of .../document)
+ *   POST /agent-atelier/chain {agentName}  → { cwd, report, exhausted } (compat alias of .../chain-report)
  *   POST /agent-atelier/plan {edits[]}     → { cwd, plan } (rejections are data)
  *   POST /agent-atelier/commit {edits[]}   → { cwd, report } | 400 {error, rejections}
  *   POST /agent-atelier/registry {edit}    → { cwd, report }
- *   POST /agent-atelier/invalidate         → { ok: true, scanId }
- *   POST /agent-atelier/prompt-preview {agentName} → { cwd, assembly, ledger, plan, degraded?, sideEffects, notes } (票 83)
+ *   POST /agent-atelier/invalidate         → { ok: true, scanId } (compat alias of DELETE /cache)
+ *   POST /agent-atelier/prompt-preview {agentName} → preview response (compat alias of .../prompt-previews) (票 83)
  *
  * Workspace scope is a soft boundary (ticket 37 / ADR-0007): `cwd` is a scan
  * starting point, not an identity. A missing, malformed (non-absolute, empty,
@@ -35,10 +39,11 @@
  * echo carries no `process.cwd()` fallback any more: the host never picks a
  * workspace on the caller's behalf.
  *
- * Every mutation requires `content-type: application/json` and the
- * `x-dsh-agent-atelier: 1` marker header; the three GET read routes (`state` /
- * `registry-view` / `prompt-lineage`) require neither marker, content-type, nor body. The read-only
- * fence is an explicit route set, never a coarse "non-mutation" check. The host
+ * Every mutation requires the `x-dsh-agent-atelier: 1` marker header and
+ * (except `DELETE /cache`, which requires only the marker) a JSON
+ * `content-type`; legacy body-carrying mutations also require a body. Read-only
+ * routes require neither marker, content-type, nor body. The envelope policy is
+ * declared per route/subresource, never a coarse "non-mutation" check. The host
  * WebServer applies route admission (`auth`) before dispatch. The three manifest
  * GET routes carry their content token as a quoted strong `ETag` and honour an
  * exact single-token `If-None-Match` with a bodyless 304; `*`, lists and weak
@@ -107,28 +112,32 @@ import type { PromptPreview } from './prompt-preview.ts'
 /** Root of the plugin's exact route namespace. */
 export const CONTROL_BASE_PATH = '/agent-atelier'
 
+/** Envelope applied before a route handler runs. */
+type RouteEnvelope = 'read-only' | 'mutation' | 'marker-json' | 'marker-only'
+
 /** Local REST route declarations; exact and prefix paths stay wire-owned. */
 const EXACT_ROUTE_DECLARATIONS = [
-  { path: `${CONTROL_BASE_PATH}/state`, name: 'state', methods: ['GET'], readOnlyFence: true },
-  { path: `${CONTROL_BASE_PATH}/compose`, name: 'compose', methods: ['POST'], readOnlyFence: false },
-  { path: `${CONTROL_BASE_PATH}/chain`, name: 'chain', methods: ['POST'], readOnlyFence: false },
-  { path: `${CONTROL_BASE_PATH}/plan`, name: 'plan', methods: ['POST'], readOnlyFence: false },
-  { path: `${CONTROL_BASE_PATH}/commit`, name: 'commit', methods: ['POST'], readOnlyFence: false },
-  { path: `${CONTROL_BASE_PATH}/registry`, name: 'registry', methods: ['POST'], readOnlyFence: false },
-  { path: `${CONTROL_BASE_PATH}/invalidate`, name: 'invalidate', methods: ['POST'], readOnlyFence: false },
-  { path: `${CONTROL_BASE_PATH}/prompt-preview`, name: 'prompt-preview', methods: ['POST'], readOnlyFence: false },
-  { path: `${CONTROL_BASE_PATH}/registry-view`, name: 'registry-view', methods: ['GET'], readOnlyFence: true },
-  { path: `${CONTROL_BASE_PATH}/prompt-lineage`, name: 'prompt-lineage', methods: ['GET'], readOnlyFence: true },
-  { path: `${CONTROL_BASE_PATH}/aliases`, name: 'aliases', methods: ['GET'], readOnlyFence: true },
-  { path: `${CONTROL_BASE_PATH}/findings`, name: 'findings', methods: ['GET'], readOnlyFence: true },
-  { path: `${CONTROL_BASE_PATH}/assemblies`, name: 'assemblies', methods: ['GET'], readOnlyFence: true },
-  { path: `${CONTROL_BASE_PATH}/registry-layers`, name: 'registry-layers', methods: ['GET'], readOnlyFence: true },
-] as const
+  { path: `${CONTROL_BASE_PATH}/state`, name: 'state', methods: ['GET'], envelope: 'read-only' },
+  { path: `${CONTROL_BASE_PATH}/compose`, name: 'compose', methods: ['POST'], envelope: 'mutation' },
+  { path: `${CONTROL_BASE_PATH}/chain`, name: 'chain', methods: ['POST'], envelope: 'mutation' },
+  { path: `${CONTROL_BASE_PATH}/plan`, name: 'plan', methods: ['POST'], envelope: 'mutation' },
+  { path: `${CONTROL_BASE_PATH}/commit`, name: 'commit', methods: ['POST'], envelope: 'mutation' },
+  { path: `${CONTROL_BASE_PATH}/registry`, name: 'registry', methods: ['POST'], envelope: 'mutation' },
+  { path: `${CONTROL_BASE_PATH}/invalidate`, name: 'invalidate', methods: ['POST'], envelope: 'mutation' },
+  { path: `${CONTROL_BASE_PATH}/cache`, name: 'cache', methods: ['DELETE'], envelope: 'marker-only' },
+  { path: `${CONTROL_BASE_PATH}/prompt-preview`, name: 'prompt-preview', methods: ['POST'], envelope: 'mutation' },
+  { path: `${CONTROL_BASE_PATH}/registry-view`, name: 'registry-view', methods: ['GET'], envelope: 'read-only' },
+  { path: `${CONTROL_BASE_PATH}/prompt-lineage`, name: 'prompt-lineage', methods: ['GET'], envelope: 'read-only' },
+  { path: `${CONTROL_BASE_PATH}/aliases`, name: 'aliases', methods: ['GET'], envelope: 'read-only' },
+  { path: `${CONTROL_BASE_PATH}/findings`, name: 'findings', methods: ['GET'], envelope: 'read-only' },
+  { path: `${CONTROL_BASE_PATH}/assemblies`, name: 'assemblies', methods: ['GET'], envelope: 'read-only' },
+  { path: `${CONTROL_BASE_PATH}/registry-layers`, name: 'registry-layers', methods: ['GET'], envelope: 'read-only' },
+] as const satisfies readonly { readonly path: string; readonly name: string; readonly methods: readonly string[]; readonly envelope: RouteEnvelope }[]
 
 /** Prefix resources shared by collection and item/chunk reads (#252). */
 const PREFIX_ROUTE_DECLARATIONS = [
-  { path: `${CONTROL_BASE_PATH}/agents`, name: 'agents', methods: ['GET'], readOnlyFence: true },
-  { path: `${CONTROL_BASE_PATH}/models`, name: 'models', methods: ['GET'], readOnlyFence: true },
+  { path: `${CONTROL_BASE_PATH}/agents`, name: 'agents', methods: ['GET'] },
+  { path: `${CONTROL_BASE_PATH}/models`, name: 'models', methods: ['GET'] },
 ] as const
 
 const ROUTE_DECLARATIONS = [...EXACT_ROUTE_DECLARATIONS, ...PREFIX_ROUTE_DECLARATIONS] as const
@@ -167,8 +176,19 @@ type ExactRouteName = (typeof EXACT_ROUTE_DECLARATIONS)[number]['name']
 type PrefixRouteName = (typeof PREFIX_ROUTE_DECLARATIONS)[number]['name']
 type RouteName = (typeof ROUTE_DECLARATIONS)[number]['name']
 
-const ROUTES: Readonly<Record<string, { readonly name: ExactRouteName; readonly methods: readonly string[] }>> = Object.fromEntries(
-  EXACT_ROUTE_DECLARATIONS.map((route) => [route.path, { name: route.name, methods: route.methods }]),
+interface DispatchRoute {
+  readonly kind: 'exact' | 'prefix'
+  readonly name: RouteName
+  readonly methods: readonly string[]
+  readonly envelope: RouteEnvelope
+}
+
+const ROUTES: Readonly<Record<string, {
+  readonly name: ExactRouteName
+  readonly methods: readonly string[]
+  readonly envelope: RouteEnvelope
+}>> = Object.fromEntries(
+  EXACT_ROUTE_DECLARATIONS.map((route) => [route.path, { name: route.name, methods: route.methods, envelope: route.envelope }]),
 )
 
 interface PrefixRoute {
@@ -179,11 +199,6 @@ interface PrefixRoute {
 
 const PREFIX_ROUTES: readonly PrefixRoute[] = [...PREFIX_ROUTE_DECLARATIONS]
   .sort((left, right) => right.path.length - left.path.length)
-
-/** Explicit GET read-only routes: no mutation marker, content-type, or body. */
-const READ_ONLY_ROUTES: ReadonlySet<RouteName> = new Set(
-  ROUTE_DECLARATIONS.filter((route) => route.readOnlyFence).map((route) => route.name),
-)
 
 /** Everything the route handler hands the pure dispatcher. */
 export interface ControlDispatchInput {
@@ -255,6 +270,7 @@ const ROUTE_HANDLERS: Readonly<Record<ExactRouteName, (input: ControlDispatchInp
   commit: handleCommit,
   registry: handleRegistry,
   invalidate: handleInvalidate,
+  cache: handleCache,
   'prompt-preview': handlePromptPreview,
 }
 
@@ -274,35 +290,64 @@ function matchPrefix(pathname: string): MatchedPrefix | undefined {
   return undefined
 }
 
+/** True only for the exact prompt-previews subresource path under /agents. */
+function isAgentPromptPreviewsPath(pathname: string): boolean {
+  const remainder = pathname.slice(`${CONTROL_BASE_PATH}/agents`.length)
+  if (!remainder.startsWith('/')) return false
+  const parts = remainder.slice(1).split('/')
+  return parts.length === 4 && parts[3] === 'prompt-previews'
+}
+
+/** Resolve one exact/prefix request to its path-specific methods and envelope policy. */
+function matchRoute(pathname: string): DispatchRoute | undefined {
+  const exact = ROUTES[pathname]
+  if (exact !== undefined) {
+    return { kind: 'exact', name: exact.name, methods: exact.methods, envelope: exact.envelope }
+  }
+  const prefix = matchPrefix(pathname)
+  if (prefix === undefined) return undefined
+  const promptPreviews = prefix.name === 'agents' && isAgentPromptPreviewsPath(pathname)
+  return {
+    kind: 'prefix',
+    name: prefix.name,
+    methods: promptPreviews ? ['POST'] : prefix.methods,
+    envelope: promptPreviews ? 'marker-json' : 'read-only',
+  }
+}
+
+/** Validate one route's envelope before any business call. */
+function checkEnvelope(input: ControlDispatchInput, envelope: RouteEnvelope): ControlDispatchResult | undefined {
+  if (envelope === 'read-only') return undefined
+  if (header(input.headers, CLIENT_MARKER_HEADER) !== CLIENT_MARKER_VALUE) {
+    return fail(403, 'forbidden', `mutation requests must carry ${CLIENT_MARKER_HEADER}: ${CLIENT_MARKER_VALUE}`)
+  }
+  if (envelope === 'marker-only') return undefined
+  const contentType = header(input.headers, 'content-type') ?? ''
+  if (!contentType.toLowerCase().startsWith('application/json')) {
+    return fail(415, 'unsupported-media-type', 'request body must be application/json')
+  }
+  if (envelope === 'marker-json') return undefined
+  if (input.bodyText === null) return fail(400, 'invalid-request', 'request body is required')
+  if (Buffer.byteLength(input.bodyText, 'utf8') > MAX_BODY_BYTES) {
+    return fail(413, 'payload-too-large', `request body exceeds ${MAX_BODY_BYTES} bytes`)
+  }
+  return undefined
+}
+
 /** Validate, dispatch, and serialize one request; never throws for request errors. */
 export async function dispatchControlRequest(input: ControlDispatchInput): Promise<ControlDispatchResult> {
-  const exact = ROUTES[input.pathname]
-  const prefix = exact === undefined ? matchPrefix(input.pathname) : undefined
-  const route = exact ?? prefix
+  const route = matchRoute(input.pathname)
   if (route === undefined) return fail(404, 'not-found', `unknown route: ${input.pathname}`)
   if (!route.methods.includes(input.method)) {
     return fail(405, 'method-not-allowed', `method ${input.method} is not allowed on ${input.pathname}`, {}, { allow: route.methods.join(', ') })
   }
-
-  const readOnly = READ_ONLY_ROUTES.has(route.name)
-  if (!readOnly) {
-    if (header(input.headers, CLIENT_MARKER_HEADER) !== CLIENT_MARKER_VALUE) {
-      return fail(403, 'forbidden', `mutation requests must carry ${CLIENT_MARKER_HEADER}: ${CLIENT_MARKER_VALUE}`)
-    }
-    const contentType = header(input.headers, 'content-type') ?? ''
-    if (!contentType.toLowerCase().startsWith('application/json')) {
-      return fail(415, 'unsupported-media-type', 'request body must be application/json')
-    }
-    if (input.bodyText === null) return fail(400, 'invalid-request', 'request body is required')
-    if (Buffer.byteLength(input.bodyText, 'utf8') > MAX_BODY_BYTES) {
-      return fail(413, 'payload-too-large', `request body exceeds ${MAX_BODY_BYTES} bytes`)
-    }
-  }
+  const envelopeFailure = checkEnvelope(input, route.envelope)
+  if (envelopeFailure !== undefined) return envelopeFailure
 
   try {
     throwIfAborted(input.signal)
-    if (exact !== undefined) return await ROUTE_HANDLERS[exact.name](input)
-    return await PREFIX_ROUTE_HANDLERS[(route as PrefixRoute).name](input, input.pathname)
+    if (route.kind === 'exact') return await ROUTE_HANDLERS[route.name as ExactRouteName](input)
+    return await PREFIX_ROUTE_HANDLERS[route.name as PrefixRouteName](input, input.pathname)
   } catch (error) {
     if (isAbortError(error)) return fail(499, 'aborted', 'request cancelled')
     if (error instanceof ResourceNotFoundError || error instanceof UnknownAgentError) {
@@ -485,6 +530,25 @@ async function handleAgentsResource(input: ControlDispatchInput, pathname: strin
     if (!identity.ok) return fail(400, 'invalid-request', identity.message)
     return { status: 200, body: await handler.agentDetail(identity.value.providerId, identity.value.origin, identity.value.agentName, cwd.value, callOf(input)) }
   }
+  if (parts.length === 4 && (parts[3] === 'document' || parts[3] === 'chain-report' || parts[3] === 'prompt-previews')) {
+    const [providerId, origin, agentName, resource] = parts
+    const identity = readAgentIdentity(providerId, origin, agentName)
+    if (!identity.ok) return fail(400, 'invalid-request', identity.message)
+    const { providerId: id, origin: source, agentName: name } = identity.value
+    if (resource === 'document') {
+      return { status: 200, body: await handler.agentDocument(id, source, name, cwd.value, callOf(input)) }
+    }
+    if (resource === 'chain-report') {
+      return { status: 200, body: await handler.agentChainReport(id, source, name, cwd.value, callOf(input)) }
+    }
+    try {
+      return { status: 200, body: await handler.agentPromptPreview(id, source, name, cwd.value, callOf(input)) }
+    } catch (error) {
+      if (isUnknownAgent(error)) return fail(404, 'not-found', errorMessage(error))
+      if (error instanceof EndpointUnavailableError) return fail(503, 'unavailable', errorMessage(error))
+      throw error
+    }
+  }
   if (parts.length === 5 && parts[3] === 'chunks') {
     const [providerId, origin, agentName] = parts
     const identity = readAgentIdentity(providerId, origin, agentName)
@@ -632,6 +696,12 @@ async function handleRegistry(input: ControlDispatchInput): Promise<ControlDispa
 async function handleInvalidate(input: ControlDispatchInput): Promise<ControlDispatchResult> {
   const result = await handlerOf(input).invalidate(callOf(input))
   return { status: 200, body: result }
+}
+
+/** `DELETE /cache`: global, idempotent cache invalidation with a 204 and no body. */
+async function handleCache(input: ControlDispatchInput): Promise<ControlDispatchResult> {
+  await handlerOf(input).invalidate(callOf(input))
+  return { status: 204, body: undefined }
 }
 
 /** Map a write report onto the frozen status set, keeping the report in the body. */

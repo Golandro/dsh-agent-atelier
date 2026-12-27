@@ -27,11 +27,11 @@
 ### 4. 读面内容清单令牌与资源读取（实施 #255）
 
 - 三个读面 `/state`、`/registry-view`、`/prompt-lineage` 的令牌改为**内容清单令牌**：`b3s:` + base64url(BLAKE3(规范 JSON 清单))，按精确字符串比较；无弱 `W/` 语义。清单由该读面同一投影派生：业务/展示字段入清单，提示词载荷由精确覆盖的 entry ETag 代位，仅传输/采集字段（`scanId`、`observedAt`）剔除；scope 与查询形状入清单；完整列表不分页、不截断。
-- `/state` 瘦身为目标 `cwd` 的 `{cwd, scope}` 基本配置映射；原聚合字段由新的只读投影端点承接（本票落定路径）：`GET /agent-atelier/findings`（`cwd/scope/agentDiagnostics/aliasDiagnostics/findings`）、`/assemblies`（`cwd/scope/assemblies`）、`/registry-layers`（`cwd/scope/registryLayers`）；它们与集合资源都不设 HTTP ETag/304。`scanId` 只保留在 `/invalidate` 与 `/prompt-preview`。
+- `/state` 瘦身为目标 `cwd` 的 `{cwd, scope}` 基本配置映射；原聚合字段由新的只读投影端点承接（本票落定路径）：`GET /agent-atelier/findings`（`cwd/scope/agentDiagnostics/aliasDiagnostics/findings`）、`/assemblies`（`cwd/scope/assemblies`）、`/registry-layers`（`cwd/scope/registryLayers`）；它们与集合资源都不设 HTTP ETag/304。`scanId` 只保留在旧 `/invalidate`、旧 `/prompt-preview` 与规范 `POST .../prompt-previews` 的预览响应中。
 - 资源读取拆回 REST 资源：集合 `GET /agents`、`/models`、`/aliases` 不设 HTTP ETag/304，确定性顺序并剔除 agent `body` / model `sysPrompt`；详情 `GET /agents/<providerId>/<origin>/<agentName>`（`origin` 为 `built-in` / `user`）与 `GET /models/<modelName>` 返回元数据 + `entryETag` + `chunks: [{slot, etag}]` 而不含正文（模型无提示词时 `entryETag: null`、`chunks: []`）；正文 `.../chunks/<slot>` 为 `text/plain; charset=utf-8`、强 `ETag: "b3s:<chunkDigest>"`、`Cache-Control: no-store`，精确 `If-None-Match` 命中 304（带 ETag、`Cache-Control: no-store`、无 body），槽位 / 条目不存在 404，旧 / 未知令牌按 200 新内容处理，`*` / 多值列表 / 无引号 / `W/` 都不匹配；chunk 每次从当前内容纯派生且无物化依赖。
 - 路由形态：三读面保持 exact；`/aliases`、`/findings`、`/assemblies`、`/registry-layers` 加入 exact；`/agents`、`/models` 作为 prefix 路由承接集合 / 详情 / chunk（`applyUiHost` 按 `CONTROL_PREFIX_ROUTE_PATHS` 注册 `kind: 'prefix'`）；所有只读资源 / 投影路由只接受 `cwd`（重复 / 未知 400），非法方法 405 带 `Allow: GET`。
 - 客户端兼容：`ControlSnapshot` 仍是冻结 `ControlClient.snapshot()` 的聚合值，HTTP/RPC 适配器并读 `/state` 与新读资源 / 投影 / `/prompt-lineage` 后用客户端纯组合（`src/control/read-resources.ts`）组装（不算摘要、不组装 entry；快照 agent 不带正文，模型 sysPrompt 取 lineage，digest 元数据取服务端 `entryETag`/`chunks`）；`ReadTokenPort` 保持三方法名与结果形状，`readSnapshot.value` 改为 `{cwd, scope}`，token 都是内容清单令牌。新增 RPC 方法与只读投影方法追加在旧 10 个之后，旧方法名保留；`src/control/endpoint-operations.ts` 是宿主 descriptor / 客户端 contribution 的单一来源。
-- revision / 读键 / `tokens.bump()` 退役（删除旧读面令牌源模块）；`/invalidate` 只清扫描缓存并进入新加载代际，不推进任何令牌；同一内容 invalidate 后重算仍得同令牌。304 只省 body 的序列化与传输，不宣称跳过清单/摘要计算（服务端仍执行清单 / 投影，测试与基准记录该行为）。v1 不提供 chunk 删除或 `DELETE /cache`；扫描缓存与未来 chunk 删除按各自资源 DELETE。
+- revision / 读键 / `tokens.bump()` 退役（删除旧读面令牌源模块）；`/invalidate` 与规范 `DELETE /agent-atelier/cache` 只清扫描缓存并进入新加载代际，不推进任何令牌；同一内容 invalidate 后重算仍得同令牌。304 只省 body 的序列化与传输，不宣称跳过清单/摘要计算（服务端仍执行清单 / 投影，测试与基准记录该行为）。v1 不提供物化 chunk 删除；扫描缓存失效由 `DELETE /agent-atelier/cache` 承接（#258），未来物化 chunk 删除留给独立资源。
 
 ### 5. 写面摘要元数据与写后重算（实施 #256）
 
@@ -42,8 +42,9 @@
 ### 6. REST / RPC 分面与迁移
 
 - REST 与 RPC 是两个独立契约面：REST 走资源语义（名词路径、HTTP 方法/状态/表示、ETag 与条件请求），RPC 保持单端点（一个 namespace）+ 方法面，结果可带 `etag` 等数据但无 HTTP 条件语义；两面共享领域实现与令牌构造，不互相派生、不要求单射、不要求跨面同 token。
-- 迁移为一次性硬切，无格式协商；`b3s:` 前缀即版本；静态 chunk 服务不在范围。
-- 本票新增 RPC 能力按显式具名方法追加（`listAgents` / `listModels` / `listAliases` / `agentDetail` / `modelDetail` / `agentChunk` / `modelChunk` / `findings` / `assemblies` / `registryLayers`），不引入万能 `readResource`；RPC 读面 `etag` 不带引号作数据，REST 头只在传输层加引号。旧动作路由的资源化与清理（`/compose` 等）归 #258，本票不重做，也不新增 `DELETE /cache`。
+- 迁移为一次性硬切，无格式协商（兼容 alias 亦不做格式协商）；`b3s:` 前缀即版本；静态 chunk 服务不在范围。
+- 本票新增 RPC 能力按显式具名方法追加（`listAgents` / `listModels` / `listAliases` / `agentDetail` / `modelDetail` / `agentChunk` / `modelChunk` / `findings` / `assemblies` / `registryLayers`），不引入万能 `readResource`；RPC 读面 `etag` 不带引号作数据，REST 头只在传输层加引号。旧动作路由的资源化由 #258 承接（见下条）。
+- **#258 规范路由集合、兼容窗口与下线顺序**：读/派生资源以规范路径暴露——`GET /agent-atelier/agents/<provider>/<origin>/<name>/document?cwd=…`（原 `/compose` 表示）、`GET .../chain-report?cwd=…`（原 `/chain` 报告，链耗尽仍 200 数据并带 `healthObservation`）、`POST .../prompt-previews?cwd=…`（必须 POST、mutation marker + JSON content-type、身份取自路径、`cwd` 取自严格查询；保留 `scanId` / `degraded` / `sideEffects` / `notes` 与 404/503 映射）、`DELETE /agent-atelier/cache`（全局无 `cwd` 作用域、幂等、仅要求 mutation marker 头、不要求 JSON content-type 或 body、成功 204 无 body、无 ETag/令牌/bump，清 registry 扫描/摘要缓存）。派生资源响应沿用原动作表示，不设 HTTP ETag/304，条件语义仍只在三读面与 chunks。旧读/派生动作路由 `POST /compose`、`/chain`、`/prompt-preview`、`/invalidate` 保留为兼容 alias 至少一个发布窗口（或到下一个破坏性版本），旧请求体 / 响应形状 / 状态不变、不双响应；由同一领域实现驱动。旧写路由 `/plan`、`/commit`、`/registry` 行为不变并继续作为 legacy 兼容 adapter，不新增 REST 写资源；新 REST 资源写路由与客户端迁移归 #259/#228。下线顺序：先保留规范资源与旧 alias；兼容窗口到期后移除旧读/派生 alias；旧写路由待新写面与 UI 迁移完成后最后下线；v1 派生 chunk 保持只读，未来物化 chunk 的 `DELETE .../chunks/<slot>` 另行定义。RPC 保持单命名空间 `agent-atelier` 与现有 20 个方法名不变（不重命名/删除、不按 REST 路径派生方法名、不建映射表；结果 `etag`/`entryETag` 仅作数据、无 HTTP 条件语义、不要求跨面同 token；`invalidate` 保持清缓存语义）。
 
 ### 7. 物化面只读接口
 
@@ -66,7 +67,7 @@
 - **#254（本票）**：`@napi-rs/blake-hash` 精确 pin、matrix/self-test 依赖守卫、catalog 私有摘要 helper、chunk/entry ETag 公式与每代摘要状态、`AgentDefinition.digests` / `ModelDefinition.digests` 投影、官方向量/提示词金标/失败关闭测试、独立基准入口、位一致平台/Node 矩阵记录、ADR 0015 与文档指针。
 - **#255**：三读面内容清单令牌与守恒守卫、`/state` 瘦身、registry query 与 `/agents/...`、`/models/...`、`chunks/<slot>` 读取与 304、读取缓存失效、revision/读键/令牌退役、`ReadTokenPort` 适配与读路径基准。
 - **#256**：`WriteReport.digests`、仅成功目标、写后 `invalidate()` + 一次权威重读/重算、`/commit` agent 映射、REST 写表示按 #228、RPC/旧兼容写方法与写路径基准。
-- **#252**：旧动作路由资源化与 RPC 单端点清理，不由三张票吞并。物化只读接口保留本文与 #251，等替换模式落地另开。
+- **#252 / #258**：旧动作路由资源化与 RPC 单端点清理由 #258 落地（规范文档 / 链报告 / 预览 / 缓存资源 + 兼容 alias，见 §6）；物化只读接口保留本文与 #251，等替换模式落地另开。
 
 ## 相关指针
 

@@ -79,6 +79,12 @@ export interface AgentChainReport {
 /** Options of one session-start resolution; every field is per call, never cached. */
 export interface ComposeSessionOptions {
   readonly cwd?: string | undefined
+  /**
+   * Optional strict resource identity selector (provider id + origin) used by
+   * the resource routes (#258): when present, resolution matches the exact
+   * provider/origin/agentName triple instead of looking up by agentName alone.
+   */
+  readonly identity?: { readonly providerId: string; readonly origin: string } | undefined
   /** Call-site flavor override (D13). */
   readonly flavor?: 'spawn' | 'fork' | undefined
   /** The host setting's allowlist; absent means every route is allowed. */
