@@ -211,7 +211,7 @@ describe('模块边界', () => {
 
 describe('客户端 chunk 迁移守卫', () => {
   it('registry chunk 不再保留本地行推导 / 查询求值 / 组级多笔计划', () => {
-    const banned = /buildAliasRows|buildModelRows|buildRegistryRows|evaluateRegistryQuery|SOURCE_RANK|declaredAvailableOf|effectiveGroupOf|triggersOf|modelGroupFactsOf|availabilityFactsOf|healthByRoute|groupTogglePlanOf/
+    const banned = /buildAliasRows|buildModelRows|buildRegistryRows|evaluateRegistryQuery|SOURCE_RANK|declaredAvailableOf|effectiveGroupOf|triggersOf|modelGroupFactsOf|availabilityFactsOf|healthByRoute|groupTogglePlanOf|resolveGroupSelection|normalizeSelectionRecord/
     const files = [
       'registry-model.ts',
       'model-links.ts',
@@ -220,6 +220,7 @@ describe('客户端 chunk 迁移守卫', () => {
       'model-detail.tsx',
       'alias-detail.ts',
       'alias-detail.tsx',
+      'group-selection-state.ts',
     ]
     for (const file of files) {
       const source = readFileSync(new URL(`../src/client/chunks/registry/${file}`, import.meta.url), 'utf8')

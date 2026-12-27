@@ -29,7 +29,7 @@
 
 ## 公共入口与链接
 
-- `src/contract/index.ts`：唯一跨域公共入口，按文件 re-export 目录读面、发现根与 registry 层来源表 / 查询值域表、alias / model 读面、提示词摘要契约（`src/contract/digests.ts`）、资源管理归属 / 策略管理器协议 / 组态契约（`src/contract/management.ts`）、组装面、预览分段视图与路由、provider 面、locale 泛型形状与诊断键形状；完整清单以该入口的 export 为准。
+- `src/contract/index.ts`：唯一跨域公共入口，按文件 re-export 目录读面、发现根与 registry 层来源表 / 查询值域表、alias / model 读面、提示词摘要契约（`src/contract/digests.ts`）、资源管理归属 / 策略管理器协议 / 组态契约（`src/contract/management.ts`，含 `PolicyManager` 的只读 `listGroupSelections` 列举输入 / 条目、`ManagementDiagnostic` 与组态记录类型）、组装面、预览分段视图与路由、provider 面、locale 泛型形状与诊断键形状；完整清单以该入口的 export 为准。
 - `src/index.ts`：也 re-export 这些名字，作为 bundle 兼容安装面的一部分；实现域不得从 `src/index.ts` 反向取形状。
 - 链接：[contract 开发说明](../../src/contract/AGENTS.md)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[docs/README.md](../README.md)、[GLOSSARY](../../GLOSSARY.md)。
 

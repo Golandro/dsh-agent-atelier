@@ -23,7 +23,8 @@ import { createAgentProviders } from '../../src/providers/index.ts'
 import type { AgentDirEntry, AgentFileSystem, ControlFileSystem } from '../../src/catalog/ports.ts'
 import { createFileSystemAgentProvider } from '../../src/providers/fs/index.ts'
 import { createControlCore, type ControlCore } from '../../src/control/core.ts'
-import type { AgentDiagnostic, AgentModelTarget, AgentAssembly, ModelSelectionPolicy } from '../../src/contract/index.ts'
+import { createGenericPolicyManager, createPolicyManagers } from '../../src/control/index.ts'
+import type { AgentDiagnostic, AgentModelTarget, AgentAssembly, ModelSelectionPolicy, PolicyManagers, ResourceOwner } from '../../src/contract/index.ts'
 import type { ObservationResolver } from '../../src/control/index.ts'
 
 /** Construction options; every path is in-memory and never touched on disk. */
@@ -56,6 +57,12 @@ export interface InMemoryControlOptions {
   readonly walkProjectRoot?: boolean | undefined
   /** The runtime health observation surface (ticket #194); absent means unavailable. */
   readonly resolveObservations?: ObservationResolver | undefined
+  /** Policy managers service (#264); absent builds the generic manager over the in-memory filesystem. */
+  readonly policyManagers?: PolicyManagers | ((fileSystem: AgentFileSystem & ControlFileSystem) => PolicyManagers) | undefined
+  /** Construct the default policy managers with the registry-level ALL IN switch (#262). */
+  readonly allIn?: boolean | undefined
+  /** Optional owner declaration hook for model-prompt-group-selection resources (#264). */
+  readonly groupSelectionOwner?: ((groupKey: string) => ResourceOwner | undefined) | undefined
   /** Injectable resource-plan base digest (#227); absent uses the catalog canonical-JSON BLAKE3 token. */
   readonly writeBaseDigest?: ((manifest: unknown) => string) | undefined
 }
@@ -151,6 +158,13 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
     ?? (options.walkProjectRoot === true
       ? async (cwd: string) => await findProjectRoot(resolve(cwd), memoryFileSystem)
       : undefined)
+  const policyManagers = typeof options.policyManagers === 'function'
+    ? options.policyManagers(memoryFileSystem)
+    : options.policyManagers
+      ?? createPolicyManagers(
+        createGenericPolicyManager({ fileSystem: memoryFileSystem }),
+        options.allIn === true ? { allIn: true } : {},
+      )
 
   const providers = createAgentProviders()
   providers.registerAgentProvider(() =>
@@ -186,6 +200,8 @@ export function createInMemoryControlCore(options: InMemoryControlOptions = {}):
     resolveSelectionPolicy: () => options.selectionPolicy,
     resolveAssembly: () => options.assembly,
     resolveObservations: options.resolveObservations,
+    resolvePolicyManagers: () => policyManagers,
+    resolveGroupSelectionOwner: options.groupSelectionOwner,
     writeBaseDigest: options.writeBaseDigest,
   })
 

@@ -1814,7 +1814,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/contract/management.ts`（`PolicyManager`、`PolicyManagerCapabilities`、`PolicyManagerContext`、`PolicyManagerLayer`、`PolicyManagerResult`、`PolicyManagerOutcome`、`POLICY_MANAGER_REQUIRED_CAPABILITIES`）；经 `src/contract/index.ts` 导出。
+- **定义**：`src/contract/management.ts`（`PolicyManager`、`PolicyManagerCapabilities`、`PolicyManagerContext`、`PolicyManagerLayer`、`PolicyManagerResult`、`PolicyManagerOutcome`、`POLICY_MANAGER_REQUIRED_CAPABILITIES`、`GroupSelectionListInput`、`GroupSelectionListEntry`）；经 `src/contract/index.ts` 导出。
 - **内置实现**：`createGenericPolicyManager`（`src/control/generic-policy-manager.ts`）；**注册服务**：`PolicyManagers` / `POLICY_MANAGERS_SERVICE`（`src/control/policy-managers.ts`）。
 
 ### 3. 行为契约
@@ -1822,7 +1822,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 - 能力位：`manageConfig`（硬门禁）、`atomicApply`、`revision`、`unlink`、可选 `stream`；操作所需能力表为只读数据：`read → manageConfig`、`apply → manageConfig + atomicApply`、`unlink → manageConfig + atomicApply + unlink`、`delete → manageConfig + atomicApply`。声明缺失/不足以数据化 `capability-missing` 拒绝，不按方法是否存在推断，不静默降级；`stream` 缺席显式降级为一元终态响应。
 - `resources` / `scopes` 声明可管理范围；`defaultSelectionMode` 声明缺失记录的默认模式（`all` 或 `none`，内置通用管理器为 `all`）；`listLayers(context)` 按管理器自身顺序声明动态层（名称、可选映射源、路径、可写性）。
 - 结果统一为 `PolicyManagerResult<Value>`（`outcome` 为 `ok` / `capability-missing` / `unlinked` / `host-owned` / `read-only` / `unavailable` / `corrupt` / `not-found` / `invalid-input` / `failure` / `unknown`）；失败与未知如实回传，不伪装成功、不回落本地副本或内置通用管理器。
-- 四个操作：`readGroupSelection`、`applyGroupSelection`、`deleteGroupSelection`（显式孤儿清理）、`unlinkGroupSelection`（单条摘除）。
+- 五个操作：`readGroupSelection`、`listGroupSelections`（只读列举存储的组态键与记录，按声明层序首个声明组键层整条胜出，供读面发现孤儿记录）、`applyGroupSelection`、`deleteGroupSelection`（显式孤儿清理）、`unlinkGroupSelection`（单条摘除）；`listGroupSelections` 不是写面能力位，也不改变 `POLICY_MANAGER_REQUIRED_CAPABILITIES`。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -1837,11 +1837,11 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 6. 扩展点
 
 - 外部策略管理器经 `ctx.get(POLICY_MANAGERS_SERVICE)` 注册，并自行用 `ctx.effect` 回收 disposer；不可用管理器不影响其他管理器，其承接资源进入 `unlinked`。
-- 实现落点：`src/contract/management.ts`、`src/control/policy-managers.ts`、`src/control/generic-policy-manager.ts`、`src/control/group-state-file.ts`、`src/dsh/host/core.ts`。
+- 实现落点：`src/contract/management.ts`、`src/control/policy-managers.ts`、`src/control/generic-policy-manager.ts`、`src/control/group-state-file.ts`、`src/dsh/host/core.ts`；读面消费在 `src/control/group-read.ts` 与 `src/control/registry-view.ts`。
 
 ### 7. 示例或测试指针
 
-- 测试：`test/policy-managers.test.ts`、`test/generic-policy-manager.test.ts`、`test/group-selection.test.ts`。
+- 测试：`test/policy-managers.test.ts`、`test/generic-policy-manager.test.ts`（含 `listGroupSelections` 层序 / 损坏 / 不可读层）、`test/group-selection.test.ts`、`test/control-registry-group-read.test.ts`。
 
 ### 8. 相关链接
 
@@ -1918,7 +1918,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 6. 扩展点
 
 - 组态物理存储形状由各策略管理器决定；内置通用管理器把每层记录存为同目录 `model-groups.yaml`（`upsertGroupStateFile` / `deleteGroupStateFile` 只改单行、保留其余行）且不触碰 `registry.yaml`。
-- `resolveGroupSelection` 是唯一组态解析核心（`src/control/group-selection.ts`）；读面投影在 #264 接入，写面基线与 ALL 原语在 #265 接入。
+- `resolveGroupSelection` 是唯一组态解析核心（`src/control/group-selection.ts`）；读面经 `src/control/group-read.ts` 接入 `RegistryView.groups`（#264），写面基线与 ALL 原语在 #265 接入。
 
 ### 7. 示例或测试指针
 
@@ -1928,6 +1928,87 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
 - [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## ManagementDiagnostic
+
+### 1. 一句话职责
+
+`ManagementDiagnostic` 是管理归属与组态解析产出的机器可读诊断：稳定无 CJK 的 `code` 加结构化字段，不含展示文案；供读面组级 / 顶层诊断、策略管理器结果与归属解析共用。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/contract/management.ts`（`ManagementDiagnostic`、`ManagementDiagnosticCode`）；经 `src/contract/index.ts` 导出。
+- **产出 / 消费**：`resolveGroupSelection`、`resolveResourceOwnership` / `resolveResourceOwnerships`、`policy-managers` 路由与内置通用管理器产出；`RegistryView.groups[].diagnostics` 与顶层 `RegistryView.diagnostics` 原样承载；`read-manifest.ts` 对全部字段分类。
+
+### 3. 行为契约
+
+- `code` 闭集：`owner-conflict`、`duplicate-resource-key`、`unlinked-owner`、`host-resource`、`capability-missing`、`corrupt-group-state`、`duplicate-group-key`、`empty-group`、`orphan-group-record`、`stale-active-entry`、`read-only-layer`、`unavailable-layer`、`manager-failure`、`unknown-result`。
+- 结构化字段按需出现：`resource`（`{kind,key,scope}`）、`groupKey`、`entry`、`entries`、`managerId`、`layer`、`path`、`operation`、`unlinkedCause`、`conflictOwner`；不含异常文本、文案或译文键。
+- 损坏（`corrupt-group-state` / `duplicate-group-key`）、读取失败（`manager-failure` / `unknown-result` / `capability-missing` / 层不可用等）与 `unlinked`（`unlinked-owner`）使用不同码；宿主资源用 `host-resource`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据、无方法、无生命周期；一次解析对应一组同代诊断，按码与结构化字段可稳定去重。
+- 读面组级诊断归 `RegistryView.groups[].diagnostics`；孤儿记录与管理器列举失败归顶层 `RegistryView.diagnostics`，不用来伪造空成员组。
+
+### 5. 错误与失败语义
+
+- 诊断是数据，不抛错；缺字段保持缺席（`undefined`），不写空串占位。
+- 无论渲染语言如何，`code` 与字段值均保持机器码（无 CJK），展示才能交给 UI 词表。
+
+### 6. 扩展点
+
+- 新增诊断码先扩 `ManagementDiagnosticCode` 闭集并同步 contract / control 文档、读面清单分类与测试；不要新建第二套诊断键族或塞入中文说明。
+
+### 7. 示例或测试指针
+
+- 测试：`test/group-selection.test.ts`、`test/policy-managers.test.ts`、`test/generic-policy-manager.test.ts`、`test/control-registry-group-read.test.ts`、`test/read-manifest.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## GroupSelectionRecord
+
+### 1. 一句话职责
+
+`GroupSelectionRecord` 是一个模型组组态的逻辑记录：选择模式（`all` / `none` / `custom`）与仅在 `custom` 有意义的显式名单 `active`；物理持久化形状由管理方拥有。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/contract/management.ts`（`GroupSelectionRecord`、`GroupSelectionMode`、`GROUP_SELECTION_MODES`）；经 `src/contract/index.ts` 导出。
+- **规范化与消费**：`normalizeSelectionRecord`（`src/control/group-selection.ts`）把非 `custom` 的 `active` 丢弃、重复项保序去重、空 `custom` 归一 `none`；内置通用管理器以同目录 `model-groups.yaml` 的一行 JSON 记录持久化。
+
+### 3. 行为契约
+
+- `mode` 取 `all` / `none` / `custom`；`all` 激活全部有效成员、`none` 无激活、`custom` 只激活 `active` 中仍有效的成员（覆盖全部有效成员也保留 `custom`）。
+- `active` 仅在 `custom` 有意义；失效 / 孤儿名单项原样保留在记录中，显式删除才移除，不自动清理；空名单 `custom` 归一为 `none`，只含失效项的 `custom` 保留 `custom`。
+- 缺失记录不是隐式空记录：由当前策略管理器的默认模式解析；记录不携带 checkbox 状态、校验轴（`available` / 健康 / 只读）或版本墓碑。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据、可序列化、与读写器形状无关；组键即身份，同名组重现时按持久记录恢复。
+- 读面 `RegistryView.groups[].selection` 只投影有效模式 / `configured` / `custom` 显式名单；不返回每层原始记录。
+
+### 5. 错误与失败语义
+
+- 非法 mode / 非字符串 active / 非 custom 带 active 的记录由持久化解析器判为整层损坏（不半读、不按默认回退）。
+- 空 `custom` 归一为 `none` 是规范化，不是错误；越界 / 重复组键视为管理器层错误并诊断。
+
+### 6. 扩展点
+
+- 新增模式需同时改 contract 闭集、`resolveGroupSelection`、写面规范化、读面清单分类与策略管理器实现；v1 不引入新 mode 或隐藏字段（ALL IN 不是 mode）。
+
+### 7. 示例或测试指针
+
+- 测试：`test/group-selection.test.ts`、`test/generic-policy-manager.test.ts`（持久化 / 规范化 / 损坏）、`test/control-registry-group-read.test.ts`（读面事实）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
 
 ## GroupSelectionResolution
 
@@ -1960,7 +2041,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 ### 6. 扩展点
 
-- 读面（#264）应把本结果作为 `RegistryView.groups` 的选择事实来源；写面（#265）应复用它求有效模式与规范化记录，不在客户端重写求值。
+- 读面（#264）把本结果作为 `RegistryView.groups` 的选择事实来源（`GroupSelectionFacts` 取 `mode?` / `configured` / `active?`，`activeMembers` 取经 E 顺序交集后的 A）；写面（#265）应复用它求有效模式与规范化记录，不在客户端重写求值；客户端三态派生只按 E / A 计数，不反推 mode。
 - 组键用 catalog 的 `modelGroupOf`；层与默认模式由管理器声明，不在解析核心硬编码。
 
 ### 7. 示例或测试指针
@@ -1971,4 +2052,3 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
 - [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
-

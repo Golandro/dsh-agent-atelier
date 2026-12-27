@@ -106,6 +106,9 @@ export function applyCore(ctx: Context): { readonly providers: AgentProviders } 
     // resolved per snapshot. Absent means an empty projection, never a second
     // planning path.
     resolveAssembly: () => optionalAssembly(ctx),
+    // #264: same-generation group selection / management reads consume the
+    // policy-manager registry this row provides; never captured at core build.
+    resolvePolicyManagers: () => policyManagers,
     // #194: the observation reader is owned by the summon row, which mounts
     // after this row; resolve it at use time and keep the only warning sink here.
     resolveObservations: createObservationResolver(ctx, (message) => ctx.logger.warn(message)),

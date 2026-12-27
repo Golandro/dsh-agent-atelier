@@ -33,6 +33,8 @@ import type {
   AliasRegistryLayerSource,
   GroupSelectionApplyInput,
   GroupSelectionDeleteInput,
+  GroupSelectionListEntry,
+  GroupSelectionListInput,
   GroupSelectionReadInput,
   GroupSelectionRecord,
   GroupSelectionState,
@@ -213,6 +215,31 @@ export function createGenericPolicyManager(dependencies: GenericPolicyManagerDep
     async readGroupSelection(input: GroupSelectionReadInput): Promise<PolicyManagerResult<GroupSelectionState>> {
       const state = await readState(input.context, input.groupKey)
       return { outcome: 'ok', value: state }
+    },
+    async listGroupSelections(input: GroupSelectionListInput): Promise<PolicyManagerResult<readonly GroupSelectionListEntry[]>> {
+      const collected: ManagementDiagnostic[] = []
+      const seen = new Set<string>()
+      const entries: GroupSelectionListEntry[] = []
+      for (const layer of listLayers(input.context)) {
+        const read = await readLayerFile(layer)
+        if (read.kind === 'unavailable') {
+          collected.push(...read.diagnostics)
+          continue
+        }
+        if (read.kind === 'corrupt') {
+          return { outcome: 'corrupt', diagnostics: [...collected, ...read.diagnostics] }
+        }
+        for (const entry of read.entries) {
+          if (seen.has(entry.key)) continue
+          seen.add(entry.key)
+          entries.push({ groupKey: entry.key, layer: layer.name, path: read.path, record: entry.record })
+        }
+      }
+      return {
+        outcome: 'ok',
+        value: entries,
+        ...(collected.length === 0 ? {} : { diagnostics: collected }),
+      }
     },
     async applyGroupSelection(input: GroupSelectionApplyInput): Promise<PolicyManagerResult<GroupSelectionWriteResult>> {
       if (!validRecord(input.selection)) return { outcome: 'invalid-input' }

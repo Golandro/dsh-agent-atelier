@@ -10,10 +10,13 @@ import { projectRegistryView } from '../../src/control/registry-view.ts'
 
 import type { ChainObservations } from '../../src/contract/index.ts'
 import type { ControlSnapshot, RegistryView, RegistryViewQuery } from '../../src/control/index.ts'
+import type { RegistryGroupReads } from '../../src/control/registry-relation.ts'
 
 export interface RegistryViewFixtureOptions {
   readonly observations?: ChainObservations | undefined
   readonly observedAt?: number | undefined
+  /** Explicit same-generation group selection facts; absent uses the generic default for pure fixtures. */
+  readonly groupReads?: RegistryGroupReads | undefined
 }
 
 export function viewOfSnapshot(
@@ -27,6 +30,7 @@ export function viewOfSnapshot(
       aliasSnapshot: { models: snapshot.models, aliases: snapshot.aliases },
       registryLayers: snapshot.registryLayers,
       aliasDiagnostics: snapshot.aliasDiagnostics,
+      ...(options.groupReads === undefined ? {} : { groupReads: options.groupReads }),
       scope: snapshot.scope,
       cwd: snapshot.scope.cwd,
     },

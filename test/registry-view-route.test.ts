@@ -184,6 +184,24 @@ describe('GET /agent-atelier/registry-view', () => {
     expect((missing.body as { cwd: null }).cwd).toBeNull()
   })
 
+  it('changes the content manifest token when group selection facts change', async () => {
+    const core = createRouteCore()
+    const query = { space: 'merged', kind: 'model', cwd: PROJECT }
+    const before = await getView(core, query)
+    expect(before.status).toBe(200)
+    const beforeBody = before.body as { groups?: Record<string, { selection: unknown; activeMembers: string[] }> }
+    expect(beforeBody.groups?.chat?.selection).toEqual({ mode: 'all', configured: false })
+    expect(beforeBody.groups?.chat?.activeMembers).toEqual(['chat'])
+
+    core.files.set(join(AGENTS, 'model-groups.yaml'), 'groups:\n  "chat": {"mode":"custom","active":["chat","ghost"]}\n')
+    const after = await getView(core, query)
+    expect(after.status).toBe(200)
+    expect(after.headers?.etag).not.toBe(before.headers?.etag)
+    const afterBody = after.body as typeof beforeBody
+    expect(afterBody.groups?.chat?.selection).toEqual({ mode: 'custom', configured: true, active: ['chat', 'ghost'] })
+    expect(afterBody.groups?.chat?.activeMembers).toEqual(['chat'])
+  })
+
   it('stays read-only and does not relax the prompt-preview mutation fence', async () => {
     const core = createRouteCore()
     const before = new Map(core.files)

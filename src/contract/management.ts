@@ -314,6 +314,22 @@ export interface GroupSelectionReadInput {
   readonly context: PolicyManagerContext
 }
 
+/** Input of {@link PolicyManager.listGroupSelections} (read-only key enumeration for orphan diagnostics). */
+export interface GroupSelectionListInput {
+  readonly context: PolicyManagerContext
+}
+
+/**
+ * One stored group selection record found in a manager's declared layers; the
+ * first declaring layer wins whole, matching the single-key read resolution.
+ */
+export interface GroupSelectionListEntry {
+  readonly groupKey: string
+  readonly layer: string
+  readonly path?: string | undefined
+  readonly record: GroupSelectionRecord
+}
+
 /** Input of {@link PolicyManager.applyGroupSelection}. */
 export interface GroupSelectionApplyInput {
   readonly groupKey: string
@@ -360,6 +376,7 @@ export interface PolicyManager {
   readonly defaultSelectionMode: GroupSelectionDefaultMode
   listLayers(context: PolicyManagerContext): readonly PolicyManagerLayer[]
   readGroupSelection(input: GroupSelectionReadInput): Promise<PolicyManagerResult<GroupSelectionState>>
+  listGroupSelections(input: GroupSelectionListInput): Promise<PolicyManagerResult<readonly GroupSelectionListEntry[]>>
   applyGroupSelection(input: GroupSelectionApplyInput): Promise<PolicyManagerResult<GroupSelectionWriteResult>>
   deleteGroupSelection(input: GroupSelectionDeleteInput): Promise<PolicyManagerResult<GroupSelectionWriteResult>>
   unlinkGroupSelection(input: GroupSelectionUnlinkInput): Promise<PolicyManagerResult<GroupSelectionWriteResult>>

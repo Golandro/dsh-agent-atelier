@@ -24,6 +24,7 @@ import type {
   AliasRegistrySnapshot,
   AliasRegistrySource,
   AliasRegistrySourceRef,
+  ManagementDiagnostic,
   ModelDeclaration,
   ModelDefinition,
   ModelRoute,
@@ -44,12 +45,24 @@ import type {
   DeclaredEntry,
   GroupFacts,
   ReachAgent,
+  RegistryGroupReads,
   RegistryRelationContext,
 } from './registry-relation.ts'
 import type { ControlScope } from './types.ts'
 import type { SnapshotAgent } from './types.ts'
 
-export type { GroupFacts, GroupMemberFacts, GroupTriggerFacts, ReachAgent } from './registry-relation.ts'
+export type {
+  GroupFacts,
+  GroupManagementFacts,
+  GroupManagementKind,
+  GroupManagementStatus,
+  GroupMemberFacts,
+  GroupReadFacts,
+  GroupSelectionFacts,
+  GroupTriggerFacts,
+  ReachAgent,
+  RegistryGroupReads,
+} from './registry-relation.ts'
 
 /** UI-facing registry spaces: merged effective face, workspace layer, global layer. */
 export type RegistrySpace = (typeof REGISTRY_SPACES)[number]
@@ -225,6 +238,8 @@ export interface RegistryView {
   readonly counts: RegistryViewCounts
   readonly availability: RegistryAvailability
   readonly groups?: Readonly<Record<string, GroupFacts>> | undefined
+  /** View-level machine management diagnostics (orphan group records, manager listing failures). */
+  readonly diagnostics?: readonly ManagementDiagnostic[] | undefined
   readonly healthObservation: HealthObservation
 }
 
@@ -234,6 +249,8 @@ export interface RegistryViewInput {
   readonly aliasSnapshot: AliasRegistrySnapshot
   readonly registryLayers: readonly AliasRegistryLayerSnapshot[]
   readonly aliasDiagnostics: readonly AliasDiagnostic[]
+  /** Same-generation group selection / management reads; absent falls back to the generic default for fixtures. */
+  readonly groupReads?: RegistryGroupReads | undefined
   readonly scope: ControlScope
   readonly cwd: string | null
 }
@@ -267,7 +284,10 @@ export function projectRegistryView(
   const context = createContext(input, query.space, healthByName)
   const allRows = echo.kind === 'alias' ? buildAliasRows(context) : buildModelRows(context)
   const rows = evaluateQuery(allRows, echo)
-  const groups = echo.kind === 'model' ? buildGroups(context, layerSourceOf(echo.space)) : undefined
+  const groups = echo.kind === 'model'
+    ? buildGroups(context, layerSourceOf(echo.space), input.groupReads)
+    : undefined
+  const diagnostics = echo.kind === 'model' ? (input.groupReads?.diagnostics ?? []) : undefined
   const view: RegistryView = {
     cwd: input.cwd,
     scope: input.scope,
@@ -280,6 +300,7 @@ export function projectRegistryView(
     },
     availability: availabilityOf(context),
     ...(groups === undefined ? {} : { groups }),
+    ...(diagnostics === undefined ? {} : { diagnostics }),
     healthObservation: observation.healthObservation,
   }
   return view

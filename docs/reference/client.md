@@ -281,6 +281,50 @@
 - [i18n 索引](./i18n.md)、[client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)
 - [ADR-0012](../adr/0012-browser-wing-host-type-access.md)、[GLOSSARY](../../GLOSSARY.md)
 
+## groupSelectionCheckState
+
+### 1. 一句话职责
+
+`groupSelectionCheckState` 是模型组选择复选框的三态派生纯函数：只按有效条目计数 E 与激活条目计数 A 返回 `checked` / `indeterminate` / `unchecked`，不读取组态、不反推 `mode`，也不重写服务端选择求值。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/client/chunks/registry/group-selection-state.ts`（registry chunk 私有纯模块，模块导出 `groupSelectionCheckState` 与 `GroupSelectionCheckState`）。
+- **出口边界**：不是 `src/client/index.ts` 公共入口导出，不进入 `chunk-contracts`，不新增运行期窄入口；DTO（`GroupFacts` 的 `members` / `activeMembers`）仍只来自 `src/control/index.ts` 的 type-only 引用。
+- **消费方**：registry chunk 内模型页 / 提示词页的未来组选择控件；本票只落纯函数，不新建 UI 控件。
+
+### 3. 行为契约
+
+- 入参为 `(effectiveCount: number, activeCount: number)`，对应 DTO 的 E（`members.length`）与 A（`activeMembers.length`）计数。
+- `checked` 当且仅当 `E > 0 && A === E`；`indeterminate` 当且仅当 `0 < A < E`；`unchecked` 当 `A === 0`。
+- `E === 0` 视为无 / 禁用，永远不得返回 `checked`（A 为 0 或越界都归 `unchecked`）。
+- 不从 `selection.mode` / `selection.active` 反推复选框状态；服务端不存不返 checkbox 字段。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数、确定性、无状态、无缓存、无 I/O / I18N / React；不读取任何服务或 DOM。
+- 单成员组 `E === 1, A === 1` 为 `checked`，`E === 1, A === 0` 为 `unchecked`；保护分支把负值、NaN 与 `A > E` 归 `unchecked`。
+
+### 5. 错误与失败语义
+
+- 不抛错、无 abort；非法 / 越界计数按 `unchecked` 处理，不伪造 `checked`。
+
+### 6. 扩展点
+
+- 展示词、控件交互、草稿与写后刷新属于后续客户端票；它们只消费本派生结果与 DTO，不在组件内重写边界公式，也不在客户端重算 `modelGroupOf` / 层合并 / 折叠 / 选择求值。
+
+### 7. 示例或测试指针
+
+- 测试：`test/registry-group-selection-state.test.ts`（E/A 边界与浏览器边界守卫）、`test/registry-model.test.ts`（chunk 迁移守卫）。
+- 调用方：registry chunk 私有模块（当前无 UI 调用方，留给后续组选择控件票）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [client README](../client/README.md)、[src/client/AGENTS.md](../../src/client/AGENTS.md)、[control README](../control/README.md)
+- [RegistryView](../reference/control.md#registryview)、[GLOSSARY](../../GLOSSARY.md)
+
+
 
 ## zh
 
@@ -1143,7 +1187,7 @@ function MyViewEntry({ activeViewId }) {
 ### C3 `src/dsh/client/chunk-contracts.ts`：跨 bundle 形状
 
 - 导出跨 bundle 协作形状：`EditorChunk`、`ListChunk`、`RegistryChunk`、`DocumentEditorOptions` / `DocumentEditorHandle`、`EditorBlock` / `EditorBlockKind` / `EditorFraming`、`PanelFocus` / `PanelFocusKind` / `RegistryDestination`、`ChunkTranslator` / `RegistryTranslator`、`AgentListViewProps`、`RegistryViewProps`、`RegistryViewHandler`、`PromptLineageHandler`、`RegistryWriteOutcome` / `RegistryWriteRow` / `RegistryWriteFailureCode` / `RegistryWriteHandler`、`RegistryChainHandler`。
-- 关系投影读面的 `RegistryViewProps.onRegistryView` 只收 `RegistryViewHandler`（`(query, signal?) => Promise<RegistryView>`）；`RegistryView` / `RegistryViewQuery` 从 `src/control/index.ts` type-only 引用，不在本文件重导出或复制；主壳经 `src/client/ui-core/registry-view-request.ts` 把 `ControlClient` 的可选 `RegistryViewPort` 绑定 `cwd` / `signal` 注入。
+- 关系投影读面的 `RegistryViewProps.onRegistryView` 只收 `RegistryViewHandler`（`(query, signal?) => Promise<RegistryView>`）；`RegistryView` / `RegistryViewQuery` 从 `src/control/index.ts` type-only 引用，不在本文件重导出或复制；#264 的组选择 / 管理归属 / 来源指针 / 诊断字段随 `RegistryView` 的形状进入（定义仍在 `src/control/registry-relation.ts` / `registry-view.ts`），本文件不声明 `GroupSelectionFacts` / `GroupManagementFacts` 或镜像字段；registry chunk 私有纯模块 `group-selection-state.ts` 的三态派生也不经本文件导出或新增运行期窄入口。主壳经 `src/client/ui-core/registry-view-request.ts` 把 `ControlClient` 的可选 `RegistryViewPort` 绑定 `cwd` / `signal` 注入。
 - 提示词继承投影读面的 `RegistryViewProps.onPromptLineage` 只收 `PromptLineageHandler`（`(signal?) => Promise<PromptLineageView>`）；`PromptLineageView` 从 `src/control/index.ts` type-only 引用，不在本文件重导出或复制；主壳经 `src/client/ui-core/prompt-lineage-request.ts` 把 `ControlClient` 的可选 `PromptLineagePort` 绑定 `cwd` / `signal` 注入，系统提示词页与模型详情只消费该投影。
 - 系统提示词预览的视图 DTO 与渲染信封在此做 **type-only re-export**：定义在 `src/contract/prompt-preview.ts` 与 `src/contract/prompt-preview-route.ts`（`PromptPreviewView`、`PromptPreviewHandler`、`PromptPreviewDegradation`、`PromptPreviewTier`、`PromptSegmentsView` 等），不保留第二份定义；投影函数留在 `src/assembly/`，运行期代码不过界。
 - 约束：chunk 只读 contract 与 `chunk-contracts`；本文件只读 contract、control 与 `src/client/index.ts`，不得走 client 深路径。

@@ -187,6 +187,36 @@ describe('built-in generic policy manager', () => {
     expect(missing.value).toEqual({ kind: 'missing' })
   })
 
+  it('lists stored records in layer order with the first declaring layer winning and reports corrupt / unreadable layers', async () => {
+    const { manager } = setup({
+      files: {
+        [PROJECT_STATE]: groupFile({ g: { mode: 'custom', active: ['p'] }, onlyProject: { mode: 'none', active: [] } }),
+        [USER_STATE]: groupFile({ g: { mode: 'all', active: [] }, onlyUser: { mode: 'custom', active: ['u'] } }),
+      },
+    })
+    const listed = await manager.listGroupSelections({ context: PROJECT_CONTEXT })
+    expect(listed.outcome).toBe('ok')
+    expect(listed.value).toEqual([
+      { groupKey: 'g', layer: 'project-dsh', path: PROJECT_STATE, record: { mode: 'custom', active: ['p'] } },
+      { groupKey: 'onlyProject', layer: 'project-dsh', path: PROJECT_STATE, record: { mode: 'none', active: [] } },
+      { groupKey: 'onlyUser', layer: 'user-dsh', path: USER_STATE, record: { mode: 'custom', active: ['u'] } },
+    ])
+
+    const corrupt = setup({ files: { [USER_STATE]: 'groups:\n  "g": {"mode":"bogus"}\n' } })
+    const corruptList = await corrupt.manager.listGroupSelections({ context: PROJECT_CONTEXT })
+    expect(corruptList.outcome).toBe('corrupt')
+    expect(corruptList.diagnostics).toContainEqual(expect.objectContaining({ code: 'corrupt-group-state', layer: 'user-dsh', path: USER_STATE }))
+
+    const unreadable = setup({
+      files: { [PROJECT_STATE]: groupFile({ p: { mode: 'all', active: [] } }), [USER_STATE]: groupFile({ u: { mode: 'none', active: [] } }) },
+      failReadPaths: [USER_STATE],
+    })
+    const partial = await unreadable.manager.listGroupSelections({ context: PROJECT_CONTEXT })
+    expect(partial.outcome).toBe('ok')
+    expect(partial.value?.map((entry) => entry.groupKey)).toEqual(['p'])
+    expect(partial.diagnostics).toContainEqual(expect.objectContaining({ code: 'unavailable-layer', layer: 'user-dsh' }))
+  })
+
   it('treats duplicate group keys and malformed records as corrupt, refuses writes and preserves the file', async () => {
     const duplicateText = 'groups:\n  "g": {"mode":"all"}\n  "g": {"mode":"none"}\n'
     const duplicate = setup({ files: { [USER_STATE]: duplicateText } })

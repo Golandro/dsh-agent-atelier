@@ -32,6 +32,8 @@ import type {
   ChainResolution,
   ModelDefinition,
   ModelSelectionPolicy,
+  PolicyManagers,
+  ResourceOwner,
 } from '../contract/index.ts'
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import { errorMessage, ResourceNotFoundError, UnknownAgentError } from './client-errors.ts'
@@ -46,6 +48,8 @@ import {
 import { agentResourceOf, modelResourceOf } from './read-resources.ts'
 import { projectRegistryView } from './registry-view.ts'
 import { projectPromptLineage } from './prompt-lineage.ts'
+import { readGroupFacts } from './group-read.ts'
+import { buildGroups, createRegistryRelationContext } from './registry-relation.ts'
 import { sessionChainContext } from './resolve.ts'
 import type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, ComposedAgentSession } from './session.ts'
 import { ChainExhaustedError, chainInputOf, composeSessionOf } from './session-agent.ts'
@@ -95,6 +99,7 @@ import type {
 import type { ObservationResolver, ResolvedObservation } from './health-observation.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
+import type { RegistryGroupReads } from './registry-relation.ts'
 
 /** Host-side access injected into the control core. */
 export interface ControlDependencies {
@@ -139,6 +144,20 @@ export interface ControlDependencies {
    * per projection / chain-report call; never captured at construction.
    */
   readonly resolveObservations?: ObservationResolver | undefined
+  /**
+   * Policy-manager registry service read at use time (#264): group selection /
+   * management reads consume it in the same generation as the relation
+   * projection. Absent / returning undefined means the registry is unavailable
+   * and every group's management resolves `unlinked` (never a silent default).
+   */
+  readonly resolvePolicyManagers?: (() => PolicyManagers | undefined) | undefined
+  /**
+   * Optional owner declaration hook for model-prompt-group-selection resources
+   * (#264). Absent means no owner tag, so non-host groups belong to the implicit
+   * generic manager; provider references resolve to registered managers and
+   * host tags stay host-owned.
+   */
+  readonly resolveGroupSelectionOwner?: ((groupKey: string) => ResourceOwner | undefined) | undefined
   /**
    * Optional digest function for the opaque resource-plan base (#227). Defaults
    * to the catalog canonical-JSON BLAKE3 token; the base prefix stays
@@ -361,14 +380,44 @@ async function registryViewOf(
 ): Promise<RegistryView> {
   const inputs = await readControlInputs(dependencies, options)
   const observation = resolveInjectedObservation(dependencies.resolveObservations)
+  const groupReads = query.kind === 'model'
+    ? await readGroupReadsFor(dependencies, inputs)
+    : undefined
   return projectRegistryView({
     agents: inputs.agents,
     aliasSnapshot: inputs.aliasSnapshot,
     registryLayers: inputs.aliasLayers,
     aliasDiagnostics: inputs.aliasDiagnostics,
+    ...(groupReads === undefined ? {} : { groupReads }),
     scope: scopeViewOf(inputs.scope),
     cwd: inputs.scope.requestedCwd,
   }, query, observation)
+}
+
+async function readGroupReadsFor(
+  dependencies: ControlDependencies,
+  inputs: ControlReadInputs,
+): Promise<RegistryGroupReads> {
+  const groups = buildGroups(createRegistryRelationContext({
+    agents: inputs.agents,
+    aliasSnapshot: inputs.aliasSnapshot,
+    registryLayers: inputs.aliasLayers,
+    aliasDiagnostics: inputs.aliasDiagnostics,
+  }), undefined)
+  const projectRoot = inputs.scope.projectRoot
+  return await readGroupFacts({
+    groups: Object.entries(groups).map(([groupKey, facts]) => ({
+      groupKey,
+      effectiveMembers: facts.members.map((member) => member.name),
+    })),
+    managers: dependencies.resolvePolicyManagers?.(),
+    ownerOf: dependencies.resolveGroupSelectionOwner,
+    scope: projectRoot === null ? 'user' : 'project',
+    context: {
+      ...(projectRoot === null ? {} : { projectRoot }),
+      dshHome: dependencies.resolveDshHome(),
+    },
+  })
 }
 
 async function promptLineageOf(

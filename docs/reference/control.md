@@ -467,7 +467,7 @@
 | `invalidate` | 同时清 `agentRegistry` 与 `aliasRegistry` 的 memoise 缓存；无返回值，不推进任何令牌。 |
 | `composeSession` | 按 `ComposeSessionOptions` 解析链；成功返回 `ComposedAgentSession`，链耗尽抛 `ChainExhaustedError`，未知 agent 抛 `UnknownAgentError`；可带 `identity`（严格 `providerId` + `origin` + name 三元身份，供资源路由 / 预览使用，未知身份抛 `ResourceNotFoundError`）。 |
 | `chainReport` | 与 `composeSession` 相同的读取与引擎调用，但链耗尽作为 `exhausted: true` 数据返回；未知 agent 仍抛；可带 `identity` 走严格三元身份解析（未知身份抛 `ResourceNotFoundError`）。 |
-| `registryView` | 接收 `RegistryViewQuery` 与可选 `cwd`，经与 `snapshot` 共用的同代输入 helper 读取 agents / 合并快照 / 层投影 / 层诊断，委托纯投影 module 计算三空间 × 两类别行、层关系、池、fan-in / reach、组折叠事实、计数、可用性与查询结果，并读取一次注入观测得到顶层 `healthObservation`；不调用 assemblies、不缓存、不写回 `available`。 |
+| `registryView` | 接收 `RegistryViewQuery` 与可选 `cwd`，经与 `snapshot` 共用的同代输入 helper 读取 agents / 合并快照 / 层投影 / 层诊断；模型类别再在同代读取中经 `group-read.ts` 消费策略管理器解析与存储列举，把组选择 / 管理归属 / 来源指针 / 诊断与顶层孤儿诊断传入纯投影，委托 `projectRegistryView` 计算三空间 × 两类别行、层关系、池、fan-in / reach、组折叠与组选择事实、计数、可用性与查询结果，并读取一次注入观测得到顶层 `healthObservation`；不调用 assemblies、不缓存、不写回 `available`。 |
 | `promptLineage` | 可选 `cwd`，经同一 `readControlInputs` 读取同代 agents / 合并快照 / 层投影 / 层诊断后委托 `projectPromptLineage`，返回全部生效模型条目、层继承栈、写落点、层状态 / 诊断与关联事实；不读取注入观测、不调用 assemblies / 预览、不缓存、不写盘。 |
 | `readState` / `readRegistryView` / `readPromptLineage` | 返回 `{ value, token }`：分别投影 `{cwd, scope}`、关系投影、提示词继承投影，并由同一响应内容构造 `b3s:` 内容清单令牌（清单分类和守恒守卫在 `src/control/read-manifest.ts`；提示词继承的 entry ETag 取同代模型 digest，不重新散列）。 |
 | `listAgents` / `listModels` / `listAliases` | 返回 `{ cwd, scope, agents / models / aliases }` 集合；确定性顺序，agent / model 项用 `agentResourceOf` / `modelResourceOf` 剔除正文并带 `entryETag` + `chunks`；别名集合保持合并顺序。 |
@@ -483,8 +483,8 @@
 - **唯一解析路径**：会话解析、链报告、`snapshot().assemblies` 都走同一个 `resolveModelChain` 调用；`planDirtyEdits` 是「edits → plan」的唯一分组实现（组内拒绝与未知 agent 都映射回原输入下标、逐笔保序），wire 不得另写分组。
 - **单一写临界区**：`commit` / `applyRegistryEdit` / `applyResourcePlan` 共用同一个进程内 Promise 链互斥锁，串行化读 → 计划 → base 校验 → 逐文件写 → 失效 / 摘要；跨进程 last-writer-wins、无 lockfile；纯 `planResource` 不入锁。
 - **缓存失效**：没有文件 watcher；读取靠 registry 的按项目根 memoise，`invalidate()` 清两个 registry，下一次调用重扫。成功写后由核心调用同一 `invalidate()` 进入新代并做一次权威重读/重算，不为摘要另起散列或跨代复用旧摘要。
-- **按需读依赖**：`resolveProjectRoot`、`resolveSelectionPolicy`、`resolveAssembly` 与 `resolveObservations` 都在调用时读取，不在 `createControlCore` 时捕获；观测闭包每次 projection / chainReport 调用最多求值一次。
-- **同代读面**：`snapshot`、`registryView`、`promptLineage`、`readState` / `readRegistryView` / `readPromptLineage` 与投影端点共用 scope / `readControlInputs` 路径，一次并行读取同一 scope 的 agents / alias snapshot / layers / 两类诊断；`registryView` 跳过 findings 与 assemblies 投影，`promptLineage` 还跳过观测读取；读资源直接消费同一扫描 / 合并结果，不重算摘要。
+- **按需读依赖**：`resolveProjectRoot`、`resolveSelectionPolicy`、`resolveAssembly`、`resolveObservations` 与 `resolvePolicyManagers` 都在调用时读取，不在 `createControlCore` 时捕获；观测闭包每次 projection / chainReport 调用最多求值一次；`resolveGroupSelectionOwner` 为模型提示词组选择资源提供可选 owner 声明（缺省无 owner 归内置通用管理器）。
+- **同代读面**：`snapshot`、`registryView`、`promptLineage`、`readState` / `readRegistryView` / `readPromptLineage` 与投影端点共用 scope / `readControlInputs` 路径，一次并行读取同一 scope 的 agents / alias snapshot / layers / 两类诊断；`registryView` 跳过 findings 与 assemblies 投影，并在模型类别上以同一组键 / 有效成员集合完成一次组选择与管理归属读取后才进入纯投影，`promptLineage` 还跳过观测读取；读资源直接消费同一扫描 / 合并结果，不重算摘要。
 - **内容清单令牌与缓存失效**：三读面 token 只由当前投影内容决定，成功写只有改变该读面内容时才换 token；`invalidate()` 清缓存而不推进令牌，下一次读取同内容得到同 token；清单出现未分类字段即抛 `ManifestFieldClassificationError`（宿主映射 500），不静默漏令牌。
 - **健康观测三态**：`healthObservation` 取 `ready` / `unavailable` / `error`；只有 `ready`（含空台账）才把逐条目最终 `health` 装饰到行与池条目上，先按 `available:false` 判 `disabled` 再复用 resolve 阈值；`error` 带 `observation-read-failed` / `observation-invalid-shape`，不泄露原始异常、不使读面失败。`/chain` 与关系投影共用同一状态结构；显式传入 `observations` / `now` 时以显式值为准且不调用注入闭包，`composeSession` 不自动读观测。
 - `snapshot().assemblies` 只吞 `ChainExhaustedError`（转成省略该 key）；其它异常原样重抛。assembly 服务缺席返回 `{}`。
@@ -500,14 +500,14 @@
 
 ### 6. 扩展点
 
- - `ControlDependencies` 可注入：两个 registry、`fileSystem`、`resolveProjectRoot` / `resolveProjectRootFor`、`resolveDshHome`、`warn`、`resolveSelectionPolicy`、`resolveAssembly`、`resolveObservations` 与资源计划 base 的 `writeBaseDigest`（默认 catalog 规范 JSON BLAKE3 token；`wbase:v1:` 前缀不随注入变化）；宿主装配入口是 `src/dsh/host/core.ts` 与 `src/dsh/host/ui-host.ts`，观测闭包由 `src/dsh/host/observation-reader.ts` 构造并读时解析 summon 行的内部只读服务。
+ - `ControlDependencies` 可注入：两个 registry、`fileSystem`、`resolveProjectRoot` / `resolveProjectRootFor`、`resolveDshHome`、`warn`、`resolveSelectionPolicy`、`resolveAssembly`、`resolveObservations`、`resolvePolicyManagers`（组选择读面消费的 `PolicyManagers` 服务；缺席按注册表不可用派生 `unlinked`）、`resolveGroupSelectionOwner`（可选 provider / host owner 声明钩子）与资源计划 base 的 `writeBaseDigest`（默认 catalog 规范 JSON BLAKE3 token；`wbase:v1:` 前缀不随注入变化）；宿主装配入口是 `src/dsh/host/core.ts` 与 `src/dsh/host/ui-host.ts`，观测闭包由 `src/dsh/host/observation-reader.ts` 构造并读时解析 summon 行的内部只读服务。
 - 新控制能力应加在 `ControlCore` 接口并由实现内部完成，再同步两个客户端适配器与 wire 路由 / 校验；不要把领域规则上移到 wire 或 UI。写后摘要元数据形状在 `src/contract/digests.ts`，目标映射/排序/失败在 `src/control/write-digests.ts`（内部 seam，不进公共入口）；新增影响提示词的 `RegistryEdit` kind 时同步 `PROMPT_AFFECTING_EDIT_KINDS`。
 - 会话选项由 `ComposeSessionOptions` 传入（`flavor`、`policy`、`itemEffort`、`observations`、`now`，以及资源路由用的严格 `identity`）；新增字段应来自引擎 / 解析层合同，不在 core 重新推导。
 
 ### 7. 示例或测试指针
 
 - 调用方：`src/control/client.ts`（内存适配器）、`src/dsh/host/wire.ts`、`src/dsh/host/ui-host.ts`。
- - 测试：`test/control-core.test.ts`、`test/control-resource-writes.test.ts`（资源计划 / 应用、base 与 stale-plan、单写锁、未知资源 / 上限 envelope 错误）、`test/control-scope.test.ts`、`test/control-write-digests.test.ts`、`test/control-write-digest-failures.test.ts`、`test/control-write-digest-hash.test.ts`、`test/control-session.test.ts`、`test/control-assemblies.test.ts`、`test/control-node-write.test.ts`、`test/control-registry-view.test.ts`、`test/control-prompt-lineage.test.ts`、`test/read-manifest.test.ts`、`test/read-resources.test.ts`、`test/health-observation.test.ts`。
+ - 测试：`test/control-core.test.ts`、`test/control-resource-writes.test.ts`（资源计划 / 应用、base 与 stale-plan、单写锁、未知资源 / 上限 envelope 错误）、`test/control-scope.test.ts`、`test/control-write-digests.test.ts`、`test/control-write-digest-failures.test.ts`、`test/control-write-digest-hash.test.ts`、`test/control-session.test.ts`、`test/control-assemblies.test.ts`、`test/control-node-write.test.ts`、`test/control-registry-view.test.ts`、`test/control-registry-group-read.test.ts`、`test/control-prompt-lineage.test.ts`、`test/read-manifest.test.ts`、`test/read-resources.test.ts`、`test/health-observation.test.ts`。
 
 ### 8. 相关链接
 
@@ -856,14 +856,14 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 1. 一句话职责
 
-`RegistryView` 是服务端关系投影的只读 DTO：回答某个空间与类别的模型 / 别名关系、层与组折叠事实、查询结果、计数、可用性与健康观测状态；它不是旧 `ControlSnapshot` 的别名，客户端只消费 DTO 行与事实，不再遍历快照重算关系。
+`RegistryView` 是服务端关系投影的只读 DTO：回答某个空间与类别的模型 / 别名关系、层与组折叠事实、模型组的组选择 / 管理归属 / 来源指针 / 机器诊断、查询结果、计数、可用性与健康观测状态；它不是旧 `ControlSnapshot` 的别名，客户端只消费 DTO 行与事实，不再遍历快照重算关系。
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/registry-view.ts`（`RegistryView`、`RegistryViewQuery`、`RegistryViewQueryEcho`、`RegistryRow`、`AliasRow`、`ModelRow`、`RegistryViewCounts`、`RegistryAvailability` 及关联行类型）；`GroupFacts` / 成员 / 触发者与 `ReachAgent` 由内部共享模块 `src/control/registry-relation.ts` 定义，经本模块与 `src/control/index.ts` re-export；全部 DTO 经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出。
-- **计算入口**：`src/control/registry-view.ts` 的纯投影 `projectRegistryView`，消费同一代 `RegistryViewInput`、规范查询与解析后的观测；`ControlCore.registryView()` 返回 `RegistryView`，`ControlCore.readRegistryView()`（`src/control/core.ts`）返回同一投影值与其内容清单令牌。
+- **类型定义**：`src/control/registry-view.ts`（`RegistryView`、`RegistryViewQuery`、`RegistryViewQueryEcho`、`RegistryRow`、`AliasRow`、`ModelRow`、`RegistryViewCounts`、`RegistryAvailability` 及关联行类型）；`GroupFacts` / `GroupMemberFacts` / `GroupTriggerFacts` / `GroupSelectionFacts` / `GroupManagementFacts` / `GroupManagementKind` / `GroupManagementStatus` / `ReachAgent` 由内部共享模块 `src/control/registry-relation.ts` 定义，经本模块与 `src/control/index.ts` re-export；`GroupReadFacts` / `RegistryGroupReads` 是同文件导出的内部投影输入，仅经本模块模块内引用，不进 `src/control/index.ts`；全部 DTO 经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出或镜像。
+- **计算入口**：`src/control/registry-view.ts` 的纯投影 `projectRegistryView`，消费同一代 `RegistryViewInput`（含可选 `groupReads`）、规范查询与解析后的观测；`ControlCore.registryView()` 返回 `RegistryView`，`ControlCore.readRegistryView()`（`src/control/core.ts`）返回同一投影值与其内容清单令牌；模型类别的组选择 / 管理归属由 core 在同代读取内经 `src/control/group-read.ts` 解析后传入，纯投影不读 I/O、不调用策略管理器。
 - **wire 入口**：`GET /agent-atelier/registry-view`（`src/dsh/host/wire.ts` 的 `handleRegistryView`）是显式只读路由：不要求 mutation marker、`content-type` 或 body；严格校验查询参数后调用 `ControlHandler.registryView` 返回 `RegistryView` 与带引号强 `ETag`（清单令牌由 `src/control/read-manifest.ts` 从响应投影派生，精确 `If-None-Match` 命中回 304）。
-- **数据来源**：`AgentRegistry` 的 agents、`AliasRegistry` 的合并快照 / 层投影 / 层诊断；索引、模型组 / 停用事实（`modelGroupStateOf` 单一构建，模型行、组事实成员与提示词继承投影共用；声明字段在 `merged` / 组事实取生效赢家声明、`project` / `user` 行取本行声明，停用来源对照生效赢家声明与生效可用性）、层可用性与诊断、`aliases` / `fanIn` / `reach` 由 `src/control/registry-relation.ts` 提供并与提示词继承投影共用；组键由该共享构建经 catalog 公共 helper `modelGroupOf` 求值，健康用 resolve 公共 `withAvailability` 与 `routeKey`，只读谓词用 `isReadOnlyModelEntry`。
+- **数据来源**：`AgentRegistry` 的 agents、`AliasRegistry` 的合并快照 / 层投影 / 层诊断；索引、模型组 / 停用事实（`modelGroupStateOf` 单一构建，模型行、组事实成员与提示词继承投影共用；声明字段在 `merged` / 组事实取生效赢家声明、`project` / `user` 行取本行声明，停用来源对照生效赢家声明与生效可用性）、层可用性与诊断、`aliases` / `fanIn` / `reach` 由 `src/control/registry-relation.ts` 提供并与提示词继承投影共用；组键由该共享构建经 catalog 公共 helper `modelGroupOf` 求值，健康用 resolve 公共 `withAvailability` 与 `routeKey`，只读谓词用 `isReadOnlyModelEntry`；组选择 / 管理归属读自同代 `PolicyManagers` 路由与 `listGroupSelections`（`group-read.ts`，经 `ControlDependencies.resolvePolicyManagers` 读时解析、`resolveGroupSelectionOwner` 注入可选 owner；缺 managers 按注册表不可用派生 `unlinked`）。
 
 ### 3. 行为契约
 
@@ -871,15 +871,19 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - **类型边界**：`RegistryViewQuery` 是投影读面输入（必填 `space` / `kind`），`RegistryViewQueryEcho` 是响应回显的规范化查询；行类型 `RegistrySpace` / `RegistryRow` / `AliasRow` / `ModelRow` 由本 module 唯一定义，健康值直接用 contract `RouteHealth`，不再保留客户端 `RegistryHealth` 镜像。客户端 chunk 仅 type-only 引用 `src/control/index.ts`，不重导出、不造第二份形状；#196 已删除旧客户端本地推导，不存在生产双读。
 - **模型行**：`ModelRow` 同时给声明面（`declaration`、`provider` / `model` / `route`、`declaredAvailable?`、`declaredGroup?`）与生效面（`effective`、`effectiveRoute`、`available`、`group`、`effectiveDeclaration`、`editable`、`folded`、`effectiveDisabledBy`）；`group` 是生效组键 `modelGroup ?? modelName`，`declaredGroup?` 是原始声明 `modelGroup`（未声明时缺席，与 `declaredAvailable?` 同口径，不回落 `modelName`）；声明 / 停用字段由共享关系核心的同一模型组 / 停用事实构建派生（`merged` 取生效赢家声明、`project` / `user` 行取本行声明，停用来源对照生效赢家声明），行构造不内联重算；`readOnly` 由生效条目判定；`undefined` 声明值只用于未声明或内置 / 合成条目，绝不用生效值顶替；模型行不携带顶层 `sysPrompt`。
 - **别名行与池**：`AliasRow` 的 `declaration` 是本行声明面，`effective` 是合并赢家；`targets`、`pool`、`selectedTarget`、`target`、`available`、`health`、`fanIn` 均按生效面求值（层行 raw 池保留在 `declaration.targets`）。池状态按声明顺序为 `unknown-model` / `disabled` / `selected` / `not-reached`，`selected` 只按配置选择，不因健康重排；别名行 `health` 取生效选中目标，无选中目标时缺席，池条目的 `health` 取目标模型最终值。
-- **层关系与组事实**：每行 `layer` 给出 `none` / `shadows` / `covers` / `covered`、计数及 `coveredBy` / `covered` / `takeover`；模型类别响应级 `groups` 给完整成员（不因过滤截断）、`available`、`triggers`（仅生效赢家声明 `false` 的成员，带声明层 `source` / `path?` / `route`）、`opaque` 与按请求空间计算的成员 `editable`，顺序不依赖语言环境；成员的 `declaredAvailable?` / `folded` / `effectiveDisabledBy` 与模型行、提示词继承投影来自同一构建；别名类别省略 `groups`。
+- **层关系与组事实**：每行 `layer` 给出 `none` / `shadows` / `covers` / `covered`、计数及 `coveredBy` / `covered` / `takeover`；模型类别响应级 `groups` 只含有效成员 E≥1 的组，给完整 `members`（不因查询过滤截断、不按 `available` / 健康 / 只读过滤，含内置 / 合成 / 只读成员）、`activeMembers`（A，与 `members` 同序、不含失效 / 孤儿名）、`selection`（`{mode?, active?, configured}`）、`management`（`{kind, status, reference?, unlinkedCause?}`）、`selectionSource?`、`diagnostics`（组级机器诊断）、`available`、`triggers`（仅生效赢家声明 `false` 的成员，带声明层 `source` / `path?` / `route`）、`opaque` 与按请求空间计算的成员 `editable`，顺序不依赖语言环境；成员的 `declaredAvailable?` / `folded` / `effectiveDisabledBy` 与模型行、提示词继承投影来自同一构建，成员 `active` 标记是否在 A 中；`space=project|user` 只收窄成员 `editable`，不改变 E / A / 选择 / 管理归属 / 来源 / 诊断；别名类别省略 `groups` 与 `diagnostics`。
+- **组选择读面**：`selection.mode` 是缺失记录按当前策略管理器默认解析后的有效 mode，`configured` 区分缺失按默认（`false`）与显式记录（`true`），`active` 仅在 `custom` 出现并原样保留持久名单（含失效项）；损坏 / 读取失败 / 无旧记录的 `unlinked` / 宿主无有效 mode，`corrupt-group-state`、`manager-failure` 等读取失败码与 `unlinked-owner` 区分；`unlinked` 旧 `selection` 可作历史展示但 A 为空、不参与激活 / 计数、不回落默认或内置通用管理器（ALL IN 开启时非宿主可被强制 A=E 并保留历史 mode / configured）；`selectionSource` 给显式记录的层 / 管理器指针（缺失按默认时给管理器指针，损坏 / 失败无源时缺席）。
+- **管理归属读面**：`management.kind` 区分 `generic` / `provider` / `host`；`status` 取 `linked` / `unlinked` 或宿主状态 `host-owned` / `host-readonly` / `host-limited-write`；provider 归属以不透明引用对象 `reference: {id, apiVersion}` 暴露（不是裸 ID 字符串），`unlinkedCause` 给读时派生原因；宿主资源不派生 `unlinked`、不回落默认选择。
+- **孤儿记录与顶层诊断**：无有效成员 E=0 的存储组态记录不会生成 `members: []` 伪组；顶层 `diagnostics` 含 `orphan-group-record` / `empty-group` / 失效名单项诊断及管理器列举失败；模型类别恒有 `diagnostics`（可为空数组），别名类别省略。
 - **计数与可用性**：`counts` 含过滤前请求空间 / 类别 `total`、`visible` 以及三空间 × 两类别计数；`availability.spaces.project` 由解析后的项目根是否为 `null` 决定，`merged` / `user` 恒真；`availability.layers` 给每层 `present` / `models` / `aliases` / `dropped` 与已弃用层的机器诊断键（`code` / `messageKey?` / `params?`，不含文案）；`project` 无项目根时返回空行与零计数，不回退 `merged`；回显 `cwd` 与 `scope`。
 - **健康装饰**：顶层 `healthObservation` 三态共享 `/chain`；只有 `ready` 才在模型行与池条目出现最终 `health`（`active` / `degraded` / `disabled`），空台账同样判 `active` / `disabled`；`unavailable` / `error` 时全部行（含 `available:false`）省略 `health`，配置轴仍完整；错误码为 `observation-read-failed` / `observation-invalid-shape`，不含异常文本或栈。
-- **内容清单令牌**：清单覆盖 `cwd`、`scope`、完整规范查询回显、全部行（含声明 / 生效 / 池 / 指针 / 层关系 / 组事实）、计数、可用性、`groups` 与 `healthObservation.state` / `code`；`healthObservation.observedAt` 作为采集字段剔除，`sysPrompt` 在 entry ETag 精确覆盖时由该 ETag 代位、未被覆盖的层声明原文仍入清单。追加未分类字段会被守恒守卫拒绝（`ManifestFieldClassificationError`，宿主 500）。
+- **内容清单令牌**：清单覆盖 `cwd`、`scope`、完整规范查询回显、全部行（含声明 / 生效 / 池 / 指针 / 层关系 / 组事实）、计数、可用性、`groups`（含 `activeMembers` / `selection` / `management` / `selectionSource` / 组级 `diagnostics`）、顶层 `diagnostics` 与 `healthObservation.state` / `code`；`healthObservation.observedAt` 作为采集字段剔除，`sysPrompt` 在 entry ETag 精确覆盖时由该 ETag 代位、未被覆盖的层声明原文仍入清单。组选择 / 管理归属 / 诊断字段变化会改变 `/registry-view` 令牌；追加未分类字段（含组选择 / 诊断嵌套字段）会被守恒守卫拒绝（`ManifestFieldClassificationError`，宿主 500）。
 
 ### 4. 不变量与状态 / 生命周期
 
 - **每请求现算、无缓存**：投影从同一代读取输入一次建请求内索引；不调用 catalog 合并、不读文件、不调用 assemblies、不缓存健康或投影结果；`invalidate()` 后下一次调用看到新一代。
-- **令牌只随内容变**：成功写只在投影内容变化时改变清单令牌；`invalidate()` 清缓存但不推进令牌；304 仍重算投影与清单，只省 body。
+- **令牌只随内容变**：成功写只在投影内容变化时改变清单令牌；`invalidate()` 清缓存但不推进令牌；304 仍重算投影与清单，只省 body；组选择 / 管理归属字段属于业务 / 展示字段，不做传输字段剔除。
+- **查询与空间不截断组事实**：查询过滤 / 排序只作用于 `rows` 与 `counts.visible`，不改变 `groups`、组内 E / A / selection / management / 来源 / 诊断，也不改变 `counts.total` / `counts.spaces`；组选择读取与请求 space 无关（`space` 只影响成员 `editable`），`groups` 不随空间返回不同选择事实。
 - **两轴分离**：`available` 是持久配置（含 catalog 装载期组折叠），`health` 是观测面就绪时的临时装饰；投影不写回 `available`、不丢行、不重排，也不参与写拒绝。
 - **路线身份结构化**：行内 `route` / `effectiveRoute` / 池 `route` 都是 `{ provider, model }` 对象，内部以 resolve 的 `routeKey` 作无歧义键，禁止用拼接字符串当身份；`health` / fan-in / 组事实均按结构化路线求值。
 - **类型单一来源**：DTO 只在 control 定义一次并由 `src/control/index.ts` type-only 导出；客户端旧推导与类型镜像已随 #196 删除，不新增生产双读或第二份行/查询规则。
@@ -887,19 +891,20 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 5. 错误与失败语义
 
 - **观测失败数据化**：注入闭包缺席为 `unavailable`，闭包抛错为 `observation-read-failed`，返回值或观测形状不符为 `observation-invalid-shape`；读取失败不使 `registryView` 或 `/chain` 失败（不转 503），行与 `healthObservation` 正常返回。
+- **组选择 / 管理读取失败数据化**：策略管理器抛错 / 非法结果 / 损坏组态 / `unlinked` 归属 / 宿主所有都留在组级或顶层机器诊断与 `selection` / `management` 事实中，不使 `registryView` 失败；损坏与读取失败不静默按默认回退，`unlinked` 不回落内置通用管理器。
 - **读面依赖失败冒泡**：agents / registry / 层读取本身失败时 Promise reject（由上层按统一错误映射处理）；投影自身不抛业务拒绝。
 - **无隐藏合并**：`project` 空间无项目根不是错误也不是回退，`availability.spaces.project=false` 与空行/零计数是数据化答案。
 
 ### 6. 扩展点
 
-- 新增行事实或组事实只在 `src/control/registry-view.ts` 的 DTO 与纯投影中落地，复用 contract 既有类型（`ModelDefinition` / `AliasDefinition` / `ModelDeclaration` / `AliasDeclaration` / `RouteHealth` / `ModelRoute`），不另造镜像；需要共享静态关系（索引、组事实、层事实、`aliases` / `fanIn` / `reach`）时由 control 层内复用 `src/control/registry-relation.ts`。
+- 新增行事实或组事实只在 `src/control/registry-relation.ts` / `registry-view.ts` 的 DTO 与纯投影中落地，复用 contract 既有类型（`ModelDefinition` / `AliasDefinition` / `ModelDeclaration` / `AliasDeclaration` / `RouteHealth` / `ModelRoute` / `GroupSelectionSource` / `ManagementDiagnostic` / `PolicyManagerRef` / `HostResourceState`），不另造镜像；需要共享静态关系（索引、组事实、层事实、`aliases` / `fanIn` / `reach`）时由 control 层内复用 `src/control/registry-relation.ts`；组选择 / 管理归属的 I/O 只在 `src/control/group-read.ts`，由 core 同代读取传入，纯投影不读管理器。
 - 新增查询轴、空间或可写性规则时同步 `RegistryViewQuery`、wire 校验票、纯求值器与 Reference / Learn；不要在客户端复制求值或组折叠规则。
-- 观测来源只通过 `ControlDependencies.resolveObservations` 注入；宿主内部只读服务键在 `src/dsh/host/observation-reader.ts`，不进 `src/contract/service-keys.ts`。
+- 观测来源只通过 `ControlDependencies.resolveObservations` 注入；策略管理器服务经 `ControlDependencies.resolvePolicyManagers` 读时解析（宿主 core 行提供 `policyManagers`），可选 owner 声明经 `resolveGroupSelectionOwner` 注入；宿主内部只读服务键在 `src/dsh/host/observation-reader.ts`，不进 `src/contract/service-keys.ts`。新增组选择 / 管理字段时同步 `src/control/read-manifest.ts` 分类与守卫测试、`docs/reference/control.md` 与 `docs/reference/client.md` 的边界说明，不在 `chunk-contracts` 重导出或镜像 DTO。
 
 ### 7. 示例或测试指针
 
 - 调用方：`ControlCore.registryView` / `readRegistryView`（`src/control/core.ts`）与 wire `GET /agent-atelier/registry-view`（`src/dsh/host/wire.ts` 的 `handleRegistryView`）。
-- 测试：`test/control-registry-view.test.ts`（三空间两类别行 / 关系 / 组事实 / 查询 / 可用性 / 健康装饰 / 只读与同代）、`test/registry-view-route.test.ts`（GET 无 marker/body、查询校验、坏 cwd、内容清单 ETag / `observedAt` 剔除与 `/state` / `/chain` 回归）、`test/read-manifest.test.ts`（清单分类 / 守恒 / 提示词代位）、`test/health-observation.test.ts`（观测接缝、`/chain` 与宿主读面）、`test/failures.test.ts` 与 `test/observations.test.ts`（阈值与台账纯规则）。
+- 测试：`test/control-registry-view.test.ts`（三空间两类别行 / 关系 / 组事实 / 查询 / 可用性 / 健康装饰 / 只读与同代）、`test/control-registry-group-read.test.ts`（组选择 / 管理归属 / 来源指针 / 组与顶层诊断 / 损坏与失败 / unlinked 历史 / host / ALL IN / space 与查询不截断）、`test/registry-group-selection-state.test.ts`（客户端三态 E/A 边界与 DTO 边界守卫）、`test/registry-view-route.test.ts`（GET 无 marker/body、查询校验、坏 cwd、内容清单 ETag 随组选择字段变化 / `observedAt` 剔除与 `/state` / `/chain` 回归）、`test/read-manifest.test.ts`（清单分类 / 守恒 / 提示词代位 / 组选择与诊断字段）、`test/health-observation.test.ts`（观测接缝、`/chain` 与宿主读面）、`test/failures.test.ts` 与 `test/observations.test.ts`（阈值与台账纯规则）。
 
 ### 8. 相关链接
 
@@ -907,6 +912,49 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - [control README](../control/README.md)、[src/control/AGENTS.md](../../src/control/AGENTS.md)、[catalog README](../catalog/README.md)、[resolve README](../resolve/README.md)
 - [Control 核心接口参考 · ControlCore](./control.md#controlcore)、[Control 核心接口参考 · AgentChainReport](./control.md#agentchainreport)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)、[ADR-0011 文档组织与读者划分](../adr/0011-document-organization-and-reader-split.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
+## resolveGroupSelection
+
+### 1. 一句话职责
+
+`resolveGroupSelection` 是模型组组态的唯一纯解析核心：按有效成员 E、组态状态、管理器默认模式与 registry 级 ALL IN 开关求值有效 mode、`configured`、激活成员 A、失效名单项、孤儿标记、来源指针与机器诊断。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/control/group-selection.ts`（`resolveGroupSelection`、`GroupSelectionResolutionInput`）；经 `src/control/index.ts` 导出。
+- **消费**：`createPolicyManagement.readGroupSelection`、内置通用管理器 unlink 解析与 `src/control/group-read.ts` 的 `RegistryView` 组选择读面；写面（#265）复用同一函数，不在别处重写。
+
+### 3. 行为契约
+
+- 输入 `{ groupKey, effectiveMembers, state, defaultMode, managerId?, allIn? }`，输出 `GroupSelectionResolution`：`status`（`resolved` / `unlinked` / `corrupt` / `host` / `failed`）、`configured`、可选 `mode`、`active`（仅 `custom` 的持久显式名单）、`effectiveMembers`（E）、`activeMembers`（A，始终按 E 顺序）、`staleActive`、`orphan`、`source?`、`managerId?`、`allIn`、`unlinkedCause?` 与 `diagnostics`。
+- 缺失按管理器默认（`configured: false`、`mode` 为默认）；显式记录规范化后标 `configured: true`；`custom` 只激活 `active ∩ E`。
+- E 为空且有显式记录时标 `orphan: true` 与诊断 `orphan-group-record` / `empty-group`；失效名单项逐个产生 `stale-active-entry` 并保留在 `staleActive`。
+- `corrupt` 无 `mode`、A=[]（`allIn` 时 A=E），不静默回退默认；`unlinked` 可保留旧 `mode` / `active` 作历史展示但 A=[]（`allIn` 时 A=E），不回落默认或内置通用管理器；`host` A=[] 且不受 ALL IN 强制；`failed` 无 `mode`、A=[]（`allIn` 时 A=E）。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯函数、确定性、无 I/O / 时钟 / 缓存；同一输入同结果，E 的顺序决定 A 与 `activeMembers` 顺序。
+- ALL IN 只影响 A，不改变持久 `mode` / `configured` / `active`，也不是一种 `mode`。
+- 不读管理器、不合并层；层与默认模式由调用方 / 策略管理器声明。
+
+### 5. 错误与失败语义
+
+- 不抛错；损坏 / `unlinked` / `host` / 读取失败都是数据状态与机器诊断；`allIn` 是显式逃生口，不代表损坏被当作缺失。
+
+### 6. 扩展点
+
+- 改变选择语义时只改这里及其调用方与测试；读面 `GroupSelectionFacts` 仅投影 `mode?` / `configured` / `active?` 与经 E 顺序交集后的 A，不在客户端反推 mode。
+- 组键由 catalog `modelGroupOf` 给出，核心不限制物理形状；失效项 / 孤儿记录的清理归写面显式操作。
+
+### 7. 示例或测试指针
+
+- 测试：`test/group-selection.test.ts`（all/none/custom、失效项、孤儿、E===0、损坏、unlinked、ALL IN）、`test/control-registry-group-read.test.ts`（读面投影）、`test/policy-managers.test.ts`（路由读结果）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [control README](../control/README.md)、[contract README](../contract/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
 
 ## PromptLineageView
 

@@ -131,6 +131,25 @@ const healthObservationSchema = object({
 })
 
 const layerRefSchema = object({ source: field(), path: field() })
+const policyManagerRefSchema = object({ id: field(), apiVersion: field() })
+const resourceIdentitySchema = object({ kind: field(), key: field(), scope: field() })
+const resourceOwnerSchema = union('ownerKind', {
+  provider: object({ ownerKind: field(), ref: field(policyManagerRefSchema) }),
+  host: object({ ownerKind: field(), state: field() }),
+})
+const managementDiagnosticSchema = object({
+  code: field(),
+  resource: field(resourceIdentitySchema),
+  groupKey: field(),
+  entry: field(),
+  entries: field(arrayItems(VALUE)),
+  managerId: field(),
+  layer: field(),
+  path: field(),
+  operation: field(),
+  unlinkedCause: field(),
+  conflictOwner: field(resourceOwnerSchema),
+})
 const layerRelationSchema = object({
   kind: field(),
   count: field(),
@@ -250,6 +269,7 @@ const groupMemberSchema = object({
   trigger: field(),
   folded: field(),
   effectiveDisabledBy: field(),
+  active: field(),
 })
 const groupTriggerSchema = object({
   name: field(),
@@ -261,8 +281,27 @@ const groupFactsSchema = object({
   name: field(),
   available: field(),
   members: field(arrayItems(groupMemberSchema)),
+  activeMembers: field(arrayItems(VALUE)),
+  selection: field(object({
+    mode: field(),
+    configured: field(),
+    active: field(arrayItems(VALUE)),
+  })),
+  management: field(object({
+    kind: field(),
+    status: field(),
+    reference: field(policyManagerRefSchema),
+    unlinkedCause: field(),
+  })),
+  selectionSource: field(object({
+    managerId: field(),
+    layer: field(),
+    source: field(),
+    path: field(),
+  })),
   triggers: field(arrayItems(groupTriggerSchema)),
   opaque: field(arrayItems(VALUE)),
+  diagnostics: field(arrayItems(managementDiagnosticSchema)),
 })
 
 const registryViewSchema = object({
@@ -273,6 +312,7 @@ const registryViewSchema = object({
   counts: field(countsSchema),
   availability: field(availabilitySchema),
   groups: field(recordValues(groupFactsSchema)),
+  diagnostics: field(arrayItems(managementDiagnosticSchema)),
   healthObservation: field(healthObservationSchema),
 })
 

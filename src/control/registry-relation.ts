@@ -21,9 +21,16 @@ import type {
   AliasRegistrySource,
   AliasRegistrySnapshot,
   AliasRegistrySourceRef,
+  GroupSelectionMode,
+  GroupSelectionResolution,
+  GroupSelectionSource,
+  HostResourceState,
+  ManagementDiagnostic,
   ModelDeclaration,
   ModelDefinition,
   ModelRoute,
+  PolicyManagerRef,
+  UnlinkedCause,
 } from '../contract/index.ts'
 import { isReadOnlyModelEntry } from './model-entry.ts'
 import type { SnapshotAgent } from './types.ts'
@@ -52,6 +59,8 @@ export interface GroupMemberFacts {
   readonly trigger: boolean
   readonly folded: boolean
   readonly effectiveDisabledBy: ModelEffectiveDisabledBy
+  /** Whether this effective member is in the group's active set A. */
+  readonly active: boolean
 }
 
 /** One effective winner declaration that disables its whole model group. */
@@ -60,13 +69,58 @@ export interface GroupTriggerFacts extends AliasRegistrySourceRef {
   readonly route: ModelRoute
 }
 
+/** Read-face selection facts of one model group, projected from its resolution. */
+export interface GroupSelectionFacts {
+  /** Effective mode after the owning policy manager's default resolution; absent when corrupt / failed / host or unlinked without a historical record. */
+  readonly mode?: GroupSelectionMode | undefined
+  /** False means the manager default applied (no explicit record); true means an explicit record exists. */
+  readonly configured: boolean
+  /** Persistent explicit name list, present only for custom mode and keeping stale names verbatim. */
+  readonly active?: readonly string[] | undefined
+}
+
+/** Which owner a model-prompt-group-selection resource belongs to. */
+export type GroupManagementKind = 'generic' | 'provider' | 'host'
+
+/** Read-time management status; host resources carry their host state directly. */
+export type GroupManagementStatus = 'linked' | 'unlinked' | HostResourceState
+
+/** Read-face management ownership of one group selection resource; never a bare manager id string. */
+export interface GroupManagementFacts {
+  readonly kind: GroupManagementKind
+  readonly status: GroupManagementStatus
+  /** Opaque provider-designated manager reference; present for provider-owned resources only. */
+  readonly reference?: PolicyManagerRef | undefined
+  readonly unlinkedCause?: UnlinkedCause | undefined
+}
+
+/** Same-generation selection and ownership resolution supplied by the core for one group key. */
+export interface GroupReadFacts {
+  readonly selection: GroupSelectionResolution
+  readonly management: GroupManagementFacts
+}
+
+/** Same-generation group reads: per-group facts plus view-level machine diagnostics. */
+export interface RegistryGroupReads {
+  readonly facts: Readonly<Record<string, GroupReadFacts>>
+  readonly diagnostics: readonly ManagementDiagnostic[]
+}
+
 /** Complete effective facts for one model group; members never follow a query filter. */
 export interface GroupFacts {
   readonly name: string
   readonly available: boolean
   readonly members: readonly GroupMemberFacts[]
+  /** Active members A, a subset of the effective members E in the same order. */
+  readonly activeMembers: readonly string[]
+  readonly selection: GroupSelectionFacts
+  readonly management: GroupManagementFacts
+  /** Effective selection source pointer (layer / manager); absent means no explicit pointer (default or unresolved). */
+  readonly selectionSource?: GroupSelectionSource | undefined
   readonly triggers: readonly GroupTriggerFacts[]
   readonly opaque: readonly string[]
+  /** Group-level machine management diagnostics (codes only). */
+  readonly diagnostics: readonly ManagementDiagnostic[]
 }
 
 /** One declaration row indexed from a layer snapshot. */
@@ -283,6 +337,7 @@ export function modelRelationOf(context: RegistryRelationContext, model: ModelDe
 export function buildGroups(
   context: RegistryRelationContext,
   spaceSource: AliasRegistryLayerSource | undefined,
+  reads?: RegistryGroupReads | undefined,
 ): Readonly<Record<string, GroupFacts>> {
   const byGroup = new Map<string, ModelDefinition[]>()
   for (const model of context.snapshot.models) {
@@ -294,8 +349,26 @@ export function buildGroups(
   const groups: Record<string, GroupFacts> = {}
   for (const name of [...byGroup.keys()].sort(compareCodepoint)) {
     const models = byGroup.get(name) ?? []
-    const members = models.map((model) => groupMemberOf(context, model, spaceSource))
+    const baseMembers = models.map((model) => groupMemberOf(context, model, spaceSource))
       .sort((left, right) => compareCodepoint(left.name, right.name))
+    const resolved = reads?.facts[name]?.selection
+    const activeSet = new Set(resolved === undefined ? baseMembers.map((member) => member.name) : resolved.activeMembers)
+    const members: GroupMemberFacts[] = baseMembers.map((member) => ({
+      ...member,
+      active: activeSet.has(member.name),
+    }))
+    const activeMembers = members.filter((member) => member.active).map((member) => member.name)
+    const selection: GroupSelectionFacts = resolved === undefined
+      ? { mode: 'all', configured: false }
+      : {
+          ...(resolved.mode === undefined ? {} : { mode: resolved.mode }),
+          configured: resolved.configured,
+          ...(resolved.mode === 'custom' ? { active: [...resolved.active] } : {}),
+        }
+    const selectionSource = resolved?.source
+      ?? (resolved?.status === 'resolved' && resolved.managerId !== undefined
+        ? { managerId: resolved.managerId }
+        : undefined)
     const triggers: GroupTriggerFacts[] = []
     for (const member of members) {
       if (!member.trigger) continue
@@ -310,8 +383,13 @@ export function buildGroups(
       name,
       available: members.every((member) => member.available),
       members,
+      activeMembers,
+      selection,
+      management: reads?.facts[name]?.management ?? { kind: 'generic', status: 'linked' },
+      ...(selectionSource === undefined ? {} : { selectionSource }),
       triggers,
       opaque: members.filter((member) => member.declaredAvailable === undefined).map((member) => member.name),
+      diagnostics: resolved?.diagnostics ?? [],
     }
   }
   return groups
@@ -321,7 +399,7 @@ function groupMemberOf(
   context: RegistryRelationContext,
   model: ModelDefinition,
   spaceSource: AliasRegistryLayerSource | undefined,
-): GroupMemberFacts {
+): Omit<GroupMemberFacts, 'active'> {
   const winner = context.modelRefsByName.get(model.modelName)?.[0]
   const { declaredAvailable, folded, effectiveDisabledBy } = modelGroupStateOf(context, model)
   const readOnly = isReadOnlyModelEntry(model)

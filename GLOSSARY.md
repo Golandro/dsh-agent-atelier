@@ -190,10 +190,12 @@ _Avoid_: 可用条目（E 不按 available / 健康 / 只读过滤）、激活�
 _Owner_: 专题
 _「新 entry 应用」_：指新出现的组内成员是否按选择模式默认纳入激活（`all` 纳入，`none` / `custom` 不纳入），与变更集写面的 apply（提交落盘）无关；客户端复选三态只由有效条目与激活条目的数量关系派生，不能反推 `mode`。
 _缺失与持久化_：缺失组态按当前**策略管理器**声明的默认模式解析（内置通用管理器默认 `all`），读结果区分「缺失按默认」与「显式记录」；物理持久化形状由管理器拥有（内置通用管理器写同层配置目录的 `model-groups.yaml`，不触碰模型条目文件）；损坏组态不得静默按默认回退。
+_读面与客户端_：`RegistryView.groups`（仅 `kind=model`、仅 E 非空的组）给 `members`（E）、`activeMembers`（A，按 E 顺序、不含失效 / 孤儿名）、`selection`（`{ mode?, active?, configured }`；resolved 时 `mode` 为按当前管理器默认解析后的有效 mode，`configured` 区分缺失按默认与显式记录，`active` 仅 `custom` 且原样保留失效名）、`management`、来源指针（缺失按默认时为管理器指针）与组级机器诊断；损坏 / 读取失败 / 无旧记录的 `unlinked` / 宿主无有效 mode，`unlinked` 的旧 `selection` 可作历史展示但 `activeMembers` 为空、不参与激活 / 计数、不回落默认或内置通用管理器（ALL IN 开启时非宿主可被强制 A=E）；孤儿记录不作 `members: []` 伪组而以顶层诊断暴露；查询过滤 / 排序不截断组事实、不改计数，`space` 只收窄成员 `editable`。客户端三态派生纯函数只按 E / A 计数（checked：`E > 0 && A === E`；indeterminate：`0 < A < E`；unchecked：`A === 0`；`E === 0` 视为无 / 禁用且不得 checked），放在 registry chunk 私有模块，客户端不重写 `modelGroupOf` / 层合并 / 折叠 / 选择求值。
 _Avoid_: 组设置（泛指）、复选框状态（客户端派生展示，不是服务端字段）、整组开关 / 组级意图（歧义裸词，须指明组可用性开关还是组态）
 
 **激活条目（active entry）**:
 **组态**判定为选中的**有效条目**子集（A，A ⊆ E）：由组态从当前有效条目中求值得出（不在 E 内的失效名单项不计入），与条目 `available`、**健康度**或只读无关。
+_读面_：`RegistryView.groups` 的 `activeMembers` 是 A 的名字序列（与 `members` 同序，不含失效 / 孤儿名）；每个组成员事实的 `active` 标记该成员是否在 A 中；`unlinked` / 宿主无有效激活。
 _Owner_: 专题
 _Avoid_: 有效条目（E 是全部成员，不按选中过滤）、生效条目 / 生效声明（跨层合并赢家，与组态无关）、健康度 active（health 的 active 枚举值，不是组态选中）
 
@@ -212,17 +214,19 @@ _Avoid_: 组态（组态是持久的组选择记录，不是随条目提交的�
 _Owner_: 专题
 _声明与断联_：**Provider** 在运行时声明所使用的策略管理器，若该策略管理器不可用，声明使用它的对应 Provider 即废置（不可用）。
 _协议_：以 atelier 侧 plain-object 服务（`policyManagers`）注册，effect-scoped、稳定 `id` 唯一，声明 `apiVersion` 与显式能力位（`manageConfig` 硬门禁、`atomicApply`、`revision`、`unlink`、可选 `stream`）以及 `resources` / `scopes`；不靠方法探测，缺能力 / 失败 / 未知结果数据化拒绝或如实回传，不静默降级、不回落本地副本或内置通用管理器。
+_只读列举_：`listGroupSelections` 按声明层序列出管理器存储的组态键与记录（首个声明组键的层整条胜出），供读面发现无有效成员组的孤儿记录；它是只读协议操作，不改变写面能力表。
 _Avoid_: 管理提供方（同义旧称，统一用策略管理器）、管理器（单用简称易歧义）、连接器（宿主资源出口，不做策略管理）、LLM provider（模型调用提供方）
 
 **管理归属（management ownership）**:
 资源实例上对**策略管理器**的引用（不是 ID 字符串），只能由 **Provider** 指定；单实例单归属，无引用即未注册、归**内置通用管理器**。绑定随资源存储，不设第二份绑定表。
 _冲突与拒绝_：同一实例的 owner 标签冲突或同 `kind` / `scope` 下资源键重复作为错误诊断拒绝，不按优先级或后写者择一；宿主资源标 `ownerKind: 'host'`（可带 `host-owned` / `host-readonly` / `host-limited-write` 状态），永不归内置通用管理器、不进策略写路由。
+_读面_：`RegistryView.groups[group].management` 给 `{ kind: 'generic' | 'provider' | 'host', status: 'linked' | 'unlinked' | 'host-owned' | 'host-readonly' | 'host-limited-write', reference?: { id, apiVersion }, unlinkedCause? }`；provider 归属以引用对象暴露（不是裸 ID 字符串），`generic` 与 `host` 区分，`linked` / `unlinked` 与宿主状态读时派生；宿主资源不受 ALL IN 强制。
 _Owner_: 专题
 _Avoid_: 生效声明（层合并赢家）、unlinked（有引用但实现方不可用时的读时状态）
 
 **内置通用管理器（generic manager）**:
 atelier 自带的、资源无关的隐式默认**策略管理器**实现，遵守同一管理协议，承接无**管理归属**引用（未注册）的非宿主资源（组态默认选择模式为 `all`）；不需要外部注册，也不是必须存在的来源 **Provider**。仅从未有过引用的资源归它承接；带引用但实现方失效的资源进入 **unlinked**，绝不回落到这里。
-_实现约束_：默认选择模式 `all`，显式能力位与统一结果面；动态层 v1 映射现有 `project-dsh` / `user-dsh` 两个层来源，按声明层序首个声明组键的层整条胜出；组态记录存放在同层配置目录的 `model-groups.yaml`，写不触碰模型条目文件，只支持读、写与显式清理（孤儿记录）。
+_实现约束_：默认选择模式 `all`，显式能力位与统一结果面；动态层 v1 映射现有 `project-dsh` / `user-dsh` 两个层来源，按声明层序首个声明组键的层整条胜出；组态记录存放在同层配置目录的 `model-groups.yaml`，写不触碰模型条目文件，支持读、只读列举（供孤儿诊断）、写、显式清理（孤儿记录）与单条 unlink。
 _Owner_: 专题
 _Avoid_: 内置通用管理方（旧称，统一用内置通用管理器）、代管（旧口语，指同一默认承接实现）、外部 Provider、连接器
 
@@ -249,6 +253,7 @@ _Avoid_: 组态模式、强制写操作、客户端开关、损坏静默回退
 
 **管理诊断（management diagnostic）**:
 管理归属与组态解析产出的机器可读诊断：无 CJK 的稳定 `code` 加结构化字段（无展示文案），覆盖 owner 冲突 / 重复资源键、`unlinked` 原因、能力缺失、损坏组态 / 重复组键 / 空组 / 孤儿记录 / 失效名单项、只读 / 不可用层与管理器失败 / 未知结果。
+_读面落点_：组级诊断在 `RegistryView.groups[group].diagnostics`（失效名单项、损坏 / 读取失败 / unlinked / host 等），顶层 `RegistryView.diagnostics`（仅模型类别）暴露孤儿记录与管理器列举失败；损坏（如 `corrupt-group-state`）、读取失败（`manager-failure` / `unknown-result` 等）与 `unlinked`（`unlinked-owner`）使用不同码。
 _Owner_: 专题
 _Avoid_: 诊断文案键（那是面向 UI 翻译的 `diagnostic.*` 键族）、错误异常
 
@@ -312,7 +317,7 @@ _Owner_: control
 _Avoid_: 读面清单令牌（读面内容令牌，不是写报告）、chunk ETag 充当 entry ETag、墓碑条目、客户端自算摘要
 
 **模型关系投影（model relation projection）**:
-控制核心从同代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断与注入观测计算出的只读 DTO：三空间两类别行、层关系、池与 fan-in / 触达、组折叠事实、计数、可用性与查询结果；健康只在就绪观测轴上给逐条目最终值，不写回配置、不缓存、不重跑层合并。
+控制核心从同代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断、注入观测与同代组态 / 管理归属解析计算出的只读 DTO：三空间两类别行、层关系、池与 fan-in / 触达、组折叠与组选择 / 管理归属事实、计数、可用性与查询结果；健康只在就绪观测轴上给逐条目最终值，不写回配置、不缓存、不重跑层合并。组选择 / 管理归属 / 来源指针 / 诊断字段属业务展示字段并进入 `/registry-view` 内容清单令牌；`PromptLineage` 不承载组选择事实。
 _Owner_: control
 _Avoid_: 快照（`ControlSnapshot` 是旧聚合读面；`/state` 已缩为 `{cwd, scope}`）、健康映射（客户端不得自行把路线健康与配置轴合并）
 

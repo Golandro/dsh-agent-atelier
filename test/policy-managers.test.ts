@@ -39,6 +39,7 @@ function fakeManager(overrides: Partial<PolicyManager> & { readonly id?: string 
       calls.push('read')
       return { outcome: 'ok', value: { kind: 'missing' } }
     }),
+    listGroupSelections: overrides.listGroupSelections ?? (async () => ({ outcome: 'ok', value: [] })),
     applyGroupSelection: overrides.applyGroupSelection ?? (async () => {
       calls.push('apply')
       return { outcome: 'ok', value: { groupKey: '', layer: '', changed: true } }

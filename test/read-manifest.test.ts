@@ -162,6 +162,48 @@ describe('read-face content manifest tokens', () => {
         : model),
     } as unknown as typeof lineage, entryEtags)).toThrow(ManifestFieldClassificationError)
   })
+
+  it('includes group selection, management, source and diagnostic fields in the registry-view manifest', async () => {
+    const core = createCore()
+    const groupState = join(AGENTS, 'model-groups.yaml')
+    core.files.set(groupState, 'groups:\n  "shared": {"mode":"custom","active":["gone"]}\n')
+    const view = (await core.readRegistryView({ space: 'merged', kind: 'model' }, { cwd: PROJECT })).value
+    const shared = view.groups?.shared
+    expect(shared?.selection).toEqual({ mode: 'custom', configured: true, active: ['gone'] })
+    expect(shared?.activeMembers).toEqual([])
+    expect(shared?.management).toEqual({ kind: 'generic', status: 'linked' })
+    expect(shared?.selectionSource).toMatchObject({ managerId: 'generic', layer: 'project-dsh' })
+    expect(shared?.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['stale-active-entry'])
+
+    const base = manifestTokenOfRegistryView(view)
+    const mutateGroup = (mutate: (group: NonNullable<typeof shared>) => NonNullable<typeof shared>) => {
+      expect(shared).toBeDefined()
+      if (shared === undefined) throw new Error('missing shared group')
+      const groups = { ...view.groups, shared: mutate(shared) }
+      return manifestTokenOfRegistryView({ ...view, groups })
+    }
+    expect(mutateGroup((group) => ({ ...group, activeMembers: ['shared'] }))).not.toBe(base)
+    expect(mutateGroup((group) => ({ ...group, members: group.members.map((member) => ({ ...member, active: true })) }))).not.toBe(base)
+    expect(mutateGroup((group) => ({ ...group, selection: { ...group.selection, mode: 'none' } }))).not.toBe(base)
+    expect(mutateGroup((group) => ({ ...group, selection: { mode: 'custom', configured: true, active: ['gone', 'other'] } }))).not.toBe(base)
+    expect(mutateGroup((group) => ({ ...group, selection: { ...group.selection, configured: false } }))).not.toBe(base)
+    expect(mutateGroup((group) => ({ ...group, management: { kind: 'provider', status: 'unlinked', reference: { id: 'gone', apiVersion: 1 }, unlinkedCause: 'manager-unregistered' } }))).not.toBe(base)
+    expect(mutateGroup((group) => ({ ...group, selectionSource: { managerId: 'other', layer: 'user-dsh' } }))).not.toBe(base)
+    expect(mutateGroup((group) => ({ ...group, diagnostics: [{ code: 'corrupt-group-state', groupKey: 'shared' }] }))).not.toBe(base)
+    expect(manifestTokenOfRegistryView({
+      ...view,
+      diagnostics: [{ code: 'orphan-group-record', groupKey: 'orphan' }],
+    })).not.toBe(base)
+
+    expect(() => mutateGroup((group) => ({ ...group, selection: { ...group.selection, extra: true } } as typeof group))).toThrow(ManifestFieldClassificationError)
+    expect(() => mutateGroup((group) => ({ ...group, management: { ...group.management, extra: true } } as typeof group))).toThrow(ManifestFieldClassificationError)
+    expect(() => mutateGroup((group) => ({ ...group, selectionSource: { ...group.selectionSource!, extra: true } } as typeof group))).toThrow(ManifestFieldClassificationError)
+    expect(() => mutateGroup((group) => ({ ...group, diagnostics: [{ code: 'empty-group', extra: true }] } as unknown as typeof group))).toThrow(ManifestFieldClassificationError)
+    expect(() => manifestTokenOfRegistryView({
+      ...view,
+      diagnostics: [{ code: 'orphan-group-record', extra: true }] as unknown as NonNullable<typeof view.diagnostics>,
+    })).toThrow(ManifestFieldClassificationError)
+  })
 })
 
 describe('contentTokenOf canonical JSON primitive', () => {
