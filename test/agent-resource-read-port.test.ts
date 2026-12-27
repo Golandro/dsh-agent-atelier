@@ -243,7 +243,7 @@ describe('agent resource read port adapters (#257)', () => {
 })
 
 describe('frontend cache clear and registry writes on the new backend (#257)', () => {
-  it('HTTP invalidate clears the cache with DELETE /cache and no cwd', async () => {
+  it('HTTP invalidate clears the cache with DELETE /cache?cwd=… and omits cwd for user-global', async () => {
     const core = createCore()
     const requests: { url: URL; method: string; headers: Record<string, string> }[] = []
     const recording: typeof fetch = async (input, init) => {
@@ -257,8 +257,15 @@ describe('frontend cache clear and registry writes on the new backend (#257)', (
     expect(requests).toHaveLength(1)
     expect(requests[0]?.method).toBe('DELETE')
     expect(requests[0]?.url.pathname).toBe('/agent-atelier/cache')
-    expect(requests[0]?.url.search).toBe('')
+    expect(requests[0]?.url.searchParams.get('cwd')).toBe(PROJECT)
     expect(requests[0]?.headers[CLIENT_MARKER_HEADER]).toBe(CLIENT_MARKER_VALUE)
+
+    const userGlobal = createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: recording })
+    await userGlobal.invalidate()
+    expect(requests).toHaveLength(2)
+    expect(requests[1]?.method).toBe('DELETE')
+    expect(requests[1]?.url.pathname).toBe('/agent-atelier/cache')
+    expect(requests[1]?.url.search).toBe('')
   })
 
   it('registry write channel plans and applies model resources over the canonical HTTP routes', async () => {

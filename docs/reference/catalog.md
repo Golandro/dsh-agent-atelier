@@ -330,13 +330,13 @@
 - **定义投影**：`name` 缺省取目录名，`description` 缺省为 `''`，`body` 来自解析结果；`FRONTMATTER_FIELDS` 中除 `name` / `description` 外的可编辑字段按原值投影；legacy `model` 单独保留；未知键进入 `extra`，并记录 `source`、`origin`、`providerId`、`path`。
 - **advisory 诊断**：`unexpected-id` 与 `no-model-order` 是 advisory，仍会注册定义并出现在 `diagnostics`；其余非 advisory 诊断使候选不注册。每个不抛出的诊断都会调用 `warn`（缺省 no-op）。
 - **trusted 根**：provider `trust === 'trusted'` 且诊断不是 advisory 时，扫描立即抛 `AgentDocumentError`，即使该名字已被更高 rank provider 认领也先抛；advisory 不抛。
-- **懒加载与失效**：`load` 本身不带调用者 signal；调用者在等待前后检查 signal。同一项目根的并发查询共享 in-flight 扫描；失败不缓存，下一次查询重试。`invalidate()` 清空所有缓存；`providers.onChange` 也会清空。文件系统端口在查询使用时解析 `resolveFileSystem?.() ?? nodeFileSystem`。
+- **懒加载与失效**：`load` 本身不带调用者 signal；调用者在等待前后检查 signal。同一项目根的并发查询共享 in-flight 扫描；失败不缓存，下一次查询重试。`invalidate()` 清空所有 lazy memo 与 digestStates（全清入口）；`invalidate(key)` 只清该作用域 key 的 lazy memo 与 digestStates（key 为解析后的项目根，用户全局为 `''`）；`providers.onChange` 也会全清。文件系统端口在查询使用时解析 `resolveFileSystem?.() ?? nodeFileSystem`。
 
 ### 4. 不变量与状态 / 生命周期
 
 - 同一个 memo 扫描同时支撑 `list`、`get` 与 `diagnostics`，三者对同一项目根描述同一代结果。
-- 无文件 watcher；只有 `invalidate()` 或 provider 注册/注销/`control.invalidate()` 触发重新扫描。
-- 缓存按项目根隔离，无 `cwd` 的查询与带 `cwd` 的查询不共享条目；并发共享同一 key 的在途工作。
+- 无文件 watcher；`invalidate(key?)`、旧 `/invalidate` / provider 变更触发的全清，或 `control.invalidate({ cwd })` 触发的按 key 失效才导致重新扫描。
+- 缓存按项目根隔离，无 `cwd` 的查询与带 `cwd` 的查询不共享条目（用户全局 key 为 `''`）；作用域仅供参考的失效只清对应 key，其他 key 不动；并发共享同一 key 的在途工作。
 - 失败不污染缓存；调用者的取消不会中止共享扫描，也不会使缓存结果随首个调用者变化。
 - rank 优先、首名认领与 `trusted` 硬错误是跨 provider 的唯一合并规则；provider 不得自行过滤或分派诊断。
 
@@ -387,7 +387,7 @@
 - **合并**：层按高到低遍历，models 与 aliases 分别在第一次出现某名字时胜出，并补上 `source` 与 `path`；合并结果保持首次声明的顺序；`layers()` 不做合并、不折叠 `available`、不含 built-in，只显示原始层声明。
 - **built-in**：每次 load 调用一次 `readDefaultPair`。返回 `undefined` 时不产生 built-in；返回 provider/model 对时，先找合并后模型中首个 provider 与 model 均匹配的条目，命中则只在 aliases 末尾追加 `dsh-default` 指向该模型；未命中则在 models 末尾追加 `modelName: dsh-default` 的合成模型（`source: 'built-in'`、`synthesized: true`、`available: true`），再追加指向它的 alias。built-in 无 `path`。
 - **modelGroup 折叠**：合并并追加 built-in 后，若模型数大于 1 且某 group（`modelGroup ?? modelName`）内有任一条目 `available: false`，该 group 的所有条目的快照 `available` 读作 `false`；不改 `layers`，不删除条目。折叠基于合并后的生效集合，因此工作区覆盖会改变 group 成员与结果。
-- **缓存**：同一项目根（无 `cwd` 使用独立 key）的一次 load 同时产生 snapshot、layers 与 diagnostics；并发查询共享 in-flight load，失败不缓存；仅 `invalidate()` 会重载（包括重新读取 default pair），无文件 watcher。文件系统端口在 load 时解析 `resolveFileSystem?.() ?? nodeFileSystem`。
+- **缓存**：同一项目根（无 `cwd` 使用独立 key `''`）的一次 load 同时产生 snapshot、layers 与 diagnostics，lazy memo 与 digestStates 都按该 key 持有；并发查询共享 in-flight load，失败不缓存；`invalidate()` 全清（包括重新读取 default pair），`invalidate(key)` 只清该 key，无文件 watcher。文件系统端口在 load 时解析 `resolveFileSystem?.() ?? nodeFileSystem`。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -395,7 +395,7 @@
 - 层优先级不可被消费方重算：`layers` 是展示投影，合并顺序的唯一实现在这里；工作区同名声明覆盖全局。
 - 只要 default pair 存在，`dsh-default` 就永远指向一个模型条目（真实或合成）；`invalidate()` 前它是加载期快照，不随宿主选择实时变化。
 - modelGroup 折叠只改变快照的可用性表达，不重构原始层、不删除模型；解析消费方仍按逐条目的 `available` 判断。
-- 无 watcher、无环境/文件变化订阅；重新加载只能通过 `invalidate()`，缓存按项目根隔离，失败不缓存。
+- 无 watcher、无环境/文件变化订阅；重新加载只能通过 `invalidate(key?)`（全清或按作用域 key），缓存按项目根隔离，失败不缓存。
 
 ### 5. 错误与失败语义
 

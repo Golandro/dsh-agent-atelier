@@ -61,7 +61,7 @@
 
 - **不可变数据**：无方法、无状态、无生命周期回调；registry 合并后的 `AgentDefinition` 不原地修改。
 - **地址即路径**：身份来自目录名与发现根，不来自 frontmatter；改文档内容只能经 control 写面重建新定义，再经 registry 重扫生效。
-- **同代扫描**：定义与诊断来自同一次记忆化扫描，直到 `invalidate()` 或 provider 变化才换代。
+- **同代扫描**：定义与诊断来自同一次记忆化扫描，直到该作用域 key 的 `invalidate(key)` / 全清 `invalidate()` 或 provider 变化才换代。
 
 ### 5. 错误与失败语义
 
@@ -127,7 +127,7 @@
 
 ### 4. 不变量与状态 / 生命周期
 
-- **每次 load 重读默认对**：没有 watcher；`invalidate()` 触发下一次 load 并重新调用 `readDefaultPair`。
+- **每次 load 重读默认对**：没有 watcher；`invalidate(key?)` 触发该 key 或全部 key 的下一次 load 并重新调用 `readDefaultPair`。
 - **失败整层丢弃**：语法或模式错误都使整层 `{models:[], aliases:[]}`，绝不半合并（详见 `AliasDiagnostic`）。
 - **纯数据**：无方法、无缓存字段；`AliasRegistrySnapshot.models` 是只读数组。
 
@@ -281,7 +281,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 | `list(options?)` | 全部已发现 agent：按 provider `rank` 升序、同 provider 内 `name.localeCompare`，同名只留首个；`options.cwd` 选项目根（缺省只扫用户级 + bundled），`options.signal` 可取消。 |
 | `get(agentName, options?)` | 按名字查定义；未找到返回 `undefined`；内置 `default` 在 bundled 根健康时始终存在。 |
 | `diagnostics(options?)` | 同一次扫描产生的 `AgentDiagnostic[]`；只有 `cwd?`，**没有 `signal`**。 |
-| `invalidate()` | 清空全部记忆化扫描；下一次查询重新扫描。 |
+| `invalidate(key?)` | 传 key 时只清该作用域 key 的 lazy memo 与 digestStates（解析后的项目根，用户全局 `''`）；省略时清空全部记忆化扫描；下一次查询重新扫描。 |
 
 - **项目根**：从 `cwd` 向上找最近包含 `.git` 标记的目录，找不到回退为 `cwd` 本身；`cwd` 不存在时解析为无项目根（不扫描项目层，也不因祖先 `.git` 误报）；`cwd === undefined` 时不解析项目根，直接做 user-level-only 扫描。
 - **惰性**：首次查询扫描并记忆化；provider 变化经 `providers.onChange` 触发 `lazy.invalidate()`。
@@ -289,9 +289,9 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 4. 不变量与状态 / 生命周期
 
-- 记忆化键是解析后的项目根；无项目根用空串键。同一键并发查询共享同一 in-flight Promise，**失败的加载不缓存**（`pending.catch` 清缓存），下次查询重试。
+- 记忆化键是解析后的项目根；无项目根用空串键（用户全局 `''`）。同一键并发查询共享同一 in-flight Promise，**失败的加载不缓存**（`pending.catch` 清缓存），下次查询重试。按 key 失效只删除该键的 memo 与摘要状态，其他键保持缓存。
 - 调用者 `signal` 只在 `await` 前后检查，共享 `load` 不接收调用者 signal，避免单个 abort 污染共享结果。
-- `invalidate()` 或 provider 变化是唯一强制重扫时机；无 watcher。
+- `invalidate(key?)` 或 provider 变化是唯一强制重扫时机；无 watcher。
 
 ### 5. 错误与失败语义
 
@@ -347,7 +347,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 ### 4. 不变量与状态 / 生命周期
 
 - `ADVISORY_CODES` 只有 `{unexpected-id, no-model-order}`；只有这两码不阻止 agent 可见，且在 trusted provider 上也不抛错。
-- 诊断与定义在同一次记忆化扫描中产生，`diagnostics()` 与 `list()` 同代，直到 `invalidate()` / provider 变化。
+- 诊断与定义在同一次记忆化扫描中产生，`diagnostics()` 与 `list()` 同代，直到该 key 的 `invalidate(key)` / 全清或 provider 变化。
 - 诊断本身是纯数据，无方法、无生命周期。
 
 ### 5. 错误与失败语义
@@ -461,7 +461,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 ### 4. 不变量与状态 / 生命周期
 
 - `layers()` 与 `snapshot()` 从同一份记忆化加载结果读取，两面永远同一代数据。
-- 快照是只读值数据；每次调用返回记忆中该次 load 的同一结果对象；无 watcher，`invalidate()` 后换代。
+- 快照是只读值数据；每次调用返回记忆中该次 load 的同一结果对象；无 watcher，该 key 的 `invalidate(key)` / 全清后换代。
 
 ### 5. 错误与失败语义
 
@@ -504,16 +504,16 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 | `getAlias(aliasName, options?)` | 在快照别名中按名字线性查找；缺失返回 `undefined`。 |
 | `getModel(modelName, options?)` | 在快照模型中按名字线性查找；缺失返回 `undefined`。 |
 | `diagnostics(options?)` | 支撑本次加载的 `AliasDiagnostic[]`；只有 `cwd?`，无 `signal`。 |
-| `invalidate()` | 清空记忆化加载；下一次查询重新加载层并重新读取宿主默认对。 |
+| `invalidate(key?)` | 传 key 时只清该作用域 key 的 lazy load 与 digestStates；省略时清空全部记忆化加载；下一次查询重新加载层并重新读取宿主默认对。 |
 
 - **项目根解析**同 `AgentRegistry`：向上找 `.git`，找不到回退 `cwd`；`cwd` 不存在解析为无项目根；无 `cwd` / 无项目根只加载 `user-dsh` 层。
 - **每次 load 顺序**：读 `project-dsh`（如存在）与 `user-dsh` 层 → 解析每层 → 合并（先到先得）→ 默认对可读时附加内置 `dsh-default` 指针（必要时合成模型条目）→ 分组折叠 `modelGroup` 可用性。
 
 ### 4. 不变量与状态 / 生命周期
 
-- 惰性 + 共享并发 in-flight Promise；失败不缓存；调用者 `signal` 只在前后检查，不传给共享 `load`。
+- 惰性 + 共享并发 in-flight Promise；失败不缓存；调用者 `signal` 只在前后检查，不传给共享 `load`。缓存键为解析后的项目根，用户全局为 `''`；按 key 失效只清该 key。
 - `layers()` 与 `snapshot()` 同代，不会跨代不一致。
-- `invalidate()` 是唯一强制重载入口，也是重新读取默认对的唯一时刻；无 watcher。
+- `invalidate(key?)` 是唯一强制重载入口（按 key 或全清），也是重新读取默认对的唯一时刻；无 watcher。
 
 ### 5. 错误与失败语义
 

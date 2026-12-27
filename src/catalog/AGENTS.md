@@ -36,13 +36,13 @@
 
 | 符号 | 落点 | 契约 |
 | --- | --- | --- |
-| `createAgentRegistryService` | `src/catalog/discovery.ts` | 注册 `agentRegistry` 的读模型：`list` / `get` / `diagnostics` / `invalidate`；首次查询按项目根扫描并记忆 |
+| `createAgentRegistryService` | `src/catalog/discovery.ts` | 注册 `agentRegistry` 的读模型：`list` / `get` / `diagnostics` / `invalidate(key?)`；首次查询按项目根扫描并记忆，lazy memo 与 digestStates 都按作用域 key（解析后的 projectRoot 或用户全局 `''`）持有；`invalidate(key)` 只清该 key，省略为全清入口 |
 | `createAgentRegistry` | `src/catalog/registry.ts` | 同步容器，供内存测试与扫描结果落地；服务面没有 `size` 是刻意的 |
 | `parseAgentDocument` | `src/catalog/frontmatter.ts` | 文档文本 → typed frontmatter + body；已知键来自 yaml 字段表，另加 legacy `model` |
 | `splitAgentFence` | `src/catalog/frontmatter.ts` | 保留 opening / frontmatterText / closing / body 原始字节，供写面逐字节重组 |
 | `readRegistryLayer` | `src/catalog/registry-file.ts` | 单层 registry.yaml → `models` / `aliases`，或整层拒绝与全部失败原因 |
 | `DEFAULT_ALIAS_NAME` | `src/catalog/registry-file.ts` | `dsh-default`；在 models / aliases 两张表里都保留，用户声明它是校验错误 |
-| `createAliasRegistryService` | `src/catalog/alias-registry.ts` | 注册 `aliasRegistry`：`snapshot` / `layers`（每层带 `fileExists`）/ `getAlias` / `getModel` / `diagnostics` / `invalidate` |
+| `createAliasRegistryService` | `src/catalog/alias-registry.ts` | 注册 `aliasRegistry`：`snapshot` / `layers`（每层带 `fileExists`）/ `getAlias` / `getModel` / `diagnostics` / `invalidate(key?)`；lazy load 与 digestStates 按作用域 key 持有，按 key 清理或全清 |
 | `aliasRegistryLayers` | `src/catalog/alias-registry.ts` | 每项目根的层路径表（workspace 优先、global 其次），写面按 source 找落点 |
 | `inspectAliasRegistry` | `src/catalog/alias-registry.ts` | 纯检查：unknown alias / unknown model target / raw escape / fan-in / pool 混合；只产出 finding，不 throw |
 | `modelGroupOf` | `src/catalog/alias-registry.ts` | 组键单源 helper：`modelGroup ?? modelName`；装载期折叠与 control 关系投影共用，不在调用方复制缺省规则 |
@@ -51,15 +51,15 @@
 
 端口面由 `src/catalog/ports.ts` 定义：`AgentDirEntry`、`AgentFileSystem`、`FileSystemDependencies`（Node 回退、宿主 `fs` 解析器与 warn 汇），以及写面用的 `ControlFileSystem`。端口是**原语**：唯一性、原子性与权限策略由 control 的提交序列拥有，catalog 不替它决定。
 
-提示词摘要契约在 [src/contract/digests.ts](../contract/digests.ts)（`b3s:` 前缀、32 字节、槽位 0、`PromptDigests`）；`AgentDefinition.digests` 恒有，`ModelDefinition.digests` 仅对生效 `sysPrompt` 存在时出现。摘要状态由两个注册表按项目根加载代际保存在进程内（无磁盘、无 watcher、不以 mtime/stat 判新鲜）；`invalidate()` / provider 变更 / 失败的 load 清除状态，缺失、损坏或版本不匹配的记录由 payload 重建。其他域只读定义上的 `digests`，不得自行计算或维护摘要状态（[ADR-0015](../../docs/adr/0015-blake3-prompt-digest.md)）。
+提示词摘要契约在 [src/contract/digests.ts](../contract/digests.ts)（`b3s:` 前缀、32 字节、槽位 0、`PromptDigests`）；`AgentDefinition.digests` 恒有，`ModelDefinition.digests` 仅对生效 `sysPrompt` 存在时出现。摘要状态由两个注册表按作用域 key（解析后的项目根或用户全局 `''`）与加载代际保存在进程内（无磁盘、无 watcher、不以 mtime/stat 判新鲜）；按 key 的 `invalidate(key)` / 全清 `invalidate()` / provider 变更 / 失败的 load 清除对应状态，缺失、损坏或版本不匹配的记录由 payload 重建。其他域只读定义上的 `digests`，不得自行计算或维护摘要状态（[ADR-0015](../../docs/adr/0015-blake3-prompt-digest.md)）。
 
 ## 测试 seam
 
 - `test/registry.test.ts`：同步容器的注册、替换、列表与按名查找。
-- `test/discovery.test.ts`：四根扫描、provider rank / trust、诊断分类、项目根走查、懒加载与失效；用真实临时目录与注入端口各测一遍。
+- `test/discovery.test.ts`：四根扫描、provider rank / trust、诊断分类、项目根走查、懒加载与按作用域 key 的失效（用户全局 `''` / 各项目互不影响、全清入口）；用真实临时目录与注入端口各测一遍。
 - `test/frontmatter.test.ts`：fence 切分、已知键形状、引号 / 注释 / literal block / flow / block 序列、未知键保留、不可表达构造的诊断。
 - `test/registry-file.test.ts`：模型与 alias 两张表的 schema、布尔、重复名、未知字段、整层拒绝与失败聚合。
-- `test/alias-registry.test.ts`：workspace 覆盖 global、built-in 与合成、分层投影与 `fileExists` 存在事实、两个诊断码、findings 的纯判定。
+- `test/alias-registry.test.ts`：workspace 覆盖 global、built-in 与合成、分层投影与 `fileExists` 存在事实、两个诊断码、findings 的纯判定、按作用域 key 的失效隔离。
 - `test/source-provider.test.ts`：文件系统 provider 对着 `AgentFileSystem` 端口的行为；同一算法能换内存端口测试。
 - `test/catalog-digest.test.ts`：官方 35 组 BLAKE3 向量、本仓提示词金标、多 chunk 组装 / 重复块 / 顺序敏感、UTF-8 / CRLF、摘要状态复用与缺失 / 损坏 / 版本不匹配重建、注册表加载代际与无写盘副作用、缺平台二进制 / 加载失败 / 不支持平台的失败关闭，以及依赖声明。
 
@@ -70,7 +70,7 @@
 - **不认识宿主上下文**：不 import Cordis，不读 `ctx`，不注册服务；服务接线在 dsh/host。
 - **不做模型链解析或组装**：链解析归 resolve，提示词规划归 assembly，写盘归 control。
 - **不写文件**：editor / registry 编辑使用本域读器与 `src/yaml/` 的手术规则，但提交序列与落盘是 control 的职责。
-- **不做 watcher / 轮询**：失效只能由 `invalidate()` 或 provider 变更触发，不做文件监听；摘要不以 mtime/stat 判新鲜。
+- **不做 watcher / 轮询**：失效只能由 `invalidate(key?)`（按作用域 key 或全清）或 provider 变更触发，不做文件监听；摘要不以 mtime/stat 判新鲜。
 - **不落盘摘要、不做第二实现**：摘要状态只在进程内随加载代际存在，不写摘要文件、不做 CV/中间节点/盐；只用 `@napi-rs/blake-hash` 1.4.0 普通 hash 模式，不回退 WASM/纯 JS/第二后端，失败显式抛错而非产出空 ETag。
 - **不算摘要于本域之外**：其他域不得 import 摘要 helper、维护摘要状态或自行实现 BLAKE3；只读 `AgentDefinition.digests` / `ModelDefinition.digests`。
 - **不判断环境策略**：四个根的路径、home 覆盖与 provider 注册顺序由 dsh/host 组装，catalog 只消费解析好的根。

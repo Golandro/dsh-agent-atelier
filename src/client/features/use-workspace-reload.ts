@@ -1,8 +1,10 @@
 /**
  * 页面的快照状态与唯一回读管线 hook（票 #217 从 AgentsWorkspace 拆出）。
  *
- * 刷新 / 切换范围 / registry 写后回读共用 reloadSnapshot：每次运行先中止上一次，
- * 调用方信号（写批次）也会中止本次；成功的新快照直接替换页面状态，不做二次合并。
+ * 刷新 / 切换范围 / registry 写后回读共用 reloadSnapshot：只有手动「刷新目录」
+ * 先发作用域缓存失效（带当前 cwd），切换范围与写后回读依赖服务端失效；每次运行
+ * 先中止上一次，调用方信号（写批次）也会中止本次；成功的新快照直接替换页面状态，
+ * 不做二次合并。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { abortError, errorMessage, isAbortError } from '../../control/client-errors.ts'
@@ -28,6 +30,12 @@ export interface WorkspaceReloadInput {
   readonly onRecompose: () => void
 }
 
+/** One `runReload` invocation: manual refresh opts into scoped cache invalidation. */
+interface WorkspaceReloadRunOptions {
+  readonly invalidate?: boolean | undefined
+  readonly onFailure?: (() => void) | undefined
+}
+
 export interface WorkspaceReloadController {
   readonly snapshot: ControlSnapshot
   readonly snapshotCwd: string | undefined
@@ -35,7 +43,7 @@ export interface WorkspaceReloadController {
   readonly refreshKey: number
   readonly reload: ReloadState
   reloadSnapshot(options: ReloadSnapshotOptions): Promise<ControlSnapshot>
-  runReload(nextCwd: string | undefined, onFailure?: () => void): void
+  runReload(nextCwd: string | undefined, options?: WorkspaceReloadRunOptions): void
 }
 
 export function useWorkspaceReload(input: WorkspaceReloadInput): WorkspaceReloadController {
@@ -55,8 +63,9 @@ export function useWorkspaceReload(input: WorkspaceReloadInput): WorkspaceReload
   }, [])
 
   /**
-   * 页面唯一的回读实现。刷新 / 切空间传 `invalidate: true`；registry 写绑定
-   * 只读快照分支（`invalidate: false`）——/registry 已在宿主侧 invalidate。
+   * 页面唯一的回读实现。手动刷新传 `invalidate: true`（发当前 cwd 的作用域清
+   * 缓存）；切空间 / 写后回读传 `invalidate: false`——写面已在服务端按受影响
+   * 作用域失效。
    * 每次运行先中止上一次；调用方信号（写批次）也会中止本次。回读成功的新快照
    * 直接替换页面状态，所有已挂载视图看到的都是写后事实，不做二次合并。
    */
@@ -95,10 +104,10 @@ export function useWorkspaceReload(input: WorkspaceReloadInput): WorkspaceReload
       })
   }, [client, onRecompose])
 
-  const runReload = (nextCwd: string | undefined, onFailure?: () => void): void => {
-    void reloadSnapshot({ cwd: nextCwd, invalidate: true, recompose: true }).catch((error: unknown) => {
+  const runReload = (nextCwd: string | undefined, options: WorkspaceReloadRunOptions = {}): void => {
+    void reloadSnapshot({ cwd: nextCwd, invalidate: options.invalidate === true, recompose: true }).catch((error: unknown) => {
       if (isAbortError(error)) return
-      onFailure?.()
+      options.onFailure?.()
     })
   }
 

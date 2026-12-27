@@ -205,7 +205,7 @@ export const ENDPOINT_OPERATIONS = {
     resultCodecKey: 'applyRegistryEdit',
   },
   invalidate: {
-    parameters: [],
+    parameters: [cwd],
     cancellation: true,
     resultCodecKey: 'invalidate',
   },

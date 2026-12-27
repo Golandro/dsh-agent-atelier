@@ -162,7 +162,7 @@ export interface AgentAtelierRpcNamespace {
     cwd?: string | null,
     signal?: AbortSignal,
   ): Promise<RpcControlResult<EndpointRegistryPayload>>
-  invalidate(signal?: AbortSignal): Promise<RpcControlResult<EndpointInvalidatePayload>>
+  invalidate(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<EndpointInvalidatePayload>>
   promptPreview(
     agentName: string,
     cwd?: string | null,
@@ -809,7 +809,7 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
     },
 
     async invalidate(call) {
-      await invoke((namespace, _cwd, signal) => namespace.invalidate(signal), call)
+      await invoke((namespace, cwd, signal) => namespace.invalidate(cwd, signal), call)
     },
 
     async promptPreview(agentName, call) {

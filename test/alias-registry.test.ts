@@ -305,6 +305,36 @@ describe('the per-layer projection', () => {
     expect((await registry.layers({ cwd: workspace }))[0]?.models[0]?.model).toBe('deepseek-v5')
     expect((await registry.snapshot({ cwd: workspace })).models[0]?.model).toBe('deepseek-v5')
   })
+
+  it('invalidates one scope key without dropping other project or user-global caches', async () => {
+    const home = homeDir(USER_LAYER)
+    const first = workspaceDir('models:\n  ds-chat: { provider: deepseek, model: deepseek-v4 }\n')
+    const second = workspaceDir('models:\n  ds-chat: { provider: deepseek, model: deepseek-v4 }\n')
+    const registry = service(home)
+    const chatOf = async (cwd: string | undefined): Promise<string | undefined> =>
+      (await registry.snapshot(cwd === undefined ? undefined : { cwd })).models.find((entry) => entry.modelName === 'ds-chat')?.model
+
+    expect(await chatOf(undefined)).toBe('deepseek-chat')
+    expect(await chatOf(first)).toBe('deepseek-v4')
+    expect(await chatOf(second)).toBe('deepseek-v4')
+
+    writeFileSync(join(home, 'agents', 'registry.yaml'), USER_LAYER.replace('deepseek-chat', 'deepseek-chat-v2'))
+    writeFileSync(projectLayerPath(first), 'models:\n  ds-chat: { provider: deepseek, model: deepseek-v5 }\n')
+    writeFileSync(projectLayerPath(second), 'models:\n  ds-chat: { provider: deepseek, model: deepseek-v6 }\n')
+
+    registry.invalidate('')
+    expect(await chatOf(undefined)).toBe('deepseek-chat-v2')
+    // The project generations still hold the old merged snapshot (old user layer).
+    expect(await chatOf(first)).toBe('deepseek-v4')
+    expect(await chatOf(second)).toBe('deepseek-v4')
+
+    registry.invalidate(first)
+    expect(await chatOf(first)).toBe('deepseek-v5')
+    expect(await chatOf(second)).toBe('deepseek-v4')
+
+    registry.invalidate(second)
+    expect(await chatOf(second)).toBe('deepseek-v6')
+  })
 })
 
 /** Two provider lines of one model id, one of them switched off at model level. */

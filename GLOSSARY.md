@@ -319,7 +319,7 @@ _Owner_: control
 _Avoid_: 首失败行定状态、两套并行状态映射
 
 **写报告摘要（WriteReport.digests）**:
-RPC / 旧兼容写方法 `WriteReport` 的必填摘要元数据：只为成功写目标给一条 `{ resourceId, entryETag, chunks }`，`resourceId` 为 `agent:<name>` 或 `model:<name>`；`entryETag` 为 `b3s:…` 或 `null`（为 `null` 时 `chunks: []`，模型缺 `sysPrompt` 或空串即此边界），`chunks` 按 slot 升序、条目按 `resourceId` 升序；Agent 空正文仍是 0 字节单 chunk 的 entry。写成功后 `core.invalidate()` 再经一次权威写后 registry 读取/重算，不自行散列落盘字节；`/commit` 计划保留 `agentName` 映射，`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑有条目，`deleteModel` 无墓碑，`setAvailable` 与别名编辑无条目；部分失败只列成功者、失败/拒绝写为 `[]`；读取/重算失败显式内部错误，绝不返回 200 + 残缺摘要。`/plan` 无摘要元数据；RPC `apply*Write` 返回必填 digests 的 `{ cwd, report }`；REST 资源写按 #228/#261 返回更新后的资源表示/状态，不套 `WriteReport`；客户端经 `ResourceWritePort` 只透传服务端摘要元数据，不计算摘要、不组装 entry。
+RPC / 旧兼容写方法 `WriteReport` 的必填摘要元数据：只为成功写目标给一条 `{ resourceId, entryETag, chunks }`，`resourceId` 为 `agent:<name>` 或 `model:<name>`；`entryETag` 为 `b3s:…` 或 `null`（为 `null` 时 `chunks: []`，模型缺 `sysPrompt` 或空串即此边界），`chunks` 按 slot 升序、条目按 `resourceId` 升序；Agent 空正文仍是 0 字节单 chunk 的 entry。写成功后按实际受影响作用域级联失效，再经一次权威写后 registry 读取/重算（读取仍用写请求作用域），不自行散列落盘字节；`/commit` 计划保留 `agentName` 映射，`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑有条目，`deleteModel` 无墓碑，`setAvailable` 与别名编辑无条目；部分失败只列成功者、失败/拒绝写为 `[]`；读取/重算失败显式内部错误，绝不返回 200 + 残缺摘要。`/plan` 无摘要元数据；RPC `apply*Write` 返回必填 digests 的 `{ cwd, report }`；REST 资源写按 #228/#261 返回更新后的资源表示/状态，不套 `WriteReport`；客户端经 `ResourceWritePort` 只透传服务端摘要元数据，不计算摘要、不组装 entry。
 _Owner_: control
 _Avoid_: 读面清单令牌（读面内容令牌，不是写报告）、chunk ETag 充当 entry ETag、墓碑条目、客户端自算摘要
 
@@ -384,12 +384,12 @@ _Owner_: control
 _Avoid_: `/state` 快照聚合（旧形状已退役）、RPC 万能 `readResource`、HTTP 列表分页 / 截断、把兼容 alias 当成第二套响应格式
 
 **缓存失效资源（cache resource）**:
-`DELETE /agent-atelier/cache`：清 registry 扫描 / 摘要缓存的规范资源，全局无 `cwd` 作用域、幂等、成功 204 无 body；仅要求 mutation marker 头，不要求 JSON content-type 或 body；其他方法 405 带 `Allow: DELETE`；不产出 ETag、不推进任何读令牌。旧 `POST /invalidate` 是保留一个发布窗口的兼容 alias（仍返回 `{ok: true, scanId}`），两者由同一清缓存实现驱动。
+`DELETE /agent-atelier/cache?cwd=…`：清 registry 扫描 / 摘要缓存的规范资源：作用域键是解析后的 projectRoot（子目录共享同一项目根）或用户全局 `''`，只清该 key 在两个 registry 的 lazy memo 与 digestStates，其他 key 不动；`cwd` 查询遵守软边界（缺失 / 坏 / 不存在走用户全局），重复 / 未知参数 400；幂等、成功 204 无 body；仅要求 mutation marker 头，不要求 JSON content-type 或 body；其他方法 405 带 `Allow: DELETE`；不产出 ETag、不推进任何读令牌。旧 `POST /invalidate` 保留为兼容入口且保持原有全局清空行为（仍返回 `{ok: true, scanId}`）。写面按实际受影响作用域级联失效：项目层写只清该 projectRoot；用户层写或跨层 / 无法判定清用户全局 `''` + 全部 projectRoot key；提供方变更 / HMR / 旧 `/invalidate` / 测试夹具仍走全清入口。
 _Owner_: control
-_Avoid_: chunk 删除（未来物化存储的另一套资源）、读令牌 bump、带 cwd 的失效
+_Avoid_: chunk 删除（未来物化存储的另一套资源）、读令牌 bump、把旧 `/invalidate` 当成作用域失效、写入未按受影响作用域级联
 
 **动作路由兼容别名（action route compat alias）**:
-旧读/派生动作路由保留为兼容入口至少一个发布窗口（或到下一个破坏性版本）：`POST /agent-atelier/chain`、`/prompt-preview`、`/invalidate` 分别是 `.../chain-report`、`.../prompt-previews`、`DELETE /cache` 的兼容 alias；`POST /agent-atelier/compose` 仍是旧 `ComposedAgentDocument` 读动作的 legacy 入口（不再有 `.../document` 规范资源，编辑器改读父资源详情 `framing` / `blocks`）。旧请求体 / 响应形状 / 状态不变、不双响应、不做格式协商或特性开关，且由同一领域实现驱动。旧写路由 `/plan`、`/commit`、`/registry` 继续作为 legacy 兼容 adapter，不新增 REST 写资源；兼容窗口后先移除旧读 / 派生 alias，旧写路由待新写面与客户端迁移后最后下线。
+旧读/派生动作路由保留为兼容入口至少一个发布窗口（或到下一个破坏性版本）：`POST /agent-atelier/chain`、`/prompt-preview` 分别是 `.../chain-report`、`.../prompt-previews` 的兼容 alias；`POST /agent-atelier/invalidate` 保留为兼容入口（保持原有全局清空语义，旧请求体 / 响应形状不变，`/invalidate` 仍返回 `{ok: true, scanId}`；作用域清理只走 `DELETE /cache?cwd=…` 与 RPC `invalidate(cwd?, signal?)`）；`POST /agent-atelier/compose` 仍是旧 `ComposedAgentDocument` 读动作的 legacy 入口（不再有 `.../document` 规范资源，编辑器改读父资源详情 `framing` / `blocks`）。旧请求体 / 响应形状 / 状态不变、不双响应、不做格式协商或特性开关，且由同一领域实现驱动。旧写路由 `/plan`、`/commit`、`/registry` 继续作为 legacy 兼容 adapter，不新增 REST 写资源；兼容窗口后先移除旧读 / 派生 alias，旧写路由待新写面与客户端迁移后最后下线。
 _Owner_: dsh
 _Avoid_: 双写双响应、格式协商、靠别名派生新的 RPC 方法名
 
@@ -404,7 +404,7 @@ _Owner_: control
 _Avoid_: 把聚合字段塞回 `/state`、客户端重算 findings / assemblies / layers
 
 **摘要状态（digest state）**:
-提示词摘要按加载代际保存在进程内的状态：覆盖 Agent 原始正文与模型生效 `sysPrompt` 的 UTF-8 字节；不落盘、无 watcher，写成功 / `invalidate()` / 重启后由内容重建，缺失、损坏或版本不符即丢弃重算；缺失依赖或加载失败必须显式失败，不静默回退。摘要 helper 内化在资源注册表读写面，其他模块只读消费。
+提示词摘要按作用域键（解析后的 projectRoot 或用户全局 `''`）与加载代际保存在进程内的状态：覆盖 Agent 原始正文与模型生效 `sysPrompt` 的 UTF-8 字节；不落盘、无 watcher，作用域失效 / 写成功 / 全清 `invalidate()` / 重启后由内容重建，缺失、损坏或版本不符即丢弃重算；缺失依赖或加载失败必须显式失败，不静默回退。摘要 helper 内化在资源注册表读写面，其他模块只读消费。
 _Owner_: catalog
 _Avoid_: 持久化摘要文件（v1 不落盘）、watcher（无）、mtime 新鲜度
 

@@ -30,7 +30,7 @@
  *   POST /agent-atelier/agents/<provider>/<origin>/<name>/write-plans {edits[]} → WritePlan (no {cwd, plan} wrapper)
  *   POST /agent-atelier/models/<modelName>/write-plans {edits[]} → WritePlan
  *   POST /agent-atelier/aliases/<alias>/write-plans {edits[]} → WritePlan
- *   DELETE /agent-atelier/cache             → 204 no body (canonical; marker header only, global, idempotent)
+ *   DELETE /agent-atelier/cache?cwd=…       → 204 no body (canonical; marker header only, scoped by soft cwd, idempotent)
  *   POST /agent-atelier/compose {agentName}→ { cwd, document } (legacy action route)
  *   POST /agent-atelier/chain {agentName}  → { cwd, report, exhausted } (compat alias of .../chain-report)
  *   POST /agent-atelier/plan {edits[]}     → { cwd, plan } (rejections are data)
@@ -40,7 +40,7 @@
  *                                          → { cwd, report } | 409 stale-plan | 400 edit-rejected
  *   PATCH /agent-atelier/model-groups/availability {group, action: open|close}
  *                                          → { cwd, report } | 400 edit-rejected (no plan/base/stream)
- *   POST /agent-atelier/invalidate         → { ok: true, scanId } (compat alias of DELETE /cache)
+ *   POST /agent-atelier/invalidate         → { ok: true, scanId } (legacy full-clear compat alias)
  *   POST /agent-atelier/prompt-preview {agentName} → preview response (compat alias of .../prompt-previews) (票 83)
  *
  * Workspace scope is a soft boundary (ticket 37 / ADR-0007): `cwd` is a scan
@@ -1041,15 +1041,17 @@ async function handleGroupAvailability(input: ControlDispatchInput): Promise<Con
   })
 }
 
-/** `POST /invalidate`: clear registry scan/digest caches without advancing any token. */
+/** `POST /invalidate`: legacy full registry scan/digest clear without advancing any token. */
 async function handleInvalidate(input: ControlDispatchInput): Promise<ControlDispatchResult> {
-  const result = await handlerOf(input).invalidate(callOf(input))
+  const result = await handlerOf(input).invalidateAll(callOf(input))
   return { status: 200, body: result }
 }
 
-/** `DELETE /cache`: global, idempotent cache invalidation with a 204 and no body. */
+/** `DELETE /cache?cwd=…`: scoped, idempotent cache invalidation with a 204 and no body. */
 async function handleCache(input: ControlDispatchInput): Promise<ControlDispatchResult> {
-  await handlerOf(input).invalidate(callOf(input))
+  const cwd = readCwdOnlyQuery(input.search)
+  if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
+  await handlerOf(input).invalidate(cwd.value, callOf(input))
   return { status: 204, body: undefined }
 }
 

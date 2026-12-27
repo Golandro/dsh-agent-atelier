@@ -16,6 +16,8 @@
  * member, never a change to an existing one, so every consumer keeps the exact
  * shapes it froze.
  */
+import { join, resolve, sep } from 'node:path'
+
 import { inspectAliasRegistry } from '../catalog/index.ts'
 import { resolveModelChain } from '../resolve/index.ts'
 
@@ -294,8 +296,13 @@ export interface ControlCore {
     request: GroupAvailabilityRequest,
     options?: { readonly cwd?: string | null | undefined; readonly signal?: AbortSignal | undefined },
   ): Promise<GroupAvailabilityApplyResult>
-  /** Drop the memoised reads; the next query rescans. */
-  invalidate(): void
+  /**
+   * Drop memoised reads. Without options both registries clear completely
+   * (provider changes / HMR / legacy `/invalidate` / test fixtures); with
+   * options only the resolved scope key clears (the same scope walk the reads
+   * use; a missing, malformed or nonexistent cwd resolves user-global `''`).
+   */
+  invalidate(options?: { readonly cwd?: string | null | undefined }): void | Promise<void>
   /**
    * Session start (ticket 19): one agent document + one registry snapshot, read
    * once through the injected registries, resolved by the frozen chain engine
@@ -517,6 +524,35 @@ function scopeSnapshotOf(scope: ResolvedScope): { readonly cwd: string | null; r
   return { cwd: scope.requestedCwd, projectRoot: scope.projectRoot }
 }
 
+/** The registry cache key of one resolved scope: resolved project root or `''`. */
+function scopeKeyOf(scope: ResolvedScope): string {
+  return scope.projectRoot ?? ''
+}
+
+/** Whether `file` is `root` itself or lies underneath it (native absolute paths). */
+function pathInsideRoot(root: string, file: string): boolean {
+  const rootPath = resolve(root)
+  const target = resolve(file)
+  if (target === rootPath) return true
+  return target.startsWith(rootPath.endsWith(sep) ? rootPath : `${rootPath}${sep}`)
+}
+
+/**
+ * The single scope key affected by a write, or `undefined` when the write may
+ * touch user-level / cross-layer / undecidable files (cascade to every scope).
+ */
+function writtenScopeKeyOf(scope: ResolvedScope, files: readonly string[], dshHome: string): string | undefined {
+  if (scope.projectRoot === null || files.length === 0) return undefined
+  const projectRoot = scope.projectRoot
+  const userRoots = [join(dshHome, 'agents')]
+  const projectRoots = [join(projectRoot, '.dsh', 'agents'), join(projectRoot, '.agents', 'agents')]
+  for (const file of files) {
+    if (userRoots.some((root) => pathInsideRoot(root, file))) return undefined
+    if (!projectRoots.some((root) => pathInsideRoot(root, file))) return undefined
+  }
+  return projectRoot
+}
+
 /** Legacy projection of one plan: no base, no ownership indices, no rejection `file`. */
 function projectLegacyPlan(plan: WritePlan): WritePlan {
   return {
@@ -619,9 +655,26 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     resolveDshHome: dependencies.resolveDshHome,
   }
 
-  const invalidateRegistries = (): void => {
-    dependencies.agentRegistry.invalidate()
-    dependencies.aliasRegistry.invalidate()
+  /** Clear one registry cache key, or everything when no key is supplied. */
+  const invalidateRegistries = (scopeKey?: string): void => {
+    if (scopeKey === undefined) {
+      dependencies.agentRegistry.invalidate()
+      dependencies.aliasRegistry.invalidate()
+      return
+    }
+    dependencies.agentRegistry.invalidate(scopeKey)
+    dependencies.aliasRegistry.invalidate(scopeKey)
+  }
+
+  /** Clear every cache affected by writes to `files` under the request scope. */
+  const invalidateWriteScope = (scope: ResolvedScope, files: readonly string[]): void => {
+    invalidateRegistries(writtenScopeKeyOf(scope, files, dependencies.resolveDshHome()))
+  }
+
+  /** Scope clear with the same walk as the read/write face; missing scope is user-global. */
+  const invalidateScope = async (options: { readonly cwd?: string | null | undefined } | undefined): Promise<void> => {
+    const scope = await resolveScope(dependencies, options)
+    invalidateRegistries(scopeKeyOf(scope))
   }
 
   /**
@@ -637,10 +690,13 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     options: { readonly cwd?: string | null | undefined } | undefined,
   ): Promise<WriteReport> => {
     if (!rows.some((row) => row.ok)) return { results: rows, digests: [] }
-    invalidateRegistries()
+    // The request scope stays authoritative for the post-write read; the cache
+    // clear narrows to its project key only when every successful file lands
+    // inside that project root (user-level / cross-layer / unknown cascades).
+    const scope = await resolveScope(dependencies, options)
+    invalidateWriteScope(scope, rows.filter((row) => row.ok).map((row) => row.file))
     const targets = targetsOf()
     if (targets.length === 0) return { results: rows, digests: [] }
-    const scope = await resolveScope(dependencies, options)
     const digests = await computeWriteDigests({
       agentRegistry: dependencies.agentRegistry,
       aliasRegistry: dependencies.aliasRegistry,
@@ -1208,15 +1264,16 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
     async applyGroupSelection(request, options): Promise<GroupSelectionApplyResult> {
       const normalized = normalizeGroupSelectionRequest(request)
+      const effectiveCwd = options !== undefined && options.cwd !== undefined ? options.cwd : request.cwd
       return await withWriteLock(async (): Promise<GroupSelectionApplyResult> => {
-        // Every write submission entry conservatively drops reads, including
-        // zero-write rejections and stale-plan (#249 / #265).
-        invalidateRegistries()
+        // Every write submission entry conservatively drops the request scope's
+        // reads, including zero-write rejections and stale-plan (#249 / #265).
+        const requestScope = await resolveScope(dependencies, { cwd: effectiveCwd })
+        invalidateRegistries(scopeKeyOf(requestScope))
         throwIfAborted(options?.signal)
         if (normalized.operation === 'invert' && (normalized.base === undefined || normalized.base.length === 0)) {
           return { kind: 'stale-plan' }
         }
-        const effectiveCwd = options !== undefined && options.cwd !== undefined ? options.cwd : request.cwd
         const built = await groupSelectionWriteContext(normalized, { cwd: effectiveCwd, signal: options?.signal })
         if (normalized.base !== undefined && normalized.base !== built.plan.base) {
           return { kind: 'stale-plan' }
@@ -1290,8 +1347,15 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         }
 
         // Any manager invocation may have touched disk (failure/unknown after
-        // rename stays truthful); drop read caches before observing / returning.
-        invalidateRegistries()
+        // rename stays truthful); drop the scopes its target path can affect.
+        const affectedPaths = new Set<string>()
+        if (built.layer?.path !== undefined) affectedPaths.add(built.layer.path)
+        const managedValue: unknown = managerResult.value
+        if (typeof managedValue === 'object' && managedValue !== null
+          && typeof (managedValue as { path?: unknown }).path === 'string') {
+          affectedPaths.add((managedValue as { path: string }).path)
+        }
+        invalidateWriteScope(built.scope, [...affectedPaths])
         let outcome = managerResult.outcome
         let diagnostics = [...(managerResult.diagnostics ?? [])]
         let value = managerResult.value
@@ -1376,13 +1440,13 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
     async applyGroupAvailability(request, options): Promise<GroupAvailabilityApplyResult> {
       const normalized = normalizeGroupAvailabilityRequest(request)
+      const effectiveCwd = options !== undefined && options.cwd !== undefined ? options.cwd : request.cwd
       return await withWriteLock(async (): Promise<GroupAvailabilityApplyResult> => {
-        // Every write submission entry conservatively drops reads, including
-        // zero-write rejections and idempotent successes (#249 / #266).
-        invalidateRegistries()
-        throwIfAborted(options?.signal)
-        const effectiveCwd = options !== undefined && options.cwd !== undefined ? options.cwd : request.cwd
         const scope = await resolveScope(dependencies, { cwd: effectiveCwd })
+        // Every write submission entry conservatively drops the request scope's
+        // reads, including zero-write rejections and idempotent successes (#249 / #266).
+        invalidateRegistries(scopeKeyOf(scope))
+        throwIfAborted(options?.signal)
         const readSet = await readRegistryResourceWriteReadSet(
           resourceReadDependencies,
           'model',
@@ -1417,7 +1481,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         }
         throwIfAborted(options?.signal)
         const rows = await commitResourceRows(plan, unchanged)
-        invalidateRegistries()
+        invalidateWriteScope(scope, rows.flatMap((row) => typeof row.file === 'string' ? [row.file] : []))
         const zeroWrite = rows.length > 0 && rows.every((row) => row.ok && row.unchanged === true)
         return {
           kind: 'report',
@@ -1433,8 +1497,12 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       })
     },
 
-    invalidate() {
-      invalidateRegistries()
+    invalidate(options) {
+      if (options === undefined) {
+        invalidateRegistries()
+        return
+      }
+      return invalidateScope(options)
     },
 
     composeSession(agentName, options) {

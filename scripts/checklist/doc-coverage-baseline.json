@@ -4,11 +4,11 @@
   "values": {
     "exports": 1394,
     "publicExports": 700,
-    "requiredExports": 109,
+    "requiredExports": 111,
     "tierA": 30,
     "tierB": 90,
-    "entries": 232,
-    "boundEntries": 232,
+    "entries": 233,
+    "boundEntries": 233,
     "allowlistedEntries": 14
   }
 }

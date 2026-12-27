@@ -21,13 +21,13 @@
 - **一层全读或全丢**：registry.yaml 的语法错误汇总为 `unparseable-registry`，schema 错误各报一条 `invalid-registry`；坏层不半合并，诊断与层投影一起交给调用方。
 - **rank / trust 来自 provider 声明**：按 provider 的 `rank` 升序，第一个认领 agent 名的来源胜出；trusted 根上的硬错误抛 `AgentDocumentError`，非 trusted 的硬错误只是一条诊断，`unexpected-id` / `no-model-order` 是可见的软诊断。
 - **合并面即生效面**：两层按层序合并，首次出现的名字胜出，同名最多一条；`layers` 保存被遮蔽的声明只供 UI 展示层间阴影，任何消费方不得自己按层重算。
-- **built-in `dsh-default` 是加载期快照**：它跟随宿主提供的默认 provider/model 对；找不到匹配条目时合成一个 `dsh-default` 模型，保证指针永远指向一个 model entry。只有 `invalidate()` 会重读默认对。
+- **built-in `dsh-default` 是加载期快照**：它跟随宿主提供的默认 provider/model 对；找不到匹配条目时合成一个 `dsh-default` 模型，保证指针永远指向一个 model entry。只有 `invalidate(key?)`（按作用域 key 或全清）会重读默认对。
 - **modelGroup 折叠**：某个 group 任一 entry 声明 `available: false`，合并后的整组读作 false；引擎仍是逐 entry 判断。
 - **组键单源**：`modelGroup ?? modelName` 由公共 helper `modelGroupOf` 唯一实现，装载期折叠与 control 关系投影都复用它，不在调用方各写一份默认规则；策略管理器的模型提示词组态核心同样以它为唯一组键规则。
 - **组态与动态层**：模型提示词组态核心复用本域的 `aliasRegistryLayers` 与 `modelGroupOf`；内置通用管理器的动态层 v1 映射现有 `project-dsh` / `user-dsh` 两个层来源（组态文件与 `registry.yaml` 同目录的 `model-groups.yaml`），不改变 / 泛化 catalog 的层来源模型（`ALIAS_REGISTRY_LAYER_SOURCES` 仍是唯一层表）。
 - **项目根先验存在**：`findProjectRoot` 先核对起点目录存在，不存在返回 `undefined`（不因祖先 `.git` 误报、也不回退请求目录）；两个 registry 把无项目根当作只扫用户层 / 只读全局层，读面与写面共用这一结果。
 - **没有 watcher**：首次查询按项目根记忆，provider 的 register / unregister / invalidate 会清缓存；并发查询共享在途加载，失败的加载不缓存。
-- **提示词摘要随读取代际**：Agent 原始正文（不含 frontmatter）恒有摘要（空正文 = 0 字节单 chunk）；模型生效 `sysPrompt` 缺失或空串 = 无 chunks / 无 entry ETag；摘要状态只在进程内随加载代际保存，不落盘、无 watcher、不以 mtime/stat 判新鲜，写成功 / `invalidate()` / 重启后由内容重建，缺失 / 损坏 / 版本不匹配丢弃重算且不导致读写失败；其他域只读结果上的 `digests`，不自行计算或维护状态（[ADR-0015](../adr/0015-blake3-prompt-digest.md)）。
+- **提示词摘要随读取代际**：Agent 原始正文（不含 frontmatter）恒有摘要（空正文 = 0 字节单 chunk）；模型生效 `sysPrompt` 缺失或空串 = 无 chunks / 无 entry ETag；摘要状态只在进程内按作用域 key 随加载代际保存，不落盘、无 watcher、不以 mtime/stat 判新鲜，按 key 失效 / 写成功 / 全清 `invalidate()` / 重启后由内容重建，缺失 / 损坏 / 版本不匹配丢弃重算且不导致读写失败；其他域只读结果上的 `digests`，不自行计算或维护状态（[ADR-0015](../adr/0015-blake3-prompt-digest.md)）。
 - **读面令牌规范化**：`contentTokenOf` 按 JSON 语义规范化清单：对象键按码元排序、数组保序、对象里值为 `undefined` 的属性省略、数组里的 `undefined` 变 `null`；非有限数、函数 / symbol / bigint / undefined 顶层值与循环引用显式抛 `DigestError`，不产出空令牌；哈希后端由 `src/catalog/digest.ts` 唯一持有。
 
 ## 何时用 / 何时不用

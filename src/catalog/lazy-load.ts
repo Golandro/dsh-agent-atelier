@@ -29,8 +29,11 @@ export interface LazyLoadOptions<T> {
 export interface LazyLoad<T> {
   /** The memoised load for one query, sharing the in-flight work with its peers. */
   forQuery(cwd: string | undefined, signal: AbortSignal | undefined): Promise<T>
-  /** Drop every memoised load; the next query reloads. */
-  invalidate(): void
+  /**
+   * Drop one memoised scope key (resolved project root, or `''` for the
+   * user-global pass) or every memoised load when no key is given.
+   */
+  invalidate(key?: string): void
 }
 
 /** Create the lazy loader. Callers bind its two methods onto their service face. */
@@ -55,8 +58,9 @@ export function createLazyLoad<T>(options: LazyLoadOptions<T>): LazyLoad<T> {
       signal?.throwIfAborted()
       return result
     },
-    invalidate() {
-      cache.clear()
+    invalidate(key) {
+      if (key === undefined) cache.clear()
+      else cache.delete(key)
     },
   }
 }

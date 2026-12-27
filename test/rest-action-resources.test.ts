@@ -327,7 +327,7 @@ describe('REST resource routes (#258)', () => {
     expect(missingName.headers).toBeUndefined()
   })
 
-  it('serves DELETE /cache as 204 with marker only, idempotent, global and token-free', async () => {
+  it('serves DELETE /cache?cwd=… as 204 with marker only, idempotent, scoped and token-free', async () => {
     const core = createCore()
     const beforeState = await call(core, `${BASE}/state`, { search: cwdSearch() })
     const stateToken = beforeState.headers?.etag
@@ -341,7 +341,7 @@ describe('REST resource routes (#258)', () => {
     const cached = await call(core, `${BASE}/agents/${PROVIDER}/${ORIGIN}/beta`, { search: cwdSearch() })
     expect(cached.status).toBe(404)
 
-    const cleared = await call(core, CACHE_PATH, { method: 'DELETE', headers: MARKER_ONLY_HEADERS })
+    const cleared = await call(core, CACHE_PATH, { method: 'DELETE', headers: MARKER_ONLY_HEADERS, search: cwdSearch() })
     expect(cleared.status).toBe(204)
     expect(cleared.body).toBeUndefined()
     expect(cleared.headers).toBeUndefined()
@@ -349,7 +349,7 @@ describe('REST resource routes (#258)', () => {
     const fresh = await call(core, `${BASE}/agents/${PROVIDER}/${ORIGIN}/beta`, { search: cwdSearch() })
     expect(fresh.status).toBe(200)
 
-    const again = await call(core, CACHE_PATH, { method: 'DELETE', headers: MARKER_ONLY_HEADERS })
+    const again = await call(core, CACHE_PATH, { method: 'DELETE', headers: MARKER_ONLY_HEADERS, search: cwdSearch() })
     expect(again.status).toBe(204)
     const afterState = await call(core, `${BASE}/state`, { search: cwdSearch() })
     expect(afterState.headers?.etag).toBe(stateToken)

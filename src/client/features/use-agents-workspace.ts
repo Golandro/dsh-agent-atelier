@@ -288,9 +288,10 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
   /* ── 刷新目录 / 切换范围 / 写后回读：同一条管线 ── */
 
   const handleInvalidate = (): void => {
-    // 刷新与在途 registry 写共用一条回读链：旧写的回读已无意义，先中止。
+    // 手动刷新：先按当前 cwd 清该作用域缓存再重读；与在途 registry 写共用一条
+    // 回读链，旧写的回读已无意义，先中止。
     abortRegistryWrite()
-    runReload(cwd)
+    runReload(cwd, { invalidate: true })
   }
 
   const handleSelectWorkspace = (next: WorkspaceChoice): void => {
@@ -300,12 +301,14 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     writeRemembered(props.storage, next)
     setBootNotice(undefined)
     resetSave()
-    // 旧 cwd 的在途写不再可信：先中止，再让新范围走同一条 reload。
+    // 旧 cwd 的在途写不再可信：先中止；切换只读新作用域，不发缓存删除。
     abortRegistryWrite()
     // 切换失败就把选择器退回原处：选择器显示的范围必须和屏幕上实际读到的范围一致。
-    runReload(cwdOf(next), () => {
-      setChoice(previous)
-      writeRemembered(props.storage, previous)
+    runReload(cwdOf(next), {
+      onFailure: () => {
+        setChoice(previous)
+        writeRemembered(props.storage, previous)
+      },
     })
   }
 

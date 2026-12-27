@@ -229,7 +229,10 @@ export interface ControlHandler {
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
   ): Promise<EndpointRegistryPayload>
-  invalidate(call?: EndpointCallOptions): Promise<EndpointInvalidatePayload>
+  /** Clear one resolved scope's cache (soft cwd boundary; missing cwd = user-global). */
+  invalidate(cwd: string | null | undefined, call?: EndpointCallOptions): Promise<EndpointInvalidatePayload>
+  /** Legacy full clear: drop every registry cache entry, no scope filtering. */
+  invalidateAll(call?: EndpointCallOptions): Promise<EndpointInvalidatePayload>
   promptPreview(
     agentName: string,
     cwd: string | null | undefined,
@@ -447,7 +450,14 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
       return { cwd: scope, report }
     },
 
-    async invalidate(call) {
+    async invalidate(cwd, call) {
+      guard(call)
+      const scope = normalizeEndpointCwd(cwd)
+      await deps.core.invalidate({ cwd: scope })
+      return { ok: true, scanId: scanIdOf(call) }
+    },
+
+    async invalidateAll(call) {
       guard(call)
       deps.core.invalidate()
       return { ok: true, scanId: scanIdOf(call) }

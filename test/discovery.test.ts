@@ -611,6 +611,41 @@ describe('lazy memoisation', () => {
     expect((await test.registry.list({ cwd: test.project })).map((definition) => definition.agentName)).toEqual(['alpha', 'gamma'])
   })
 
+  it('invalidates one scope key without dropping other project or user-global caches', async () => {
+    const test = harness()
+    const other = join(tmp, 'other-project')
+    mkdirSync(join(other, '.git'), { recursive: true })
+    writeAgent(join(test.project, '.dsh', 'agents'), 'alpha')
+    writeAgent(join(test.dshHome, 'agents'), 'gamma')
+
+    expect((await test.registry.list()).map((definition) => definition.agentName)).toEqual(['gamma'])
+    expect((await test.registry.list({ cwd: test.project })).map((definition) => definition.agentName)).toEqual(['alpha', 'gamma'])
+    expect((await test.registry.list({ cwd: other })).map((definition) => definition.agentName)).toEqual(['gamma'])
+
+    writeAgent(join(test.dshHome, 'agents'), 'delta')
+    writeAgent(join(test.project, '.dsh', 'agents'), 'beta')
+    writeAgent(join(other, '.dsh', 'agents'), 'omega')
+
+    // Empty-string key is user global: only that cached generation is dropped.
+    test.registry.invalidate('')
+    expect((await test.registry.list()).map((definition) => definition.agentName)).toEqual(['delta', 'gamma'])
+    expect((await test.registry.list({ cwd: test.project })).map((definition) => definition.agentName)).toEqual(['alpha', 'gamma'])
+    expect((await test.registry.list({ cwd: other })).map((definition) => definition.agentName)).toEqual(['gamma'])
+
+    // One project key drops only its own memo; the other project stays cached.
+    test.registry.invalidate(test.project)
+    expect((await test.registry.list({ cwd: test.project })).map((definition) => definition.agentName)).toEqual(['alpha', 'beta', 'delta', 'gamma'])
+    expect((await test.registry.list({ cwd: other })).map((definition) => definition.agentName)).toEqual(['gamma'])
+
+    test.registry.invalidate(other)
+    expect((await test.registry.list({ cwd: other })).map((definition) => definition.agentName)).toEqual(['omega', 'delta', 'gamma'])
+
+    // Omitting the key remains the full clear entry point.
+    writeAgent(join(test.project, '.dsh', 'agents'), 'zeta')
+    test.registry.invalidate()
+    expect((await test.registry.list({ cwd: test.project })).map((definition) => definition.agentName)).toEqual(['alpha', 'beta', 'zeta', 'delta', 'gamma'])
+  })
+
   it('scans user-level only for a cwd that no longer exists under a git project', async () => {
     const test = harness()
     writeAgent(join(test.project, '.dsh', 'agents'), 'alpha')

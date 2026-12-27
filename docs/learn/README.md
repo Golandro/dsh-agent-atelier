@@ -60,7 +60,7 @@ Agent 的出身：`built-in`（随包分发）或 `user`（用户或工作区）
 
 ### Agent 注册表
 
-可发现 Agent 集合与其诊断的唯一查询面（[`AgentRegistry`](../reference/contract.md#agentregistry)）。解析、目录注入与 UI 都从这里读。它按项目根记忆扫描结果，没有文件 watcher；失效由 `invalidate()` 或 Provider 变更触发。读服务的构造入口见 [`createAgentRegistryService`](../reference/catalog.md#createagentregistryservice)。
+可发现 Agent 集合与其诊断的唯一查询面（[`AgentRegistry`](../reference/contract.md#agentregistry)）。解析、目录注入与 UI 都从这里读。它按项目根作用域记忆扫描结果与摘要状态，没有文件 watcher；失效由 `invalidate(key?)`（按作用域 key 或全清）或 Provider 变更触发。读服务的构造入口见 [`createAgentRegistryService`](../reference/catalog.md#createagentregistryservice)。
 
 ### 诊断
 

@@ -389,8 +389,9 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     },
 
     async invalidate(call) {
-      const cacheCall = call?.signal === undefined ? undefined : { signal: call.signal }
-      await request('cache', 'DELETE', undefined, cacheCall, undefined, 'body')
+      // The cache resource takes the soft cwd boundary as its strict query;
+      // user-global has no cwd and leaves the query empty.
+      await request('cache', 'DELETE', undefined, call, undefined, 'query')
     },
 
 // refused_by: statement_fold · collision: none (1 contested hunk(s), neither side deleted the other's lines)

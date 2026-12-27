@@ -464,7 +464,7 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
 
     async invalidate(options) {
       throwIfAborted(options?.signal)
-      core.invalidate()
+      await core.invalidate(scopeOf(options))
     },
 
     async promptPreview(agentName, options) {

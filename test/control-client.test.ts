@@ -112,7 +112,7 @@ function rpcRemoteOf(core: InMemoryControlCore): { readonly 'agent-atelier': Age
       plan: (edits, cwd, signal) => wrap(() => service.plan(edits, cwd, signal)),
       commit: (edits, cwd, signal) => wrap(() => service.commit(edits, cwd, signal)),
       applyRegistryEdit: (edit, cwd, signal) => wrap(() => service.applyRegistryEdit(edit, cwd, signal)),
-      invalidate: signal => wrap(() => service.invalidate(signal)),
+      invalidate: (cwd, signal) => wrap(() => service.invalidate(cwd, signal)),
       promptPreview: (agentName, cwd, signal) => wrap(() => service.promptPreview(agentName, cwd, signal)),
       promptLineage: (cwd, signal) => wrap(() => service.promptLineage(cwd, signal)),
       listAgents: (cwd, signal) => wrap(() => service.listAgents(cwd, signal)),
@@ -333,6 +333,49 @@ describe('control client adapters', () => {
 
     await pair.memory.invalidate()
     expect(await tokenOf()).toBe(afterWrite)
+  })
+
+  it('invalidate(options?) clears the requested cwd scope or user-global through all three adapters', async () => {
+    const secondProject = '/client-proj-b'
+    const files = {
+      ...fixture.files,
+      [join(secondProject, '.git')]: '',
+      [join(secondProject, '.dsh', 'agents', 'registry.yaml')]: 'models:\n  beta:\n    provider: p\n    model: m\n',
+    }
+    const makeCore = () => fixture.createCore({ files })
+    const memoryCore = makeCore()
+    const httpCore = makeCore()
+    const rpcCore = makeCore()
+    const adapters = [
+      { client: createMemoryControlClient(memoryCore), core: memoryCore },
+      { client: createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: bridge(httpCore) }), core: httpCore },
+      { client: createRpcControlClient({ remote: rpcRemoteOf(rpcCore) }), core: rpcCore },
+    ]
+    const addAgent = (core: InMemoryControlCore, root: string, name: string): void => {
+      core.files.set(join(root, name, `${name}.agent.md`), `---\nname: ${name}\n---\nbody\n`)
+    }
+    const names = async (client: (typeof adapters)[number]['client'], cwd?: string): Promise<string[]> =>
+      (await client.listAgents(cwd === undefined ? undefined : { cwd })).agents.map((agent) => agent.agentName)
+
+    for (const { client, core } of adapters) {
+      await names(client, secondProject)
+      await names(client, PROJECT)
+      await names(client)
+      addAgent(core, join(secondProject, '.dsh', 'agents'), 'extra-b')
+      addAgent(core, fixture.agentsDir, 'extra-a')
+      addAgent(core, join(fixture.dshHome, 'agents'), 'extra-user')
+
+      await client.invalidate({ cwd: secondProject })
+      expect(await names(client, secondProject)).toContain('extra-b')
+      expect(await names(client, PROJECT)).not.toContain('extra-a')
+      expect(await names(client)).not.toContain('extra-user')
+
+      addAgent(core, fixture.agentsDir, 'extra-a-2')
+      addAgent(core, join(fixture.dshHome, 'agents'), 'extra-user-2')
+      await client.invalidate()
+      expect(await names(client)).toContain('extra-user-2')
+      expect(await names(client, PROJECT)).not.toContain('extra-a-2')
+    }
   })
 
   it('readSnapshot returns the state payload {cwd, scope} and the same content token through all adapters', async () => {

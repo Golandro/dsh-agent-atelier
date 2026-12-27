@@ -113,6 +113,7 @@ function Probe(): ReactNode {
 }
 
 type WorkspaceClient = ControlClient & {
+  readonly invalidate: ReturnType<typeof vi.fn>
   readonly readAgentDetail: ReturnType<typeof vi.fn>
   readonly readAgentChainReport: ReturnType<typeof vi.fn>
   readonly readAgentPromptPreview: ReturnType<typeof vi.fn>
@@ -199,7 +200,6 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
 
     fireEvent.click(view.getByRole('combobox'))
     fireEvent.click(view.getByRole('option', { name: /Beta/ }))
-    await waitFor(() => expect(client.invalidate).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/beta' })))
     await waitFor(() => expect(client.snapshot).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/beta' })))
     await waitFor(() => expect(probe().getAttribute('data-cwd')).toBe('/work/beta'))
     expect(probe().getAttribute('data-selected')).toBe('')
@@ -214,6 +214,8 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
       client.readAgentDetail.mock.calls.some((call) => (call[1] as { cwd?: string } | undefined)?.cwd === '/work/alpha'),
     ).toBe(true))
     expect(sessionStorage.getItem(SCOPE_STORAGE_KEY)).toBe('ws-alpha')
+    // 切空间与初始加载都不发缓存删除；只有手动刷新才发。
+    expect(client.invalidate).not.toHaveBeenCalled()
   })
 
   it('切换失败时把选择器与记忆退回原处并显示刷新失败', async () => {
@@ -250,6 +252,19 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
     expect(probe().getAttribute('data-workspace')).toBe('Alpha')
     expect(probe().getAttribute('data-models-refresh')).toBe('0')
     expect(probe().getAttribute('data-prompts-refresh')).toBe('0')
+  })
+
+  it('用户全局手动刷新发当前 cwd（undefined）的失效请求后再重读', async () => {
+    setupRuntime()
+    const client = clientWith()
+    const view = renderWorkspace(client, { kind: 'user' })
+    expect(client.invalidate).not.toHaveBeenCalled()
+
+    fireEvent.click(view.getByRole('button', { name: '刷新目录' }))
+    await waitFor(() => expect(client.invalidate).toHaveBeenCalledTimes(1))
+    const invalidateCall = client.invalidate.mock.calls[0]?.[0] as { cwd?: string; signal?: AbortSignal } | undefined
+    expect(invalidateCall?.cwd).toBeUndefined()
+    await waitFor(() => expect(client.snapshot).toHaveBeenCalledWith(expect.objectContaining({ cwd: undefined })))
   })
 
   it('成功回读推进 registry 两页的 refreshKey，未接 listAgents 时名单 handler 缺席', async () => {

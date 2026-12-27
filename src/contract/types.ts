@@ -132,8 +132,11 @@ export interface AgentRegistry {
   get(agentName: string, options?: AgentLookupOptions): Promise<AgentDefinition | undefined>
   /** Findings from the scan that backs {@link list}, memoised alongside it. */
   diagnostics(options?: AgentDiagnosticsOptions): Promise<readonly AgentDiagnostic[]>
-  /** Drop the memoised scans; the next query rescans. */
-  invalidate(): void
+  /**
+   * Drop the memoised scans for one scope key (resolved project root, `''` for
+   * user-global) or every cache entry when omitted; the next query rescans.
+   */
+  invalidate(key?: string): void
 }
 
 /* ── Alias and model registry (ticket 02) ────────────────────────────────────
@@ -319,8 +322,12 @@ export interface AliasRegistry {
   getModel(modelName: string, options?: AliasLookupOptions): Promise<ModelDefinition | undefined>
   /** Findings from the load that backs {@link snapshot}, memoised alongside it. */
   diagnostics(options?: AliasDiagnosticsOptions): Promise<readonly AliasDiagnostic[]>
-  /** Drop the memoised loads; the next query reloads and re-reads the default pair. */
-  invalidate(): void
+  /**
+   * Drop the memoised loads for one scope key (resolved project root, `''` for
+   * user-global) or every cache entry when omitted; the next query reloads and
+   * re-reads the default pair.
+   */
+  invalidate(key?: string): void
 }
 
 /** Severity of one cross-layer finding: an error the user must fix, or a hint. */

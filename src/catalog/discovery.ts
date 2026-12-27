@@ -318,9 +318,14 @@ export function createAgentRegistryService(dependencies: AgentRegistryDependenci
     async diagnostics(options) {
       return (await lazy.forQuery(options?.cwd, undefined)).diagnostics
     },
-    invalidate() {
-      digestStates.clear()
-      lazy.invalidate()
+    invalidate(key) {
+      if (key === undefined) {
+        digestStates.clear()
+        lazy.invalidate()
+        return
+      }
+      digestStates.delete(key)
+      lazy.invalidate(key)
     },
   }
 }

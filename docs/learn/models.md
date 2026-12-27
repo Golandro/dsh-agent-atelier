@@ -36,7 +36,7 @@ Agent 文档的 `modelOrder` 写的不是某条写死的模型字符串，而是
 
 ### Dsh-default
 
-指向 DSH 子代理默认模型对的内置别名（[`DEFAULT_ALIAS_NAME`](../reference/catalog.md#defaultaliasname)）。装载时读取默认对并快照；匹配不到已声明条目时合成一条隐式模型条目，保持「别名 = 纯指针」不变式。该名在 `models:` 与 `aliases:` 两处都是保留字；`invalidate()` 是唯一刷新点。
+指向 DSH 子代理默认模型对的内置别名（[`DEFAULT_ALIAS_NAME`](../reference/catalog.md#defaultaliasname)）。装载时读取默认对并快照；匹配不到已声明条目时合成一条隐式模型条目，保持「别名 = 纯指针」不变式。该名在 `models:` 与 `aliases:` 两处都是保留字；`invalidate(key?)`（按作用域 key 或全清）是唯一刷新点。
 
 ## 从声明到一次选择
 

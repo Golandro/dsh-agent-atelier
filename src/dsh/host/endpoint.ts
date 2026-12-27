@@ -1036,8 +1036,8 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
       })
     },
 
-    async invalidate(signal?: AbortSignal): Promise<{ readonly ok: true; readonly scanId: number }> {
-      return await capture(null, () => handler.invalidate({ signal }))
+    async invalidate(cwd?: string | null, signal?: AbortSignal): Promise<{ readonly ok: true; readonly scanId: number }> {
+      return await capture(cwd ?? null, () => handler.invalidate(cwd, { signal }))
     },
 
     async promptPreview(agentName: string, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptPreview']> {

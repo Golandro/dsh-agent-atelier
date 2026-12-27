@@ -132,7 +132,7 @@ function rpcRemoteOf(service: HostEndpointService): AgentAtelierRpcRemote {
     plan: (edits, cwd, signal) => wrap(() => service.plan(edits, cwd, signal)),
     commit: (edits, cwd, signal) => wrap(() => service.commit(edits, cwd, signal)),
     applyRegistryEdit: (edit, cwd, signal) => wrap(() => service.applyRegistryEdit(edit, cwd, signal)),
-    invalidate: signal => wrap(() => service.invalidate(signal)),
+    invalidate: (cwd, signal) => wrap(() => service.invalidate(cwd, signal)),
     promptPreview: (agentName, cwd, signal) => wrap(() => service.promptPreview(agentName, cwd, signal)),
     promptLineage: (cwd, signal) => wrap(() => service.promptLineage(cwd, signal)),
     listAgents: (cwd, signal) => wrap(() => service.listAgents(cwd, signal)),

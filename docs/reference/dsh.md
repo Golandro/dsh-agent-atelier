@@ -136,7 +136,7 @@
 - **一批的真实结果**：writer 串行处理 edits，遇到某条 edit 失败仍继续后续 edit；每条 edit 映射为一或多个结果行，行按宿主结果顺序排列并用 `editIndex` 指回源 edit。`changedCount` 只数成功行。
 - **空批**：空 edits 返回 `ok`、`rows: []`、`changedCount: 0`，不发请求也不回读。
 - **有成功仍回读**：只要有至少一行成功，就只做一次写后回读；回读成功时页面 reload 管线替换状态并推进 `refreshKey`（页面据此重取投影 / 继承 / 名单）；回读失败时 status 仍保留 `ok` / `partial`（status 只描述写行），只补 `reloadError`，消费方据此触发本地重试。全部失败时不做回读。
-- **回读不是 invalidate**：页面绑定的是 `reloadSnapshot({ invalidate: false, recompose: false, … })`；`/agent-atelier/registry` 已在宿主侧推进 registry 失效，客户端不额外调用 `/invalidate`。
+- **回读不是 invalidate**：写后回读绑定的是 `reloadSnapshot({ invalidate: false, recompose: false, … })`；写面已在服务端按受影响作用域级联失效，客户端不额外删缓存。切换工作空间也只读新作用域（不发 `DELETE /cache`）；仅手动「刷新目录」发 `DELETE /cache?cwd=<当前 cwd>`（用户全局不带 cwd）后再重读；初始加载不发。
 - **单飞**：一个 writer 实例同一时刻只允许一批在途；第二批立即得到 `REGISTRY_WRITE_BUSY`（`status: busy`、空 `rows`、`changedCount: 0`），不触网。`finally` 复位在途标记。页面同时维护 `registryWriteBusy`、禁用写入口，并在刷新或切换工作空间前中止在途写。
 - **失败词汇**：失败行 `code` 是宿主 `WriteFailureCode`（`conflict`、`invalid-content`、`io-error`、`invalid-edit`、`not-found`、`read-only`）加上唯一的客户端原因 `network`；UI 只根据这套词汇分支，宿主 `message` 原文不重写。
 - **非 2xx 映射**：遇到 `ControlClientError` 且状态为 409 或 ≥500，并带有非空失败行 report 时，保留 report 中的失败行（丢弃非失败行）；否则合成一行失败：404 → `not-found`，409 → `conflict`，400/403/413/415 → `invalid-edit`，其余 → `io-error`，`file` 为 `undefined`。非 `ControlClientError` 映射为 `network`。200 但 report 零行时保持零行，不造假行。
@@ -158,7 +158,7 @@
 
 - 新增客户端失败原因：先扩展宿主的 `WriteFailureCode` 或在此契约层定义新词汇，并同步 `rowsFromError` / `codeForStatus` 映射与 UI 文案；不能让渲染点按自由字符串判断。
 - 新增写入口：所有 registry 修改必须继续经过唯一 writer 和 `applyRegistryEdit`，不要在视图里直接构造 HTTP 请求或另起写后刷新链。
-- 回读策略：`RegistryWriteDependencies.reloadAfterWrite` 是唯一边界；必须保持“写后最多一次、不额外 invalidate”，刷新信号与回读后重取由页面的 reload 管线与 `refreshKey` 驱动而不是 writer 携带快照。
+- 回读策略：`RegistryWriteDependencies.reloadAfterWrite` 是唯一边界；必须保持“写后最多一次、不额外删缓存”，刷新信号与回读后重取由页面的 reload 管线与 `refreshKey` 驱动而不是 writer 携带快照。
 - 视图契约：只暴露 `RegistryViewProps` 上的 `onRegistryWrite` / `registryWriteBusy` 与 `RegistryWriteOutcome` 的结果字段（`reloadError` 触发本地重试；成功回读由页面 `refreshKey` 驱动）；chunk 不 import `src/client/ui-core/registry-writes.ts`。
 
 ### 7. 示例或测试指针
@@ -254,8 +254,8 @@
 
 **信封与路由**
 
-- 固定 14 条 exact 路径 + 3 条 prefix 路径：`GET /agent-atelier/state`、`/registry-view`、`/prompt-lineage` 与读资源 / 投影 `GET /findings`、`/assemblies`、`/registry-layers` 以及 `/agents…`、`/models…`、`/aliases…`（读 / 写方法按子资源声明，见下）构成资源路由；旧读 / 派生动作路由 `POST compose`、`chain`、`prompt-preview`、`invalidate` 保留为兼容 alias，`POST plan`、`commit`、`registry` 保持 legacy 兼容写路由。分发先按 exact 路径匹配，再按最长 prefix 匹配，并按具体路径 / 子资源判定允许方法与 `Allow`（不能只看前缀级单一方法列表）。信封策略四类：只读路由不要求 marker / content-type / body；mutation（旧 `compose`/`chain`/`plan`/`commit`/`registry`/`invalidate`/`prompt-preview`、新 REST 资源写 PATCH / POST / DELETE 与 `POST .../write-plans`）要 marker + JSON content-type + 请求体；`POST .../prompt-previews` 要 marker + JSON content-type（无业务请求体，身份取自路径、`cwd` 取自严格查询）；`DELETE /cache` 只要求 marker，成功 204 无 body。
-- 路径不属于 `ROUTES` / prefix 集合 → 404 `not-found`；方法不符 → 405 `method-not-allowed`（带该路径的 `Allow`）。mutation 缺少 `x-dsh-agent-atelier: 1` → 403 `forbidden`；需要 JSON content-type 的路由中 `content-type` 不以大小写不敏感的 `application/json` 开头 → 415 `unsupported-media-type`；mutation 的 `bodyText` 缺席或为 `null` → 400 `invalid-request`；UTF-8 字节数超过 `MAX_BODY_BYTES`（1 MiB）→ 413 `payload-too-large`。`DELETE /cache` 不检查 content-type 与 body。
+- 固定 14 条 exact 路径 + 3 条 prefix 路径：`GET /agent-atelier/state`、`/registry-view`、`/prompt-lineage` 与读资源 / 投影 `GET /findings`、`/assemblies`、`/registry-layers` 以及 `/agents…`、`/models…`、`/aliases…`（读 / 写方法按子资源声明，见下）构成资源路由；旧读 / 派生动作路由 `POST compose`、`chain`、`prompt-preview`、`invalidate` 保留为兼容入口（`/invalidate` 保持全清语义），`POST plan`、`commit`、`registry` 保持 legacy 兼容写路由。分发先按 exact 路径匹配，再按最长 prefix 匹配，并按具体路径 / 子资源判定允许方法与 `Allow`（不能只看前缀级单一方法列表）。信封策略四类：只读路由不要求 marker / content-type / body；mutation（旧 `compose`/`chain`/`plan`/`commit`/`registry`/`invalidate`/`prompt-preview`、新 REST 资源写 PATCH / POST / DELETE 与 `POST .../write-plans`）要 marker + JSON content-type + 请求体；`POST .../prompt-previews` 要 marker + JSON content-type（无业务请求体，身份取自路径、`cwd` 取自严格查询）；`DELETE /cache` 只要求 marker，成功 204 无 body，查询只接受 `cwd`（重复 / 未知参数 400）。
+- 路径不属于 `ROUTES` / prefix 集合 → 404 `not-found`；方法不符 → 405 `method-not-allowed`（带该路径的 `Allow`）。mutation 缺少 `x-dsh-agent-atelier: 1` → 403 `forbidden`；需要 JSON content-type 的路由中 `content-type` 不以大小写不敏感的 `application/json` 开头 → 415 `unsupported-media-type`；mutation 的 `bodyText` 缺席或为 `null` → 400 `invalid-request`；UTF-8 字节数超过 `MAX_BODY_BYTES`（1 MiB）→ 413 `payload-too-large`。`DELETE /cache` 不检查 content-type 与 body，但查询参数重复 / 未知 → 400 `invalid-request`。
 - 请求类失败都返回 `{ error: { code, message } }` 形态的结果对象，不抛异常；进入业务后 `throwIfAborted` 检测取消，abort 映射 499 `aborted`；`InvalidWriteRequestError`（资源写 reader 的 kind / 身份 / 未知资源 / MAX_EDITS 信封错误）映射 400 `invalid-request`；其他未归类的抛出映射 500 `internal`。
 
 **字段校验**
@@ -287,7 +287,7 @@
 | `PATCH/POST/DELETE models/<modelName>` | 单实体 model 资源写（#261）：mutation 信封；PATCH 200 返回更新后模型表示、POST 201 返回创建后表示、DELETE 204 无 body；成功体规则同上（无 `WriteReport` / 读面令牌 / 包装，可带顶层 `unchanged: true`）；错误语义同上；资源 reader 只收 `setSysPrompt` / `setModelGroup` / `setAvailable` / `addModel`（可带 `modelGroup?`）/ `deleteModel`（#267）；未知资源（无 add 创建）为 400 `invalid-request`。 |
 | `PATCH/POST/DELETE aliases/<alias>` | 单实体 alias 资源写（#261）：路径 / 状态 / 错误语义与 model 相同；成功体为更新后 `AliasDefinition`（`alias` / `targets` 等）；资源 reader 只收 `remapAlias` / `addAlias` / `deleteAlias`；集合 `GET aliases` 保持原形状。 |
 | `POST agents/<p>/<o>/<n>/write-plans` / `models/<modelName>/write-plans` / `aliases/<alias>/write-plans` | 只读派生写计划资源（#261）：必须 POST（GET 405 `Allow: POST`），marker + JSON content-type + body `{ edits[] }`（不接收 / 不校验 `base`；`cwd` 取自严格查询并遵守软边界）；响应 200 直接是 `WritePlan` 本体（`entries` / `rejections` / `base`，不包 `{ cwd, plan }` 信封、无 HTTP `ETag`）；不写盘；信封错误 400 `invalid-request`；计划拒绝作为 `rejections` 数据 200 返回。 |
-| `DELETE cache` | 规范缓存失效资源（#258）：全局无 `cwd` 作用域、幂等、204 无 body；只要求 marker 头（不要求 JSON content-type 或 body）；不产生 `ETag` / 令牌 / bump；其他方法 405 `Allow: DELETE`；旧 `POST invalidate` 为兼容 alias。 |
+| `DELETE cache` | 规范缓存失效资源：接受 `cwd` 查询软边界（缺失 / 坏 / 不存在走用户全局 `''`），只清解析出的 projectRoot key 在两个 registry 的 lazy memo 与 digestStates，其他 key 不动；查询重复 / 未知参数 400；幂等、204 无 body；只要求 marker 头（不要求 JSON content-type 或 body）；不产生 `ETag` / 令牌 / bump；其他方法 405 `Allow: DELETE`。 |
 | `POST compose` | 旧兼容入口：返回 `{ cwd, document }`；`UnknownAgentError` → 404 `not-found`；旧请求体 / 响应形状 / 状态不变；`.../document` 规范资源已删除，编辑器改读父详情 `framing` / `blocks`。 |
 | `POST chain` | 兼容 alias：返回 `{ cwd, report, exhausted, healthObservation }`；观测面 `ready`（含空台账）时把当前观测与同一 `observedAt` 传给链解析，候选带 `health`；`unavailable` / `error`（`observation-read-failed` / `observation-invalid-shape`）时候选不带 `health` 且仍为 200，不转 503；链耗尽仍是 200 数据；未知 agent → 404。 |
 | `POST plan` | `planDirtyEdits` 的逐条拒绝作为 `{ cwd, plan }` 的 200 数据返回，不写入；legacy 投影计划只含 `entries` / `rejections`（无 `base`、`file` 拒绝字段与 `editIndices`），计划条目携带 `agentName` 身份映射，不携带任何摘要元数据（`/plan` 无 `digests`）。 |
@@ -296,7 +296,7 @@
 | `PATCH model-groups/selection` | 组选择写面 apply（#265）：body `{ cwd?, group, layer, operation, entry?, base?, mode? }`（任意组键放 body、不进路径段；跨组 / 未知字段 400 `invalid-request`）；经共享 handler 在单一写锁内重读重计划，返回 200 `{ cwd, report }`；计划拒绝 400 `edit-rejected` + `rejections`；`invert` 缺失或不符 base / 不匹配 base 409 `stale-plan`（优先于计划拒绝且零写）；管理器失败 report 经 `foldGroupSelectionReport` 映射 404/409/500（非 2xx 带 report 仅限已进入管理器写调用）；`mode: 'stream'` 在此面降级为一元终态结果。 |
 | `POST model-groups/selection/plan` | 组选择纯计划（#265）：同一请求形状，返回 200 `{ cwd, plan }`（`selection?` / `effectiveMembers` / `rejections` / `base` / `unchanged`），不写盘；语义拒绝作为数据返回。 |
 | `PATCH model-groups/availability` | 组可用性开关写面（#266）：body `{ cwd?, group, action: 'open' | 'close' }`（任意组键只在 body；未知字段 / 非法形状 400 `invalid-request`）；共享 handler 在单写锁内保守失效并按 `modelGroupOf` 展开既有 `setAvailable`（不新增编辑种类）；成功 200 `{ cwd, report }`（顶层 `skipped` / `unchanged`，`digests: []`），计划拒绝 400 `edit-rejected` + `rejections`，写阶段失败非 2xx 带完整 report；无 plan / base / stream。 |
-| `POST invalidate` | 兼容 alias：调用 `control.invalidate()`，返回 `{ ok: true, scanId }`。 |
+| `POST invalidate` | 兼容入口：保持原有全局清空行为（调用 core 全清入口），返回 `{ ok: true, scanId }`；作用域清理只走 `DELETE /cache` 与 RPC `invalidate(cwd?)`。 |
 | `POST prompt-preview` | 兼容 alias：校验 `agentName` 与 `cwd`；`preview` 未挂载 → 503 `unavailable`；调用 `preview.preview` 成功返回 200 的原始预览响应；`UnknownAgentError` → 404；其余错误走外层 500。 |
 
 **写报告映射**
@@ -310,8 +310,8 @@
 
 - **纯分发且先信封后业务**：本函数不读写 `req` / `res`、不发网络、不访问文件系统；路由、方法、mutation 围栏、`content-type`、请求体存在性/大小先于 JSON 解析与业务调用，错误路径不触碰 control。同一输入（含 `scanId` 与 `signal`）产生同一状态/响应对象，唯一外部副作用来自 control / preview 服务。
 - **scanId 只回显**：`scanId` 不再进入 `/state` 响应；分发器只把它原样放进旧 `invalidate`、旧 `prompt-preview` 与规范 `.../prompt-previews` 的预览响应；`DELETE /cache` 不产出 scanId；单调计数与每个宿主行的生命周期由 `applyUiHost` 持有。
-- **无写入的 plan 与拒绝 commit**：`plan` 永远只返回计划且无摘要元数据；`commit` 存在拒绝时先返回 400，绝不调用 `control.commit`；成功 commit / registry 后由 core 完成 `invalidate()` + 一次权威重读/重算，wire 只原样序列化必填 `WriteReport.digests`，不二次散列。
-- **取消与路由同步**：`signal` 传入 control 与 `preview.preview`，response close 由 `ui-host` 触发 abort；`CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` / `ROUTES` 与分发 handler map 由 `EXACT_ROUTE_DECLARATIONS` + `PREFIX_ROUTE_DECLARATIONS` 派生，`applyUiHost` 按路径清单注册 exact / prefix，测试对齐数量与集合；分发查穷举 `ROUTE_HANDLERS` / `PREFIX_ROUTE_HANDLERS`（`invalidate`、`cache` 独立 handler，不读 body）；三条 GET 读面共用 `readResult` 的带引号强 ETag / 精确 304 投影，304 仍执行 handler（重算清单）只省 body；派生资源与旧 alias 共用同一 handler 领域实现；资源写与写计划复用同一 `ControlHandler.plan*/apply*Write`。
+- **无写入的 plan 与拒绝 commit**：`plan` 永远只返回计划且无摘要元数据；`commit` 存在拒绝时先返回 400，绝不调用 `control.commit`；成功 commit / registry 后由 core 按受影响作用域级联失效 + 一次权威重读/重算，wire 只原样序列化必填 `WriteReport.digests`，不二次散列。
+- **取消与路由同步**：`signal` 传入 control 与 `preview.preview`，response close 由 `ui-host` 触发 abort；`CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` / `ROUTES` 与分发 handler map 由 `EXACT_ROUTE_DECLARATIONS` + `PREFIX_ROUTE_DECLARATIONS` 派生，`applyUiHost` 按路径清单注册 exact / prefix，测试对齐数量与集合；分发查穷举 `ROUTE_HANDLERS` / `PREFIX_ROUTE_HANDLERS`（`invalidate`、`cache` 独立 handler：旧路由全清、`cache` 校验 `cwd` 查询后作用域清，不读 body）；三条 GET 读面共用 `readResult` 的带引号强 ETag / 精确 304 投影，304 仍执行 handler（重算清单）只省 body；派生资源与旧 alias 共用同一 handler 领域实现；资源写与写计划复用同一 `ControlHandler.plan*/apply*Write`。
 - **资源写零写 / 报告不变量**：REST 与 RPC 单实体资源写共享 `applyResourcePlan` 的 stale-plan → plan-rejected → report 顺序；写前 / 拒绝 / stale-plan / 信封错误不写盘、不带 report；进入写阶段后的成功或失败都来自同一份完整 `WriteReport`（部分失败含 ok 行）；写后摘要失败显式内部错误、绝不 200 + 残缺摘要；资源表示响应在写后从同一代读取，不计算摘要。
 
 ### 5. 错误与失败语义
@@ -352,7 +352,7 @@
 ### 3. 行为契约
 
 - 清单顺序固定为 exact 声明顺序（`state → compose → chain → plan → commit → registry → invalidate → cache → prompt-preview → registry-view → prompt-lineage → findings → assemblies → registry-layers`）再接 prefix 声明顺序（`agents → models → aliases`）；每个元素是完整的绝对 pathname（包含 `/agent-atelier` 前缀），不是相对段。
-- 清单只表示“已挂路由”，不包含方法：`/state`、`/registry-view`、`/prompt-lineage`、`/findings`、`/assemblies`、`/registry-layers` 与 `/agents` / `/models` / `/aliases` prefix 的集合 / 读子路径是 GET，`/agents/<p>/<o>/<n>` 收 GET / PATCH，`/models/<modelName>` 收 GET / PATCH / POST / DELETE，`/aliases/<alias>` 收 PATCH / POST / DELETE，`/agents/<p>/<o>/<n>/prompt-previews` 与三个 `.../write-plans` 子路径只收 POST（marker + JSON content-type；write-plans 还需请求体），`/cache` 只收 DELETE（marker-only，204），旧 `compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview` 是 POST；信封、`content-type`、请求体大小与 `Allow` 由 `dispatchControlRequest` 按具体路径 / 方法判定应用，而不是由路径清单本身携带，也不会误免旧 `prompt-preview` 的 POST 围栏。
+- 清单只表示“已挂路由”，不包含方法：`/state`、`/registry-view`、`/prompt-lineage`、`/findings`、`/assemblies`、`/registry-layers` 与 `/agents` / `/models` / `/aliases` prefix 的集合 / 读子路径是 GET，`/agents/<p>/<o>/<n>` 收 GET / PATCH，`/models/<modelName>` 收 GET / PATCH / POST / DELETE，`/aliases/<alias>` 收 PATCH / POST / DELETE，`/agents/<p>/<o>/<n>/prompt-previews` 与三个 `.../write-plans` 子路径只收 POST（marker + JSON content-type；write-plans 还需请求体），`/cache` 只收 DELETE（marker-only，204，查询只收 `cwd`），旧 `compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`prompt-preview` 是 POST；信封、`content-type`、请求体大小与 `Allow` 由 `dispatchControlRequest` 按具体路径 / 方法判定应用，而不是由路径清单本身携带，也不会误免旧 `prompt-preview` 的 POST 围栏。
 - `applyUiHost` 对 exact 路径注册 `kind: 'exact'`，对 `/agents` / `/models` / `/aliases` 注册 `kind: 'prefix'`（能匹配其下详情、写资源、派生资源、写计划资源与 chunk 子路径，未知子路径仍 404）；注册 disposer 挂在本行的 `ctx.effect` 上，随行卸载撤销。
 - 宿主缺少 `agentControl` 或 `webServer` 时 `applyUiHost` warn 并直接返回，因此清单中的路由一条都不注册；`connection` 服务存在但形状不对时路由仍注册并声明 `required`，没有 `webserver/authorize` 决策时由宿主返回 503。
 - 分发器遇到清单内但不属于 `ROUTES` 的路径仍会 404；遇到方法不符返回 405 `method-not-allowed`。
@@ -671,7 +671,7 @@
 
 ### 3. 行为契约
 
-- `refreshKey` 是显式刷新信号（初值 0）：`useWorkspaceReload` 仅在一次成功回读替换快照后递增一次，刷新目录、切空间与写后回读共用同一 `reloadSnapshot`；失败 / 拒绝 / 零写不推进。模型关联页据此重取投影 / 隐藏选中行 / 别名链，提示词页据此重取继承投影与预览 agent 名单。
+- `refreshKey` 是显式刷新信号（初值 0）：`useWorkspaceReload` 仅在一次成功回读替换快照后递增一次，刷新目录、切空间与写后回读共用同一 `reloadSnapshot`；只有手动刷新传 `invalidate: true` 发当前 cwd 的作用域清缓存后再重读，切换工作空间不发缓存删除、初始加载不发、写后回读依赖服务端级联失效；失败 / 拒绝 / 零写不推进。模型关联页据此重取投影 / 隐藏选中行 / 别名链，提示词页据此重取继承投影与预览 agent 名单。
 - 写后回读成功推进 `refreshKey` 触发重取；回读失败时 `RegistryWriteOutcome.reloadError` 在场，两页各自推进本地 `retryTick` 触发重取，`RegistryWriteOutcome` 不再携带快照。
 - handler 只在对应读面接线时存在：缺席时各页如实呈现未接线说明；`onAgentList` 只注入 prompts slice，预览名单来自 `/agents` 集合的 `agents[].agentName`，不从 `ControlSnapshot` 推导；`onRegistryView`（token 感知结果，`fresh` 可带 `etag` / `not-modified`）与 `onPromptLineage` 分别驱动模型关联投影与提示词继承投影。
 - `onGroupAvailability` 只注入 models slice：整组开关只提交 `group + action`（服务端展开成员），缺席时按钮禁用并显示未接入说明；写成功（含 `unchanged`）后由 chunk 发一次异步条件回读（带上次 etag），token 未变不动视图、变化才替换，不重试，拒绝 / 失败不回读。
@@ -900,4 +900,3 @@
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [client README](../client/README.md)、[GroupAvailabilityPort 参考](./control.md#groupavailabilityport)、[GroupAvailabilityWriteReport 参考](./control.md#groupavailabilitywritereport)、[RegistryViewProps 参考](./dsh.md#registryviewprops)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
-

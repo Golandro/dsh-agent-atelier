@@ -52,7 +52,7 @@
 - **不重合并**：消费方不得从 `registryLayers` 自行推导合并结果或遮蔽关系之外的模型/别名列表；合并顺序的唯一实现归 catalog。
 - **缺 key 不是错误**：`assemblies` 缺 key 是「不可用」的数据化答案；消费方不得用默认计划或回退链补齐。
 - **`scope` 不缺席、不说谎**：`scope` 永远存在，消费方无需发明回退；`cwd`（要求的东西）与 `projectRoot`（实际扫到的东西）必须分开报告，目录消失时不得编造项目根，读面层事实也不得出现未扫描的项目层。
-- **快照是某一刻的冻结读**：没有文件 watcher；`createControlCore` 的快照读依赖 registry 的按项目根 memoise。刷新由 `ControlCore.invalidate()`（清两个 registry 的 memoise 缓存）或客户端 `invalidate()`（HTTP 发兼容 alias `POST /invalidate`；规范资源为 `DELETE /cache`）触发，下一次 `snapshot()` 重新扫描；UI 的刷新路径即「invalidate → snapshot」。`/invalidate` 与 `DELETE /cache` 只清缓存，不推进任何令牌。
+- **快照是某一刻的冻结读**：没有文件 watcher；`createControlCore` 的快照读依赖 registry 按作用域 key（解析后的 projectRoot 或用户全局 `''`）的 memoise。`ControlCore.invalidate()` 无参全清两个 registry 的 lazy memo 与 digestStates（provider 变更 / HMR / 旧 `/invalidate` / 测试夹具）；`invalidate({ cwd })` 与客户端 `invalidate(options?)` 按软边界只清解析后的作用域 key（HTTP 发 `DELETE /cache?cwd=…`，用户全局不带 cwd；RPC 传 `invalidate(cwd?, signal?)`；内存委托 core），下一次 `snapshot()` 重新扫描；UI 手动刷新路径即「作用域 invalidate → snapshot」。作用域失效与全清入口只清缓存，不推进任何令牌。
 - **只读视图**：`ControlSnapshot` 不携带字符偏移、编辑器范围或写回意图；编辑走 `DocumentEdit` / `WritePlan` / `WriteReport` 一路。
 
 ### 5. 错误与失败语义
@@ -75,7 +75,7 @@
 
 ### 7. 示例或测试指针
 
-- 消费示例：`src/client/features/advisor.tsx`（按 `findings.origin` 分组；`assemblies[selectedAgent]` 缺 key 渲染为不可用）；`src/client/chunks/list/rows.ts` 的 `deriveRows`；`src/client/features/page.tsx` 的 `reloadSnapshot`（invalidate → snapshot，并用 `snapshot.scope` 判断是否回退到 user-global）。
+- 消费示例：`src/client/features/advisor.tsx`（按 `findings.origin` 分组；`assemblies[selectedAgent]` 缺 key 渲染为不可用）；`src/client/chunks/list/rows.ts` 的 `deriveRows`；`src/client/features/page.tsx` 的 `reloadSnapshot`（手动刷新按当前 cwd 作用域 invalidate → snapshot，切换空间只读新作用域不删缓存，并用 `snapshot.scope` 判断是否回退到 user-global）。
 - 测试：`test/control-core.test.ts`（合并顺序、`findings` 归一化、`cwd: null` 省略 workspace 层、invalidate 后重扫）；`test/control-scope.test.ts`（宿主默认、显式 cwd、子目录向上找根、`cwd: null`、目录消失与祖先 `.git` 无项目层、子目录写层 / 落盘、三读面 scope 与层事实一致）；`test/control-assemblies.test.ts`（可解析 agent 有 key、无服务为 `{}`、策略拒绝省略 key、计划与 `composeSession` / `assembly.plan` 一致）；`test/control-client.test.ts` 与 `test/host-wiring.test.ts`（适配器契约、wire 与挂载行为）。
 
 ### 8. 相关链接
@@ -167,7 +167,7 @@
  - 资源内多笔编辑最终合并落在声明所在层（典型单文件）；不跨文件事务、不回滚已写文件。
  - 层文件「整层编辑或整层拒绝」：splice 前用 `readRegistryLayer` 校验当前层（坏层直接拒绝），splice 后再校验一次，最后经共享原子写 `atomicWriteFile` 写回；目标层文件不存在时 `add*` 可按 baseText `''` 创建。
 - 只改目标行 / 条目块；注释、未知键与兄弟条目原样保留；`add*` 自动补齐缺失 section 并把内联空 `aliases: {}` / `models: {}` 规范化为 `aliases:` / `models:`。
- - 任一成功写后由 core 调用 `invalidate()` 进入新代并按 #256 规则做一次权威写后摘要读取/重算；被拒绝的编辑不改动文件。
+- 任一成功写后由 core 按实际受影响作用域级联失效（项目层写只清该 projectRoot；用户层 / 跨层 / 无法判定清用户全局 `''` + 全部 projectRoot key）进入新代，并按 #256 规则做一次权威写后摘要读取/重算（仍用写请求作用域）；被拒绝的编辑不改动文件。
 
 ### 5. 错误与失败语义
 
@@ -212,7 +212,7 @@
 - 形状为 `results` + 必填 `digests`：commit 时每个 entry 恰好一行、顺序与 entries 一致；registry 编辑一行；空计划得到 `{ results: [], digests: [] }`。`digests` 条目为 `{ resourceId, entryETag, chunks }`，`resourceId` 为 `agent:<name>` 或 `model:<name>`；`entryETag` 为 `b3s:…` 或 `null`；`chunks` 为 `[{ slot, etag }]`，按 slot 升序，`entryETag` 为 `null` 时必须是 `[]`（Agent 空正文仍是 0 字节单 chunk 的 entry，模型缺 `sysPrompt` 或空串得到 `entryETag: null, chunks: []`）；条目按 `resourceId` 升序。
  - **资源写内核报告**：`ControlCore.applyResourcePlan()` 的 `report.results` 行带 `editIndices`（归属的原始输入下标）与净零行的 `unchanged: true`；旧兼容 `commit` / `applyRegistryEdit` / wire `/plan` `/commit` `/registry` 经 legacy 投影只保留旧字段，不新增可见 `editIndices` / `unchanged` / `file` 拒绝字段 / `base`。
 - **摘要领域规则**：只列成功写目标。`/commit` 计划条目携带 `agentName` 身份映射，报告按成功结果行映射到对应 agent；`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑产生 model 条目，`deleteModel` 无墓碑、`setAvailable` / `setModelGroup` 与别名编辑无条目；部分失败只列成功者，全失败或拒绝写得到 `digests: []`。
-- **写后重算**：任一成功写后核心调用 `core.invalidate()` 进入新加载代际，再由一次权威写后 registry 读取/重算投影成功目标的摘要（同一合并/生效赢家 `sysPrompt` 语义）；写路径不自行散列落盘字节、不新增客户端自算摘要、`/plan` 不带摘要元数据。REST 资源写按 #228 返回更新后的资源表示/状态，不套用 `WriteReport`（新 REST 资源写路由/表示接线归 #261）；旧兼容 REST 写响应只保留既有 `{ cwd, report }` / `{ cwd, error, report }` 信封，不附带读面令牌或读面体。
+- **写后重算**：任一成功写后核心按实际受影响作用域级联失效（项目层写只清该 projectRoot；用户层 / 跨层 / 无法判定清用户全局 `''` + 全部 projectRoot key）进入新加载代际，再由一次权威写后 registry 读取/重算投影成功目标的摘要（同一合并/生效赢家 `sysPrompt` 语义，读取仍用写请求作用域）；写路径不自行散列落盘字节、不新增客户端自算摘要、`/plan` 不带摘要元数据。REST 资源写按 #228 返回更新后的资源表示/状态，不套用 `WriteReport`（新 REST 资源写路由/表示接线归 #261）；旧兼容 REST 写响应只保留既有 `{ cwd, report }` / `{ cwd, error, report }` 信封，不附带读面令牌或读面体。
  - 全成功 → 200；失败行由唯一 `foldWriteReport` 折叠：任一 `conflict` / `read-only` → 409（有 `conflict` 取 `conflict`，否则 `read-only`），否则任一 `not-found` → 404，否则任一 `invalid-content` / `invalid-edit` / `io-error` → 500 `internal`；错误 `message` 取决定状态的严重度层中报告顺序第一条失败行（旧 `/commit` 多文件混合失败按此有意变更）。
  - wire 响应：200 为 `{ cwd, report }`；非 200 为 `{ cwd, error: { code, message }, report }`。客户端 `reportOrThrow` 用同一折叠结果抛 `ControlClientError(status, code, message, { report })`。
 
@@ -461,14 +461,14 @@
 | `snapshot` | 可选 `cwd`（`null` 显式 user-global；`undefined` 回退宿主默认；字符串向上找项目根，目录不存在则无项目根）；返回完整 `ControlSnapshot`，并行读取 agents / alias snapshot / layers / 两类诊断并归一化 findings；`assemblies` 经与会话相同的链解析投影。内存适配器直接用此值；HTTP/RPC 适配器改由读资源 / 投影端点组合。 |
 | `compose` | 读一个 agent 文档为 `ComposedAgentDocument`；传可选 `identity: { providerId, origin }`（严格身份调用用）时按严格三元身份解析，未知身份抛 `ResourceNotFoundError`；旧路径按 `agentName` 查无此 agent 抛 `UnknownAgentError`，文档文件读不到抛 `agent document is unreadable: <path>`。 |
 | `plan` | 旧兼容同步纯函数，转调 `planDocumentEdits(doc, edits)` 并做 legacy 投影（无 `base`、`editIndices`、拒绝 `file`）；无 I/O。 |
-| `commit` | 旧兼容入口：在单一写临界区内转调 `commitPlan(plan, fileSystem)` 得到逐文件结果行，任一成功行触发 `core.invalidate()` 再经一次权威写后 registry 读取/重算为成功 agent 附加 `WriteReport.digests`（按 `plan.entries[].agentName` 与成功行索引映射），返回 legacy 投影报告（不新增 `editIndices` / `unchanged`）；写失败行仍数据化，摘要读取/重算失败抛显式内部错误。 |
-| `applyRegistryEdit` | 旧兼容单笔 adapter：在单一写临界区内按 `(target.kind, target.name)` 读取 registry 写读集，调用统一内核 `planResourceEditsInternal(..., { allowUnknownResource: true, includeBase: false })` 规划，拒绝/成功都投影回既有单行 `WriteReport`（不新增可见字段、不暴露 400 `edit-rejected`）；成功后 `core.invalidate()` 再按 `setSysPrompt` / `addModel` 等提示词目标读回摘要；未知目标保持 `not-found` 拒绝行。 |
+| `commit` | 旧兼容入口：在单一写临界区内转调 `commitPlan(plan, fileSystem)` 得到逐文件结果行，任一成功行按实际受影响作用域级联失效后再经一次权威写后 registry 读取/重算为成功 agent 附加 `WriteReport.digests`（按 `plan.entries[].agentName` 与成功行索引映射，读取仍用写请求作用域），返回 legacy 投影报告（不新增 `editIndices` / `unchanged`）；写失败行仍数据化，摘要读取/重算失败抛显式内部错误。 |
+| `applyRegistryEdit` | 旧兼容单笔 adapter：在单一写临界区内按 `(target.kind, target.name)` 读取 registry 写读集，调用统一内核 `planResourceEditsInternal(..., { allowUnknownResource: true, includeBase: false })` 规划，拒绝/成功都投影回既有单行 `WriteReport`（不新增可见字段、不暴露 400 `edit-rejected`）；成功后按实际受影响作用域级联失效，再按 `setSysPrompt` / `addModel` 等提示词目标读回摘要（读取仍用写请求作用域）；未知目标保持 `not-found` 拒绝行。 |
 | `planResource` | 单实体资源纯计划入口（agent / model / alias）：先经资源 reader 校验信封（非法 kind / 身份失配 / 超 `MAX_EDITS` / 未知资源抛 `InvalidWriteRequestError`），再读取读集并调用纯 `planResourceEdits`；请求可带 agent 严格 `identity: { providerId, origin }`（#261，按三元身份解析而非仅按名）；返回带 `base` 的 `WritePlan`，可注入 `ControlDependencies.writeBaseDigest`；不写盘、不入写锁。 |
-| `applyResourcePlan` | 单实体资源写入口：在进程内单一写临界区内重读读集并重新计划；带 `base` 不符时在计划拒绝判定前返回 `{ kind: 'stale-plan' }`（零写、无 report）；否则计划有拒绝返回 `{ kind: 'plan-rejected', rejections }`（零写），否则逐文件原子提交（净零目标报 `unchanged: true`）并在任一成功后 `invalidate()` + 一次权威摘要读取/重算，返回 `{ kind: 'report', report }`；写后摘要失败显式抛错。请求可带 agent 严格 `identity`（#261），在写临界区内按三元身份重读目标。 |
+| `applyResourcePlan` | 单实体资源写入口：在进程内单一写临界区内重读读集并重新计划；带 `base` 不符时在计划拒绝判定前返回 `{ kind: 'stale-plan' }`（零写、无 report）；否则计划有拒绝返回 `{ kind: 'plan-rejected', rejections }`（零写），否则逐文件原子提交（净零目标报 `unchanged: true`）并在任一成功后按实际受影响作用域级联失效 + 一次权威摘要读取/重算（读取仍用写请求作用域），返回 `{ kind: 'report', report }`；写后摘要失败显式抛错。请求可带 agent 严格 `identity`（#261），在写临界区内按三元身份重读目标。 |
 | `planGroupSelection` | 组选择纯计划（#265）：按 `modelGroupOf` 从合并生效快照求 E，经策略管理器协议解析归属 / 层 / 能力 / 当前组态，返回规范 `selection?`、`effectiveMembers`、`rejections`、独立 `wbase:v1:` 读集 `base` 与 `unchanged`；不写盘、不入写锁、不存 plan token。 |
-| `applyGroupSelection` | 组选择 apply（#265）：共享单一写锁内先保守失效、重读重计划；`invert` 强制 base，缺失 / 不符先于计划拒绝返回 `{ kind: 'stale-plan' }`（零写无 report）；计划拒绝返回 `{ kind: 'plan-rejected', rejections }`；幂等目标或管理器未变返回 `unchanged` 报告不写盘；否则经策略管理器协议执行写调用，仅真实成功写后再次失效并做一次权威读取 / 重算，失败显式内部错误；报告区分真实本地逐文件行与策略管理器结果词汇。 |
-| `applyGroupAvailability` | 组可用性开关 apply（#240/#266）：共享单一写锁内先保守失效两 registry，从当前磁盘 / 合并生效快照按 `modelGroupOf` 重读该组 E 并展开既有 `setAvailable` 编辑；`open` 只写声明 false 的触发者（任一触发者只读 → 整单 `plan-rejected` `read-only`），`close` 写全部可写且声明 true 的成员并把只读成员放入报告顶层 `skipped`；无目标幂等 → `unchanged: true` 零写；E 空 → `not-found`、无效组键 → `invalid-group-key`；无 plan / base / stream，`digests: []`；逐文件原子写（多文件失败继续不回滚），写后保守失效。 |
-| `invalidate` | 同时清 `agentRegistry` 与 `aliasRegistry` 的 memoise 缓存；无返回值，不推进任何令牌。 |
+| `applyGroupSelection` | 组选择 apply（#265）：共享单一写锁内入口先保守失效请求作用域、重读重计划；`invert` 强制 base，缺失 / 不符先于计划拒绝返回 `{ kind: 'stale-plan' }`（零写无 report）；计划拒绝返回 `{ kind: 'plan-rejected', rejections }`；幂等目标或管理器未变返回 `unchanged` 报告不写盘；否则经策略管理器协议执行写调用，调用后按目标层路径级联失效受影响作用域，仅真实成功写后做一次权威读取 / 重算（读取仍用请求作用域），失败显式内部错误；报告区分真实本地逐文件行与策略管理器结果词汇。 |
+| `applyGroupAvailability` | 组可用性开关 apply（#240/#266）：共享单一写锁内入口先保守失效请求作用域，从当前磁盘 / 合并生效快照按 `modelGroupOf` 重读该组 E 并展开既有 `setAvailable` 编辑；`open` 只写声明 false 的触发者（任一触发者只读 → 整单 `plan-rejected` `read-only`），`close` 写全部可写且声明 true 的成员并把只读成员放入报告顶层 `skipped`；无目标幂等 → `unchanged: true` 零写；E 空 → `not-found`、无效组键 → `invalid-group-key`；无 plan / base / stream，`digests: []`；逐文件原子写（多文件失败继续不回滚），commit 后按实际落盘文件级联失效。 |
+| `invalidate` | 无参：全清 `agentRegistry` 与 `aliasRegistry` 的 lazy memo 与 digestStates（provider 变更 / HMR / 旧 `/invalidate` / 测试夹具）；`invalidate({ cwd })`：用与读面同一 `resolveScope` / `findProjectRoot` 解析作用域，按解析后的 projectRoot 或用户全局 `''` 只清该 key（缺失 / 坏 / 不存在 cwd → 用户全局），下一次读重扫；不推进任何令牌。 |
 | `composeSession` | 按 `ComposeSessionOptions` 解析链；成功返回 `ComposedAgentSession`，链耗尽抛 `ChainExhaustedError`，未知 agent 抛 `UnknownAgentError`；可带 `identity`（严格 `providerId` + `origin` + name 三元身份，供资源路由 / 预览使用，未知身份抛 `ResourceNotFoundError`）。 |
 | `chainReport` | 与 `composeSession` 相同的读取与引擎调用，但链耗尽作为 `exhausted: true` 数据返回；未知 agent 仍抛；可带 `identity` 走严格三元身份解析（未知身份抛 `ResourceNotFoundError`）。 |
 | `registryView` | 接收 `RegistryViewQuery` 与可选 `cwd`，经与 `snapshot` 共用的同代输入 helper 读取 agents / 合并快照 / 层投影 / 层诊断；模型类别再在同代读取中经 `group-read.ts` 消费策略管理器解析与存储列举，把组选择 / 管理归属 / 来源指针 / 诊断与顶层孤儿诊断传入纯投影，委托 `projectRegistryView` 计算三空间 × 两类别行、层关系、池、fan-in / reach、组折叠与组选择事实、计数、可用性与查询结果，并读取一次注入观测得到顶层 `healthObservation`；不调用 assemblies、不缓存、不写回 `available`。 |
@@ -487,10 +487,10 @@
 - **同一代读取**：`composeSession` 与 `chainReport` 共用 `resolveAgentChain`，并行读取文档定义（旧路径 `agentRegistry.get`，严格 `identity` 路径经同代扫描的 `findAgentDefinition`）与 `aliasRegistry.snapshot`；同一范围下文档与快照来自同一代 memoised 读取，不会拼出半刷新结果。
 - **唯一解析路径**：会话解析、链报告、`snapshot().assemblies` 都走同一个 `resolveModelChain` 调用；`planDirtyEdits` 是「edits → plan」的唯一分组实现（组内拒绝与未知 agent 都映射回原输入下标、逐笔保序），wire 不得另写分组。
 - **单一写临界区**：`commit` / `applyRegistryEdit` / `applyResourcePlan` / `applyGroupSelection` / `applyGroupAvailability` 共用同一个进程内 Promise 链互斥锁，串行化读 → 计划 → base 校验 → 逐文件 / 管理器写 → 失效 / 摘要 / 权威重算；跨进程 last-writer-wins、无 lockfile；纯 `planResource` / `planGroupSelection` 不入锁。
-- **缓存失效**：没有文件 watcher；读取靠 registry 的按项目根 memoise，`invalidate()` 清两个 registry，下一次调用重扫。成功写后由核心调用同一 `invalidate()` 进入新代并做一次权威重读/重算，不为摘要另起散列或跨代复用旧摘要。
+- **缓存失效**：没有文件 watcher；读取靠两个 registry 按作用域 key（解析后的 projectRoot 或用户全局 `''`）的 lazy memo 与 digestStates；无参 `invalidate()` 全清（provider 变更 / HMR / 旧 `/invalidate` / 测试夹具），`invalidate({ cwd })` / `DELETE /cache?cwd=…` / RPC `invalidate(cwd?)` 只清该 key。成功写后由核心按实际受影响作用域级联失效（项目层写只清该 projectRoot；用户层 / 跨层 / 无法判定清用户全局 `''` + 全部 projectRoot key）进入新代并做一次权威重读/重算（读取仍用写请求作用域），不为摘要另起散列或跨代复用旧摘要。
 - **按需读依赖**：`resolveProjectRoot`、`resolveSelectionPolicy`、`resolveAssembly`、`resolveObservations` 与 `resolvePolicyManagers` 都在调用时读取，不在 `createControlCore` 时捕获；观测闭包每次 projection / chainReport 调用最多求值一次；`resolveGroupSelectionOwner` 为模型提示词组选择资源提供可选 owner 声明（缺省无 owner 归内置通用管理器）。
 - **同代读面**：`snapshot`、`registryView`、`promptLineage`、`readState` / `readRegistryView` / `readPromptLineage` 与投影端点共用 scope / `readControlInputs` 路径，一次并行读取同一 scope 的 agents / alias snapshot / layers / 两类诊断；`registryView` 跳过 findings 与 assemblies 投影，并在模型类别上以同一组键 / 有效成员集合完成一次组选择与管理归属读取后才进入纯投影，`promptLineage` 还跳过观测读取；读资源直接消费同一扫描 / 合并结果，不重算摘要。
-- **内容清单令牌与缓存失效**：三读面 token 只由当前投影内容决定，成功写只有改变该读面内容时才换 token；`invalidate()` 清缓存而不推进令牌，下一次读取同内容得到同 token；清单出现未分类字段即抛 `ManifestFieldClassificationError`（宿主映射 500），不静默漏令牌。
+- **内容清单令牌与缓存失效**：三读面 token 只由当前投影内容决定，成功写只有改变该读面内容时才换 token；作用域失效与全清 `invalidate()` 清缓存而不推进令牌，下一次读取同内容得到同 token；清单出现未分类字段即抛 `ManifestFieldClassificationError`（宿主映射 500），不静默漏令牌。
 - **健康观测三态**：`healthObservation` 取 `ready` / `unavailable` / `error`；只有 `ready`（含空台账）才把逐条目最终 `health` 装饰到行与池条目上，先按 `available:false` 判 `disabled` 再复用 resolve 阈值；`error` 带 `observation-read-failed` / `observation-invalid-shape`，不泄露原始异常、不使读面失败。`/chain` 与关系投影共用同一状态结构；显式传入 `observations` / `now` 时以显式值为准且不调用注入闭包，`composeSession` 不自动读观测。
 - `snapshot().assemblies` 只吞 `ChainExhaustedError`（转成省略该 key）；其它异常原样重抛。assembly 服务缺席返回 `{}`。
 
@@ -1420,7 +1420,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 | `plan(agentName, edits, options?)` | 返回 legacy `WritePlan`（无 `base` / `editIndices` / 拒绝 `file`），目标文档只由 `edits[].agentName` 决定，未知 agent 等拒绝是数据（组内原下标、未知 agent 逐笔），不写盘；`agentName` 是冻结签名的兼容位（忽略、待退役）；HTTP 走 `POST plan`。 |
 | `commit(edits, options?)` | 返回 legacy 投影的带必填 `WriteReport.digests` 报告（不新增 `editIndices` / `unchanged`）；计划含任何 rejection 时以 `edit-rejected` 拒绝；HTTP 走 `POST commit`；状态折叠与 `reportOrThrow` 使用 `foldWriteReport`。 |
 | `applyRegistryEdit(edit, options?)` | 返回 legacy 单行带必填 `WriteReport.digests` 的报告；委托统一内核但保留旧投影（`remapAlias` 未知目标为 `invalid-edit` 拒绝行，绝不暴露 400 `edit-rejected`）；HTTP 走 `POST registry`。 |
-| `invalidate(options?)` | 清缓存，使下一次读取重扫；HTTP 走 `POST invalidate`；不推进任何内容清单令牌。 |
+| `invalidate(options?)` | 按 `options.cwd` 软边界作用域清缓存（缺失 / 坏 / 不存在 cwd 走用户全局 `''`），使该作用域下一次读取重扫；内存委托 core 作用域失效，HTTP 发 `DELETE /cache?cwd=…`（用户全局不带 cwd），RPC 传 `invalidate(cwd?, signal?)`；不推进任何内容清单令牌。 |
 | `planGroupSelection(request, options?)` | 组选择计划（可选能力，见 `GroupSelectionPort`）：返回 `GroupSelectionPlan`（`selection?` / `effectiveMembers` / `rejections` / `base` / `unchanged`）；HTTP 走 `POST model-groups/selection/plan`，RPC 调 `planGroupSelection`，内存委托 core。 |
 | `applyGroupSelection(request, options?)` | 组选择 apply（可选能力）：成功 / 未变返回 `GroupSelectionWriteReport`；`stale-plan` 409、计划拒绝 400 `edit-rejected`（带 `rejections`）、管理器失败经共享折叠映射；RPC / 内存 `mode: 'stream'` 逐帧回调 `accepted → committed → state`（仅原子写成功 + 写后回读成功才发 `committed`），REST 只回终态结果。 |
 | `applyGroupAvailability(request, options?)` | 组可用性 apply（可选能力，见 `GroupAvailabilityPort`）：只提交 `{ group, action }`（`open` / `close`，不枚举成员、不拼 `edits[]`）；成功 / 幂等未变返回 `GroupAvailabilityWriteReport`（顶层 `skipped` / `unchanged`、`digests: []`）；计划拒绝 400 `edit-rejected` + `rejections`、写阶段失败带完整 `report` 的折叠错误；RPC 调一元 `applyGroupAvailability`，HTTP 走 `PATCH model-groups/availability`，内存委托 core。 |
@@ -1444,7 +1444,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - 客户端不计算 BLAKE3、不组装 entry ETag、不补造摘要；`WriteReport.digests` 只原样透传服务端值。
 - `ControlClient` 成员表冻结为七个；新增能力（如预览、关系投影、提示词继承投影、`GroupSelectionPort`、`GroupAvailabilityPort` 与 #261 的 `ResourceWritePort`）通过交叉类型 / 可选方法扩展，不往接口里加成员；#265 新增可选 `GroupSelectionPort`，#269 新增可选 `GroupAvailabilityPort`，`ResourceWritePort` 与 `GroupAvailabilityPort` 由三个适配器实现并纳入 `ReadTokenCapableControlClient` 全能力交集。客户端不计算摘要、不组装 entry，也不使用 `If-Match` 或条件写。
 - 读操作不写盘；`plan` 不写盘；`commit` 遇拒绝整体不写。
-- 适配器均 Node-free（`client-errors.ts`、`http-client.ts` 与 `read-resources.ts` 不 import `node:*`），浏览器 bundle 与 `test/` 可共用；`invalidate` 后下一次读才重扫。
+- 适配器均 Node-free（`client-errors.ts`、`http-client.ts` 与 `read-resources.ts` 不 import `node:*`），浏览器 bundle 与 `test/` 可共用；作用域 `invalidate` 只清对应 key，下一次读才重扫，其他作用域缓存保持。
 
 ### 5. 错误与失败语义
 
@@ -1956,23 +1956,23 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - **定义**：`src/control/http-client.ts`（窄子入口，含 `HttpControlClientOptions`）；经 `src/control/index.ts` 导出。
 - **返回类型**：`PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort & ResourceWritePort`（`ControlClient` 加上可选的预览、关系投影、提示词继承投影、读面令牌与 #261 资源写能力）；默认 `baseUrl` 为文档相对的 `agent-atelier`（去尾斜杠）。
-- **wire 对端**：`src/dsh/host/wire.ts` 的 exact + prefix 路由，路径清单以 `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` 为准（`state`、`registry-view`、`prompt-lineage`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`cache`、`prompt-preview`、`findings`、`assemblies`、`registry-layers` 与前缀资源 `agents` / `models` / `aliases`）；冻结成员继续调用旧 `compose` / `chain` / `prompt-preview` / `invalidate` 兼容路由；读资源端口调用规范父详情 `GET .../agents/<p>/<o>/<n>`、chunks 裸数组 `GET .../chunks`、`.../chain-report`、`.../prompt-previews` 与 `DELETE /cache`，并按 #261 新增调用 REST 资源写 PATCH / POST / DELETE 与 `POST .../write-plans`。
+- **wire 对端**：`src/dsh/host/wire.ts` 的 exact + prefix 路由，路径清单以 `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` 为准（`state`、`registry-view`、`prompt-lineage`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`cache`、`prompt-preview`、`findings`、`assemblies`、`registry-layers` 与前缀资源 `agents` / `models` / `aliases`）；冻结成员继续调用旧 `compose` / `chain` / `prompt-preview` 兼容路由，`invalidate` 走规范作用域 `DELETE /cache?cwd=…`；读资源端口调用规范父详情 `GET .../agents/<p>/<o>/<n>`、chunks 裸数组 `GET .../chunks`、`.../chain-report`、`.../prompt-previews`，并按 #261 新增调用 REST 资源写 PATCH / POST / DELETE 与 `POST .../write-plans`。
 - **构造选项**：`baseUrl?`、`cwd?`、`fetchImpl?`、`headers?`。
 
 ### 3. 行为契约
 
 - 每次 `request()`：若调用 signal 已中止立即抛 `abortError()`；`cwd` 取「调用 `cwd` → 构造选项 `cwd`」。
 - URL 与方法：`GET state` 仅在 `cwd !== undefined` 时附 `?cwd=`；`GET registry-view` 附 `cwd`（若已定义）及严格查询串 `space` / `kind` 与可选 `text` / `onlyIssues` / `sort` / `direction`（缺省字段不发送）；`GET prompt-lineage` 与全部读资源只附 `cwd`（若已定义）；其余 POST 路径不带查询参数。
-- 非 GET 请求：`accept: application/json`，强制 `content-type: application/json` 与 marker 头（方法联合含 `POST` / `PATCH` / `DELETE`）；旧 POST 写路由的 body 在 `cwd` 已定义时为 `{ ...payload, cwd }`，否则为 `payload ?? {}`；`invalidate` 发 `{}`。新的资源写 PATCH / POST / DELETE 与 `POST .../write-plans` 把 `cwd` 放严格查询、body 只带 `edits[]`（apply 另带 `base?`），并以 `encodeURIComponent` 编码路径段。
+- 非 GET 请求：`accept: application/json`，强制 `content-type: application/json` 与 marker 头（方法联合含 `POST` / `PATCH` / `DELETE`）；旧 POST 写路由的 body 在 `cwd` 已定义时为 `{ ...payload, cwd }`，否则为 `payload ?? {}`；`invalidate` 发 `DELETE /cache`，把有效 `cwd` 放严格查询（用户全局不带 cwd），body 为 `{}`。新的资源写 PATCH / POST / DELETE 与 `POST .../write-plans` 把 `cwd` 放严格查询、body 只带 `edits[]`（apply 另带 `base?`），并以 `encodeURIComponent` 编码路径段。
 - `fetch` 抛错：signal 已中止则抛 `abortError()`，否则原样重抛；读完 body text 后再检查一次 signal 取消。
 - 资源写：`plan*` 走 `POST .../write-plans` 并把响应体校验为带非空 `base` 与 `entries` / `rejections` 数组的 `WritePlan` 本体；`apply*` 按资源与编辑种类派生 PATCH / POST / DELETE（agent 恒 PATCH；model/alias 含删除编辑 → DELETE、含新增编辑 → POST、否则 PATCH），成功 204 返回无 resource 结果，200 / 201 剥离顶层 `unchanged` 后得到资源表示；非 2xx 继续经 `errorFromBody` 还原 `rejections` / `report`。
 - 响应解析：空 body 视为 `{}`；非法 JSON → `ControlClientError(response.status, 'internal', 'control route returned invalid JSON')`；既非对象也非数组 → `control route returned a non-object body`；非 2xx → `errorFromBody`（`code` 取 body `error.code`，否则按状态默认表；`message` 取 body `error.message`，否则 `control route failed with HTTP <status>`；透传 `rejections` / `report`）；chunks 数组端点要求顶层 JSON 数组并逐项校验 `slot` / `etag` / `text`。
-- 2xx 必需字段：`state` 校验 `cwd` / `scope` 作为 `/state` 值并读取 `etag` 头；`compose` → `document`；`plan` → `plan`；`commit` / `registry` → `report`；`chain` → `report` 且 `exhausted` 必须是布尔（否则 500 `control route response is missing "exhausted"`）；`registryView` 直接返回响应体作为 `RegistryView`；`promptLineage` 校验 `cwd` / `scope` / `layers` / `models` 后作为 `PromptLineageView` 返回；读资源集合 / 详情 / 投影分别校验顶层 `cwd` / `scope` 与字段数组 / 对象（`agentDetail` 另校验 `framing` 对象与 `blocks` 数组）；缺失字段抛 `500 internal` `control route response is missing "<field>"`；`.../chunks` 裸数组与 `agentChunks` / `modelChunks` RPC 返回 `ChunkPayload[]`。`promptPreview` 走 `POST prompt-preview`，结果经 `previewViewOf` 转渲染信封；`invalidate` 忽略响应体。
+- 2xx 必需字段：`state` 校验 `cwd` / `scope` 作为 `/state` 值并读取 `etag` 头；`compose` → `document`；`plan` → `plan`；`commit` / `registry` → `report`；`chain` → `report` 且 `exhausted` 必须是布尔（否则 500 `control route response is missing "exhausted"`）；`registryView` 直接返回响应体作为 `RegistryView`；`promptLineage` 校验 `cwd` / `scope` / `layers` / `models` 后作为 `PromptLineageView` 返回；读资源集合 / 详情 / 投影分别校验顶层 `cwd` / `scope` 与字段数组 / 对象（`agentDetail` 另校验 `framing` 对象与 `blocks` 数组）；缺失字段抛 `500 internal` `control route response is missing "<field>"`；`.../chunks` 裸数组与 `agentChunks` / `modelChunks` RPC 返回 `ChunkPayload[]`。`promptPreview` 走 `POST prompt-preview`，结果经 `previewViewOf` 转渲染信封；`invalidate` 发 `DELETE /cache` 并忽略响应体。
 - 模块不 import `node:*`，可在浏览器与 `test/` 同时运行。
 
 ### 4. 不变量与状态 / 生命周期
 
-- 文档相对 base URL，使 Desktop 与子路径宿主一致；适配器自身无缓存，`invalidate` 只是转发给宿主。`readSnapshot` / `readRegistryView` / `readPromptLineage` 把响应头带引号的 `etag` 解为逻辑内容清单令牌返回；传 `ifNoneMatch` 时以 `"<token>"` 发送 `If-None-Match`，304 折成 `{ kind: 'not-modified', token }` 且不要求 body；`snapshot()` 并读八个端点并交给 `composeControlSnapshot`。
+- 文档相对 base URL，使 Desktop 与子路径宿主一致；适配器自身无缓存，`invalidate` 只是把作用域 cwd 转发给宿主 `DELETE /cache`。`readSnapshot` / `readRegistryView` / `readPromptLineage` 把响应头带引号的 `etag` 解为逻辑内容清单令牌返回；传 `ifNoneMatch` 时以 `"<token>"` 发送 `If-None-Match`，304 折成 `{ kind: 'not-modified', token }` 且不要求 body；`snapshot()` 并读八个端点并交给 `composeControlSnapshot`。
 - 每个 mutation 都带 marker 与 content-type；只读的 `GET state` / `GET registry-view` / `GET prompt-lineage`、读资源集合 / 详情 / chunks 数组 / chunk 槽位与三个投影端点永不携带 marker、content-type（chunk 槽位只发接受文本）或 body；signal 原样传入 `fetch`。
 - 2xx 协议漂移不默认化（尤其 `exhausted` 必须显式布尔），错误统一为 `ControlClientError`；abort 与业务错误分离。
 - 与内存适配器共享同一 `ControlClientError` 类与 marker 常量，契约测试对两者同跑。
@@ -2271,15 +2271,15 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - **定义**：`src/control/endpoint.ts`；经 `src/control/index.ts` 导出。
 - **参数**：`ControlHandlerDependencies`（`core`、可选 `preview` 预览端口、可选 `nextScanId`）。
-- **返回**：`ControlHandler`，三十一个 RPC 操作成员（`state` / `registryView` / `compose` / `chain` / `plan` / `commit` / `registry` / `invalidate` / `promptPreview` / `promptLineage` / `listAgents` / `listModels` / `listAliases` / `agentDetail` / `modelDetail` / `agentChunk` / `modelChunk` / `agentChunks` / `modelChunks` / `findings` / `assemblies` / `registryLayers` / `planGroupSelection` / `applyGroupSelection` / `applyGroupAvailability` 与 #261 的 `planAgentWrite` / `applyAgentWrite` / `planModelWrite` / `applyModelWrite` / `planAliasWrite` / `applyAliasWrite`）加仅 REST 资源路由使用的严格身份读法 `agentChainReport` / `agentPromptPreview`（按 `providerId, origin, agentName` 解析，`agentDocument` 已删除）；组选择另有流式 `streamGroupSelection`（`accepted → committed → state` 帧，仅 RPC stream descriptor 消费，REST 取一元终态）。
+- **返回**：`ControlHandler`，三十一个 RPC 操作成员（`state` / `registryView` / `compose` / `chain` / `plan` / `commit` / `registry` / `invalidate` / `promptPreview` / `promptLineage` / `listAgents` / `listModels` / `listAliases` / `agentDetail` / `modelDetail` / `agentChunk` / `modelChunk` / `agentChunks` / `modelChunks` / `findings` / `assemblies` / `registryLayers` / `planGroupSelection` / `applyGroupSelection` / `applyGroupAvailability` 与 #261 的 `planAgentWrite` / `applyAgentWrite` / `planModelWrite` / `applyModelWrite` / `planAliasWrite` / `applyAliasWrite`）加仅 REST 资源路由使用的严格身份读法 `agentChainReport` / `agentPromptPreview`（按 `providerId, origin, agentName` 解析，`agentDocument` 已删除）、仅旧 `/invalidate` 使用的全清方法 `invalidateAll`；组选择另有流式 `streamGroupSelection`（`accepted → committed → state` 帧，仅 RPC stream descriptor 消费，REST 取一元终态）。
 
 ### 3. 行为契约
 
-- `cwd` 是软边界：缺失、非绝对、空、含 NUL 或超长都归一化为 `null`（用户全局）；`invalidate` 只清 core 缓存，不推进任何令牌；成功写只有改变对应读面内容时才改变其内容清单令牌，失败写与 plan 拒绝不改变。
+- `cwd` 是软边界：缺失、非绝对、空、含 NUL 或超长都归一化为 `null`（用户全局）；`invalidate(cwd?, call?)` 只按归一化 cwd 的作用域清 core 缓存（RPC `invalidate(cwd?, signal?)` 同语义，结果仍 `{ ok: true, scanId }`），`invalidateAll(call?)` 保留全清给旧 `/invalidate`；均不推进任何令牌；成功写只有改变对应读面内容时才改变其内容清单令牌，失败写与 plan 拒绝不改变。
 - `cwd` 归一化复用导出的 `normalizeEndpointCwd`；REST 与宿主 strict codec 经 `readCwdValue` 薄包装共享同一字符串规则，非字符串只在信封 / codec 层报错。
-- 旧动作方法 `compose` / `chain` / `promptPreview` 仍按 `agentName` 兼容解析并服务旧 alias；规范资源路由调用 `agentChainReport` / `agentPromptPreview` 与读资源 `agentDetail` / `agentChunks` / `modelChunks`，把 `(providerId, origin)` 严格身份传给 core / preview（未知三元身份抛 `ResourceNotFoundError`，预览字节保留 `identity` 透传与 404/503 映射），同一领域实现驱动规范资源与旧 alias；`.../document` 路由与 handler 已删除。`DELETE /cache` 经同一 `invalidate` handler 清缓存、不返回 scanId；`invalidate` 只清 core 缓存，不推进任何令牌。
+- 旧动作方法 `compose` / `chain` / `promptPreview` 仍按 `agentName` 兼容解析并服务旧 alias；规范资源路由调用 `agentChainReport` / `agentPromptPreview` 与读资源 `agentDetail` / `agentChunks` / `modelChunks`，把 `(providerId, origin)` 严格身份传给 core / preview（未知三元身份抛 `ResourceNotFoundError`，预览字节保留 `identity` 透传与 404/503 映射），同一领域实现驱动规范资源与旧 alias；`.../document` 路由与 handler 已删除。`DELETE /cache?cwd=…` 经 `invalidate` handler 按作用域清缓存、不返回 scanId；`invalidate` 只清 core 缓存，不推进任何令牌。
 - `state` / `registryView` / `promptLineage` 返回 `EndpointRead`（`{ value, etag }`），`etag` 是由 core 同代投影派生的 `b3s:` 内容清单令牌（不含修订、不做弱比较）；`state.value` 是 `{ cwd, scope }`；读资源返回资源 payload（无 `etag` 包装）；plan 拒绝、写报告、未知 agent 与未知资源分别保持 control 域形状 / `UnknownAgentError` / `ResourceNotFoundError`；缺 preview 端口抛 `EndpointUnavailableError`。
-- `commit` / `registry` 把同一 scope 传给 core，写报告原样携带必填 `WriteReport.digests`（不新增读面令牌或读面体）；任一成功写后 core 已做 `invalidate()` + 权威重读/重算，handler 不二次重算摘要；写后摘要失败由 core 显式抛错，handler 不吞成 200 报告。
+- `commit` / `registry` 把同一 scope 传给 core，写报告原样携带必填 `WriteReport.digests`（不新增读面令牌或读面体）；任一成功写后 core 已按受影响作用域级联失效 + 权威重读/重算，handler 不二次重算摘要；写后摘要失败由 core 显式抛错，handler 不吞成 200 报告。
 - 资源写 `plan*/apply*Write` 把资源请求（agent 带严格 `identity`、apply 带可选 `base`）与归一化 scope 传给 core 的 `planResource` / `applyResourcePlan`，返回 `{ cwd, plan }` 或 `ResourceWriteEndpointResult`（stale-plan / plan-rejected / report）；REST 写路由复用同一 handler 方法，REST 写计划资源复用其 plan 逻辑。
 - `applyGroupAvailability` 把组可用性请求与归一化 scope 传给 core，返回 `{ cwd, result }`（`plan-rejected` 数据拒绝或 `report`）；REST `PATCH /model-groups/availability` 与 RPC `applyGroupAvailability` 复用同一实现，无 plan / base / stream。
 
@@ -2321,12 +2321,12 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 - `commit` / `applyRegistryEdit` 把同一 scope 传给 core 并返回带必填 `digests` 的报告；core 的写后摘要失败折成 `ControlClientError(500, 'internal')`（无残缺 report），摘要值只透传不计算。
 - 注入的 `preview` 收到归一化后的 `cwd`（相对 / 空串等软非法值归一为 `undefined`），与 handler 的 `promptPreview` 口径一致。
 - `plan` 复用共享 `planDirtyEdits`，目标只由 `edits[].agentName` 决定，未知 agent 等拒绝作为数据返回；`commit` 任一编辑被拒抛 `ControlClientError(400, 'edit-rejected', …, { rejections })`，写报告失败经 `reportOrThrow` 映射 404 / 409 / 500；缺 preview 端口时 `promptPreview` 抛 `503 unavailable`。
-- 内存适配器直接委托 core 的 `readState` / `readRegistryView` / `readPromptLineage`：返回 `{ kind: 'fresh', value, token }`，token 是与 HTTP/RPC 同算法、同内容的内容清单令牌；`invalidate` 只清缓存，不推进令牌；既有写方法的 await 后取消检查保持原样。
+- 内存适配器直接委托 core 的 `readState` / `readRegistryView` / `readPromptLineage`：返回 `{ kind: 'fresh', value, token }`，token 是与 HTTP/RPC 同算法、同内容的内容清单令牌；`invalidate(options?)` 按软边界 `cwd` 委托 core 作用域失效（缺省用户全局），不推进令牌；既有写方法的 await 后取消检查保持原样。
 - 资源写直接调 core：`plan*` 返回带 base 的 `WritePlan`；`apply*` 调 `applyResourcePlan`（无 identity 的 agent 兼容按名，Agent 写带 `identity`），stale-plan / 计划拒绝 / 报告失败分别映射 409 / 400 / `reportOrThrow`，成功读回资源表示（DELETE 204 不读）并返回 `ResourceWriteOutcome`；`InvalidWriteRequestError` 映射 400 `invalid-request`。
 
 ### 4. 不变量与状态 / 生命周期
 
-- 适配器无自身缓存；写操作委托 core，`invalidate` 只委托 core 失效；读面共享时与 HTTP / RPC 适配器同一端口语义。
+- 适配器无自身缓存；写操作委托 core，`invalidate` 只委托 core 按作用域失效（不传 cwd 即用户全局）；读面共享时与 HTTP / RPC 适配器同一端口语义。
 
 ### 5. 错误与失败语义
 
@@ -3191,7 +3191,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 3. 行为契约
 
-- 方法集合：`snapshot`、`registryView`、`compose`、`chain`、`plan`、`commit`、`applyRegistryEdit`、`invalidate`、`promptPreview`、`promptLineage`、`listAgents`、`listModels`、`listAliases`、`agentDetail`、`modelDetail`、`agentChunk`、`modelChunk`、`findings`、`assemblies`、`registryLayers`、`planAgentWrite`、`applyAgentWrite`、`planModelWrite`、`applyModelWrite`、`planAliasWrite`、`applyAliasWrite`、`planGroupSelection`、`applyGroupSelection`、`applyGroupAvailability`。
+- 方法集合：`snapshot`、`registryView`、`compose`、`chain`、`plan`、`commit`、`applyRegistryEdit`、`invalidate`、`promptPreview`、`promptLineage`、`listAgents`、`listModels`、`listAliases`、`agentDetail`、`modelDetail`、`agentChunk`、`modelChunk`、`findings`、`assemblies`、`registryLayers`、`planAgentWrite`、`applyAgentWrite`、`planModelWrite`、`applyModelWrite`、`planAliasWrite`、`applyAliasWrite`、`planGroupSelection`、`applyGroupSelection`、`applyGroupAvailability`。`invalidate(cwd?, signal?)` 的参数表含可选软边界 `cwd`，作用域语义与 `DELETE /cache` 相同，结果仍为 `{ ok: true, scanId }`（`scanId` 只是请求级回显）。
 - 每个方法返回 `Promise<RpcControlResult<Value>>`，失败分支带结构化 `{ code, message, details? }`；source 末位 `signal?: AbortSignal` 对应 cancellation；可选参数以 `undefined` 占位，`cwd` 支持 null / undefined。
 - 结果形状由各方法的结果 codec 在宿主 Gateway 编码路径（`encode`）实际校验（#213）：每次一元结果经宿主 `encodeRpcResult` 调用结果 codec 的 `encode`，执行同一 strict `parse`，畸形结果为 `gateway/internal`；写计划 `{ cwd, plan }`（plan 必带 base），写报告 `{ cwd, report }`（必填 `digests`），读面令牌为 `{ value, etag }` 数据字段，`applyGroupSelection` 流帧由宿主 `groupSelectionStream` 以同一解析器逐帧校验（畸形帧为 `agent-atelier/internal`，Gateway 流下行不调用结果 codec）。客户端结果 codec 不设 `decode`，不在浏览器重复解析。
 
@@ -3342,3 +3342,46 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [AgentAtelierRpcNamespace 参考](./control.md#agentatelierrpcnamespace)、[createRpcControlClient 参考](./control.md#createrpccontrolclient)、[ReadTokenCapableControlClient 参考](./control.md#readtokencapablecontrolclient)、[control README](../control/README.md)
+
+## createControlCore
+
+### 1. 一句话职责
+
+`createControlCore` 组装并返回 `ControlCore` 服务实例：把注入的两个 registry、文件系统端口、作用域解析与可选观测 / 策略管理器接缝绑到同一份进程内写锁与读面上。它不做宿主接线、不注册 Cordis 服务，也不重新实现 catalog 合并或文件 I/O。
+
+### 2. 定义 / 入口
+
+- **实现**：`src/control/core.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **参数**：`ControlDependencies`（registry、`fileSystem`、`resolveProjectRoot` / `resolveProjectRootFor` / `resolveDshHome`、可选写基线摘要、观测解析、策略管理器与组选择归属钩子）。
+- **返回**：`ControlCore` 公共接口；写方法共享单一 Promise 链写锁，读面同代读取。
+
+### 3. 行为契约
+
+- `resolveProjectRootFor` 若注入，用 catalog `findProjectRoot` 核对目录存在后决定写面与读面唯一项目根；目录不存在时 scope 的 `projectRoot` 为 `null`，走用户全局；未注入时把请求目录本身作为项目根（测试内存装配兼容）。
+- `invalidate()` 无参全清两个 registry 的 lazy memo 与 digestStates；`invalidate({ cwd })` 走与读面相同的 `resolveScope` 只为解析后的作用域 key 清缓存（用户全局 key 为 `''`），不推进任何读面令牌。
+- 成功写后的失效按实际受影响作用域级联：落盘路径全部位于请求项目根的已知项目层根（`.dsh/agents` / `.agents/agents`）且不在用户层时只清该 projectRoot；用户层 / 跨层 / 无法判定清用户全局与全部 projectRoot key。写后摘要的权威读取仍使用写请求作用域。
+
+### 4. 不变量与状态 / 生命周期
+
+- 一次构造即固定依赖与写锁；同一实例的并发写串行，读面从 registry 同代结果派生，不另建第二份缓存。
+- 无文件 watcher；缓存换代只由作用域 / 全清失效、provider 变更或加载失败触发；摘要状态随注册表代际存在，不落盘。
+
+### 5. 错误与失败语义
+
+- 写计划拒绝与写失败行是数据；写后摘要读取 / 重算失败显式抛 `WriteDigestError` 类内部错误，不返回残缺摘要；非法资源写信封抛 `InvalidWriteRequestError`。
+- 读面投影从注入依赖读取异常时原样 reject；abort 检查保留调用方取消语义；策略管理器能力缺失 / 失败按数据化原因返回，不回落本地副本。
+
+### 6. 扩展点
+
+- 新增核心能力先扩展 `ControlCore` 与 `ControlDependencies`，再把方法补进 handler / 端点操作表与客户端适配器；写面共用同一写锁与 `invalidateWriteScope` 级联，不在调用方自行清缓存。
+- 测试装配可注入真实 registry 包装或自定义 `resolveProjectRootFor`；生产接线只在宿主 `src/dsh/host/core.ts`。
+
+### 7. 示例或测试指针
+
+- 生产接线：`src/dsh/host/core.ts`；测试装配：`test/support/memory.ts`。
+- 测试：`test/control-core.test.ts`、`test/control-scope.test.ts`、`test/control-cache-scope.test.ts`（作用域失效与写后级联）、`test/control-write-digest-failures.test.ts`（写后摘要失败与拒绝语义）、`test/control-client.test.ts`（三适配器共用 core 行为）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)、[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
+- [ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)、[control 模块说明](../../src/control/AGENTS.md)

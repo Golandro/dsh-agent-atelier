@@ -189,7 +189,7 @@ describe('control handler (host-agnostic seam)', () => {
     expect(firstLineage.etag).not.toBe(first.etag)
     expect(firstLineage.etag).not.toBe(firstView.etag)
 
-    const invalidated = await handler.invalidate({ scanId: 7 })
+    const invalidated = await handler.invalidate(PROJECT, { scanId: 7 })
     expect(invalidated).toEqual({ ok: true, scanId: 7 })
     const afterState = await handler.state(PROJECT, { scanId: 8 })
     const afterView = await handler.registryView(view, PROJECT, { scanId: 9 })
@@ -228,7 +228,7 @@ describe('control handler (host-agnostic seam)', () => {
     const afterRegistryLineage = (await handler.promptLineage(PROJECT)).etag
     expect(afterRegistryLineage).not.toBe(afterCommitLineage)
 
-    await handler.invalidate()
+    await handler.invalidate(PROJECT)
     expect((await handler.promptLineage(PROJECT)).etag).toBe(afterRegistryLineage)
 
     const failingCore: ControlCore = {
@@ -365,7 +365,7 @@ describe('host endpoint factory', () => {
       plan: ['edits', 'cwd'],
       commit: ['edits', 'cwd'],
       applyRegistryEdit: ['edit', 'cwd'],
-      invalidate: [],
+      invalidate: ['cwd'],
       promptPreview: ['agentName', 'cwd'],
       promptLineage: ['cwd'],
       listAgents: ['cwd'],

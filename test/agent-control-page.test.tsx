@@ -533,6 +533,7 @@ describe('面板壳：宿主 hook 数据链', () => {
     await waitFor(() => expect(
       requests.filter((request) => request.url.pathname === '/agent-atelier/state').length,
     ).toBeGreaterThan(stateCallsBeforeWrite))
+    expect(requests.some((request) => request.url.pathname === '/agent-atelier/cache')).toBe(false)
     fireEvent.click(view.getByRole('button', { name: '刷新目录' }))
     for (const pathname of [
       '/agent-atelier/agents/fs/user/alpha/chain-report',
@@ -559,7 +560,7 @@ describe('面板壳：宿主 hook 数据链', () => {
     }
     const cacheRequest = requests.find((request) => request.url.pathname === '/agent-atelier/cache')
     expect(cacheRequest?.method).toBe('DELETE')
-    expect(cacheRequest?.url.searchParams.has('cwd')).toBe(false)
+    expect(cacheRequest?.url.searchParams.get('cwd')).toBe('/work/alpha')
     for (const request of requests) {
       if (request.url.pathname === '/agent-atelier/cache') continue
       expect(request.url.searchParams.get('cwd'), `${request.method} ${request.url.pathname} 应带查询串 cwd`).toBe('/work/alpha')
