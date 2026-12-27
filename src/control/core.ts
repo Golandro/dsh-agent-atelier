@@ -157,6 +157,8 @@ export interface ControlDependencies {
    */
   readonly resolveProjectRootFor?: ((cwd: string) => Promise<string | undefined>) | undefined
   readonly resolveDshHome: () => string
+  /** Resolves the shared agents home ($DSH_AGENTS_HOME / ~/.agents); user-agents layer root is <home>/agents. */
+  readonly resolveAgentsHome?: (() => string) | undefined
   /** Diagnostic sink; `undefined` discards the log line. */
   readonly warn?: ((message: string) => void) | undefined
   /**
@@ -528,10 +530,16 @@ function pathInsideRoot(root: string, file: string): boolean {
  * The single scope key affected by a write, or `undefined` when the write may
  * touch user-level / cross-layer / undecidable files (cascade to every scope).
  */
-function writtenScopeKeyOf(scope: ResolvedScope, files: readonly string[], dshHome: string): string | undefined {
+function writtenScopeKeyOf(
+  scope: ResolvedScope,
+  files: readonly string[],
+  dshHome: string,
+  agentsHome: string | undefined,
+): string | undefined {
   if (scope.projectRoot === null || files.length === 0) return undefined
   const projectRoot = scope.projectRoot
   const userRoots = [join(dshHome, 'agents')]
+  if (agentsHome !== undefined) userRoots.push(join(agentsHome, 'agents'))
   const projectRoots = [join(projectRoot, '.dsh', 'agents'), join(projectRoot, '.agents', 'agents')]
   for (const file of files) {
     if (userRoots.some((root) => pathInsideRoot(root, file))) return undefined
@@ -655,7 +663,12 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
   /** Clear every cache affected by writes to `files` under the request scope. */
   const invalidateWriteScope = (scope: ResolvedScope, files: readonly string[]): void => {
-    invalidateRegistries(writtenScopeKeyOf(scope, files, dependencies.resolveDshHome()))
+    invalidateRegistries(writtenScopeKeyOf(
+      scope,
+      files,
+      dependencies.resolveDshHome(),
+      dependencies.resolveAgentsHome?.(),
+    ))
   }
 
   /** Scope clear with the same walk as the read/write face; missing scope is user-global. */

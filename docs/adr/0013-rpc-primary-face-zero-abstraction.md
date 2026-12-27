@@ -15,6 +15,8 @@
 
 ## 背景
 
+**修订（#276 / #277 / #278 / #279）**：读资源 `.../document` 删除，改为父详情（含 `framing` / `blocks` 与轻量 `diagnostics`）与 `GET .../agents/<provider>/<origin>/<name>/chunks`、`GET .../models/<modelName>/chunks`（裸 JSON 数组、无 HTTP ETag/304）；RPC 追加具名 `agentChunks` / `modelChunks`（共 31 方法，保留单项 chunk 与旧方法）；`DELETE /agent-atelier/cache` 改为按软边界 `cwd` 作用域失效，RPC `invalidate` 接受可选 `cwd`，旧 `POST /invalidate` 保持全清；`RegistryView` 附带 `agentIdentities`，客户端按需读取与视图激活模型运行且 UI 运行时零 `ControlSnapshot` / `snapshot()` 调用（冻结端口与适配器兼容实现保留）。RPC 主面、零抽象、两面入口形状不同且不互相派生的决定不变。
+
 - 本仓要把「写与同步」从 exact HTTP 路由迁到宿主托管的 RPC，必须先回答树外 bundle 能不能挂上 Typert。宿主侧事实已核对：浏览器翼必然有 `ctx.remote`；树外可以手写 strict contribution（zod 非必需，客户端只查 `mode` 与 `result.decode`）；`readBinding` 只比 `service` / `serviceKey` / `namespace` 三项，strict 路径不需要原型 marker。
 - 生成器绑死 DSH 式工作区（要求祖先目录同时有 `tsconfig.host.json` 与 `packages/`），树外单包用不了；树内四处先例全是生成产物，手写先例只在测试里。
 - 现有 REST 面是九条 exact 路由（`src/dsh/host/wire.ts`），只做信封校验再调 control core；`ControlClient`（`src/control/client.ts`）是冻结端口，内存与 HTTP 两适配器实现它。

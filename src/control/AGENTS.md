@@ -68,6 +68,11 @@
 | `src/control/surface.ts` | `ControlSurface` / `ControlSurfaceDebug`、`CONTROL_SURFACE_QUERY_PARAM`、`parseControlSurfaceDebug` / `readControlSurfaceDebug` / `resolveControlSurfaceDebug`、`selectControlSurface` 与成本权重输入接缝；无用户可见切换设置，URL 调试口优先于连接器 config，RPC 不可用强制落 REST。 |
 | `src/control/types.ts` | 域形状：composed document、edit、write plan / report、resource write request / result、registry edit、snapshot / query。`WritePlanEntry` 可带 `agentName` / `resourceKind` / `resourceName` / `editIndices` / `createFile`，`WritePlan` 可带 `base`，`WriteRejection` 可带已解析 `file`，`WriteResult` 可带 `editIndices` / `unchanged`，`WriteRejectionCode` 扩展组选择拒绝码（`invalid-group-key` / `invalid-group-entry` / `unknown-group` / `orphan-group-record` / `unknown-layer` / `unlinked` / `host-owned` / `capability-missing` / `manager-failure` / `manager-unknown` / `corrupt-group-state` / `unavailable-layer` / `invalid-selection`；既有九码保留）；`WriteReport` 必填 `results` + `digests`，`GroupSelectionWriteReport` 继承之并加管理器结果词汇（`digests: []`、本地行不伪造 `file`）（条目类型 `WriteReportDigest` 在 `src/contract/digests.ts`），REST 资源写按 #228/#261 不套 `WriteReport`；`ResourceWriteRequest` 可带 agent 严格 `identity`（#261）；`RegistryEdit` 含八种 kind（#267 增 `SetModelGroupRegistryEdit`，`AddModelRegistryEdit` 增可选 `modelGroup`）。公共联合用显式命名基面 + 字面量判别字段（`RegistryEditBase` 及其变体、`DocumentEditBase` 及其变体、`WriteSuccess` / `WriteFailure`、`ControlFindingBase` 及其变体、`PlainDocumentFraming` / `FencedDocumentFraming`）；`addAlias` / `addModel` 的 `source` 用 contract 派生的 `AliasRegistryLayerSource`。不引入字符偏移或编辑器状态。 |
 
+## 按需链报告身份
+
+- `RegistryView` 附带 scope 内 `agentIdentities: AgentResourceIdentity[]`（`providerId/origin/agentName`，不含正文；并入 `/registry-view` 内容清单）；模型关联页在「不读 `/agents`」时据此解析 `/chain-report` 身份，切空间后由本页重新读取的投影更新；客户端只在模型关联页自己的投影读取上消费该字段，不把智能体页集合缓存跨页共享。
+- 写后作用域级联同时识别 `resolveDshHome()/agents` 与 `resolveAgentsHome()/agents` 两个用户层根；任一用户层根命中即清用户全局与全部 projectRoot key。
+
 ## 测试 seam
 
 - `test/support/memory.ts`：内存适配器（`createInMemoryControlCore`），用 `Map<string, string>` 跑真实的 provider、registry 与写算法，不复制 merge / serialization。簇 N 把它迁出生产 bundle——它不是公共入口，也不该占领域落点表的位置。

@@ -1,7 +1,7 @@
 /**
  * 页面唯一 registry 写通道 hook（票 #217 / #257 前端切换）。
  *
- * 一批在途、写后一次只读回读；写经规范单实体资源写面（plan/apply model/alias），
+ * 一批在途、写后一次刷新信号；写经规范单实体资源写面（plan/apply model/alias），
  * 写失败是数据，只有 abort 会 reject。客户端没有资源写能力时写入口如实缺席。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -39,7 +39,7 @@ export function useWorkspaceRegistryWrite(input: WorkspaceRegistryWriteInput): W
     abortRegistryWrite()
   }, [abortRegistryWrite])
 
-  /** 唯一写通道：一批在途、写后一次只读快照回读。 */
+  /** 唯一写通道：一批在途、写后推进 refreshKey 让当前视图重取。 */
   const registryWriter = useMemo(() => {
     const writer = registryWriterOf(client)
     if (writer === undefined) return undefined

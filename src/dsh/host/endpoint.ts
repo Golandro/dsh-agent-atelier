@@ -386,12 +386,22 @@ const promptPreviewResultCodec = strictResultCodec('dsh-agent-atelier#prompt-pre
   return value
 })
 
-function collectionCodec(symbol: string, subject: string, field: string): TypertCodec {
+function collectionCodec(
+  symbol: string,
+  subject: string,
+  field: string,
+  validateItem?: (item: unknown, itemSubject: string) => void,
+): TypertCodec {
   return strictResultCodec(symbol, (value) => {
     const result = expectRecord(value, subject)
     expectCwd(result, subject)
     expectRecord(result.scope, `${subject}.scope`)
     if (!Array.isArray(result[field])) throw new TypeError(`${subject}.${field} must be an array`)
+    if (validateItem !== undefined) {
+      for (const [index, item] of result[field].entries()) {
+        validateItem(item, `${subject}.${field}[${index}]`)
+      }
+    }
     return value
   })
 }
@@ -407,17 +417,15 @@ function expectAgentDiagnostics(value: unknown, subject: string): void {
   }
 }
 
-const listAgentsResultCodec = strictResultCodec('dsh-agent-atelier#list-agents-result', (value) => {
-  const result = expectRecord(value, 'listAgents')
-  expectCwd(result, 'listAgents')
-  expectRecord(result.scope, 'listAgents.scope')
-  if (!Array.isArray(result.agents)) throw new TypeError('listAgents.agents must be an array')
-  for (const [index, raw] of result.agents.entries()) {
-    const agent = expectRecord(raw, `listAgents.agents[${index}]`)
-    expectAgentDiagnostics(agent.diagnostics, `listAgents.agents[${index}].diagnostics`)
-  }
-  return value
-})
+const listAgentsResultCodec = collectionCodec(
+  'dsh-agent-atelier#list-agents-result',
+  'listAgents',
+  'agents',
+  (raw, subject) => {
+    const agent = expectRecord(raw, subject)
+    expectAgentDiagnostics(agent.diagnostics, `${subject}.diagnostics`)
+  },
+)
 const listModelsResultCodec = collectionCodec('dsh-agent-atelier#list-models-result', 'listModels', 'models')
 const listAliasesResultCodec = collectionCodec('dsh-agent-atelier#list-aliases-result', 'listAliases', 'aliases')
 
@@ -464,9 +472,13 @@ const modelDetailResultCodec = detailCodec('dsh-agent-atelier#model-detail-resul
 
 function readChunkValue(value: unknown, subject: string): void {
   const result = expectRecord(value, subject)
-  if (typeof result.slot !== 'number') throw new TypeError('chunk.slot must be a number')
-  if (typeof result.etag !== 'string' || result.etag.length === 0) throw new TypeError('chunk.etag must be a nonempty string')
-  if (typeof result.text !== 'string') throw new TypeError('chunk.text must be a string')
+  if (typeof result.slot !== 'number' || !Number.isInteger(result.slot) || result.slot < 0) {
+    throw new TypeError(`${subject}.slot must be a nonnegative integer`)
+  }
+  if (typeof result.etag !== 'string' || result.etag.length === 0) {
+    throw new TypeError(`${subject}.etag must be a nonempty string`)
+  }
+  if (typeof result.text !== 'string') throw new TypeError(`${subject}.text must be a string`)
 }
 
 const chunkResultCodec = strictResultCodec('dsh-agent-atelier#chunk-result', (value) => {
@@ -478,12 +490,7 @@ function chunkListResultCodec(key: EndpointResultCodecKey): TypertCodec {
   return strictResultCodec(`dsh-agent-atelier#${key}-result`, (value) => {
     if (!Array.isArray(value)) throw new TypeError(`${key} must be an array`)
     for (const [index, item] of value.entries()) {
-      const result = expectRecord(item, `${key}[${index}]`)
-      if (typeof result.slot !== 'number') throw new TypeError(`${key}[${index}].slot must be a number`)
-      if (typeof result.etag !== 'string' || result.etag.length === 0) {
-        throw new TypeError(`${key}[${index}].etag must be a nonempty string`)
-      }
-      if (typeof result.text !== 'string') throw new TypeError(`${key}[${index}].text must be a string`)
+      readChunkValue(item, `${key}[${index}]`)
     }
     return value
   })

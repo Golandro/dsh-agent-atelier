@@ -56,6 +56,7 @@ import type {
 } from '../../dsh/client/chunk-contracts.ts'
 import type { ReloadState } from '../ui-core/panel-types.ts'
 import type { FocusPending } from '../ui-core/panel-focus.ts'
+import type { AgentIdentitySource } from '../ui-core/agent-identity.ts'
 import type {
   ScopeNotice,
   WorkspaceChoice,
@@ -279,34 +280,88 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     refreshKey,
   })
 
+  /** 模型关联的关系投影读面：cwd 跟随当前工作空间，signal 让切换查询中止旧请求。 */
+  const registryViewBase = useMemo<RegistryViewHandler | undefined>(
+    () => registryViewHandlerOf(props.client, cwd),
+    [props.client, cwd],
+  )
+  /**
+   * 模型关联页自己的投影返回本次作用域的 agent 身份（#274：该页不读 /agents）。
+   * 这里只记录该页最近一次 fresh 读取附带的身份，供按需链报告解析，不跨视图共享整份集合。
+   */
+  const modelAgentIdentitiesRef = useRef<{
+    readonly handler: RegistryViewHandler
+    readonly cwd: string | undefined
+    readonly identities: readonly AgentIdentitySource[]
+  } | null>(null)
+  const handleRegistryView = useMemo<RegistryViewHandler | undefined>(() => {
+    if (registryViewBase === undefined) return undefined
+    return async (query, options) => {
+      const result = await registryViewBase(query, options)
+      if (result.kind === 'fresh') {
+        const identities = Array.isArray(result.view.agentIdentities) ? result.view.agentIdentities : []
+        modelAgentIdentitiesRef.current = identities.length === 0
+          ? null
+          : { handler: registryViewBase, cwd, identities }
+      }
+      return result
+    }
+  }, [registryViewBase, cwd])
+
   /**
    * 别名详情的链诊断（票 64）：复用规范资源读面，不新开路由、不重跑解析；
-   * cwd 跟随当前工作空间，signal 让页内切换中止在途请求。
+   * 身份优先取模型关联页自己的 registry-view（切空间后模型页不读 /agents），
+   * 回退到智能体页集合（兼容直接调用与旧测试座位）。
    */
   const handleChainReport = useMemo<RegistryChainHandler | undefined>(() => {
     const reader = agentChainReaderOf(props.client)
     if (reader === undefined) return undefined
     return async (agentName, signal) => {
-      const identity = agentIdentityOf(collection.agents, agentName)
+      const cached = modelAgentIdentitiesRef.current
+      const agents = cached !== null && cached.handler === registryViewBase && cached.cwd === cwd
+        ? cached.identities
+        : collection.agents
+      const identity = agentIdentityOf(agents, agentName)
       if (identity === undefined) {
         throw new ControlClientError(404, 'not-found', `unknown agent: "${agentName}"`)
       }
       return await reader.readAgentChainReport(identity, { cwd, signal })
     }
-  }, [props.client, cwd, collection.agents])
+  }, [props.client, cwd, collection.agents, registryViewBase])
+
+  /** 提示词页自己的 /agents 集合读面；记录其身份，预览不依赖智能体页私有集合。 */
+  const promptAgentListBase = useMemo<AgentListHandler | undefined>(
+    () => agentListHandlerOf(props.client, cwd),
+    [props.client, cwd],
+  )
+  const promptAgentIdentitiesRef = useRef<{
+    readonly handler: AgentListHandler
+    readonly cwd: string | undefined
+    readonly identities: readonly AgentIdentitySource[]
+  } | null>(null)
+  const handleAgentList = useMemo<AgentListHandler | undefined>(() => {
+    if (promptAgentListBase === undefined) return undefined
+    return async (signal) => {
+      const payload = await promptAgentListBase(signal)
+      if (signal?.aborted !== true) {
+        promptAgentIdentitiesRef.current = { handler: promptAgentListBase, cwd, identities: payload.agents }
+      }
+      return payload
+    }
+  }, [promptAgentListBase, cwd])
 
   /**
-   * 系统提示词预览（票 85）：宿主读面的一次按需调用，cwd 跟随当前工作空间。
+   * 系统提示词预览（票 85）：宿主读面的一次按需调用，cwd 跟随当前工作空间；
+   * 身份优先取提示词页自己读到的 /agents 名单，回退到智能体页集合。
    */
   const handlePreviewRequest = useMemo<PromptPreviewHandler | undefined>(
-    () => previewHandlerOf(props.client, cwd, collection.agents),
-    [props.client, cwd, collection.agents],
-  )
-
-  /** 模型关联的关系投影读面：cwd 跟随当前工作空间，signal 让切换查询中止旧请求。 */
-  const handleRegistryView = useMemo<RegistryViewHandler | undefined>(
-    () => registryViewHandlerOf(props.client, cwd),
-    [props.client, cwd],
+    () => previewHandlerOf(props.client, cwd, () => {
+      const cached = promptAgentIdentitiesRef.current
+      return cached !== null && cached.handler === promptAgentListBase && cached.cwd === cwd
+        ? cached.identities
+        : collection.agents
+    }),
+    [props.client, cwd, collection.agents, promptAgentListBase],
   )
 
   /** 整组可用性写面：成功后备忘 refreshKey，只让当前视图按自己清单重读。 */
@@ -326,12 +381,6 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
   /** 提示词继承投影读面：cwd 跟随当前工作空间，signal 让切换范围中止旧请求。 */
   const handlePromptLineage = useMemo<PromptLineageHandler | undefined>(
     () => promptLineageHandlerOf(props.client, cwd),
-    [props.client, cwd],
-  )
-
-  /** agent 集合读面：提示词预览名单经 `/agents` 资源读取，cwd 跟随当前工作空间。 */
-  const handleAgentList = useMemo<AgentListHandler | undefined>(
-    () => agentListHandlerOf(props.client, cwd),
     [props.client, cwd],
   )
 

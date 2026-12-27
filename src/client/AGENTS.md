@@ -76,6 +76,10 @@ dsh/client 只额外读 contract、control 与 `src/client/index.ts`，不得走
 
 registry chunk 不再保留本地行构造、查询求值、池推导、组折叠规则或路线拼接身份键；服务端关系投影是唯一规则来源。`RegistryViewProps`（#268 移除 `snapshot`）携带必填 `refreshKey: number` 与 `onRegistryView` / `RegistryViewHandler`、`onPromptLineage` / `PromptLineageHandler`、`onAgentList` / `AgentListHandler`；DTO 仅 type-only 引用 `src/control/index.ts`（含 `AgentCollectionPayload`），不在 `chunk-contracts` 重导出或造镜像（含 `RegistryView.groups` 的 `activeMembers` / `selection` / `management` / `selectionSource` / `diagnostics` 与顶层 `diagnostics`）。registry 两页（模型关联 / 系统提示词）不再消费 `ControlSnapshot`；界面动作（父详情 / chunks / 链报告 / 预览 / agent 与 model / alias 写 / 缓存清理）全部走新后端能力（`AgentResourceReadPort` / `ResourceWritePort` / HTTP `DELETE /cache?cwd=…`（用户全局不带 cwd）），旧 `ControlClient` 动作成员不再由界面调用；UI 运行时零 `ControlSnapshot`：壳只读 `/state`，列表消费 `/agents` 集合（`diagnostics` 计数）与派生行，顾问只在展开时消费诊断四切片，编辑器读集合身份 + 父详情 + chunks，历史页零服务端读面；`ControlClient.snapshot()` / 三适配器组合仅保留为冻结端口 / 测试兼容。
 
+## 按需身份解析（#279 收口）
+
+- 模型关联页的 `onChainReport` 身份取自本页 `onRegistryView` 读取到的 `RegistryView.agentIdentities`（只记录本页读取结果，不跨视图共享集合）；提示词页的 `onPreviewRequest` 身份取自本页自己的 `onAgentList` 读取结果。两者都按当前 cwd / handler 校验，切工作空间后不会回落到隐藏智能体页的旧集合或空集合。
+
 ## 测试 seam
 
 - 构建产物：当前没有构建单测（原产物形状测试随单入口 Vite 迁移删除，#174）；产物形状与源映射验收留待独立编辑器无头单测（#167/#169）。

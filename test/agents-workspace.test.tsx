@@ -18,7 +18,7 @@ import { testViews } from './support/views.tsx'
 import { TEST_DIGESTS } from './support/digests.ts'
 import { agentResourceFrom } from './support/read-responses.ts'
 
-import type { AgentChainReport, AgentDetailPayload, ControlClient, DocumentEdit, WritePlan, WriteReport } from '../src/control/index.ts'
+import type { AgentChainReport, AgentDetailPayload, ControlClient, DocumentEdit, RegistryView, WritePlan, WriteReport } from '../src/control/index.ts'
 import type { WorkspaceChoice, WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
 import type { AgentDefinition } from '../src/contract/index.ts'
 import type { ReactNode } from 'react'
@@ -109,6 +109,10 @@ function Probe(): ReactNode {
       <button onClick={() => runtime.agents.onSelect('alpha')}>select-alpha</button>
       <button onClick={() => runtime.agents.onToggleAdvisor()}>toggle-advisor</button>
       <button onClick={() => runtime.models.onRequestFocus?.({ kind: 'agent', name: 'alpha' })}>focus-alpha</button>
+      <button onClick={() => { void runtime.models.onRegistryView?.({ space: 'merged', kind: 'alias' }).catch(() => {}) }}>registry-view</button>
+      <button onClick={() => { void runtime.models.onChainReport?.('alpha').catch(() => {}) }}>chain</button>
+      <button onClick={() => { void runtime.prompts.onAgentList?.().catch(() => {}) }}>agent-list</button>
+      <button onClick={() => { void runtime.prompts.onPreviewRequest?.('alpha').catch(() => {}) }}>preview</button>
     </div>
   )
 }
@@ -127,6 +131,7 @@ type WorkspaceClient = ControlClient & {
   readonly applyModelWrite: ReturnType<typeof vi.fn>
   readonly planAliasWrite: ReturnType<typeof vi.fn>
   readonly applyAliasWrite: ReturnType<typeof vi.fn>
+  readonly registryView: ReturnType<typeof vi.fn>
 }
 
 function clientWith(overrides: Partial<WorkspaceClient> = {}): WorkspaceClient {
@@ -162,16 +167,18 @@ function clientWith(overrides: Partial<WorkspaceClient> = {}): WorkspaceClient {
     applyModelWrite: vi.fn(async () => APPLIED),
     planAliasWrite: vi.fn(async () => PLAN),
     applyAliasWrite: vi.fn(async () => APPLIED),
+    registryView: vi.fn(async () => ({ agentIdentities: [] }) as unknown as RegistryView),
     ...overrides,
   } as WorkspaceClient
 }
 
-function renderWorkspace(client: ControlClient, initialChoice: WorkspaceChoice = ALPHA_CHOICE) {
+function renderWorkspace(client: ControlClient, initialChoice: WorkspaceChoice = ALPHA_CHOICE, initialTab?: string) {
   return render(
     <AgentsWorkspace
       client={client}
       initialState={stateFor(initialChoice)}
       initialChoice={initialChoice}
+      {...(initialTab === undefined ? {} : { initialTab })}
       useWorkspaces={workspacesHook({ items: [ALPHA_WS, BETA_WS], phase: 'ready' })}
       storage={sessionStorage}
       views={testViews(testT)}
@@ -357,5 +364,68 @@ describe('AgentsWorkspace 按需读面与视图激活', () => {
     if (release === undefined) throw new Error('listAgents was not called')
     release({ cwd: null, scope: { cwd: null, projectRoot: null }, agents: [agentResourceFrom(AGENT)] })
     await waitFor(() => expect(probe().getAttribute('data-selected')).toBe('alpha'))
+  })
+
+  it('模型关联页/提示词页不依赖隐藏的智能体集合，切空间后仍用各自读面解析链报告与预览身份', async () => {
+    setupRuntime()
+    const listAgents = vi.fn(async (options?: { cwd?: string }) => {
+      const cwd = options?.cwd ?? null
+      const agent = { ...AGENT, providerId: cwd === '/work/beta' ? 'fs-beta' : 'fs' }
+      return { cwd, scope: { cwd, projectRoot: cwd }, agents: [agentResourceFrom(agent)] }
+    })
+    const registryView = vi.fn(async (_query: unknown, options?: { cwd?: string }) => ({
+      agentIdentities: [{
+        providerId: options?.cwd === '/work/beta' ? 'fs-beta' : 'fs',
+        origin: 'user',
+        agentName: 'alpha',
+      }],
+    }) as unknown as RegistryView)
+    const client = clientWith({ listAgents, registryView })
+    const view = renderWorkspace(client, ALPHA_CHOICE, 'prompts')
+
+    // 提示词页：自己读 /agents 后解析预览身份；智能体页从未激活。
+    fireEvent.click(view.getByRole('button', { name: 'agent-list' }))
+    await waitFor(() => expect(listAgents).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/alpha' })))
+    fireEvent.click(view.getByRole('button', { name: 'preview' }))
+    await waitFor(() => expect(client.readAgentPromptPreview).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'fs', origin: 'user', agentName: 'alpha' }),
+      expect.objectContaining({ cwd: '/work/alpha' }),
+    ))
+
+    // 模型关联页：不读 /agents，按其 registry-view 附带的身份解析链报告。
+    fireEvent.click(view.getByRole('button', { name: 'registry-view' }))
+    await waitFor(() => expect(registryView).toHaveBeenCalledWith(
+      { space: 'merged', kind: 'alias' },
+      expect.objectContaining({ cwd: '/work/alpha' }),
+    ))
+    fireEvent.click(view.getByRole('button', { name: 'chain' }))
+    await waitFor(() => expect(client.readAgentChainReport).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'fs', origin: 'user', agentName: 'alpha' }),
+      expect.objectContaining({ cwd: '/work/alpha' }),
+    ))
+
+    // 切到 Beta：两个页签各自的新读面更新身份，旧集合不参与。
+    fireEvent.click(view.getByRole('combobox'))
+    fireEvent.click(view.getByRole('option', { name: /Beta/ }))
+    await waitFor(() => expect(view.getByTestId('probe').getAttribute('data-workspace')).toBe('Beta'))
+    fireEvent.click(view.getByRole('button', { name: 'agent-list' }))
+    await waitFor(() => expect(listAgents).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: '/work/beta' })))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    fireEvent.click(view.getByRole('button', { name: 'preview' }))
+    await waitFor(() => expect(client.readAgentPromptPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ providerId: 'fs-beta', origin: 'user', agentName: 'alpha' }),
+      expect.objectContaining({ cwd: '/work/beta' }),
+    ))
+    fireEvent.click(view.getByRole('button', { name: 'registry-view' }))
+    await waitFor(() => expect(registryView).toHaveBeenLastCalledWith(
+      { space: 'merged', kind: 'alias' },
+      expect.objectContaining({ cwd: '/work/beta' }),
+    ))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    fireEvent.click(view.getByRole('button', { name: 'chain' }))
+    await waitFor(() => expect(client.readAgentChainReport).toHaveBeenLastCalledWith(
+      expect.objectContaining({ providerId: 'fs-beta', origin: 'user', agentName: 'alpha' }),
+      expect.objectContaining({ cwd: '/work/beta' }),
+    ))
   })
 })

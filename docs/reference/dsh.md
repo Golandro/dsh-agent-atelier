@@ -74,8 +74,8 @@
 ### 3. 行为契约
 
 - **默认目的地**：`panelTabOfFocus` 对 `agent` 恒选 `agents`（忽略显式 destination）；其余目标优先采用 `destination`，未给时 `model → prompts`、`alias → models`。显式 destination 可把模型目标改落 `models`，也可把别名目标落 `models`；路由函数不校验 `kind` 与 destination 的语义搭配。
-- **路由结果**：`routeFocusRequest(focus, destination, snapshot)` 返回页签、可立即选中的 agent 名、以及待目的页消费的目标。`agent` 目标会查当前快照的 `agents`：命中时给出 selection，未命中时 selection 为 `null`（只切到 agents，不伪造选中），不产生 pending；`model` / `alias` 目标一律产生 `pending`，即使当前快照里还找不到也不丢弃，等待后续快照到达后再定位。
-- **页面生命周期**：`handleFocusRequest` 是跨页跳转的唯一入口：设置页签、有 selection 就选中、否则登记单一 `pendingFocus`；只有 `pendingFocus.destination` 与当前视图一致时，目标才作为 `focus` 下发。目的页定位后调用 `onFocusConsumed` 清空；手动切页签（`handleTab`）会先清空 pending，避免之后回到旧页时误跳。
+- **路由结果**：`routeFocusRequest(focus, destination)` 返回 `{ tab, pending }`：实际选中的页签与待目的页消费的目标。`agent` / `model` / `alias` 目标都会登记 `pending`（`pending.destination` 是实际页签 `PanelTab`），不依赖当前快照；`agent` 目标等目标页的 `/agents` 名单就绪后再按名选中，找不到时只切到智能体页、不伪造选中。
+- **页面生命周期**：`handleFocusRequest` 是跨页跳转的唯一入口：设置页签并登记单一 `pendingFocus`；`pending` 只在目标页主数据就绪后消费（agent 等 `/agents`，模型 / 别名等对应投影），目的页确认后调用 `onFocusConsumed` 清空；手动切页签（`handleTab` / `handleViewChange`）会先清空 pending，避免之后回到旧页时误跳。
 - **空间回退归目的页**：模型关联页的 `resolveFocusTarget` 先查当前空间，查不到再查合并空间；提示词页的 `promptFocusTarget` 只在合并快照中找模型。壳层不替页面选空间。
 - **`source` 的实现边界**：字段随目标原样透传，供目的地未来按层定位；当前 `resolveFocusTarget` 与 `promptFocusTarget` 均不读取 `source`，实际定位按当前空间 / 合并面进行。调用方不应把 `source` 当作已生效的层过滤条件。
 
@@ -83,28 +83,28 @@
 
 - `PanelFocus` 是不可变的纯数据；路由函数无副作用、无缓存，同一输入得到同一结果。
 - 页面最多持有一个 pending 目标；pending 不持久化、不跨页面刷新保留；新请求覆盖旧请求，手动切页签清空，目的页确认后清空。
-- 目标暂时不在快照中不是失败，也不是丢弃理由；目的页等待下一次快照再消费。
+- 目标暂时不在当前名单 / 投影中不是失败，也不是丢弃理由；目标页等自己的主数据就绪后再消费。
 - `source` 与目标绑定传递，不在壳层重写；空间选择与合并回退始终由目的页持有，避免壳层和页面各自算一套空间。
 
 ### 5. 错误与失败语义
 
-- 路由与 `focusedAgentName` 是纯函数，不抛出、不返回错误 Union；找不到对应行或 agent 只返回 `null` / 空 selection。
-- `agent` 名未在快照中出现时，只切页不选中，属于数据化降级；没有“未知 agent”异常。
+- 路由与 `focusedAgentName` 是纯函数，不抛出、不返回错误 Union；找不到对应行或 agent 只返回 `null`。
+- `agent` 名未在 `/agents` 名单中出现时，只切页不选中，属于数据化降级；没有“未知 agent”异常。
 - 目标名与 destination 的合法性由 TypeScript 类型和调用方约束；运行期不校验名称，也不对 `kind` 与 destination 的搭配报错（例如把 model 显式送往 `models` 是合法的）。
 - `onFocusConsumed` / `onRequestFocus` 是可缺省回调；缺失时视图不发起或不上报聚焦，不伪造确认。
 
 ### 6. 扩展点
 
-- 新增目标种类：同时扩展 `PanelFocusKind`、`panelTabOfFocus`、`focusedAgentName` 及页面的 pending / 视图分发；必须明确新种类是立即选中还是交给目的页消费。
+- 新增目标种类：同时扩展 `PanelFocusKind`、`panelTabOfFocus`、`focusedAgentName` 及页面的 pending / 视图分发；新种类一律经目的页主数据就绪后消费。
 - 新增目的地：扩展 `RegistryDestination` 与 `PanelTab`，并在页面中按 destination 分发 `focus`；`agent` 的“恒选 agents”分支需重新评审。
 - 层定位：如果未来启用 `source`，应在目的页的定位函数中消费并配套层切换测试，而不是让壳层偷偷过滤数据。
 - 新增页面的消费点：复用 `RegistryViewProps` 的 `focus` / `onFocusConsumed` 约定，不另建第二套跨页全局状态。
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/client/features/page.tsx` 的 `handleFocusRequest` / `handleTab` / `handleFocusConsumed`；页面内定位：`src/client/chunks/registry/model-links.ts`、`src/client/chunks/registry/prompt-model.ts`。
+- 调用方：`src/client/features/use-agents-workspace.ts` 的 `handleFocusRequest` / `handleViewChange` / `handleFocusConsumed`；页面内定位：`src/client/chunks/registry/model-links.ts`、`src/client/chunks/registry/prompt-model.ts`。
 - 显式 destination 的页面调用：`src/client/chunks/registry/model-detail.tsx`（模型 / 别名跳转）与 `src/client/chunks/registry/alias-detail.tsx`。
-- 测试：`test/panel-focus.test.ts` 覆盖默认目的地、显式目的地、agent 命中与未命中、pending 保留等纯路由规则。
+- 测试：`test/panel-focus.test.ts` 覆盖默认目的地、显式目的地与所有目标登记 pending 的纯路由规则；`test/agents-workspace.test.tsx` 覆盖 agent 目标等 `/agents` 就绪后选中与未命中不伪造。
 
 ### 8. 相关链接
 
@@ -136,7 +136,7 @@
 - **一批的真实结果**：writer 串行处理 edits，遇到某条 edit 失败仍继续后续 edit；每条 edit 映射为一或多个结果行，行按宿主结果顺序排列并用 `editIndex` 指回源 edit。`changedCount` 只数成功行。
 - **空批**：空 edits 返回 `ok`、`rows: []`、`changedCount: 0`，不发请求也不回读。
 - **有成功仍回读**：只要有至少一行成功，就只做一次写后回读；回读成功时页面 reload 管线替换状态并推进 `refreshKey`（页面据此重取投影 / 继承 / 名单）；回读失败时 status 仍保留 `ok` / `partial`（status 只描述写行），只补 `reloadError`，消费方据此触发本地重试。全部失败时不做回读。
-- **回读不是 invalidate**：写后回读绑定的是 `reloadSnapshot({ invalidate: false, recompose: false, … })`；写面已在服务端按受影响作用域级联失效，客户端不额外删缓存。切换工作空间也只读新作用域（不发 `DELETE /cache`）；仅手动「刷新目录」发 `DELETE /cache?cwd=<当前 cwd>`（用户全局不带 cwd）后再重读；初始加载不发。
+- **写后不是聚合快照**：成功写只推进 `refreshKey`，当前激活视图按自己的清单重取（registry 页按 token 感知读、通用视图重新读取），隐藏页签重新激活再取；`reloadAfterWrite` 即页面这个刷新信号，不再调用 `reloadSnapshot`。写面已在服务端按受影响作用域级联失效，客户端不额外删缓存；切换工作空间先校验 `/state` 再读新作用域，不发 `DELETE /cache`；仅手动「刷新目录」发 `DELETE /cache?cwd=<当前 cwd>`（用户全局不带 cwd）→ 重读 `/state` → 当前页签清单；初始加载不发。
 - **单飞**：一个 writer 实例同一时刻只允许一批在途；第二批立即得到 `REGISTRY_WRITE_BUSY`（`status: busy`、空 `rows`、`changedCount: 0`），不触网。`finally` 复位在途标记。页面同时维护 `registryWriteBusy`、禁用写入口，并在刷新或切换工作空间前中止在途写。
 - **失败词汇**：失败行 `code` 是宿主 `WriteFailureCode`（`conflict`、`invalid-content`、`io-error`、`invalid-edit`、`not-found`、`read-only`）加上唯一的客户端原因 `network`；UI 只根据这套词汇分支，宿主 `message` 原文不重写。
 - **非 2xx 映射**：遇到 `ControlClientError` 且状态为 409 或 ≥500，并带有非空失败行 report 时，保留 report 中的失败行（丢弃非失败行）；否则合成一行失败：404 → `not-found`，409 → `conflict`，400/403/413/415 → `invalid-edit`，其余 → `io-error`，`file` 为 `undefined`。非 `ControlClientError` 映射为 `network`。200 但 report 零行时保持零行，不造假行。
@@ -507,21 +507,21 @@
 ### 2. 定义 / 入口
 
 - **定义**：`src/dsh/client/chunk-contracts.ts` 的 `RegistryDestination`，值为 `'models' | 'prompts'`；`src/client/ui-core/panel-focus.ts` 转出该类型。
-- **使用位置**：`PanelFocus` 路由的显式覆盖参数、`FocusPending.destination`、`RegistryViewProps.onRequestFocus` 的第二个参数；`panelTabOfFocus` 与 `routeFocusRequest`（`src/client/ui-core/panel-focus.ts`）消费它。
+- **使用位置**：`PanelFocus` 路由的显式覆盖参数、`RegistryViewProps.onRequestFocus` 的第二个参数；`FocusPending.destination` 是实际选中的 `PanelTab`（含 `agents` / `models` / `prompts` 等），由 `panelTabOfFocus` 与 `routeFocusRequest`（`src/client/ui-core/panel-focus.ts`）派生。
 - **页面上下文**：`PanelTab` 定义在 `src/client/ui-core/panel-types.ts`，比 destination 多了 `agents` 与 `history`；`RegistryDestination` 只覆盖两个 registry 页签。
 
 ### 3. 行为契约
 
 - **默认与覆盖**：`panelTabOfFocus` 对模型默认 `prompts`、对别名默认 `models`；显式传 destination 时对非 agent 目标优先采用该值。`agent` 目标始终去 `agents`，即使传了 destination 也忽略。
 - **不校验搭配**：路由只依据 `focus.kind` 是否为 agent 与显式 destination 选择页签，不检查“模型只能去 prompts / 别名只能去 models”之类的语义搭配；调用方按页面意图负责传入正确的 destination。
-- **实际页面**：模型详情的 `PromptSection` 用 `'prompts'` 跳模型对应提示词，模型详情和别名详情中跳转到模型 / 别名行的地方用 `'models'`；页面收到 `FocusPending` 后按 `pendingFocus.destination` 是否为 `'models'` / `'prompts'` 分发 `focus` 给对应视图，模型关联页可自行切换到合并空间。
-- **目标不存在时**：destination 只是页签目的地，不保证目标在该页签可见；页面保留 pending 等待快照或在当前空间找不到时按页面自己的空间规则定位。找不到并不会改成另一个 destination。
+- **实际页面**：模型详情的 `PromptSection` 用 `'prompts'` 跳模型对应提示词，模型详情和别名详情中跳转到模型 / 别名行的地方用 `'models'`；页面收到 `FocusPending` 后按 `pendingFocus.destination` 分发给对应视图（`agent` 目标等 `/agents` 就绪后选中），模型关联页可自行切换到合并空间。
+- **目标不存在时**：destination 只是页签目的地，不保证目标在该页签可见；页面保留 pending 等待目标页主数据就绪，或在当前空间找不到时按页面自己的空间规则定位。找不到并不会改成另一个 destination。
 - **与 `source` 的关系**：destination 由调用方显式指定，`source` 是目标层提示；两者均随 focus 不重写，定位函数自行决定是否消费 `source`（当前不消费）。
 
 ### 4. 不变量与状态 / 生命周期
 
 - 纯联合类型，无实例状态与生命周期；值一经传入不可变。
-- `routeFocusRequest` 的 `pending.destination` 总是实际选中的 `'models'` 或 `'prompts'`；只有这两个页签的目标会挂 pending，`agents` 目标不挂。
+- `routeFocusRequest` 的 `pending.destination` 总是实际选中的 `PanelTab`（含 `agents` / `models` / `prompts` 等）；`agent` 目标同样挂 pending，等目标页 `/agents` 就绪后消费。
 - destination 的生命周期跟一次 pending 目标相同：目的页确认 (`onFocusConsumed`) 或手动切页签 / 新聚焦请求覆盖时结束。
 - `models` / `prompts` 与 `PanelTab` 的映射由页面分发处消费；不要在别处复制一套“destination → 页签”映射。
 
@@ -667,15 +667,15 @@
 - **定义**：`src/dsh/client/chunk-contracts.ts` 的窄子入口导出；`RegistryMount`（`src/client/ui-react/registry-mount.tsx`）只补当前 `t` 座位再交给 `ModelRegistryView` / `PromptRegistryView`。
 - **页面装配**：`src/client/features/page.tsx` 的 models / prompts slice 只下传 `refreshKey`（prompts 另带 `onAgentList`，models 另带 `onRegistryView` / `onGroupAvailability`）；`use-agents-workspace.ts` 用 `agentListHandlerOf` / `registryViewHandlerOf` / `groupAvailabilityHandlerOf` 把 `ControlClient` 的可选 `AgentReadPort` / token 感知投影读 / `GroupAvailabilityPort` 绑定为对应 handler，`views.tsx` 与挂载器只做纯透传。
 - **字段**：必填 `t` 与 `refreshKey: number`；可选 `focus` / `onFocusConsumed` / `onRequestFocus`、`onRegistryWrite` / `registryWriteBusy`、`onChainReport`、`onRegistryView`、`onGroupAvailability`、`onPromptLineage`、`onAgentList`、`onPreviewRequest`。DTO 全部从 `src/control/index.ts` type-only 引用（含 `AgentCollectionPayload` / `GroupAvailabilityRequest` / `GroupAvailabilityWriteReport`），不在本文件重导出或复制。
-- **边界**：`AgentListViewProps.snapshot`、`AgentsView`、顾问、编辑器与 `panel-focus` 仍以 `ControlSnapshot` 为实现主读路径，不在此接口上。
+- **边界**：`AgentListViewProps` 消费 `/agents` 集合与 `diagnostics`，不携带 `snapshot`；`AgentsView`、顾问、编辑器与 `panel-focus` 都按各自读面按需读取，UI 运行时零 `ControlSnapshot`。
 
 ### 3. 行为契约
 
-- `refreshKey` 是显式刷新信号（初值 0）：`useWorkspaceReload` 仅在一次成功回读替换快照后递增一次，刷新目录、切空间与写后回读共用同一 `reloadSnapshot`；只有手动刷新传 `invalidate: true` 发当前 cwd 的作用域清缓存后再重读，切换工作空间不发缓存删除、初始加载不发、写后回读依赖服务端级联失效；失败 / 拒绝 / 零写不推进。模型关联页据此重取投影 / 隐藏选中行 / 别名链，提示词页据此重取继承投影与预览 agent 名单。
-- 写后回读成功推进 `refreshKey` 触发重取；回读失败时 `RegistryWriteOutcome.reloadError` 在场，两页各自推进本地 `retryTick` 触发重取，`RegistryWriteOutcome` 不再携带快照。
+- `refreshKey` 是显式刷新信号（初值 0）：`useWorkspaceReload` 在成功写或显式列表回读后递增；手动刷新先发当前 cwd 作用域 `DELETE /cache?cwd=`，再重读 `/state` 与当前页签清单；切换工作空间只校验新 cwd 的 `/state` 后由激活页签读自己的清单，不发缓存删除；初始加载不发；失败 / 拒绝 / 零写不推进。隐藏页签冻结切片，只有 cwd 或 refreshKey 变化导致陈旧时在重新激活后重取。模型关联页据此重取投影 / 隐藏选中行，提示词页据此重取继承投影与预览 agent 名单。
+- 成功写推进 `refreshKey` 触发当前页签按自己清单重取；写后刷新失败时 `RegistryWriteOutcome.reloadError` 在场，两页各自推进本地 `retryTick` 触发重取，`RegistryWriteOutcome` 不再携带快照。
 - handler 只在对应读面接线时存在：缺席时各页如实呈现未接线说明；`onAgentList` 只注入 prompts slice，预览名单来自 `/agents` 集合的 `agents[].agentName`，不从 `ControlSnapshot` 推导；`onRegistryView`（token 感知结果，`fresh` 可带 `etag` / `not-modified`）与 `onPromptLineage` 分别驱动模型关联投影与提示词继承投影。
 - `onGroupAvailability` 只注入 models slice：整组开关只提交 `group + action`（服务端展开成员），缺席时按钮禁用并显示未接入说明；写成功（含 `unchanged`）后由 chunk 发一次异步条件回读（带上次 etag），token 未变不动视图、变化才替换，不重试，拒绝 / 失败不回读。
-- 聚焦回调由主壳路由：`focus` 由目的页消费后调用 `onFocusConsumed()`；跨页跳转经 `onRequestFocus(focus, destination?)` 回传目标，页内找不到目标时等待下一次投影 / 快照，不伪造。
+- 聚焦回调由主壳路由：`focus` 由目的页消费后调用 `onFocusConsumed()`；跨页跳转经 `onRequestFocus(focus, destination?)` 回传目标，页内找不到目标时等待下一次投影 / 名单，不伪造。
 
 ### 4. 不变量与状态 / 生命周期
 

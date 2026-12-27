@@ -12,7 +12,7 @@ import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 
 import { AGENT_ASSEMBLY_SERVICE, AGENT_CONTROL_SERVICE, AGENT_PROVIDERS_SERVICE, AGENT_REGISTRY_SERVICE, ALIAS_REGISTRY_SERVICE, POLICY_MANAGERS_SERVICE } from '../../contract/index.ts'
-import { createAgentRegistryService, createAliasRegistryService, findProjectRoot, resolveDshHome } from '../../catalog/index.ts'
+import { createAgentRegistryService, createAliasRegistryService, findProjectRoot, resolveAgentsHome, resolveDshHome } from '../../catalog/index.ts'
 import { createAgentProviders } from '../../providers/index.ts'
 import { createControlCore, createGenericPolicyManager, createPolicyManagers } from '../../control/index.ts'
 import { createNodeControlFileSystem, createNodeFileSystem } from '../../providers/fs/index.ts'
@@ -96,6 +96,7 @@ export function applyCore(ctx: Context): { readonly providers: AgentProviders } 
       return await findProjectRoot(resolve(cwd), fileSystem)
     },
     resolveDshHome: () => resolveDshHome(),
+    resolveAgentsHome: () => resolveAgentsHome(),
     warn: (message) => ctx.logger.warn(message),
     // Ticket 19: the host setting's allowlist, read per call — the user can
     // change it while the plugin is mounted, so capturing it here would keep

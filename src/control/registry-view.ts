@@ -33,6 +33,7 @@ import type {
 import type { ResolvedObservation } from './health-observation.ts'
 import type { HealthObservation } from './health-observation.ts'
 import { isReadOnlyModelEntry } from './model-entry.ts'
+import type { AgentResourceIdentity } from './read-resources.ts'
 import {
   buildGroups,
   compareName,
@@ -235,6 +236,8 @@ export interface RegistryView {
   readonly scope: ControlScope
   readonly query: RegistryViewQueryEcho
   readonly rows: readonly RegistryRow[]
+  /** Agent identities in this scope (provider / origin / name); models chains use them without reading `/agents`. */
+  readonly agentIdentities: readonly AgentResourceIdentity[]
   readonly counts: RegistryViewCounts
   readonly availability: RegistryAvailability
   readonly groups?: Readonly<Record<string, GroupFacts>> | undefined
@@ -293,6 +296,17 @@ export function projectRegistryView(
     scope: input.scope,
     query: echo,
     rows,
+    agentIdentities: input.agents
+      .map((agent): AgentResourceIdentity => ({
+        providerId: agent.providerId,
+        origin: agent.origin,
+        agentName: agent.agentName,
+      }))
+      .sort((left, right) => (
+        compareName(left.agentName, right.agentName)
+        || compareName(left.providerId, right.providerId)
+        || compareName(left.origin, right.origin)
+      )),
     counts: {
       total: allRows.length,
       visible: rows.length,

@@ -66,7 +66,7 @@ interface Calls {
   readonly alias: (string | undefined)[]
 }
 
-function createHarness() {
+function createHarness(agentsHome: string = join(HOME, '.agents')) {
   const initial = {
     [join(PROJ_A, '.git')]: '',
     [join(PROJ_B, '.git')]: '',
@@ -99,6 +99,17 @@ function createHarness() {
       selectFileSystem: () => fileSystem,
     }),
   )
+  providers.registerAgentProvider(() =>
+    createFileSystemAgentProvider({
+      id: 'user-agents',
+      source: 'user-agents',
+      rank: 2,
+      trust: 'untrusted',
+      origin: 'user',
+      resolveRoot: () => join(agentsHome, 'agents'),
+      selectFileSystem: () => fileSystem,
+    }),
+  )
   const agentReal = createAgentRegistryService({ providers, nodeFileSystem: fileSystem })
   const aliasReal = createAliasRegistryService({ nodeFileSystem: fileSystem }, { dshHome: HOME })
   const calls: Calls = { agent: [], alias: [] }
@@ -124,6 +135,7 @@ function createHarness() {
     resolveProjectRoot: () => PROJ_A,
     resolveProjectRootFor: async (cwd) => await findProjectRoot(resolve(cwd), fileSystem),
     resolveDshHome: () => HOME,
+    resolveAgentsHome: () => agentsHome,
     resolvePolicyManagers: () => policyManagers,
     policyManagers,
   })
@@ -409,5 +421,33 @@ describe('cache scope partitioning and invalidation (#277)', () => {
     expect(h.calls.alias).toEqual([PROJ_A, undefined])
     expect(await h.agentNamesOf(PROJ_B)).toContain('extra-b-2')
     expect(await h.agentNamesOf(PROJ_B)).toContain('extra-user-2')
+  })
+
+  it('treats a user-agents root overlapping the project .agents/agents root as a user layer', async () => {
+    const agentsHome = join(PROJ_A, '.agents')
+    const userAgentsRoot = join(agentsHome, 'agents')
+    const h = createHarness(agentsHome)
+    h.addAgent(userAgentsRoot, 'user-agents-only')
+    h.core.invalidate()
+    await h.agentNamesOf(PROJ_A)
+    await h.agentNamesOf(PROJ_B)
+    await h.agentNamesOf(null)
+    h.addAgent(A_AGENTS, 'extra-a')
+    h.addAgent(B_AGENTS, 'extra-b')
+
+    h.resetCalls()
+    const doc = await h.core.compose('user-agents-only', { cwd: PROJ_A })
+    const plan = h.core.plan(doc, [{
+      kind: 'setFrontmatterField',
+      agentName: 'user-agents-only',
+      field: 'description',
+      value: 'changed',
+    }])
+    const committed = await h.core.commit(plan, { cwd: PROJ_A })
+    expect(committed.results[0]).toMatchObject({ ok: true })
+    expect(h.calls.agent).toEqual([undefined])
+    expect(h.calls.alias).toEqual([undefined])
+    expect(await h.agentNamesOf(PROJ_A)).toContain('extra-a')
+    expect(await h.agentNamesOf(PROJ_B)).toContain('extra-b')
   })
 })

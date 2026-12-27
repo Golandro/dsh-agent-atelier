@@ -715,11 +715,11 @@
 
 ### 3. 行为契约
 
-- 闭集由 `AtelierViewId`（`src/dsh/client/slot-contracts.ts` 的 `ATELIER_VIEW_IDS`）派生，不再维护第二份内置 id 清单；内置视图经 `agentAtelier.views` 子槽注册，全部保持挂载、用 `hidden` 切换（不卸载编辑器、草稿或滚动状态）。
+- 闭集由 `AtelierViewId`（`src/dsh/client/slot-contracts.ts` 的 `ATELIER_VIEW_IDS`）派生，不再维护第二份内置 id 清单；内置视图经 `agentAtelier.views` 子槽注册，条目薄适配层首次激活前不渲染，首次激活后保持挂载、用 `hidden` 切换（不卸载编辑器、草稿或滚动状态；隐藏期间冻结切片，陈旧只在重新激活时重取）。第三方视图条目沿用宿主同时渲染行为。
 - `panelViewId(tab)` 返回 `panel-view-${tab}`，参数是字符串：`aria-controls` 与 tabpanel 根节点共用这一处 id，第三方条目 id 同样适用，未知 id 不抛错。
 - 页签来源是条目账本快照（见 [AtelierMainInjected](#atelierMainInjected) 与 [C6](#c6-srcdshclientslot-contractstsslot-契约)）：页签顺序取 `entriesOfSlot` 的 priority / order 结果，文案取条目 label thunk；内置四个条目的 `panel.tab.*` 键与顺序由连接器注册时给出，初始视图为 `agents`。
 - 页签行的键盘契约（←/→ 循环、Home/End 首尾、自动激活并把焦点带到新页签、roving tabindex）由宿主 `SegmentedTabs` 实现；`PanelHeader` 只把视图元数据投影成 `{ value, label, id, panelId }`，不保留本地键盘处理。
-- 跨页聚焦路由由 `panel-focus.ts` 基于 `PanelFocus` 给出内置页签：model 默认去 `prompts`（显式 `destination: 'models'` 可改去模型关联页），alias → `models`，agent → `agents`；`routeFocusRequest` 返回页签、待选中 agent（若有）与待消费目标。路由只返回内置目的地；第三方视图不参与跨页聚焦目的地。
+- 跨页聚焦路由由 `panel-focus.ts` 基于 `PanelFocus` 给出内置页签：model 默认去 `prompts`（显式 `destination: 'models'` 可改去模型关联页），alias → `models`，agent → `agents`；`routeFocusRequest` 返回 `{ tab, pending }`，所有目标都登记待消费目标，agent 目标等 `/agents` 就绪后再选中，找不到只切页不伪造。路由只返回内置目的地；第三方视图不参与跨页聚焦目的地。
 
 ### 4. 不变量与状态 / 生命周期
 

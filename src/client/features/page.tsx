@@ -9,10 +9,10 @@
  *        列表隐藏、编辑器独占主视图；JS 不再参与该决策。
  *   头部 = 题头行（标题 + 工作空间选择器）+ 页签行（SegmentedTabs，来自视图条目
  *        元数据）+ 状态 / 刷新目录；四个内置视图经 `agentAtelier.views` 子槽渲染、
- *        全部保持挂载（hidden 切换），选中 agent、草稿与滚动位置不丢。
+ *        首次激活才挂载、之后 hidden 保活，选中 agent、草稿与滚动位置不丢。
  *
  * 数据流：页面持有本组件作用域内的一个控制客户端实例（由壳按座位优先、缺席回退选出）；
- *   onSelect → compose(agentName, {cwd}) → ComposedAgentDocument；
+ *   onSelect → /agents 集合解析身份 → 父详情 + chunks；
  *   drafts 按「工作空间 + agent」分桶（Record<scopeKey, Record<agentName, Record<blockId, string>>>），
  *   草稿文本与块原文一致时清除（不打扰编辑器，仅记账）。
  *
@@ -22,10 +22,9 @@
  * 票 #217：状态 / effect / 写读管线收进 use-agents-workspace.ts 与三个专用 hook；
  *   `AgentsWorkspaceView` 只收纯 props；本文件只做入口、装配 ViewRuntime 切片与上下文。
  *
- * 保存流程（票面验收：写操作必须经 /plan 预览 + /commit）：
- *   drafts → DocumentEdit[]（kind: 'setBlockText'）→ plan(agentName, edits, {cwd})
- *   → 有 rejections：展示且不 commit；有 entries：chips 预览 → 「确认写入」
- *   → commit(edits, {cwd}) → WriteReport 进操作历史 → 成功后重新 compose 并清掉已提交块草稿。
+ * 保存流程：drafts → DocumentEdit[] → 资源写端口 planAgentWrite 预览（带 base）
+ *   → 有 rejections 展示且不写；有 entries 进入 chips 预览 → 确认 → applyAgentWrite
+ *   → 结果行进操作历史 → 成功推进 refreshKey 让当前视图按清单重取。
  *   块级保存 / 回退走同一条管线（仅该块 edit / 仅清该块草稿）。
  */
 import { AgentsWorkspaceView } from './agents-workspace-view.tsx'

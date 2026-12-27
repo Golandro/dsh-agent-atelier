@@ -52,7 +52,7 @@
 - **不重合并**：消费方不得从 `registryLayers` 自行推导合并结果或遮蔽关系之外的模型/别名列表；合并顺序的唯一实现归 catalog。
 - **缺 key 不是错误**：`assemblies` 缺 key 是「不可用」的数据化答案；消费方不得用默认计划或回退链补齐。
 - **`scope` 不缺席、不说谎**：`scope` 永远存在，消费方无需发明回退；`cwd`（要求的东西）与 `projectRoot`（实际扫到的东西）必须分开报告，目录消失时不得编造项目根，读面层事实也不得出现未扫描的项目层。
-- **快照是某一刻的冻结读**：没有文件 watcher；`createControlCore` 的快照读依赖 registry 按作用域 key（解析后的 projectRoot 或用户全局 `''`）的 memoise。`ControlCore.invalidate()` 无参全清两个 registry 的 lazy memo 与 digestStates（provider 变更 / HMR / 旧 `/invalidate` / 测试夹具）；`invalidate({ cwd })` 与客户端 `invalidate(options?)` 按软边界只清解析后的作用域 key（HTTP 发 `DELETE /cache?cwd=…`，用户全局不带 cwd；RPC 传 `invalidate(cwd?, signal?)`；内存委托 core），下一次 `snapshot()` 重新扫描；UI 手动刷新路径即「作用域 invalidate → snapshot」。作用域失效与全清入口只清缓存，不推进任何令牌。
+- **快照是某一刻的冻结读**：没有文件 watcher；`createControlCore` 的快照读依赖 registry 按作用域 key（解析后的 projectRoot 或用户全局 `''`）的 memoise。`ControlCore.invalidate()` 无参全清两个 registry 的 lazy memo 与 digestStates（provider 变更 / HMR / 旧 `/invalidate` / 测试夹具）；`invalidate({ cwd })` 与客户端 `invalidate(options?)` 按软边界只清解析后的作用域 key（HTTP 发 `DELETE /cache?cwd=…`，用户全局不带 cwd；RPC 传 `invalidate(cwd?, signal?)`；内存委托 core），下一次读取重新扫描；UI 手动刷新路径是「作用域 invalidate → 重读 `/state` → 当前页签清单」（UI 不再调用 `snapshot()`），切换工作空间只校验新 cwd 的 `/state` 后读当前页签清单、不发 `DELETE /cache`，写后依赖服务端按实际受影响作用域级联失效。作用域失效与全清入口只清缓存，不推进任何令牌。
 - **只读视图**：`ControlSnapshot` 不携带字符偏移、编辑器范围或写回意图；编辑走 `DocumentEdit` / `WritePlan` / `WriteReport` 一路。
 
 ### 5. 错误与失败语义
@@ -75,7 +75,7 @@
 
 ### 7. 示例或测试指针
 
-- 消费示例：`src/client/features/advisor.tsx`（按 `findings.origin` 分组；`assemblies[selectedAgent]` 缺 key 渲染为不可用）；`src/client/chunks/list/rows.ts` 的 `deriveRows`；`src/client/features/page.tsx` 的 `reloadSnapshot`（手动刷新按当前 cwd 作用域 invalidate → snapshot，切换空间只读新作用域不删缓存，并用 `snapshot.scope` 判断是否回退到 user-global）。
+- 消费示例：`src/client/features/use-advisor-data.ts` / `advisor.tsx`（展开时并行读四项诊断，按 `findings.origin` 分组；`assemblies[selectedAgent]` 缺 key 渲染为不可用）；`src/client/chunks/list/rows.ts` 的 `deriveRows`（消费 `/agents` 集合的 `AgentResource[]` 与 `diagnostics`）；`src/client/features/use-workspace-reload.ts` / `use-agents-workspace.ts`（手动刷新按当前 cwd 作用域 invalidate → `/state` → 当前页签清单，切换空间先校验新 cwd 的 `/state` 再读新作用域、不删缓存，失败回退选择器）。
 - 测试：`test/control-core.test.ts`（合并顺序、`findings` 归一化、`cwd: null` 省略 workspace 层、invalidate 后重扫）；`test/control-scope.test.ts`（宿主默认、显式 cwd、子目录向上找根、`cwd: null`、目录消失与祖先 `.git` 无项目层、子目录写层 / 落盘、三读面 scope 与层事实一致）；`test/control-assemblies.test.ts`（可解析 agent 有 key、无服务为 `{}`、策略拒绝省略 key、计划与 `composeSession` / `assembly.plan` 一致）；`test/control-client.test.ts` 与 `test/host-wiring.test.ts`（适配器契约、wire 与挂载行为）。
 
 ### 8. 相关链接
@@ -873,6 +873,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 3. 行为契约
 
 - **查询**：输入 `RegistryViewQuery` 必填 `space`（`merged` / `project` / `user`）与 `kind`（`alias` / `model`）；`text` trim 后用 haystack 子串匹配（大小写不敏感，空串不过滤），`onlyIssues` 缺省 `false`，`sort` 缺省 `name`（`name` / `refs` / `layer`），`direction` 缺省 `asc`；先过滤后排序，方向只作用于主轴，并列固定按 `name` 再 `key` 升序；响应 `query` 回显含默认值与 trim 后 `text` 的规范查询。
+- **scope 内 agent 身份**：响应附带 `agentIdentities: AgentResourceIdentity[]`（按 `agentName` / `providerId` / `origin` 排序，只含三元身份不含正文/元数据），供模型关联页在「不读 `/agents`」的前提下按需解析 `/chain-report` 身份；清单令牌包含该字段，写面不返回此投影字段。
 - **类型边界**：`RegistryViewQuery` 是投影读面输入（必填 `space` / `kind`），`RegistryViewQueryEcho` 是响应回显的规范化查询；行类型 `RegistrySpace` / `RegistryRow` / `AliasRow` / `ModelRow` 由本 module 唯一定义，健康值直接用 contract `RouteHealth`，不再保留客户端 `RegistryHealth` 镜像。客户端 chunk 仅 type-only 引用 `src/control/index.ts`，不重导出、不造第二份形状；#196 已删除旧客户端本地推导，不存在生产双读。
 - **模型行**：`ModelRow` 同时给声明面（`declaration`、`provider` / `model` / `route`、`declaredAvailable?`、`declaredGroup?`）与生效面（`effective`、`effectiveRoute`、`available`、`group`、`effectiveDeclaration`、`editable`、`folded`、`effectiveDisabledBy`）；`group` 是生效组键 `modelGroup ?? modelName`，`declaredGroup?` 是原始声明 `modelGroup`（未声明时缺席，与 `declaredAvailable?` 同口径，不回落 `modelName`）；声明 / 停用字段由共享关系核心的同一模型组 / 停用事实构建派生（`merged` 取生效赢家声明、`project` / `user` 行取本行声明，停用来源对照生效赢家声明），行构造不内联重算；`readOnly` 由生效条目判定；`undefined` 声明值只用于未声明或内置 / 合成条目，绝不用生效值顶替；模型行不携带顶层 `sysPrompt`。
 - **别名行与池**：`AliasRow` 的 `declaration` 是本行声明面，`effective` 是合并赢家；`targets`、`pool`、`selectedTarget`、`target`、`available`、`health`、`fanIn` 均按生效面求值（层行 raw 池保留在 `declaration.targets`）。池状态按声明顺序为 `unknown-model` / `disabled` / `selected` / `not-reached`，`selected` 只按配置选择，不因健康重排；别名行 `health` 取生效选中目标，无选中目标时缺席，池条目的 `health` 取目标模型最终值。
@@ -1103,13 +1104,13 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 1. 一句话职责
 
-`AgentDetailPayload` 是 `GET /agent-atelier/agents/<provider>/<origin>/<name>` 与 RPC `agentDetail` 的父资源详情响应：`AgentResource` 元数据 + 服务端 `entryETag` / 有序 `chunks` + 轻量 `diagnostics` 计数 + 编辑器所需字节精确 `framing` 与 `blocks`，另带 `cwd` / `scope`；它不含 agent 正文，`.../document` 资源已删除。
+`AgentDetailPayload` 是 `GET /agent-atelier/agents/<provider>/<origin>/<name>` 与 RPC `agentDetail` 的父资源详情响应：`AgentResource` 元数据 + 服务端 `entryETag` / 有序 `chunks` + 轻量 `diagnostics` 计数 + 编辑器所需字节精确 `framing` 与 `blocks`（frontmatter / 原始 prose 块，包含文档正文），另带 `cwd` / `scope`；集合仍不含正文/块，`.../document` 资源已删除。
 
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/read-resources.ts`（`AgentDetailPayload`）；经 `src/control/index.ts` type-only 导出。
 - **服务端入口**：`ControlCore.agentDetail`、`ControlHandler.agentDetail`；REST `GET /agent-atelier/agents/<provider>/<origin>/<name>` 与 RPC `agent-atelier/agentDetail(providerId, origin, agentName, cwd?, signal?)`。
-- **客户端消费**：三适配器经可选 `AgentResourceReadPort.readAgentDetail` 读取；编辑器 `use-agent-editor` 用 `framing` / `blocks` 组合文档并原样回写；资源写响应仍只返回不含 `framing` / `blocks` 的 `AgentResource` 表示。
+- **客户端消费**：三适配器经可选 `AgentResourceReadPort.readAgentDetail` 读取；编辑器 `use-agent-editor` 用 `framing` / `blocks` 组合文档、并行读 `readAgentChunks` 并原样回写；资源写响应仍只返回不含 `framing` / `blocks` 的 `AgentResource` 表示。
 
 ### 3. 行为契约
 
@@ -1132,7 +1133,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 7. 示例或测试指针
 
-- 测试：`test/read-resources.test.ts`（父详情 `framing` / `blocks` 字节精确、计数与集合同值、集合不含块、删除 `/document` 404）、`test/agent-resource-read-port.test.ts`（三适配器同值）、`test/host-result-codec-runtime.test.ts`（畸形详情 `diagnostics` 被拒）、`test/agent-control-page.test.tsx`（编辑器只请求父详情）、`test/rest-action-resources.test.ts`（REST 路由与严格身份）、`test/resource-write-face.test.ts`（写响应仍为旧资源表示）。
+- 测试：`test/read-resources.test.ts`（父详情 `framing` / `blocks` 字节精确、计数与集合同值、集合不含块、删除 `/document` 404）、`test/agent-resource-read-port.test.ts`（三适配器同值）、`test/host-result-codec-runtime.test.ts`（畸形详情 `diagnostics` 被拒）、`test/agent-control-page.test.tsx`（编辑器并行请求父详情与 chunks，不请求 `/document`）、`test/rest-action-resources.test.ts`（REST 路由与严格身份）、`test/resource-write-face.test.ts`（写响应仍为旧资源表示）。
 
 ### 8. 相关链接
 
@@ -1156,7 +1157,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - `slot` 为非负整数且数组按 slot 升序；v1 单槽 `0`；`etag` 为不带引号的 `b3s:` 逻辑令牌，与服务端 `chunks[].etag` / chunk 槽位 ETag 同源；`text` 为槽位精确 UTF-8 文本（agent = 去 frontmatter 且 `trim()` 后的正文，model = 生效 `sysPrompt`）。
 - 边界：agent 空正文为 `[{ slot: 0, text: '', etag: 'b3s:…' }]`；model 缺 `sysPrompt` 或空串为 `[]`。
 - 数组端点是纯 JSON 数组（无 `{ cwd, scope }` 信封、无外层包装、无 HTTP `ETag` / 304，`If-None-Match` 忽略）；只收 GET（405 + `Allow: GET`），查询只收 `cwd`（重复 / 未知 400，软边界），路径段非法 400，未知身份 / 模型 404。`.../chunks/<slot>` 保持 `text/plain; charset=utf-8`、强 ETag、精确 304 / 404 / 未知令牌 200、`Cache-Control: no-store`。
-- RPC 结果直接为裸 `ChunkPayload[]`；宿主 strict result codec 逐项校验数组（`slot` number、`etag` 非空 string、`text` string）；客户端 HTTP 读器同样逐项校验。两个面共享同一派生实现，不按 REST 路径派生 RPC 方法名。
+- RPC 结果直接为裸 `ChunkPayload[]`；宿主 strict result codec 逐项校验数组（`slot` 非负整数、`etag` 非空 string、`text` string）；客户端 HTTP 读器同样逐项校验。两个面共享同一派生实现，不按 REST 路径派生 RPC 方法名。
 
 ### 4. 不变量与状态 / 生命周期
 

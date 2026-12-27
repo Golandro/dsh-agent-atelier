@@ -23,12 +23,13 @@ export type { PromptPreviewPort } from '../../control/index.ts'
 export function previewHandlerOf(
   client: unknown,
   cwd: string | undefined,
-  agents: readonly AgentIdentitySource[],
+  agents: readonly AgentIdentitySource[] | (() => readonly AgentIdentitySource[]),
 ): PromptPreviewHandler | undefined {
   const reader = agentPromptPreviewReaderOf(client)
   if (reader === undefined) return undefined
   return async (agentName: string, signal?: AbortSignal): Promise<PromptPreviewView> => {
-    const identity = agentIdentityOf(agents, agentName)
+    const list = typeof agents === 'function' ? agents() : agents
+    const identity = agentIdentityOf(list, agentName)
     if (identity === undefined) {
       throw new ControlClientError(404, 'not-found', `unknown agent: "${agentName}"`)
     }

@@ -226,6 +226,12 @@ const modelRowSchema = object({
 
 const registryRowSchema = union('kind', { alias: aliasRowSchema, model: modelRowSchema })
 
+const agentIdentitySchema = object({
+  providerId: field(),
+  origin: field(),
+  agentName: field(),
+})
+
 const queryEchoSchema = object({
   space: field(),
   kind: field(),
@@ -309,6 +315,7 @@ const registryViewSchema = object({
   scope: field(scopeSchema),
   query: field(queryEchoSchema),
   rows: field(arrayItems(registryRowSchema)),
+  agentIdentities: field(arrayItems(agentIdentitySchema)),
   counts: field(countsSchema),
   availability: field(availabilitySchema),
   groups: field(recordValues(groupFactsSchema)),

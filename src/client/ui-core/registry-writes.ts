@@ -23,16 +23,15 @@ export interface RegistryWriteCallOptions {
   readonly signal: AbortSignal
 }
 
-/** The canonical resource write operations plus the one post-write reload. */
+/** The canonical resource write operations plus the one post-write refresh signal. */
 export interface RegistryWriteDependencies {
   readonly planModelWrite: ResourceWritePort['planModelWrite']
   readonly applyModelWrite: ResourceWritePort['applyModelWrite']
   readonly planAliasWrite: ResourceWritePort['planAliasWrite']
   readonly applyAliasWrite: ResourceWritePort['applyAliasWrite']
   /**
-   * The one post-write read-back. The page binds it to the invalidate:false
-   * branch of its single reload and advances the page `refreshKey` only when
-   * it resolves.
+   * The one post-write refresh signal. The page binds it to advancing
+   * `refreshKey` for the active view to refetch per its own read list.
    */
   reloadAfterWrite(options: {
     readonly cwd?: string | undefined

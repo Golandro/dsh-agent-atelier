@@ -103,6 +103,10 @@ describe('control registryView relation core', () => {
     expect(view.scope).toEqual({ cwd: PROJECT, projectRoot: PROJECT })
     expect(view.query).toEqual({ space: 'merged', kind: 'model', text: '', onlyIssues: false, sort: 'name', direction: 'asc' })
     expect(view.healthObservation).toEqual({ state: 'unavailable' })
+    expect(view.agentIdentities).toEqual([
+      { providerId: 'project-dsh', origin: 'user', agentName: 'alpha' },
+      { providerId: 'project-dsh', origin: 'user', agentName: 'beta' },
+    ])
     expect(view.counts.total).toBe(snapshot.models.length)
     expect(view.counts.visible).toBe(view.rows.length)
     expect(view.counts.spaces.merged).toEqual({ models: snapshot.models.length, aliases: snapshot.aliases.length })

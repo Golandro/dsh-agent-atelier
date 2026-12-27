@@ -3,7 +3,7 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 75,
-    "urls": 2485,
+    "urls": 2487,
     "redirects": 0,
     "aliases": 28
   },
@@ -2459,6 +2459,7 @@
     "src/client/AGENTS.md#依赖方向",
     "src/client/AGENTS.md#关键符号与落点",
     "src/client/AGENTS.md#常用命令",
+    "src/client/AGENTS.md#按需身份解析279-收口",
     "src/client/AGENTS.md#收口边界",
     "src/client/AGENTS.md#改动时同提交更新的文档",
     "src/client/AGENTS.md#文件与职责",
@@ -2479,6 +2480,7 @@
     "src/control/AGENTS.md#不做的事",
     "src/control/AGENTS.md#关键符号与落点",
     "src/control/AGENTS.md#常用命令",
+    "src/control/AGENTS.md#按需链报告身份",
     "src/control/AGENTS.md#收口边界",
     "src/control/AGENTS.md#改动时同提交更新的文档",
     "src/control/AGENTS.md#本模块定位",
