@@ -22,6 +22,7 @@ import { testT } from './support/i18n.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
 import { viewOfSnapshot } from './support/registry-view.ts'
 import { lineageOfSnapshot } from './support/prompt-lineage.ts'
+import { agentResourceFrom } from './support/read-responses.ts'
 import type { AgentDefinition, AliasDefinition, AliasRegistryLayerSnapshot, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlSnapshot } from '../src/control/index.ts'
 import type { AgentListViewProps } from '../src/dsh/client/chunk-contracts.ts'
@@ -52,25 +53,11 @@ const AGENT: AgentDefinition = {
   path: '/home/u/.dsh/agents/fast-agent/fast-agent.agent.md',
 }
 
-function snapshotWith(agents: readonly AgentDefinition[]): ControlSnapshot {
-  return {
-    agents,
-    models: [],
-    aliases: [],
-    registryLayers: [],
-    agentDiagnostics: [],
-    aliasDiagnostics: [],
-    findings: [],
-    assemblies: {},
-    scope: { cwd: null, projectRoot: null },
-  }
-}
-
 const ListView = AgentListView as unknown as (props: AgentListViewProps) => ReactElement
 
 function renderList(agents: readonly AgentDefinition[] = [AGENT]): string {
   return renderToStaticMarkup(h(ListView, {
-    snapshot: snapshotWith(agents),
+    agents: agents.map((agent) => agentResourceFrom(agent)),
     selected: null,
     onSelect: () => {},
     t: testT,

@@ -23,7 +23,7 @@ import { AdvisorPanel } from './advisor.tsx'
 import { DocStatus, EditorToolbar, LazyAgentListView, PlanPreview, layerLabel } from './editor-parts.tsx'
 import { OperationHistory } from './operation-history.tsx'
 
-import type { AgentDetailPayload, ControlSnapshot, WritePlan } from '../../control/index.ts'
+import type { AgentDetailPayload, AgentResource, WritePlan } from '../../control/index.ts'
 import type {
   AgentListHandler,
   GroupAvailabilityHandler,
@@ -37,6 +37,8 @@ import type {
 } from '../../dsh/client/chunk-contracts.ts'
 import type { DocState, SaveState } from './editor-parts.tsx'
 import type { HistoryEntry } from './operation-history.tsx'
+import type { AgentCollectionStatus } from './use-agent-collection.ts'
+import type { AdvisorLoad } from './use-advisor-data.ts'
 import type { ReactNode } from 'react'
 import type { CSSProperties } from 'react'
 
@@ -53,7 +55,11 @@ export interface AgentsPaneLayout {
 export interface AgentsViewProps {
   /** 当前激活视图 id；与自身 id 不同即 hidden（保持挂载）。 */
   readonly activeViewId: string
-  readonly snapshot: ControlSnapshot
+  /** `/agents` 集合行（含服务端诊断计数）与读取状态。 */
+  readonly agents: readonly AgentResource[]
+  readonly agentsStatus: AgentCollectionStatus
+  readonly agentsError: string
+  onRetryAgents(): void
   readonly selected: string | null
   readonly draftsForAgent: Readonly<Record<string, string>>
   readonly dirtyCount: number
@@ -63,6 +69,8 @@ export interface AgentsViewProps {
   readonly save: SaveState
   readonly saveBusy: boolean
   readonly advisorOpen: boolean
+  readonly advisor: AdvisorLoad
+  onRetryAdvisor(): void
   onToggleAdvisor(): void
   readonly workspaceTitle: string
   readonly pane: AgentsPaneLayout
@@ -118,13 +126,13 @@ export interface HistoryViewProps {
 /** 智能体视图：列表 + 编辑器 chrome + 顾问面板；保持挂载，按 activeViewId 切 hidden。 */
 export function AgentsView(props: AgentsViewProps): ReactNode {
   const { t, T } = useTranslator()
-  const { selected, snapshot, doc, docState, save } = props
-  const agent = selected !== null ? snapshot.agents.find((a) => a.agentName === selected) : undefined
+  const { selected, agents, doc, docState, save } = props
+  const agent = selected !== null ? agents.find((a) => a.agentName === selected) : undefined
   const pageClass = `${nsClass('agents-page')}${selected !== null ? '' : ' editor-closed'}`
   const advisorPanel = props.advisorOpen
     ? (
       <div className={nsClass('advisor-panel')}>
-        <AdvisorPanel snapshot={snapshot} selectedAgent={selected} workspaceTitle={props.workspaceTitle} onSelectAgent={props.onSelect} />
+        {renderAdvisor(props, t, T)}
       </div>
       )
     : null
@@ -139,7 +147,7 @@ export function AgentsView(props: AgentsViewProps): ReactNode {
       style={{ '--list-width': `${Math.round(props.pane.listWidth)}px` } as CSSProperties}
     >
       <div className={nsClass('agent-list')}>
-        <LazyAgentListView snapshot={snapshot} selected={selected} onSelect={props.onSelect} />
+        {renderAgentsList(props, t, T)}
       </div>
 
       {selected !== null && (
@@ -247,6 +255,64 @@ export function AgentsView(props: AgentsViewProps): ReactNode {
       )}
     </div>
   )
+}
+
+/** 智能体列表区的读取状态（loading / error / unwired / 列表本体）。 */
+function renderAgentsList(
+  props: AgentsViewProps,
+  t: ReturnType<typeof useTranslator>['t'],
+  T: ReturnType<typeof useTranslator>['T'],
+): ReactNode {
+  if (props.agentsStatus === 'error') {
+    return (
+      <div className="list-chunk-status list-chunk-status-error" role="alert">
+        <T k="list.mount.failed" as="p" params={{ message: props.agentsError }} />
+        <Button variant="outline" size="sm" onClick={props.onRetryAgents}>{t('shell.retry')}</Button>
+      </div>
+    )
+  }
+  if (props.agentsStatus === 'unwired') {
+    return <div className="list-chunk-status">{t('list.unwired')}</div>
+  }
+  if (props.agentsStatus === 'loading' && props.agents.length === 0) {
+    return <T k="list.mount.loading" as="div" className="list-chunk-status" />
+  }
+  return <LazyAgentListView agents={props.agents} selected={props.selected} onSelect={props.onSelect} />
+}
+
+/** 顾问面板的展开态：按需读取中 / 失败重试 / 未接线 / 完整切片。 */
+function renderAdvisor(
+  props: AgentsViewProps,
+  t: ReturnType<typeof useTranslator>['t'],
+  T: ReturnType<typeof useTranslator>['T'],
+): ReactNode {
+  const advisor = props.advisor
+  if (advisor.status === 'ready') {
+    return (
+      <AdvisorPanel
+        findings={advisor.data.findings}
+        assemblies={advisor.data.assemblies}
+        models={advisor.data.models}
+        aliases={advisor.data.aliases}
+        agents={props.agents}
+        selectedAgent={props.selected}
+        workspaceTitle={props.workspaceTitle}
+        onSelectAgent={props.onSelect}
+      />
+    )
+  }
+  if (advisor.status === 'unwired') {
+    return <div className="list-chunk-status">{t('advisor.unwired')}</div>
+  }
+  if (advisor.status === 'error') {
+    return (
+      <div className="list-chunk-status list-chunk-status-error" role="alert">
+        <T k="advisor.failed" as="p" params={{ message: advisor.message }} />
+        <Button variant="outline" size="sm" onClick={props.onRetryAdvisor}>{t('shell.retry')}</Button>
+      </div>
+    )
+  }
+  return <T k="advisor.loading" as="div" className="list-chunk-status" />
 }
 
 /** 模型关联视图：registry chunk 的 models 页；保持挂载。 */

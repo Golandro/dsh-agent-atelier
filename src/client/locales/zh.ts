@@ -26,6 +26,7 @@ const zh = {
   'shell.loading': '正在加载智能体…',
   'shell.retry': '重试',
   'shell.snapshot.failed': '快照加载失败：{message}',
+  'list.unwired': '未接入 agent 集合读面。',
   // 共享展示词助手（票 #100）：层标签 / 健康字段 / 链跳过原因。
   // 这些键由 registry chunk 的三个助手消费；中文值必须与迁移前逐字一致。
   'registry.layer.projectDsh': 'project · .dsh',
@@ -164,6 +165,9 @@ const zh = {
   'advisor.title': '顾问面板',
   'advisor.subtitle': '（诊断非阻挡 · 建议不是门禁）',
   'advisor.scope': '工作空间：{title}',
+  'advisor.loading': '正在读取顾问数据…',
+  'advisor.failed': '顾问数据读取失败：{message}',
+  'advisor.unwired': '未接入诊断读面（读取能力缺席）。',
   'advisor.noFindings': '无发现。',
   'advisor.count': '{count} 条',
   'advisor.crossLayer.title': '跨层校验',

@@ -32,6 +32,7 @@ import { testT, testTEn, withTranslator } from './support/i18n.ts'
 import { UNAVAILABLE_WORKSPACES } from './support/scope-hooks.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
 import { builtinViews, testViews } from './support/views.tsx'
+import { agentResourceFrom } from './support/read-responses.ts'
 
 import type { EditorHooks, HeadMeta } from '../src/client/chunks/editor/chrome.ts'
 import type { AgentDefinition } from '../src/contract/index.ts'
@@ -87,7 +88,7 @@ const ListView = AgentListView as unknown as (props: AgentListViewProps) => Reac
 
 function renderList(t: typeof testT, agents: readonly AgentDefinition[] = [AGENT]): string {
   return renderToStaticMarkup(h(ListView, {
-    snapshot: snapshotWith(agents),
+    agents: agents.map((agent) => agentResourceFrom(agent)),
     selected: null,
     onSelect: noop,
     t,
@@ -273,7 +274,7 @@ describe('整页英文：本批文案全部退场（端到端穿透）', () => {
   it('渲染整块面板：本批挂在页面上的文案一条中文都不剩', () => {
     const html = withTranslator(testTEn, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT,
-      initialSnapshot: snapshotWith([AGENT]),
+      initialState: { cwd: null, scope: { cwd: null, projectRoot: null } },
       initialChoice: USER_CHOICE,
       useWorkspaces: UNAVAILABLE_WORKSPACES,
       views: testViews(testTEn),
@@ -296,7 +297,7 @@ describe('整页英文：本批文案全部退场（端到端穿透）', () => {
     // 直接渲染 chunk 视图来验（上面的 describe），不能靠整页 HTML。
     const html = withTranslator(testT, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT,
-      initialSnapshot: snapshotWith([AGENT]),
+      initialState: { cwd: null, scope: { cwd: null, projectRoot: null } },
       initialChoice: USER_CHOICE,
       useWorkspaces: UNAVAILABLE_WORKSPACES,
       views: testViews(testT),

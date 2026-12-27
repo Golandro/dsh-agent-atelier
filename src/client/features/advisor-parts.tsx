@@ -18,8 +18,7 @@ import {
 } from './advisor-model.ts'
 
 import type { ChangeEvent as ReactChangeEvent, ReactNode } from 'react'
-import type { ControlSnapshot } from '../../control/index.ts'
-import type { AdvisorPanelProps, AliasImpact, FindingFamilies, SnapshotAgent, SnapshotPlan } from './advisor-model.ts'
+import type { AdvisorAgent, AdvisorPanelProps, AdvisorPlan, AliasImpact, FindingFamilies } from './advisor-model.ts'
 import type { AdvisorPanelState } from './use-advisor-panel.ts'
 
 export type AdvisorPanelViewProps = AdvisorPanelProps & AdvisorPanelState & {
@@ -44,7 +43,7 @@ export function AdvisorPanelView(props: AdvisorPanelViewProps): ReactNode {
       <AdvisorFindings families={props.families} onSelectAgent={props.onSelectAgent} />
 
       <AdvisorPlanSection
-        snapshot={props.snapshot}
+        agents={props.agents}
         selectedAgent={props.selectedAgent}
         plan={props.plan}
         switchKind={props.switchKind}
@@ -173,9 +172,9 @@ function FindingRow(props: FindingRowProps): ReactNode {
 }
 
 interface AdvisorPlanSectionProps {
-  readonly snapshot: ControlSnapshot
+  readonly agents: readonly AdvisorAgent[]
   readonly selectedAgent: string | null
-  readonly plan: SnapshotPlan | undefined
+  readonly plan: AdvisorPlan | undefined
   readonly switchKind: 'agent' | 'model'
   onSelectAgent(agentName: string): void
   onSwitchKind(kind: 'agent' | 'model'): void
@@ -184,7 +183,7 @@ interface AdvisorPlanSectionProps {
 /** ② 组装规划 + 断点推演（票 04：服务端计划是唯一来源）。 */
 function AdvisorPlanSection(props: AdvisorPlanSectionProps): ReactNode {
   const { t, T } = useTranslator()
-  const { snapshot, plan, switchKind } = props
+  const { agents, plan, switchKind } = props
   return (
     <section className="advisor-sec">
       <h4>
@@ -200,7 +199,7 @@ function AdvisorPlanSection(props: AdvisorPlanSectionProps): ReactNode {
           onChange={(e: ReactChangeEvent<HTMLSelectElement>) => props.onSelectAgent(e.target.value)}
         >
           {props.selectedAgent === null && <option value="">{t('advisor.plan.unselected')}</option>}
-          {snapshot.agents.map((a) => <option key={a.agentName} value={a.agentName}>{a.agentName}</option>)}
+          {agents.map((a) => <option key={a.agentName} value={a.agentName}>{a.agentName}</option>)}
         </select>
         <span className="editor-spacer" />
         <Button
@@ -227,7 +226,7 @@ function AdvisorPlanSection(props: AdvisorPlanSectionProps): ReactNode {
 }
 
 interface AssemblyPlanTableProps {
-  readonly plan: SnapshotPlan
+  readonly plan: AdvisorPlan
   readonly switchKind: 'agent' | 'model'
 }
 
@@ -384,7 +383,7 @@ function AdvisorAliasSection(props: AdvisorAliasSectionProps): ReactNode {
 }
 
 interface AdvisorDeclarationsProps {
-  readonly declaringAgents: readonly SnapshotAgent[]
+  readonly declaringAgents: readonly AdvisorAgent[]
 }
 
 /** ⑤ requiredTools/skills 声明清单（不核验——06 接入后核验）。 */

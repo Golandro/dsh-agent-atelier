@@ -10,7 +10,7 @@
  *   不编遮蔽者（ADR-0009 后果第 2 条）。
  *
  * 新鲜度条的口径是 Captain 裁决（brief §8 #11 / #12），覆盖票面 #85 第 3 条：
- * 本仓**没有**文件 mtime 数据源（`ControlSnapshot` 无 scanId、`AgentFileSystem` 端口
+ * 本仓**没有**文件 mtime 数据源（聚合快照无 scanId、`AgentFileSystem` 端口
  * 无 mtime、宿主 `FsInfo.version` 是不透明 token 且被 `createHostFileSystem` 丢弃），
  * 所以顶部条只给「装配时刻 + 本次请求序号 + 装配所用 agent / 扫描起点」，并**显式**
  * 写「文件 mtime 不可用」。scanId 是**每请求自增的序号**，不是数据代次——文案里不

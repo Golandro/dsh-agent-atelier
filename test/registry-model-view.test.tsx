@@ -11,6 +11,7 @@ import { ModelRegistryView } from '../src/client/chunks/registry/model-links.tsx
 import { viewOfSnapshot } from './support/registry-view.ts'
 import { lineageOfSnapshot } from './support/prompt-lineage.ts'
 import { testT } from './support/i18n.ts'
+import { TEST_DIGESTS } from './support/digests.ts'
 
 import type {
   ControlSnapshot,
@@ -321,5 +322,48 @@ describe('ModelRegistryView 异步投影读面', () => {
       callsB[0]?.resolve(viewOfSnapshot(otherSnapshot, { space: 'merged', kind: 'model', text: 'two' }))
     })
     await waitFor(() => expect(view.container.querySelector('.model-detail-name')?.textContent).toBe('two'))
+  })
+
+  it('首次激活并行读 registry-view 与 prompt-lineage；别名链报告按显式选中才读', async () => {
+    const calls: string[] = []
+    const withAgent = {
+      ...snapshot(),
+      agents: [{
+        agentName: 'alpha',
+        name: 'Alpha',
+        description: '',
+        body: '',
+        digests: TEST_DIGESTS,
+        modelOrder: ['one'],
+        source: 'project-dsh',
+        origin: 'user',
+        providerId: 'fs',
+        extra: {},
+        path: '/work/.dsh/agents/alpha/alpha.agent.md',
+      }],
+    } as ControlSnapshot
+    const view = render(createElement(ModelRegistryView, {
+      t: testT,
+      refreshKey: 0,
+      onRegistryView: async () => {
+        calls.push('registry-view')
+        return { kind: 'fresh' as const, view: viewOfSnapshot(withAgent, { space: 'merged', kind: 'alias' }), etag: 'tok-1' }
+      },
+      onPromptLineage: async () => {
+        calls.push('prompt-lineage')
+        return lineageOfSnapshot(withAgent)
+      },
+      onChainReport: async () => {
+        calls.push('chain-report')
+        return { report: { aliasChain: [], rawFallbackUsed: false, candidates: [], selectedBy: 'none', effortSource: 'none' }, exhausted: false, healthObservation: { state: 'unavailable' } } as never
+      },
+    }))
+    await waitFor(() => expect(calls).toContain('registry-view'))
+    await waitFor(() => expect(calls).toContain('prompt-lineage'))
+    await waitFor(() => expect(view.container.querySelector('[data-model-row="alias:merged:one"]')).not.toBeNull())
+    expect(calls).not.toContain('chain-report')
+
+    fireEvent.click(view.container.querySelector('[data-model-row="alias:merged:one"]')!)
+    await waitFor(() => expect(calls).toContain('chain-report'))
   })
 })

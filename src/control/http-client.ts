@@ -384,6 +384,22 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       return readCollectionPayload<AgentCollectionPayload>(body, 'agents')
     },
 
+    async readFindings(call) {
+      return readFindingsPayload(await request('findings', 'GET', undefined, call))
+    },
+
+    async readAssemblies(call) {
+      return readAssembliesPayload(await request('assemblies', 'GET', undefined, call))
+    },
+
+    async readModels(call) {
+      return readCollectionPayload<ModelCollectionPayload>(await request('models', 'GET', undefined, call), 'models')
+    },
+
+    async readAliases(call) {
+      return readCollectionPayload<AliasCollectionPayload>(await request('aliases', 'GET', undefined, call), 'aliases')
+    },
+
     async readPromptLineage(call) {
       return await requestRead('prompt-lineage', readPromptLineage, call)
     },

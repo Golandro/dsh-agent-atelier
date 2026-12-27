@@ -1,15 +1,18 @@
 /**
- * 智能体工作区的状态编排 hook（票 #217 从 AgentsWorkspace 拆出）。
+ * 智能体工作区的状态编排 hook（票 #217 从 AgentsWorkspace 拆出；#274 / #279 按需读面）。
  *
- * 组合范围选择 / 快照回读 / 编辑器管线 / registry 写通道 / 页签与聚焦路由，
- * 只向页面容器与纯视图交付纯数据与回调；不直接渲染，不持有宿主 renderer。
+ * 壳只持有当前工作空间状态（`/state`）、页签与聚焦路由；各页签按自己的清单和
+ * 激活 / 陈旧模型读取：智能体页读 `/agents`，选中后读父详情 + chunks，顾问展开
+ * 才并行读四项诊断；registry 两页各自在首次激活时读取；历史页零服务端读面。
+ * 写成功只推进 `refreshKey`，不再调用聚合快照。
  */
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ControlClientError } from '../../control/client-errors.ts'
 import { agentChainReaderOf, agentIdentityOf } from '../ui-core/agent-identity.ts'
 import { agentListHandlerOf } from '../ui-core/agent-list-request.ts'
+import { advisorReadHandlerOf } from '../ui-core/diagnostic-read-request.ts'
 import { groupAvailabilityHandlerOf } from '../ui-core/group-availability-request.ts'
-import { routeFocusRequest } from '../ui-core/panel-focus.ts'
+import { focusedAgentName, routeFocusRequest } from '../ui-core/panel-focus.ts'
 import { previewHandlerOf } from '../ui-core/preview-request.ts'
 import { promptLineageHandlerOf } from '../ui-core/prompt-lineage-request.ts'
 import { registryViewHandlerOf } from '../ui-core/registry-view-request.ts'
@@ -26,6 +29,8 @@ import {
 import { usePaneLayout } from '../ui-react/pane.tsx'
 import { workspaceChoiceLabel } from '../ui-react/workspace-select.tsx'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
+import { useAdvisorData } from './use-advisor-data.ts'
+import { useAgentCollection } from './use-agent-collection.ts'
 import { useAgentEditor } from './use-agent-editor.ts'
 import { useWorkspaceRegistryWrite } from './use-workspace-registry-write.ts'
 import { useWorkspaceReload } from './use-workspace-reload.ts'
@@ -34,8 +39,9 @@ import type { RefObject } from 'react'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   AgentDetailPayload,
+  AgentResource,
   ControlClient,
-  ControlSnapshot,
+  ControlStatePayload,
 } from '../../control/index.ts'
 import type {
   AgentListHandler,
@@ -57,13 +63,15 @@ import type {
   WorkspaceRow,
 } from '../ui-core/workspace-scope.ts'
 import type { PanelHeaderScope } from '../ui-react/panel-header.tsx'
+import type { AdvisorLoad } from './use-advisor-data.ts'
+import type { AgentCollectionStatus } from './use-agent-collection.ts'
 import type { AgentsPaneLayout } from './views.tsx'
 import type { DocState, SaveState } from './editor-parts.tsx'
 import type { HistoryEntry } from './operation-history.tsx'
 
 export interface AgentsWorkspaceHookProps {
   readonly client: ControlClient
-  readonly initialSnapshot: ControlSnapshot
+  readonly initialState: ControlStatePayload
   readonly initialChoice: WorkspaceChoice
   readonly initialNotice?: ScopeNotice | undefined
   readonly useWorkspaces: SnapshotSelectorHook<WorkspaceListLike>
@@ -79,7 +87,10 @@ export interface AgentsWorkspaceController {
   readonly handleInvalidate: () => void
   readonly scope: PanelHeaderScope
   readonly handleSelectWorkspace: (next: WorkspaceChoice) => void
-  readonly snapshot: ControlSnapshot
+  readonly agents: readonly AgentResource[]
+  readonly agentsStatus: AgentCollectionStatus
+  readonly agentsError: string
+  readonly handleRetryAgents: () => void
   readonly refreshKey: number
   readonly selected: string | null
   readonly draftsForAgent: Readonly<Record<string, string>>
@@ -90,6 +101,8 @@ export interface AgentsWorkspaceController {
   readonly save: SaveState
   readonly saveBusy: boolean
   readonly advisorOpen: boolean
+  readonly advisor: AdvisorLoad
+  readonly handleRetryAdvisor: () => void
   readonly toggleAdvisor: () => void
   readonly workspaceTitle: string
   readonly pane: AgentsPaneLayout
@@ -122,7 +135,6 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
 
   /* ── 范围（票 37）：选择器当前值 + 宿主列表 ── */
   const [choice, setChoice] = useState<WorkspaceChoice>(props.initialChoice)
-  // 宿主标准 hooks 的订阅面经 props 传下来（纯 props 组件不直接读宿主）；列表缺席即列表不可用。
   const workspaces = props.useWorkspaces(selectSnapshot)
   const rows = useMemo<readonly WorkspaceRow[]>(
     () => (Array.isArray(workspaces?.items) ? workspaces.items : []),
@@ -135,17 +147,33 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
   )
   const scopeKey = choiceKey(choice)
   const cwd = cwdOf(choice)
-  // 「上次记住的工作空间已不存在」只在用户自己重选之前挂着。
   const [bootNotice, setBootNotice] = useState<ScopeNotice | undefined>(props.initialNotice)
   const workspaceTitle = workspaceChoiceLabel(t, choice)
 
-  const recomposeRef = useRef<(() => void) | null>(null)
-  const onRecompose = useCallback((): void => { recomposeRef.current?.() }, [])
-  const { snapshot, snapshotCwd, refreshKey, reload, reloadSnapshot, runReload } = useWorkspaceReload({
+  /* ── 页签状态 ── */
+  const [activeViewId, setActiveViewId] = useState<string>(props.initialTab ?? 'agents')
+  const agentsActive = activeViewId === 'agents'
+
+  /* ── 壳的最小状态读面 / 写后 refreshKey ── */
+  const { state, stateCwd, refreshKey, reload, runReload, bumpRefreshKey } = useWorkspaceReload({
     client: props.client,
-    initialSnapshot: props.initialSnapshot,
+    initialState: props.initialState,
     initialChoice: props.initialChoice,
-    onRecompose,
+  })
+  const onWriteApplied = bumpRefreshKey
+
+  /* ── 智能体页：/agents 集合（仅激活时读，隐藏期间不取） ── */
+  const agentListHandler = useMemo<AgentListHandler | undefined>(
+    () => agentListHandlerOf(props.client, cwd),
+    [props.client, cwd],
+  )
+  const [agentsRetryTick, setAgentsRetryTick] = useState(0)
+  const collection = useAgentCollection({
+    handler: agentListHandler,
+    cwd,
+    active: agentsActive,
+    refreshKey,
+    retryTick: agentsRetryTick,
   })
 
   const {
@@ -170,24 +198,28 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     resetSave,
   } = useAgentEditor({
     client: props.client,
-    agents: snapshot.agents,
+    agents: collection.agents,
+    agentsStatus: collection.status,
+    agentsError: collection.error,
+    active: agentsActive,
+    refreshKey,
+    onWriteApplied,
     cwd,
     scopeKey,
     workspaceTitle,
   })
-  recomposeRef.current = requestCompose
 
   const { registryWriteBusy, handleRegistryWrite, abortRegistryWrite } = useWorkspaceRegistryWrite({
     client: props.client,
     cwd,
-    reloadSnapshot,
+    onWriteApplied,
   })
 
   const scopeNotice = scopeNoticeOf({
     choice,
     listStatus,
-    scope: snapshot.scope,
-    scopeSettled: snapshotCwd === cwd,
+    scope: state.scope,
+    scopeSettled: stateCwd === cwd,
   }) ?? bootNotice
   const scope: PanelHeaderScope = {
     choice,
@@ -205,60 +237,70 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     onReset: paneLayout.resetListWidth,
   }
 
-  /* ── 页签 / 聚焦通道（票 60） ── */
-  /* 当前视图 id（字符串）：内置条目与第三方条目共用同一 owner 契约；全部保持挂载。 */
-  const [activeViewId, setActiveViewId] = useState<string>(props.initialTab ?? 'agents')
-  /* 跨页聚焦：只有目的页的视图收到 focus，避免两页重复消费同一个目标。 */
+  /* ── 页签 / 跨页聚焦通道（票 60；#279 等目标页数据就绪再消费） ── */
   const [pendingFocus, setPendingFocus] = useState<FocusPending | null>(null)
   const [advisorOpen, setAdvisorOpen] = useState(false)
 
-  /** 手动切视图：作废未消费的跳转目标，避免回到旧页后再误跳。 */
   const handleViewChange = (next: string): void => {
     setActiveViewId(next)
     setPendingFocus(null)
   }
 
-  /**
-   * 跨页跳转的唯一入口（三条方向都走它）：按目标种类选目的页签并挂起目标。
-   * 智能体目标由页面自己消费（选中即落点，目标不在列表时只切页不假装选中）；
-   * 模型 / 别名目标交给目的页，由页内定位（必要时切合并空间）后调
-   * onFocusConsumed 清空。
-   */
   const handleFocusRequest = (focus: PanelFocus, destination?: RegistryDestination): void => {
-    const outcome = routeFocusRequest(focus, destination, snapshot)
+    const outcome = routeFocusRequest(focus, destination)
     setActiveViewId(outcome.tab)
-    if (outcome.selection !== null) handleSelect(outcome.selection)
     setPendingFocus(outcome.pending)
   }
 
   const handleFocusConsumed = (): void => setPendingFocus(null)
 
+  // 智能体目标等 `/agents` 就绪再选中；找不到只切页不假装选中。
+  const pendingAgentFocus = pendingFocus !== null
+    && pendingFocus.destination === 'agents'
+    && pendingFocus.focus.kind === 'agent'
+    ? pendingFocus
+    : null
+  useEffect(() => {
+    if (pendingAgentFocus === null || !agentsActive || collection.status !== 'ready') return
+    const name = focusedAgentName(pendingAgentFocus.focus, collection.agents)
+    if (name !== null) handleSelect(name)
+    setPendingFocus(null)
+  }, [pendingAgentFocus, agentsActive, collection.status, collection.agents, handleSelect])
+
+  /* ── 顾问面板数据：仅展开时并行读四项，关闭清状态 ── */
+  const advisorReadHandler = useMemo(
+    () => advisorReadHandlerOf(props.client, cwd),
+    [props.client, cwd],
+  )
+  const advisorData = useAdvisorData({
+    open: advisorOpen,
+    active: agentsActive,
+    handler: advisorReadHandler,
+    refreshKey,
+  })
+
   /**
-   * 别名详情的链诊断（票 64）：复用 /agent-atelier/chain 读面（票 58），不新开
-   * 路由、不重跑解析；cwd 跟随当前工作空间，signal 让页内切换中止在途请求。
+   * 别名详情的链诊断（票 64）：复用规范资源读面，不新开路由、不重跑解析；
+   * cwd 跟随当前工作空间，signal 让页内切换中止在途请求。
    */
   const handleChainReport = useMemo<RegistryChainHandler | undefined>(() => {
     const reader = agentChainReaderOf(props.client)
     if (reader === undefined) return undefined
     return async (agentName, signal) => {
-      const identity = agentIdentityOf(snapshot.agents, agentName)
+      const identity = agentIdentityOf(collection.agents, agentName)
       if (identity === undefined) {
         throw new ControlClientError(404, 'not-found', `unknown agent: "${agentName}"`)
       }
       return await reader.readAgentChainReport(identity, { cwd, signal })
     }
-  }, [props.client, cwd, snapshot.agents])
+  }, [props.client, cwd, collection.agents])
 
   /**
    * 系统提示词预览（票 85）：宿主读面的一次按需调用，cwd 跟随当前工作空间。
-   *
-   * 面板只渲染**已经投影好的**分段视图：投影在宿主侧完成（`buildPromptSegments`
-   * 在 `src/assembly/`，主壳按 import 矩阵读不到它），这里只负责把回答递过去，
-   * 不重跑装配、不重跑层合并。
    */
   const handlePreviewRequest = useMemo<PromptPreviewHandler | undefined>(
-    () => previewHandlerOf(props.client, cwd, snapshot.agents),
-    [props.client, cwd, snapshot.agents],
+    () => previewHandlerOf(props.client, cwd, collection.agents),
+    [props.client, cwd, collection.agents],
   )
 
   /** 模型关联的关系投影读面：cwd 跟随当前工作空间，signal 让切换查询中止旧请求。 */
@@ -267,11 +309,19 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     [props.client, cwd],
   )
 
-  /** 整组可用性写面：只提交 group + action，cwd 跟随当前工作空间。 */
-  const handleGroupAvailability = useMemo<GroupAvailabilityHandler | undefined>(
+  /** 整组可用性写面：成功后备忘 refreshKey，只让当前视图按自己清单重读。 */
+  const groupAvailabilityBase = useMemo<GroupAvailabilityHandler | undefined>(
     () => groupAvailabilityHandlerOf(props.client, cwd),
     [props.client, cwd],
   )
+  const handleGroupAvailability = useMemo<GroupAvailabilityHandler | undefined>(() => {
+    if (groupAvailabilityBase === undefined) return undefined
+    return async (request, signal) => {
+      const report = await groupAvailabilityBase(request, signal)
+      onWriteApplied()
+      return report
+    }
+  }, [groupAvailabilityBase, onWriteApplied])
 
   /** 提示词继承投影读面：cwd 跟随当前工作空间，signal 让切换范围中止旧请求。 */
   const handlePromptLineage = useMemo<PromptLineageHandler | undefined>(
@@ -285,34 +335,29 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     [props.client, cwd],
   )
 
-  /* ── 刷新目录 / 切换范围 / 写后回读：同一条管线 ── */
+  /* ── 手动刷新 / 切换范围：只走 /state 校验与当前页签清单 ── */
 
   const handleInvalidate = (): void => {
-    // 手动刷新：先按当前 cwd 清该作用域缓存再重读；与在途 registry 写共用一条
-    // 回读链，旧写的回读已无意义，先中止。
     abortRegistryWrite()
     runReload(cwd, { invalidate: true })
   }
 
   const handleSelectWorkspace = (next: WorkspaceChoice): void => {
     if (choiceKey(next) === scopeKey) return
-    const previous = choice
-    setChoice(next)
-    writeRemembered(props.storage, next)
-    setBootNotice(undefined)
-    resetSave()
-    // 旧 cwd 的在途写不再可信：先中止；切换只读新作用域，不发缓存删除。
+    // 先读新 cwd 的 /state 校验；验证通过才提交选择与视图读取，失败保持原选择并显示失败。
     abortRegistryWrite()
-    // 切换失败就把选择器退回原处：选择器显示的范围必须和屏幕上实际读到的范围一致。
     runReload(cwdOf(next), {
-      onFailure: () => {
-        setChoice(previous)
-        writeRemembered(props.storage, previous)
+      onSuccess: () => {
+        setChoice(next)
+        writeRemembered(props.storage, next)
+        setBootNotice(undefined)
+        resetSave()
       },
     })
   }
 
   const toggleAdvisor = (): void => setAdvisorOpen((open) => !open)
+  const handleRetryAgents = (): void => setAgentsRetryTick((value) => value + 1)
 
   return {
     containerRef,
@@ -322,7 +367,10 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     handleInvalidate,
     scope,
     handleSelectWorkspace,
-    snapshot,
+    agents: collection.agents,
+    agentsStatus: collection.status,
+    agentsError: collection.error,
+    handleRetryAgents,
     refreshKey,
     selected,
     draftsForAgent,
@@ -333,6 +381,8 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     save,
     saveBusy,
     advisorOpen,
+    advisor: advisorData.load,
+    handleRetryAdvisor: advisorData.retry,
     toggleAdvisor,
     workspaceTitle,
     pane,

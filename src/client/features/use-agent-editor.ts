@@ -7,13 +7,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ControlClientError, errorMessage, isAbortError } from '../../control/client-errors.ts'
-import { agentDetailReaderOf, agentIdentityOf, agentWriterOf } from '../ui-core/agent-identity.ts'
+import { agentChunksReaderOf, agentDetailReaderOf, agentIdentityOf, agentWriterOf } from '../ui-core/agent-identity.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
 
-import type { AgentDetailPayload, ControlClient, DocumentEdit, WriteResult } from '../../control/index.ts'
+import type { AgentDetailPayload, AgentResource, ControlClient, DocumentEdit, WriteResult } from '../../control/index.ts'
 import type { DocState, SaveState } from './editor-parts.tsx'
 import type { HistoryEntry, HistoryResultRow } from './operation-history.tsx'
-import type { AgentIdentitySource } from '../ui-core/agent-identity.ts'
+import type { AgentCollectionStatus } from './use-agent-collection.ts'
 
 /** 一个工作空间内部的状态：选中项与草稿（切回时原样还原）。 */
 interface ScopeLocalState {
@@ -27,7 +27,15 @@ const EMPTY_LOCAL_STATE: ScopeLocalState = Object.freeze({ selected: null, draft
 export interface AgentEditorInput {
   readonly client: ControlClient
   /** Current agent rows, used to resolve the strict provider/origin/name identity. */
-  readonly agents: readonly AgentIdentitySource[]
+  readonly agents: readonly AgentResource[]
+  readonly agentsStatus: AgentCollectionStatus
+  readonly agentsError: string
+  /** Whether the agents view is currently visible; hidden views do not refetch. */
+  readonly active: boolean
+  /** Advances after writes / refreshes; recomposes only while active. */
+  readonly refreshKey: number
+  /** Called after a successful agent write to advance the page refreshKey. */
+  onWriteApplied(): void
   readonly cwd: string | undefined
   /** 当前范围桶键（工作空间 + 全局哨兵），草稿与选中按它分桶。 */
   readonly scopeKey: string
@@ -60,7 +68,7 @@ export interface AgentEditorController {
 }
 
 export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
-  const { client, cwd, scopeKey, workspaceTitle } = input
+  const { client, agents, agentsStatus, agentsError, active, refreshKey, onWriteApplied, cwd, scopeKey, workspaceTitle } = input
   const { t } = useTranslator()
 
   /* ── 选中与文档（按工作空间分桶） ── */
@@ -68,11 +76,12 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
   const local = localStates[scopeKey] ?? EMPTY_LOCAL_STATE
   const selected = local.selected
   const drafts = local.drafts
-  const selectedIdentity = selected === null ? undefined : agentIdentityOf(input.agents, selected)
+  const selectedIdentity = selected === null ? undefined : agentIdentityOf(agents, selected)
   const [doc, setDoc] = useState<AgentDetailPayload | null>(null)
   const [docState, setDocState] = useState<DocState>('idle')
   const [docError, setDocError] = useState('')
   const [composeAttempt, setComposeAttempt] = useState(0)
+  const composeKeyRef = useRef<string | null>(null)
 
   /* ── 保存流程 ── */
   const [save, setSave] = useState<SaveState>({ status: 'idle' })
@@ -92,13 +101,39 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
     writeAbortRef.current?.abort()
   }, [])
 
-  // compose：随选中 / 范围变化；重跑（换 agent / 重试 / 刷新后 recompose）即中止上一次。
+  // 文档读取：选中 + 集合身份就绪后并行读父详情与 chunks；隐藏期间不重取，
+  // 重新激活时仅 cwd / refreshKey / 选中变化（陈旧）才重读。
   useEffect(() => {
     if (selected === null) {
+      composeKeyRef.current = null
       setDoc(null)
       setDocState('idle')
       return
     }
+    if (!active) return
+    if (agentsStatus === 'unwired' || (agentsStatus === 'error' && agents.length === 0)) {
+      setDocState('error')
+      setDocError(agentsStatus === 'unwired' ? t('list.unwired') : agentsError)
+      return
+    }
+    if (agentsStatus !== 'ready' && agents.length === 0) {
+      setDocState('loading')
+      return
+    }
+    if (selectedIdentity === undefined) {
+      setDocState('error')
+      setDocError(t('panel.editor.unknownAgent', { name: selected }))
+      return
+    }
+    const requestKey = [
+      selectedIdentity.providerId,
+      selectedIdentity.origin,
+      selectedIdentity.agentName,
+      cwd ?? '',
+      String(refreshKey),
+      String(composeAttempt),
+    ].join('\u0000')
+    if (composeKeyRef.current === requestKey) return
     const controller = new AbortController()
     setDocState('loading')
     const reader = agentDetailReaderOf(client)
@@ -107,24 +142,26 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
       setDocError(t('panel.editor.documentReadUnavailable'))
       return () => controller.abort()
     }
-    if (selectedIdentity === undefined) {
-      setDocState('error')
-      setDocError(t('panel.editor.unknownAgent', { name: selected }))
-      return () => controller.abort()
-    }
-    reader.readAgentDetail(selectedIdentity, { signal: controller.signal, cwd })
-      .then((next) => {
+    const chunksReader = agentChunksReaderOf(client)
+    const detailRead = reader.readAgentDetail(selectedIdentity, { signal: controller.signal, cwd })
+    const chunksRead = chunksReader === undefined
+      ? Promise.resolve([])
+      : chunksReader.readAgentChunks(selectedIdentity, { signal: controller.signal, cwd })
+    Promise.all([detailRead, chunksRead])
+      .then(([next]) => {
         if (controller.signal.aborted) return
+        composeKeyRef.current = requestKey
         setDoc(next)
         setDocState('ready')
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || isAbortError(error)) return
+        composeKeyRef.current = null
         setDocState('error')
         setDocError(errorMessage(error))
       })
     return () => controller.abort()
-  }, [client, selected, selectedIdentity?.providerId, selectedIdentity?.origin, selectedIdentity?.agentName, composeAttempt, cwd])
+  }, [client, active, selected, selectedIdentity?.providerId, selectedIdentity?.origin, selectedIdentity?.agentName, agentsStatus, agentsError, agents.length, composeAttempt, cwd, refreshKey, t])
 
   const draftsForAgent = selected !== null ? (drafts[selected] ?? EMPTY_DRAFTS) : EMPTY_DRAFTS
   const dirtyCount = Object.keys(draftsForAgent).length
@@ -250,10 +287,10 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
         if (controller.signal.aborted) return
         const file = outcome.resource?.path ?? plan.entries[0]?.file ?? ''
         recordResults([{ ok: true, file, ...(outcome.unchanged ? { unchanged: true } : {}) }])
-        // 成功后重新 compose（编辑器对账到已保存文本）并只清已提交块的草稿。
+        // 成功后只推进 refreshKey（当前视图据此重新 compose 父详情 + chunks）并清已提交块草稿。
         clearCommittedDrafts(edits)
         setSave({ status: 'idle' })
-        setComposeAttempt((a) => a + 1)
+        onWriteApplied()
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || isAbortError(error)) return

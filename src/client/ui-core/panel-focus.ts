@@ -13,7 +13,6 @@
  * （票 63），壳层只保证 source（请求层）随目标传递，不替页内选空间。目标
  * 尚未进入快照（刚写入、回读未到）时不丢弃目标——目的页等数据到达再消费。
  */
-import type { ControlSnapshot } from '../../control/index.ts'
 import type { PanelFocus, RegistryDestination } from '../../dsh/client/chunk-contracts.ts'
 import type { PanelTab } from './panel-types.ts'
 
@@ -30,42 +29,39 @@ export function panelTabOfFocus(focus: PanelFocus, destination?: RegistryDestina
  * 不改选中——不假装列表里有这个 agent）。模型 / 别名目标不在这里解析：
  * 目的页按自己的 space 与行模型定位。
  */
-export function focusedAgentName(focus: PanelFocus, snapshot: ControlSnapshot): string | null {
+export function focusedAgentName(
+  focus: PanelFocus,
+  agents: readonly { readonly agentName: string }[],
+): string | null {
   if (focus.kind !== 'agent') return null
-  return snapshot.agents.some((agent) => agent.agentName === focus.name) ? focus.name : null
+  return agents.some((agent) => agent.agentName === focus.name) ? focus.name : null
 }
 
 /** 已挂起、等待目的页消费的一次跳转（页面持有）。 */
 export interface FocusPending {
-  readonly destination: RegistryDestination
+  readonly destination: PanelTab
   readonly focus: PanelFocus
 }
 
-/** 一次跳转请求的纯结果：页签 + 要选中的智能体 + 待消费目标（三选一）。 */
+/** 一次跳转请求的纯结果：目标页签 + 待目标页数据就绪后消费的目标。 */
 export interface FocusOutcome {
   readonly tab: PanelTab
-  /** 非空 = 页面应立即选中的 agent（仅智能体目标，且目标在快照里）。 */
-  readonly selection: string | null
-  /** 非空 = 交给目的页定位、消费后清空的目标（模型 / 别名目标）。 */
+  /** 交给目的页在自身主数据就绪后定位 / 选中并消费的目标。 */
   readonly pending: FocusPending | null
 }
 
 /**
- * 跨页跳转的唯一纯入口：页面拿到结果后只做三件事——切页签、按 selection
- * 选中（没有就不动选中）、挂起 pending。目标尚未进快照时也照常挂起：写后
- * 回读到达目的页再消费，不在壳层丢弃目标。
+ * 跨页跳转的唯一纯入口：页面拿到结果后只做两件事——切页签、挂起目标。
+ * 智能体目标同样等 `/agents` 就绪后再解析与选中（不在壳层凭旧快照假装命中），
+ * 找不到时只切页签、不选中。
  */
 export function routeFocusRequest(
   focus: PanelFocus,
   destination: RegistryDestination | undefined,
-  snapshot: ControlSnapshot,
 ): FocusOutcome {
   const tab = panelTabOfFocus(focus, destination)
-  if (tab === 'agents') {
-    return { tab, selection: focusedAgentName(focus, snapshot), pending: null }
+  if (tab === 'agents' || tab === 'models' || tab === 'prompts') {
+    return { tab, pending: { destination: tab, focus } }
   }
-  if (tab === 'models' || tab === 'prompts') {
-    return { tab, selection: null, pending: { destination: tab, focus } }
-  }
-  return { tab, selection: null, pending: null }
+  return { tab, pending: null }
 }

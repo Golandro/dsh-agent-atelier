@@ -13,11 +13,18 @@
  */
 import { useState } from 'react'
 import { act, cleanup, fireEvent, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { apply } from '../src/dsh/client/index.ts'
 import { hostRequire, installSlotBenchRuntime } from './support/client-host.ts'
 import { snapshotReadPayloads } from './support/read-responses.ts'
+import { viewOfSnapshot } from './support/registry-view.ts'
+
+vi.mock('../src/dsh/client/chunk-loader.ts', () => ({
+  loadEditorChunk: () => import('../src/client/chunks/editor/index.ts'),
+  loadListChunk: () => import('../src/client/chunks/list/index.tsx'),
+  loadRegistryChunk: () => import('../src/client/chunks/registry/index.tsx'),
+}))
 
 import type { ReactNode } from 'react'
 
@@ -61,13 +68,34 @@ afterEach(() => {
 })
 
 /** 挂载真实连接器 + 真实 slot bench，并渲染 main(keyed) 面板。 */
-async function mountPanel(): Promise<{ readonly bench: Bench; readonly locale: LocaleFace; readonly container: HTMLElement }> {
+async function mountPanel(): Promise<{
+  readonly bench: Bench
+  readonly locale: LocaleFace
+  readonly container: HTMLElement
+  readonly requests: { readonly url: URL; readonly method: string }[]
+}> {
   const payloads = snapshotReadPayloads(EMPTY_SNAPSHOT)
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const pathname = new URL(String(input), 'http://atelier.test/').pathname
+  const requests: { readonly url: URL; readonly method: string }[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://atelier.test/')
+    requests.push({ url, method: init?.method ?? 'GET' })
+    const pathname = url.pathname
+    if (pathname === '/agent-atelier/registry-view') {
+      const query = {
+        space: (url.searchParams.get('space') ?? 'merged') as 'merged',
+        kind: (url.searchParams.get('kind') ?? 'alias') as 'alias',
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ etag: '"b3s:view"' }),
+        text: async () => JSON.stringify({ cwd: null, scope: { cwd: null, projectRoot: null }, ...viewOfSnapshot(EMPTY_SNAPSHOT as never, query) }),
+      } as unknown as Response
+    }
     return {
       ok: true,
       status: 200,
+      headers: new Headers({ etag: '"b3s:state"' }),
       text: async () => JSON.stringify(payloads[pathname] ?? {}),
     }
   }) as unknown as typeof fetch
@@ -117,7 +145,7 @@ async function mountPanel(): Promise<{ readonly bench: Bench; readonly locale: L
   const container = view.container
   await waitFor(() => expect(container.textContent).toContain('智能体工坊'))
   await waitFor(() => expect(container.querySelector('#panel-view-agents')).not.toBeNull())
-  return { bench, locale, container }
+  return { bench, locale, container, requests }
 }
 
 /** 探针条目：状态只初始化一次，切视图只切 hidden 不卸载。 */
@@ -147,34 +175,33 @@ async function registerProbe(bench: Bench): Promise<void> {
 }
 
 describe('agentAtelier.views child slot（jsdom slot bench）', () => {
-  it('main 声明子槽、四个内置条目经真实 renderer 同时挂载，只有当前视图可见', async () => {
+  it('内置条目首次激活前不渲染：首屏只有当前智能体视图与全部页签', async () => {
     const { container } = await mountPanel()
-    for (const tab of ['agents', 'models', 'prompts', 'history']) {
-      const panel = container.querySelector(`#panel-view-${tab}`)
-      expect(panel, tab).not.toBeNull()
-      expect(panel?.getAttribute('role')).toBe('tabpanel')
-      expect(panel?.getAttribute('aria-labelledby')).toBe(`panel-tab-${tab}`)
-      if (tab === 'agents') expect(panel?.hasAttribute('hidden')).toBe(false)
-      else expect(panel?.hasAttribute('hidden')).toBe(true)
+    const agentsPanel = container.querySelector('#panel-view-agents')
+    expect(agentsPanel).not.toBeNull()
+    expect(agentsPanel?.getAttribute('role')).toBe('tabpanel')
+    expect(agentsPanel?.getAttribute('aria-labelledby')).toBe('panel-tab-agents')
+    expect(agentsPanel?.hasAttribute('hidden')).toBe(false)
+    for (const tab of ['models', 'prompts', 'history']) {
+      expect(container.querySelector(`#panel-view-${tab}`), tab).toBeNull()
     }
     const tabs = [...container.querySelectorAll('[role="tab"]')].map((tab) => tab.id)
     expect(tabs).toEqual(['panel-tab-agents', 'panel-tab-models', 'panel-tab-prompts', 'panel-tab-history'])
-    // 隐藏视图内容照样渲染（常驻证据）：操作历史空态与智能体占位都在。
-    expect(container.textContent).toContain('（尚无操作）')
     expect(container.textContent).toContain('从左侧选择一个智能体开始编辑。')
+    expect(container.textContent).not.toContain('（尚无操作）')
   })
 
-  it('切 activeViewId 只切 hidden、不卸载：DOM 节点身份与状态探针都保留', async () => {
+  it('激活后切走只切 hidden、不卸载：DOM 节点身份与状态探针都保留', async () => {
     const { bench, container } = await mountPanel()
     await registerProbe(bench)
 
     const agentsNode = container.querySelector('#panel-view-agents')
-    const historyNode = container.querySelector('#panel-view-history')
     expect(agentsNode).not.toBeNull()
-    expect(historyNode).not.toBeNull()
 
-    // 切到历史页
+    // 切到历史页：历史页首次激活才挂载
     fireEvent.click(container.querySelector('#panel-tab-history')!)
+    const historyNode = container.querySelector('#panel-view-history')
+    expect(historyNode).not.toBeNull()
     expect(agentsNode?.hasAttribute('hidden')).toBe(true)
     expect(historyNode?.hasAttribute('hidden')).toBe(false)
     expect(container.querySelector('#panel-view-agents')).toBe(agentsNode)
@@ -192,6 +219,8 @@ describe('agentAtelier.views child slot（jsdom slot bench）', () => {
     expect(probeNode?.hasAttribute('hidden')).toBe(true)
     expect(probeNode?.isConnected).toBe(true)
     expect(container.querySelector('#panel-view-agents')).toBe(agentsNode)
+    expect(container.querySelector('#panel-view-history')).toBe(historyNode)
+    expect(historyNode?.hasAttribute('hidden')).toBe(true)
     expect(agentsNode?.hasAttribute('hidden')).toBe(false)
 
     fireEvent.click(container.querySelector('#panel-tab-probe')!)
@@ -209,6 +238,7 @@ describe('agentAtelier.views child slot（jsdom slot bench）', () => {
     fireEvent.keyDown(agentsTab, { key: 'ArrowRight' })
     expect(modelsTab.getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(modelsTab)
+    await waitFor(() => expect(container.querySelector('#panel-view-models')).not.toBeNull())
     expect(container.querySelector('#panel-view-models')?.hasAttribute('hidden')).toBe(false)
     expect(container.querySelector('#panel-view-agents')?.hasAttribute('hidden')).toBe(true)
 
@@ -216,6 +246,7 @@ describe('agentAtelier.views child slot（jsdom slot bench）', () => {
     const historyTab = container.querySelector('#panel-tab-history') as HTMLButtonElement
     expect(historyTab.getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(historyTab)
+    await waitFor(() => expect(container.querySelector('#panel-view-history')).not.toBeNull())
     expect(container.querySelector('#panel-view-history')?.hasAttribute('hidden')).toBe(false)
 
     fireEvent.keyDown(historyTab, { key: 'Home' })
@@ -245,5 +276,96 @@ describe('agentAtelier.views child slot（jsdom slot bench）', () => {
       expect(container.querySelector('#panel-tab-agents')?.textContent).toBe('智能体')
     })
     expect(container.textContent).toContain('从左侧选择一个智能体开始编辑。')
+  })
+
+  it('逐页签请求轨迹：首屏只 /state + /agents；模型关联两项；提示词两项；历史零请求；纯切回零请求', async () => {
+    const { container, requests } = await mountPanel()
+    const paths = (): string[] => requests.map((request) => request.url.pathname)
+    await waitFor(() => expect(paths()).toContain('/agent-atelier/agents'))
+    expect([...new Set(paths())].sort()).toEqual(['/agent-atelier/agents', '/agent-atelier/state'])
+
+    const beforeModels = requests.length
+    fireEvent.click(container.querySelector('#panel-tab-models')!)
+    await waitFor(() => expect(paths()).toContain('/agent-atelier/registry-view'))
+    await waitFor(() => expect(paths()).toContain('/agent-atelier/prompt-lineage'))
+    expect(paths().slice(beforeModels).sort()).toEqual([
+      '/agent-atelier/prompt-lineage',
+      '/agent-atelier/registry-view',
+    ])
+
+    const beforePrompts = requests.length
+    fireEvent.click(container.querySelector('#panel-tab-prompts')!)
+    await waitFor(() => expect(paths().slice(beforePrompts)).toContain('/agent-atelier/agents'))
+    await waitFor(() => expect(paths().slice(beforePrompts)).toContain('/agent-atelier/prompt-lineage'))
+    expect(paths().slice(beforePrompts).sort()).toEqual([
+      '/agent-atelier/agents',
+      '/agent-atelier/prompt-lineage',
+    ])
+    for (const pathname of [
+      '/agent-atelier/findings',
+      '/agent-atelier/assemblies',
+      '/agent-atelier/models',
+      '/agent-atelier/aliases',
+      '/agent-atelier/registry-layers',
+      '/agent-atelier/cache',
+    ]) {
+      expect(paths(), pathname).not.toContain(pathname)
+    }
+
+    const beforeHistory = requests.length
+    fireEvent.click(container.querySelector('#panel-tab-history')!)
+    await waitFor(() => expect(container.querySelector('#panel-view-history')).not.toBeNull())
+    expect(requests.length).toBe(beforeHistory)
+
+    const beforeBack = requests.length
+    fireEvent.click(container.querySelector('#panel-tab-agents')!)
+    await waitFor(() => expect(container.querySelector('#panel-view-agents')?.hasAttribute('hidden')).toBe(false))
+    expect(requests.length).toBe(beforeBack)
+  })
+
+  it('顾问面板展开才并行读四项诊断，关闭卸载、再开再取，/registry-layers 零请求', async () => {
+    const { container, requests } = await mountPanel()
+    const paths = (): string[] => requests.map((request) => request.url.pathname)
+    const advisorButton = (): HTMLButtonElement | undefined => [...container.querySelectorAll('button')]
+      .find((button) => button.textContent === '顾问面板' || button.textContent === '收起顾问面板')
+    const before = requests.length
+    fireEvent.click(advisorButton()!)
+    await waitFor(() => expect(paths().slice(before)).toContain('/agent-atelier/findings'))
+    await waitFor(() => expect(paths().slice(before)).toContain('/agent-atelier/assemblies'))
+    await waitFor(() => expect(paths().slice(before)).toContain('/agent-atelier/models'))
+    await waitFor(() => expect(paths().slice(before)).toContain('/agent-atelier/aliases'))
+    expect(paths()).not.toContain('/agent-atelier/registry-layers')
+    const findingsCount = paths().filter((path) => path === '/agent-atelier/findings').length
+
+    fireEvent.click(advisorButton()!)
+    await waitFor(() => expect(paths().filter((path) => path === '/agent-atelier/findings').length).toBe(findingsCount))
+    await waitFor(() => expect(container.textContent).not.toContain('（诊断非阻挡 · 建议不是门禁）'))
+
+    const reopened = requests.length
+    fireEvent.click(advisorButton()!)
+    await waitFor(() => expect(paths().slice(reopened)).toContain('/agent-atelier/findings'))
+    await waitFor(() => expect(container.textContent).toContain('（诊断非阻挡 · 建议不是门禁）'))
+  })
+
+  it('手动刷新：当前页签重读自己的清单，不重取隐藏页签；/cache 按当前 cwd', async () => {
+    const { container, requests } = await mountPanel()
+    const paths = (): string[] => requests.map((request) => request.url.pathname)
+    await waitFor(() => expect(paths()).toContain('/agent-atelier/agents'))
+    fireEvent.click(container.querySelector('#panel-tab-models')!)
+    await waitFor(() => expect(paths()).toContain('/agent-atelier/registry-view'))
+    await waitFor(() => expect(paths()).toContain('/agent-atelier/prompt-lineage'))
+
+    const before = requests.length
+    fireEvent.click(container.querySelector('button[aria-label="刷新目录"]')!)
+    await waitFor(() => expect(requests.slice(before).some((request) => (
+      request.url.pathname === '/agent-atelier/cache' && request.method === 'DELETE'
+    ))).toBe(true))
+    const added = (): readonly { readonly url: URL; readonly method: string }[] => requests.slice(before)
+    await waitFor(() => expect(added().some((request) => request.url.pathname === '/agent-atelier/state')).toBe(true))
+    await waitFor(() => expect(added().some((request) => request.url.pathname === '/agent-atelier/registry-view')).toBe(true))
+    await waitFor(() => expect(added().some((request) => request.url.pathname === '/agent-atelier/prompt-lineage')).toBe(true))
+    expect(added().filter((request) => request.url.pathname === '/agent-atelier/agents')).toHaveLength(0)
+    const cache = added().find((request) => request.url.pathname === '/agent-atelier/cache')
+    expect(cache?.url.searchParams.get('cwd')).toBeNull()
   })
 })

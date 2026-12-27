@@ -339,19 +339,24 @@ _Owner_: control
 _Avoid_: 扩冻结 `ControlClient` 成员、客户端自算摘要 / 组装 entry、HTTP plan 不支持 / 跳过、条件写
 
 **agent 集合读取端口（AgentReadPort）**:
-#268 的控制客户端可选能力交叉类型（不扩冻结 `ControlClient`）：`listAgents(options?)` 读 `GET /agent-atelier/agents` 集合（`AgentCollectionPayload`），内存、HTTP、RPC 三适配器实现并跑同一契约；HTTP 只发软 `cwd` 查询、无 mutation 头；主壳经 `agentListHandlerOf` 绑定为 `RegistryViewProps.onAgentList` 供系统提示词页预览名单，不从 `ControlSnapshot` 推导。
+#268 的控制客户端可选能力交叉类型（不扩冻结 `ControlClient`）：`listAgents(options?)` 读 `GET /agent-atelier/agents` 集合（`AgentCollectionPayload`），内存、HTTP、RPC 三适配器实现并跑同一契约；HTTP 只发软 `cwd` 查询、无 mutation 头；主壳经 `agentListHandlerOf` 绑定为 `RegistryViewProps.onAgentList` 供系统提示词页预览名单，智能体页也经该能力读 `/agents` 作为列表唯一数据源并由此派生行（`diagnostics` 计数，客户端不再扫描 findings），不从 `ControlSnapshot` 推导。
 _Owner_: control
 _Avoid_: 扩冻结 `ControlClient` 成员、客户端从快照推导预览名单、把集合读当写面
 
 **agent 资源读端口（AgentResourceReadPort）**:
-#257 / #276 的控制客户端可选严格身份读能力（不扩冻结 `ControlClient`）：`readAgentDetail` / `readAgentChunks` / `readAgentChainReport` / `readAgentPromptPreview` 按 `providerId` / `origin` / `agentName` 三元身份读取；REST 走规范 `GET .../agents/<p>/<o>/<n>` 父详情 / `GET .../chunks` 裸数组 / `.../chain-report` / `.../prompt-previews`，RPC 走 `agentDetail` / `agentChunks` / `chain` / `promptPreview`，内存委托 core 严格身份读取；界面翼编辑器读父详情（`framing` / `blocks`）、链报告与提示词预览经 `agentIdentityOf` 解析身份后消费，不再有 `.../document` 资源，旧按名动作路由只作兼容。
+#257 / #276 的控制客户端可选严格身份读能力（不扩冻结 `ControlClient`）：`readAgentDetail` / `readAgentChunks` / `readAgentChainReport` / `readAgentPromptPreview` 按 `providerId` / `origin` / `agentName` 三元身份读取；REST 走规范 `GET .../agents/<p>/<o>/<n>` 父详情 / `GET .../chunks` 裸数组 / `.../chain-report` / `.../prompt-previews`，RPC 走 `agentDetail` / `agentChunks` / `chain` / `promptPreview`，内存委托 core 严格身份读取；界面翼用 `/agents` 集合解析身份，选中后并行读父详情（`framing` / `blocks`）与 chunks，链报告与提示词预览也经 `agentIdentityOf` 解析身份后消费，不再有 `.../document` 资源，旧按名动作路由只作兼容。
 _Owner_: control
 _Avoid_: 扩冻结 `ControlClient` 成员、按名回落旧动作路由、在页面拼 REST 路径
 
+**诊断读面能力端口（DiagnosticReadPort）**:
+#279 的控制客户端可选能力交叉类型（不扩冻结 `ControlClient`）：`readFindings` / `readAssemblies` / `readModels` / `readAliases`；HTTP 走既有 `GET /findings` / `/assemblies` / `/models` / `/aliases`，RPC 走既有 `findings` / `assemblies` / `listModels` / `listAliases`，内存委托 core；`isDiagnosticReadCapable` 结构判定。客户端只有顾问面板在展开时经 `advisorReadHandlerOf` 并行消费四项（关闭清状态、再开再取），`/registry-layers` 不在端口内、客户端零请求。
+_Owner_: control
+_Avoid_: 把四项塞进冻结 `ControlClient` 或 `/state`、首屏预取、客户端扫描 findings 重建诊断
+
 **刷新信号（refreshKey）**:
-#268 的页面显式刷新信号：`useWorkspaceReload` 只在一次成功快照回读替换后递增，经 `RegistryViewProps.refreshKey` 传给 registry 两页驱动投影 / 继承 / `/agents` 名单重取；`RegistryWriteOutcome` 不再携带快照，回读失败经 `reloadError` 触发本地重试；失败 / 拒绝 / 零写不推进。
+#268 / #279 的页面显式刷新信号：`useWorkspaceReload` 在成功读回 `/state`（切换校验 / 手动刷新）或写成功后递增，经 `RegistryViewProps.refreshKey` 与视图切片驱动当前激活视图按自己的清单重取（编辑器重 compose 父详情 + chunks，registry 页按既有 token 感知读面回读）；隐藏视图冻结切片，只在重新激活且 cwd / refreshKey 陈旧时再取；`RegistryWriteOutcome` 不再携带快照，回读失败经 `reloadError` 触发本地重试；失败 / 拒绝 / 零写不推进。
 _Owner_: client
-_Avoid_: 把快照引用变化当刷新信号、回读失败推进信号、在 chunk 内自行发起 reload
+_Avoid_: 把快照引用变化当刷新信号、回读失败推进信号、在 chunk 内自行发起 reload、写后重读聚合快照
 
 **模型关系投影（model relation projection）**:
 控制核心从同代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断、注入观测与同代组态 / 管理归属解析计算出的只读 DTO：三空间两类别行、层关系、池与 fan-in / 触达、组折叠与组选择 / 管理归属事实、计数、可用性与查询结果；健康只在就绪观测轴上给逐条目最终值，不写回配置、不缓存、不重跑层合并。组选择 / 管理归属 / 来源指针 / 诊断字段属业务展示字段并进入 `/registry-view` 内容清单令牌；`PromptLineage` 不承载组选择事实。
@@ -384,7 +389,7 @@ _Owner_: control
 _Avoid_: `/state` 快照聚合（旧形状已退役）、RPC 万能 `readResource`、HTTP 列表分页 / 截断、把兼容 alias 当成第二套响应格式
 
 **诊断计数（agent diagnostics counts）**:
-`AgentResource`（`/agents` 集合每行与 agent 详情）上的轻量 `diagnostics: { errors, hints }`：两项始终存在（含 0）、为非负整数、不携带逐条明细；由服务端从同代 `agents` + `aliasSnapshot` + `agentDiagnostics` 经与 `/findings` 共用的纯计数规则计算——只计带 `agentName` 的 `agent-scan` 与 `cross-layer`（`unexpected-id` / `no-model-order` 归 hint，其余 agent-scan 归 error；cross-layer 按 `severity`），`registry-layer` 与无 `agentName` 的 finding 不计；集合行与详情同值，宿主 strict result codec 校验非负整数，`/findings` 完整端点与 `/agents` 查询参数（仍只收 `cwd`）不变，`/models` / `/aliases` 不加；客户端列表消费计数筛选 / 排序（`onlyIssues`/issues 排序按 `errors + hints` 本地求值，不新增服务端查询参数）。
+`AgentResource`（`/agents` 集合每行与 agent 详情）上的轻量 `diagnostics: { errors, hints }`：两项始终存在（含 0）、为非负整数、不携带逐条明细；由服务端从同代 `agents` + `aliasSnapshot` + `agentDiagnostics` 经与 `/findings` 共用的纯计数规则计算——只计带 `agentName` 的 `agent-scan` 与 `cross-layer`（`unexpected-id` / `no-model-order` 归 hint，其余 agent-scan 归 error；cross-layer 按 `severity`），`registry-layer` 与无 `agentName` 的 finding 不计；集合行与详情同值，宿主 strict result codec 校验非负整数，`/findings` 完整端点与 `/agents` 查询参数（仍只收 `cwd`）不变，`/models` / `/aliases` 不加；客户端列表用 `/agents` 集合行直接派生（`AgentRow` 携带 `diagnostics`）并消费计数筛选 / 排序（`onlyIssues`/issues 排序按 `errors + hints` 本地求值，不新增服务端查询参数，不请求 `/findings`；完整 findings 只归顾问）。
 _Owner_: control
 _Avoid_: 把计数当完整 findings、在行上携带逐条诊断明细、`/models` 或 `/aliases` 加 `diagnostics`、服务端新增 `onlyIssues` / `sort` 查询参数、客户端重扫 findings 计数
 
@@ -404,7 +409,7 @@ _Owner_: control
 _Avoid_: 静态 chunk 文件 / 物化依赖（v1 不采用）、整段响应哈希、弱 ETag
 
 **读面投影端点（read projection endpoint）**:
-承接 `/state` 瘦身后原聚合字段的只读 HTTP 端点：`GET /agent-atelier/findings`（诊断与 findings）、`/assemblies`（逐 agent 装配计划）、`/registry-layers`（原始层投影）；响应统一带 `cwd` / `scope`，与原读面同源同代；都不设 HTTP `ETag` / 304。
+承接 `/state` 瘦身后原聚合字段的只读 HTTP 端点：`GET /agent-atelier/findings`（诊断与 findings）、`/assemblies`（逐 agent 装配计划）、`/registry-layers`（原始层投影）；响应统一带 `cwd` / `scope`，与原读面同源同代；都不设 HTTP `ETag` / 304。客户端消费：`/findings`、`/assemblies`、`/models`、`/aliases` 只在顾问面板展开时经 `DiagnosticReadPort` 并行读取（关闭清状态），`/registry-layers` 客户端零请求。
 _Owner_: control
 _Avoid_: 把聚合字段塞回 `/state`、客户端重算 findings / assemblies / layers
 
@@ -503,7 +508,7 @@ _Avoid_: 子节（会与宿主 section 混淆）
 ### 界面与宿主
 
 **界面翼（client）**:
-浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；对宿主包只做 type-only import 取真实声明，运行期只经宿主平台模块 `ui-primitives` 访问宿主（仅主 bundle 与 list / registry chunk；editor chunk 与连接器只 type-only，见 ADR-0012）。工作空间 / 会话范围经宿主标准 hooks（`useWorkspaces` / `useSessions`）读取，纯推导留在 ui-core；主 bundle 文案经全局译者运行时取当前 `t` / `T`。四个内置视图是 `agentAtelier.views` 子槽的视图条目（薄适配层只拿所有者属性，业务视图收纯 props），页签条由宿主 `SegmentedTabs` 渲染、来源取视图条目元数据与 locale 订阅。主 bundle 与 list / registry chunk 的控件复用宿主 `ui-primitives`（`Button` / `Tag` / `PathLabel` / icon 等），样式收口在 `.agent-atelier-page` 下并由主 bundle 幂等注入；editor chunk 的块头自绘 DOM 与 `dataset.icon` 的 `✓` / `↩` 是保留例外。
+浏览器侧泛 UI 能力域：面板壳、页面状态机、ui-core / ui-react / features 与三个发布 chunk；只消费 control 公共面与线形契约，不访问 `node:*`；UI 运行时零 `ControlSnapshot`（壳只读 `/state`，各页签按需读 `/agents` / registry 投影 / `/prompt-lineage` / 诊断四端点，历史页零服务端读面），对宿主包只做 type-only import 取真实声明，运行期只经宿主平台模块 `ui-primitives` 访问宿主（仅主 bundle 与 list / registry chunk；editor chunk 与连接器只 type-only，见 ADR-0012）。工作空间 / 会话范围经宿主标准 hooks（`useWorkspaces` / `useSessions`）读取，纯推导留在 ui-core；主 bundle 文案经全局译者运行时取当前 `t` / `T`。四个内置视图是 `agentAtelier.views` 子槽的视图条目（薄适配层只拿所有者属性，业务视图收纯 props），页签条由宿主 `SegmentedTabs` 渲染、来源取视图条目元数据与 locale 订阅。主 bundle 与 list / registry chunk 的控件复用宿主 `ui-primitives`（`Button` / `Tag` / `PathLabel` / icon 等），样式收口在 `.agent-atelier-page` 下并由主 bundle 幂等注入；editor chunk 的块头自绘 DOM 与 `dataset.icon` 的 `✓` / `↩` 是保留例外。
 _Owner_: client
 
 **面板 chunk（client chunk）**:
@@ -515,7 +520,7 @@ _Owner_: client
 _Owner_: client
 
 **视图条目（view entry）**:
-注册进 `agentAtelier.views` 子槽的一条视图记录：由 id、order、label（thunk 或字符串，缺省回退 id）与组件组成；内置条目由 `ATELIER_VIEW_IDS` 给出（顺序即注册 order 升序），第三方按同一契约注册。视图条目是页签 id、顺序与标签的唯一元数据来源；条目组件按所有者属性 `{ activeViewId }` 设置 `hidden` 常驻显示，不自行卸载。它不是页签本身，也不是业务视图组件。
+注册进 `agentAtelier.views` 子槽的一条视图记录：由 id、order、label（thunk 或字符串，缺省回退 id）与组件组成；内置条目由 `ATELIER_VIEW_IDS` 给出（顺序即注册 order 升序），第三方按同一契约注册。视图条目是页签 id、顺序与标签的唯一元数据来源；内置条目由 `view-entries.tsx` 薄适配层在首次激活前不渲染、首次激活才挂载，之后按所有者属性 `{ activeViewId }` 设置 `hidden` 保活不卸载，隐藏期间冻结数据切片（仅 cwd / refreshKey 陈旧时在重新激活再取）；第三方条目沿用宿主同时挂载的既有行为。它不是页签本身，也不是业务视图组件。
 _Owner_: dsh
 _Avoid_: 页签（页签是视图条目经宿主 `SegmentedTabs` 投影的 UI）、模型条目（另有所指）、section（旧自绘视图段）
 
@@ -542,7 +547,7 @@ _Owner_: dsh
 _Avoid_: 扩展点（本仓不新增宿主扩展点）、section（旧自绘分段）
 
 **所有者属性（owner props）**:
-子槽视图条目组件由槽所有者经宿主渲染器传入的 props；`agentAtelier.views` 的所有者属性只有 `{ activeViewId: string }`，面板壳每次渲染都传，条目据此设置 `hidden` 并常驻，不自行卸载。它不是注册面 `inject` 的 `AtelierMainInjected`（页签来源 `useViews`），也不是 locale 座位。
+子槽视图条目组件由槽所有者经宿主渲染器传入的 props；`agentAtelier.views` 的所有者属性只有 `{ activeViewId: string }`，面板壳每次渲染都传，条目据此设置 `hidden` 并常驻（内置条目首次激活才挂载），不自行卸载。它不是注册面 `inject` 的 `AtelierMainInjected`（页签来源 `useViews`），也不是 locale 座位。
 _Owner_: dsh
 _Avoid_: 注入面（inject 面与所有者属性不是同一层）、scope（范围数据经宿主标准 hooks 交付）
 
@@ -562,9 +567,9 @@ _Owner_: dsh
 _Avoid_: RPC 主面 / REST 薄包装（旧称，已由 #249 修订）、统一通道（会误读成单一传输）、seam 层（已裁决零抽象）
 
 **客户端控制端口**:
-浏览器控制客户端的端口面：冻结的 `ControlClient` 加可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `AgentReadPort` / `AgentResourceReadPort` / `ReadTokenPort` / `GroupSelectionPort` / `GroupAvailabilityPort` / `ResourceWritePort`），内存、HTTP 与 RPC 三个适配器实现同一端口（含 `promptLineage` 与 `readPromptLineage`）；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回 `ControlClientError` / `AbortError`。读面令牌为内容清单令牌，不要求跨面同值，客户端不计算摘要或组装 entry。
+浏览器控制客户端的端口面：冻结的 `ControlClient` 加可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `AgentReadPort` / `AgentResourceReadPort` / `DiagnosticReadPort` / `ReadTokenPort` / `GroupSelectionPort` / `GroupAvailabilityPort` / `ResourceWritePort`），内存、HTTP 与 RPC 三个适配器实现同一端口（含 `promptLineage` 与 `readPromptLineage`）；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回 `ControlClientError` / `AbortError`。壳只消费 `ReadTokenPort.readSnapshot`（`/state` 的 `{ cwd, scope }`）用于启动 / 切空间校验 / 手动刷新，各页签读自己的清单；UI 运行时零 `ControlSnapshot` 使用，`ControlClient.snapshot()` 与三适配器组合只保留为冻结端口 / 测试兼容。读面令牌为内容清单令牌，不要求跨面同值，客户端不计算摘要或组装 entry。
 _Owner_: control
-_Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）
+_Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）、UI 调用聚合快照
 
 **客户端选面**:
 客户端连接器按能力探测（`ctx.get('remote')`）、调试口（URL 参数 / 连接器 config）与成本权重输入接缝在 RPC 主面与 REST 回退面之间选择；没有用户可见的「切到 REST」设置，调试口可强制一面，无 `remote` 或本地 `$mount` 失败落 REST；本地 `$mount` 只证明浏览器本地 namespace 就绪，不承诺宿主跨进程 RPC 可用性必落 REST，当前不读取浏览器网络信息 API。

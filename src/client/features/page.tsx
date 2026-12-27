@@ -34,16 +34,16 @@ import { ViewRuntimeProvider } from './view-runtime.tsx'
 
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AtelierView, AtelierViewsOwner } from '../../dsh/client/slot-contracts.ts'
-import type { ControlClient, ControlSnapshot } from '../../control/index.ts'
+import type { ControlClient, ControlStatePayload } from '../../control/index.ts'
 import type { WorkspaceChoice, ScopeNotice, WorkspaceListLike } from '../ui-core/workspace-scope.ts'
 import type { ReactNode } from 'react'
 import type { ViewRuntime } from './view-runtime.tsx'
 
 export interface AgentsWorkspaceProps {
-  /** 页面持有的控制面客户端实例（快照取自壳；compose/plan/commit/invalidate 走这里）。 */
+  /** 页面持有的控制面客户端实例（各页签读面 / 写面 / 缓存清理都走这里）。 */
   readonly client: ControlClient
-  /** 壳快照状态机就绪后的初始快照；刷新目录后会本地替换。 */
-  readonly initialSnapshot: ControlSnapshot
+  /** 壳 `/state` 就绪后的初始状态（`{ cwd, scope }`）；切空间校验与手动刷新会本地替换。 */
+  readonly initialState: ControlStatePayload
   /** 壳推导的初始范围（票 37）：决定首次快照用的 cwd。 */
   readonly initialChoice: WorkspaceChoice
   /** 首帧推导时发现「记住的工作空间已不存在」：头部说明这次是被迫重选。 */
@@ -69,7 +69,10 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
     handleInvalidate,
     scope,
     handleSelectWorkspace,
-    snapshot,
+    agents,
+    agentsStatus,
+    agentsError,
+    handleRetryAgents,
     refreshKey,
     selected,
     draftsForAgent,
@@ -80,6 +83,8 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
     save,
     saveBusy,
     advisorOpen,
+    advisor,
+    handleRetryAdvisor,
     toggleAdvisor,
     workspaceTitle,
     pane,
@@ -109,7 +114,10 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
   // 共享状态切片：主页面持有全部状态与回调，视图条目薄组件只拿 owner 与这份上下文。
   const runtime: ViewRuntime = {
     agents: {
-      snapshot,
+      agents,
+      agentsStatus,
+      agentsError,
+      onRetryAgents: handleRetryAgents,
       selected,
       draftsForAgent,
       dirtyCount,
@@ -119,6 +127,8 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
       save,
       saveBusy,
       advisorOpen,
+      advisor,
+      onRetryAdvisor: handleRetryAdvisor,
       onToggleAdvisor: toggleAdvisor,
       workspaceTitle,
       pane,

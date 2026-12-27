@@ -10,7 +10,7 @@ import {
 } from '../src/control/client-errors.ts'
 import { createHttpControlClient } from '../src/control/http-client.ts'
 import { createRpcControlClient } from '../src/control/rpc-client.ts'
-import { ControlClientError, createControlHandler, createMemoryControlClient } from '../src/control/index.ts'
+import { ControlClientError, createControlHandler, createMemoryControlClient, isDiagnosticReadCapable } from '../src/control/index.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
@@ -394,6 +394,53 @@ describe('control client adapters', () => {
     if (memory.kind !== 'fresh' || http.kind !== 'fresh' || rpc.kind !== 'fresh') throw new Error('expected fresh state reads')
     expect(memory.token).toBe(http.token)
     expect(rpc.token).toBe(http.token)
+  })
+
+  it('diagnostic read port returns the same findings / assemblies / models / aliases through all three adapters', async () => {
+    const pair = adapters()
+    const [memoryFindings, httpFindings, rpcFindings] = await Promise.all([
+      pair.memory.readFindings(),
+      pair.http.readFindings(),
+      pair.rpc.readFindings(),
+    ])
+    expect(httpFindings).toEqual(memoryFindings)
+    expect(rpcFindings).toEqual(memoryFindings)
+    expect(memoryFindings.findings.length).toBeGreaterThan(0)
+
+    const [memoryAssemblies, httpAssemblies, rpcAssemblies] = await Promise.all([
+      pair.memory.readAssemblies(),
+      pair.http.readAssemblies(),
+      pair.rpc.readAssemblies(),
+    ])
+    expect(httpAssemblies).toEqual(memoryAssemblies)
+    expect(rpcAssemblies).toEqual(memoryAssemblies)
+
+    const [memoryModels, httpModels, rpcModels] = await Promise.all([
+      pair.memory.readModels(),
+      pair.http.readModels(),
+      pair.rpc.readModels(),
+    ])
+    expect(httpModels).toEqual(memoryModels)
+    expect(rpcModels).toEqual(memoryModels)
+    expect(memoryModels.models.map((model) => model.modelName)).toEqual(['gpt5'])
+
+    const [memoryAliases, httpAliases, rpcAliases] = await Promise.all([
+      pair.memory.readAliases(),
+      pair.http.readAliases(),
+      pair.rpc.readAliases(),
+    ])
+    expect(httpAliases).toEqual(memoryAliases)
+    expect(rpcAliases).toEqual(memoryAliases)
+    for (const client of [pair.memory, pair.http, pair.rpc]) expect(isDiagnosticReadCapable(client)).toBe(true)
+
+    const controller = new AbortController()
+    controller.abort()
+    const errors = await Promise.all([
+      pair.memory.readFindings({ signal: controller.signal }).catch((error: unknown) => error),
+      pair.http.readFindings({ signal: controller.signal }).catch((error: unknown) => error),
+      pair.rpc.readFindings({ signal: controller.signal }).catch((error: unknown) => error),
+    ])
+    for (const error of errors) expect(isAbortError(error)).toBe(true)
   })
 
   it('plan previews identical entries and rejections without writing', async () => {

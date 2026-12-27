@@ -367,7 +367,12 @@ function stubFetch(): { readonly urls: string[] } {
     const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     urls.push(href)
     const pathname = new URL(href, 'http://atelier.test/').pathname
-    return { ok: true, status: 200, text: async () => JSON.stringify(payloads[pathname] ?? {}) } as unknown as Response
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ etag: '"b3s:state"' }),
+      text: async () => JSON.stringify(payloads[pathname] ?? {}),
+    } as unknown as Response
   }) as typeof fetch
   return { urls }
 }

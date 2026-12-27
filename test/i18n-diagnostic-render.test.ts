@@ -26,8 +26,10 @@ import { poolReasonLabel } from '../src/client/chunks/registry/alias-detail.ts'
 import { writeLinesOf } from '../src/client/chunks/registry/model-detail.ts'
 import zh from '../src/client/locales/zh.ts'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
+import { agentResourceFrom, modelResourceFrom } from './support/read-responses.ts'
 
 import type { ControlSnapshot } from '../src/control/index.ts'
+import type { AgentDefinition } from '../src/contract/index.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
 import type { PromptPreviewView } from '../src/dsh/client/chunk-contracts.ts'
 
@@ -94,8 +96,13 @@ function advisorSnapshot(findings: ControlSnapshot['findings']): ControlSnapshot
 }
 
 function renderAdvisor(findings: ControlSnapshot['findings'], t: typeof testT): string {
+  const value = advisorSnapshot(findings)
   return withTranslator(t, () => renderToStaticMarkup(h(AdvisorPanel, {
-    snapshot: advisorSnapshot(findings),
+    findings: value.findings,
+    assemblies: value.assemblies,
+    models: value.models.map(modelResourceFrom),
+    aliases: value.aliases,
+    agents: value.agents.map((agent) => agentResourceFrom(agent as AgentDefinition)),
     selectedAgent: 'atlas',
     onSelectAgent: () => {},
   })))
@@ -197,11 +204,20 @@ describe('顾问面板：tier A 发现按渲染点翻译', () => {
 
   it('切换语言时同一份快照实时换语言（不重新取数）', () => {
     const snapshot = advisorSnapshot(keyed)
+    const props = {
+      findings: snapshot.findings,
+      assemblies: snapshot.assemblies,
+      models: snapshot.models.map(modelResourceFrom),
+      aliases: snapshot.aliases,
+      agents: snapshot.agents.map((agent) => agentResourceFrom(agent as AgentDefinition)),
+      selectedAgent: 'atlas',
+      onSelectAgent: () => {},
+    }
     const zh = withTranslator(testT, () => renderToStaticMarkup(h(AdvisorPanel, {
-      snapshot, selectedAgent: 'atlas', onSelectAgent: () => {},
+      ...props,
     })))
     const en = withTranslator(testTEn, () => renderToStaticMarkup(h(AdvisorPanel, {
-      snapshot, selectedAgent: 'atlas', onSelectAgent: () => {},
+      ...props,
     })))
     expect(text(zh)).toContain('指名了别名')
     expect(text(en)).toContain('names alias')

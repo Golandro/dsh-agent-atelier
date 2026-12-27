@@ -197,6 +197,7 @@ async function renderView(props: {
     ...(props.groupHandler === undefined ? {} : { onGroupAvailability: props.groupHandler }),
   }))
   await waitFor(() => expect(viewCalls).toHaveLength(1))
+  await waitFor(() => expect(view.getByRole('tab', { name: testT('registry.kind.model') })).toBeTruthy())
   fireEvent.click(view.getByRole('tab', { name: testT('registry.kind.model') }))
   await waitFor(() => expect(viewCalls.length).toBeGreaterThanOrEqual(2))
   await waitFor(() => expect(view.container.querySelector('[data-model-row="model:merged:gpu-b"]')).not.toBeNull())

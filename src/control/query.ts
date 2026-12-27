@@ -9,7 +9,8 @@
  */
 import { AGENT_SOURCE_RANK } from '../contract/index.ts'
 import type { AgentSource } from '../contract/index.ts'
-import type { AgentListQuery, AgentRow, SnapshotAgent } from './types.ts'
+import type { AgentListQuery, AgentRow } from './types.ts'
+import type { AgentResource } from './read-resources.ts'
 
 /**
  * The layer rank the `layer` axis sorts by: the one contract table (簇 F),
@@ -25,7 +26,7 @@ export function evaluateAgentQuery(rows: readonly AgentRow[], query: AgentListQu
   if (query.layer !== undefined) result = result.filter((row) => layerOf(row.agent.source) === query.layer)
   const text = query.text?.trim().toLowerCase() ?? ''
   if (text !== '') result = result.filter((row) => haystack(row.agent).includes(text))
-  if (query.onlyIssues === true) result = result.filter((row) => row.errors + row.hints > 0)
+  if (query.onlyIssues === true) result = result.filter((row) => row.diagnostics.errors + row.diagnostics.hints > 0)
   const direction = query.direction === 'desc' ? -1 : 1
   const sort = query.sort ?? 'name'
   return [...result].sort((left, right) => {
@@ -51,11 +52,11 @@ function compareBySort(sort: NonNullable<AgentListQuery['sort']>, left: AgentRow
 
 /** `errors` weigh ten hints: the formula the prototype's list used. */
 function issueWeight(row: AgentRow): number {
-  return row.errors * 10 + row.hints
+  return row.diagnostics.errors * 10 + row.diagnostics.hints
 }
 
 /** Size of the agent's model chain: the alias order plus the legacy chain. */
-function chainSize(agent: SnapshotAgent): number {
+function chainSize(agent: AgentResource): number {
   return (agent.modelOrder?.length ?? 0) + (agent.model?.length ?? 0)
 }
 
@@ -67,6 +68,6 @@ function layerOf(source: AgentSource): NonNullable<AgentListQuery['layer']> {
 }
 
 /** The lowercase haystack a text filter matches against. */
-function haystack(agent: SnapshotAgent): string {
+function haystack(agent: AgentResource): string {
   return `${agent.agentName}\n${agent.name}\n${agent.description}`.toLowerCase()
 }

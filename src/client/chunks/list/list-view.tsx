@@ -36,13 +36,13 @@ function sortFieldLabel(t: ChunkTranslator, key: SortKey): string {
 const SORT_KEYS: readonly SortKey[] = ['name', 'layer', 'issues', 'models']
 
 export function AgentListViewLayout(props: AgentListViewModel): ReactNode {
-  const { t, snapshot, selected, mode, ui } = props
+  const { t, agents, selected, mode, ui } = props
   return (
     <ListPane
       listRef={props.listRef}
       className={mode === 'content' ? 'agent-list content-mode' : 'agent-list compact-mode'}
       title={t('list.title')}
-      count={`${props.rows.length}/${snapshot.agents.length}`}
+      count={`${props.rows.length}/${agents.length}`}
       headAction={(
         <SegmentedControl
           id="agent-list-view"
@@ -115,7 +115,7 @@ export function AgentListViewLayout(props: AgentListViewModel): ReactNode {
       children={(
         <>
           {/* 空态两档：库里没有 agent（重试走页面壳的 Reload），或有库但筛选无命中。 */}
-          {snapshot.agents.length === 0
+          {agents.length === 0
             ? <div className="list-empty dim">{t('list.empty.noAgents')}</div>
             : props.rows.length === 0
               ? (
@@ -131,8 +131,7 @@ export function AgentListViewLayout(props: AgentListViewModel): ReactNode {
                 t,
                 agent: row.agent,
                 selected: selected === row.agent.agentName,
-                errors: row.errors,
-                hints: row.hints,
+                diagnostics: row.diagnostics,
                 onSelect: () => props.onSelectAgent(row.agent.agentName),
               }
               return mode === 'content' ? <AgentDetail key={row.key} {...common} /> : <AgentCard key={row.key} {...common} />

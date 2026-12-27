@@ -1,19 +1,29 @@
 /**
- * 顾问面板的纯派生与展示词助手（票 #217 从 advisor.tsx 拆出）。
+ * 顾问面板的纯派生与展示词助手（票 #217 从 advisor.tsx 拆出；#279 改吃数据切片）。
  *
- * 只消费 ControlSnapshot 与译者座位：发现分族、别名重映射即时影响、声明清单、
- * 选中 agent 的组装规划，以及规划表/断点展示词都在这里推导，不读 React 状态、
- * 不做写操作，也不重跑层合并或规划。
+ * 只消费 findings / assemblies / models / aliases / agents 的纯切片与译者座位：
+ * 发现分族、别名重映射即时影响、声明清单、选中 agent 的组装规划，以及规划表 /
+ * 断点展示词都在这里推导；不读 React 状态、不做写操作，也不重跑层合并或规划。
  */
+import type { AliasDefinition } from '../../contract/index.ts'
+import type {
+  AgentResource,
+  AssembliesPayload,
+  ControlFinding,
+  ModelResource,
+} from '../../control/index.ts'
 import type { AtelierDict, AtelierKey, AtelierT } from '../locales/index.ts'
-import type { ControlFinding, ControlSnapshot } from '../../control/index.ts'
 
 /** 本模块的译者座位（票 #102）。 */
 export type AdvisorT = AtelierT<AtelierKey, AtelierDict>
 
-/** 顾问面板的纯 props（页面 / SSR 直接注入）。 */
+/** 顾问面板的纯 props（页面 / SSR 直接注入；数据来自五份切片，不再聚合快照）。 */
 export interface AdvisorPanelProps {
-  readonly snapshot: ControlSnapshot
+  readonly findings: readonly ControlFinding[]
+  readonly assemblies: AssembliesPayload['assemblies']
+  readonly models: readonly ModelResource[]
+  readonly aliases: readonly AliasDefinition[]
+  readonly agents: readonly AgentResource[]
   /** 当前选中的 agent（通道表的选择器与发现的「打开」跳转用）；可为 null。 */
   readonly selectedAgent: string | null
   /** 快照所属的工作空间名（票 37）；缺省时头部不显示范围行。 */
@@ -27,15 +37,15 @@ export type CrossLayerItem = Extract<ControlFinding, { readonly origin: 'cross-l
 export type AgentScanItem = Extract<ControlFinding, { readonly origin: 'agent-scan' }>
 export type RegistryLayerItem = Extract<ControlFinding, { readonly origin: 'registry-layer' }>
 
-/** 快照携带的一个 Agent 规划（缺 key = 模型链不可解析或组装服务未挂载）。 */
-export type SnapshotPlan = NonNullable<ControlSnapshot['assemblies'][string]>
-export type SnapshotSection = SnapshotPlan['sections'][number]
-export type SnapshotDimension = SnapshotPlan['breakpoints'][number]['dimension']
+/** 一个 Agent 规划（缺 key = 模型链不可解析或组装服务未挂载）。 */
+export type AdvisorPlan = NonNullable<AssembliesPayload['assemblies'][string]>
+export type AdvisorSection = AdvisorPlan['sections'][number]
+export type AdvisorDimension = AdvisorPlan['breakpoints'][number]['dimension']
 
-/** 快照里一个声明类型 / 别名条目（纯数据切片）。 */
-export type SnapshotAlias = ControlSnapshot['aliases'][number]
-export type SnapshotModel = ControlSnapshot['models'][number]
-export type SnapshotAgent = ControlSnapshot['agents'][number]
+/** 声明类型 / 别名 / 模型 / agent 的纯数据切片。 */
+export type AdvisorAlias = AliasDefinition
+export type AdvisorModel = ModelResource
+export type AdvisorAgent = AgentResource
 
 /** ① findings 按三个家族分组的派生结果。 */
 export interface FindingFamilies {
@@ -46,10 +56,10 @@ export interface FindingFamilies {
   readonly crossHints: number
 }
 
-export function findingFamiliesOf(snapshot: ControlSnapshot): FindingFamilies {
-  const crossLayer = snapshot.findings.filter((f): f is CrossLayerItem => f.origin === 'cross-layer')
-  const agentScan = snapshot.findings.filter((f): f is AgentScanItem => f.origin === 'agent-scan')
-  const registryLayer = snapshot.findings.filter((f): f is RegistryLayerItem => f.origin === 'registry-layer')
+export function findingFamiliesOf(findings: readonly ControlFinding[]): FindingFamilies {
+  const crossLayer = findings.filter((f): f is CrossLayerItem => f.origin === 'cross-layer')
+  const agentScan = findings.filter((f): f is AgentScanItem => f.origin === 'agent-scan')
+  const registryLayer = findings.filter((f): f is RegistryLayerItem => f.origin === 'registry-layer')
   const crossErrors = crossLayer.filter((f) => f.finding.severity === 'error').length
   const crossHints = crossLayer.length - crossErrors
   return { crossLayer, agentScan, registryLayer, crossErrors, crossHints }
@@ -57,37 +67,39 @@ export function findingFamiliesOf(snapshot: ControlSnapshot): FindingFamilies {
 
 /** ③ S5 别名重映射即时影响预览的派生结果（纯预览，无写操作）。 */
 export interface AliasImpact {
-  readonly userAliases: readonly SnapshotAlias[]
-  readonly modelOptions: readonly SnapshotModel[]
-  readonly aliasDef: SnapshotAlias | undefined
+  readonly userAliases: readonly AdvisorAlias[]
+  readonly modelOptions: readonly AdvisorModel[]
+  readonly aliasDef: AdvisorAlias | undefined
   readonly aliasName: string
   readonly currentTarget: string
   readonly targetName: string
-  readonly before: SnapshotModel | undefined
-  readonly after: SnapshotModel | undefined
+  readonly before: AdvisorModel | undefined
+  readonly after: AdvisorModel | undefined
   readonly affectedAgents: readonly string[]
   readonly impactVisible: boolean
 }
 
 export function aliasImpactOf(
-  snapshot: ControlSnapshot,
+  aliases: readonly AliasDefinition[],
+  models: readonly ModelResource[],
+  agents: readonly AgentResource[],
   aliasDraft: string,
   targetDraft: string,
 ): AliasImpact {
-  const userAliases = snapshot.aliases.filter((a) => a.source !== 'built-in')
-  const modelOptions = snapshot.models
+  const userAliases = aliases.filter((a) => a.source !== 'built-in')
+  const modelOptions = models
 
   const aliasDef = userAliases.find((a) => a.alias === aliasDraft) ?? userAliases[0]
   const aliasName = aliasDef?.alias ?? ''
   const currentTarget = aliasDef?.targets[0] ?? ''
-  // 目标草案失效（快照刷新后不在名单里）时回落到当前目标。
+  // 目标草案失效（数据刷新后不在名单里）时回落到当前目标。
   const targetName = modelOptions.some((m) => m.modelName === targetDraft) ? targetDraft : currentTarget
 
-  const before = aliasDef !== undefined ? snapshot.models.find((m) => m.modelName === currentTarget) : undefined
-  const after = snapshot.models.find((m) => m.modelName === targetName)
+  const before = aliasDef !== undefined ? modelOptions.find((m) => m.modelName === currentTarget) : undefined
+  const after = modelOptions.find((m) => m.modelName === targetName)
   const affectedAgents = aliasName === ''
     ? []
-    : snapshot.agents
+    : agents
       .filter((a) => (a.modelOrder ?? []).includes(aliasName))
       .map((a) => a.agentName)
   const impactVisible = aliasName !== '' && targetName !== ''
@@ -106,25 +118,21 @@ export function aliasImpactOf(
 }
 
 /** ⑤ requiredTools / skills 声明清单的派生：只列有任一字段的 agent，不核验。 */
-export function declaringAgentsOf(snapshot: ControlSnapshot): readonly SnapshotAgent[] {
-  return snapshot.agents.filter(
+export function declaringAgentsOf(agents: readonly AgentResource[]): readonly AdvisorAgent[] {
+  return agents.filter(
     (a) => (a.requiredTools?.length ?? 0) > 0 || (a.skills?.length ?? 0) > 0,
   )
 }
 
 /** ② 选中 Agent 的组装规划（缺 key 即不可用，不编造）。 */
-export function planOf(snapshot: ControlSnapshot, selectedAgent: string | null): SnapshotPlan | undefined {
-  return selectedAgent === null ? undefined : snapshot.assemblies[selectedAgent]
+export function planOf(assemblies: AssembliesPayload['assemblies'], selectedAgent: string | null): AdvisorPlan | undefined {
+  return selectedAgent === null ? undefined : assemblies[selectedAgent]
 }
 
 /* ── 展示词助手（收译者座位、返回译文） ─────────────────────────── */
 
 /**
  * 已知节的展示词；规划新增的节回落到原始节名。
- *
- * 票 #102：不用常量表 + `t(SECTION_LABEL[name])`。表的键是**动态的节名**（规划器
- * 可以新增节），提取器解不出值就是动态键（票 #106）；改成 switch 里的字面量键，
- * 未知节仍按原文回落到 `section.name`。
  */
 export function sectionLabel(t: AdvisorT, name: string): string {
   switch (name) {
@@ -148,7 +156,7 @@ export function sectionLabel(t: AdvisorT, name: string): string {
 }
 
 /** 变维度的展示词（闭集，四种）。 */
-export function dimensionLabel(t: AdvisorT, dimension: SnapshotDimension): string {
+export function dimensionLabel(t: AdvisorT, dimension: AdvisorDimension): string {
   switch (dimension) {
     case 'model':
       return t('advisor.dimension.model')
@@ -172,8 +180,8 @@ export function switchLabel(t: AdvisorT, kind: 'agent' | 'model'): string {
 }
 
 /** 某节最初依赖的维度（规划里只有第一个依赖行算断点）；天然尾巴为空。 */
-export function breakpointDimensions(plan: SnapshotPlan): ReadonlyMap<string, readonly SnapshotDimension[]> {
-  const bySection = new Map<string, SnapshotDimension[]>()
+export function breakpointDimensions(plan: AdvisorPlan): ReadonlyMap<string, readonly AdvisorDimension[]> {
+  const bySection = new Map<string, AdvisorDimension[]>()
   for (const breakpoint of plan.breakpoints) {
     const found = bySection.get(breakpoint.section)
     if (found === undefined) bySection.set(breakpoint.section, [breakpoint.dimension])
@@ -184,11 +192,7 @@ export function breakpointDimensions(plan: SnapshotPlan): ReadonlyMap<string, re
 
 /**
  * 一行里展示的变维度；没有则说明它是天然尾巴。
- *
- * 票 #102：**收座位、返回译文**（与 #100 / #101 的盲区助手同一形状，`t` 放第一
- * 个参数）。返回值当元素子节点用，守卫在调用处就停，看不见这里原来的字面量
- * （简报 §12）——所以这条必须手工清点，基线降多少都证明不了它已键化。
  */
-export function sectionDependencies(t: AdvisorT, section: SnapshotSection): string {
+export function sectionDependencies(t: AdvisorT, section: AdvisorSection): string {
   return section.variesWith.length === 0 ? t('advisor.section.naturalTail') : section.variesWith.join(' / ')
 }

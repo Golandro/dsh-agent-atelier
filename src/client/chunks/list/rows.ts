@@ -1,60 +1,21 @@
 /**
  * 列表行的纯派生与视图辅助（chunk 内部模块，无 JSX）。
  *
- * 行派生只做视图级聚合：每 agent 一行，诊断计数从 `snapshot.findings`
- * 里能归到该 agent 的条目按严重度统计；域事实（agent / finding 本体）
- * 全部来自 11 的 ControlSnapshot，这里不重算任何域逻辑。
- *
- * 11 冻结求值器的 AgentRow 只有 errors / hints 两档，原型的 error / hint
- * 语义直接落进去；原型 Finding 的 warning 档在冻结形状里不存在，不臆测。
+ * 行派生只做视图级投影：每 agent 一行，诊断计数直接取 `/agents` 集合每行
+ * 服务端给出的 `diagnostics` 计数（#275 / #279），客户端不再扫描 findings。
  */
 import { layerRankOf } from '../../../control/query.ts'
-import type { AgentRow, ControlSnapshot } from '../../../control/index.ts'
+import type { AgentResource, AgentRow } from '../../../control/index.ts'
 import type { ChunkTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
-/** Agent 定义的冻结形状：从 ControlSnapshot 投影出来，不直接依赖 src/contract。 */
-export type AgentDefinition = ControlSnapshot['agents'][number]
+/** Agent 资源的冻结形状：`/agents` 集合每行（不含正文）。 */
+export type AgentDefinition = AgentResource
 
-/** agent-scan 诊断的码值（同上，从冻结形状投影）。 */
-type ScanDiagnosticCode = ControlSnapshot['agentDiagnostics'][number]['code']
-
-/**
- * 「仍可用的标记」码集合：发现模块（src/catalog/discovery.ts）把
- * unexpected-id / no-model-order 归为 ADVISORY_CODES——只标记不隐藏；
- * 其余码会让 agent 不可见（或受信根内的硬错误），计为 error。
- * AgentDiagnostic 没有 severity 字段，这里按发现模块自己的分类落档，
- * 与跨层 AliasFinding 自带的 severity 字段汇成同一套计数。
- */
-const ADVISORY_SCAN_CODES: ReadonlySet<ScanDiagnosticCode> = new Set<ScanDiagnosticCode>([
-  'unexpected-id',
-  'no-model-order',
-])
-
-/** 把 ControlSnapshot 派生成一行一 agent 的列表行（诊断计数以 agentName 归属）。 */
-export function deriveRows(snapshot: ControlSnapshot): AgentRow[] {
-  const errors = new Map<string, number>()
-  const hints = new Map<string, number>()
-  const bump = (counts: Map<string, number>, agentName: string): void => {
-    counts.set(agentName, (counts.get(agentName) ?? 0) + 1)
-  }
-  for (const entry of snapshot.findings) {
-    if (entry.origin === 'cross-layer') {
-      // cross-layer 的 AliasFinding 自带 severity 与 agentName，按字段直接计。
-      const { finding } = entry
-      if (finding.agentName !== undefined) bump(finding.severity === 'error' ? errors : hints, finding.agentName)
-    } else if (entry.origin === 'agent-scan') {
-      const { diagnostic } = entry
-      if (diagnostic.agentName !== undefined) {
-        bump(ADVISORY_SCAN_CODES.has(diagnostic.code) ? hints : errors, diagnostic.agentName)
-      }
-    }
-    // registry-layer 的 AliasDiagnostic 只针对 layer 文件、没有 agentName，
-    // 无法归属到任何 agent 行，跳过（它在快照的其他呈现面单独展示）。
-  }
-  return snapshot.agents.map((agent) => ({
+/** 把 `/agents` 集合派生成一行一 agent 的列表行（计数原样取服务端 diagnostics）。 */
+export function deriveRows(agents: readonly AgentResource[]): AgentRow[] {
+  return agents.map((agent) => ({
     agent,
-    errors: errors.get(agent.agentName) ?? 0,
-    hints: hints.get(agent.agentName) ?? 0,
+    diagnostics: agent.diagnostics,
   }))
 }
 

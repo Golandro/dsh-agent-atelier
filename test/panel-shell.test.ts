@@ -63,6 +63,8 @@ const SNAPSHOT: ControlSnapshot = {
   scope: { cwd: null, projectRoot: null },
 }
 
+const STATE = { cwd: null, scope: { cwd: null, projectRoot: null } }
+
 const unused = async (): Promise<never> => { throw new Error('static render must not call the control client') }
 
 const CLIENT: ControlClient = {
@@ -82,7 +84,7 @@ function renderPage(
 ): string {
   return withTranslator(testT, () => renderToStaticMarkup(h(AgentsWorkspace, {
     client: CLIENT,
-    initialSnapshot: SNAPSHOT,
+    initialState: STATE,
     initialChoice: USER_CHOICE,
     useWorkspaces: UNAVAILABLE_WORKSPACES,
     views,

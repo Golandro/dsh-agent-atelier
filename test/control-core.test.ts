@@ -8,7 +8,7 @@ import { createControlFixture } from './support/control-fixture.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
 
 import type { AgentDefinition, AgentSource } from '../src/contract/index.ts'
-import type { AgentListQuery, AgentRow, DocumentEdit } from '../src/control/index.ts'
+import type { AgentListQuery, AgentResource, AgentRow, DocumentEdit } from '../src/control/index.ts'
 import type { InMemoryControlCore } from './support/memory.ts'
 
 const PROJECT_ROOT = resolve('/dsh-proj')
@@ -69,8 +69,8 @@ function seededCore(registryText: string): InMemoryControlCore {
 }
 
 /** A list row whose definition carries only what the query evaluator reads. */
-function rowAgent(agentName: string, source: AgentSource): AgentDefinition {
-  return {
+function rowAgent(agentName: string, source: AgentSource): AgentResource {
+  const definition: AgentDefinition = {
     agentName,
     name: agentName,
     description: '',
@@ -81,6 +81,13 @@ function rowAgent(agentName: string, source: AgentSource): AgentDefinition {
     providerId: source,
     extra: {},
     path: `/rows/${source}/${agentName}.agent.md`,
+  }
+  const { body: _body, digests, ...metadata } = definition
+  return {
+    ...metadata,
+    entryETag: digests.entryETag,
+    chunks: digests.chunks,
+    diagnostics: { errors: 0, hints: 0 },
   }
 }
 
@@ -431,9 +438,9 @@ describe('control core over the in-memory adapter', () => {
    */
   function queryRows(): AgentRow[] {
     return [
-      { agent: rowAgent('alpha', 'bundled'), errors: 2, hints: 0 },
-      { agent: rowAgent('mike', 'project-dsh'), errors: 0, hints: 0 },
-      { agent: rowAgent('zulu', 'user-dsh'), errors: 1, hints: 0 },
+      { agent: rowAgent('alpha', 'bundled'), diagnostics: { errors: 2, hints: 0 } },
+      { agent: rowAgent('mike', 'project-dsh'), diagnostics: { errors: 0, hints: 0 } },
+      { agent: rowAgent('zulu', 'user-dsh'), diagnostics: { errors: 1, hints: 0 } },
     ]
   }
 
@@ -463,7 +470,10 @@ describe('control core over the in-memory adapter', () => {
     // declared in reverse rank order and the expectation is a literal, so this
     // fails if the table's order changes (not just if the evaluator reads it).
     const declared = ['bundled', 'user-agents', 'user-dsh', 'project-agents', 'project-dsh'] as const
-    const rows: AgentRow[] = declared.map((source) => ({ agent: rowAgent(source, source), errors: 0, hints: 0 }))
+    const rows: AgentRow[] = declared.map((source) => ({
+      agent: rowAgent(source, source),
+      diagnostics: { errors: 0, hints: 0 },
+    }))
 
     expect(evaluateAgentQuery(rows, { sort: 'layer' }).map((row) => row.agent.agentName)).toEqual([
       'project-dsh',
@@ -482,7 +492,10 @@ describe('agent list query evaluator (ticket 27)', () => {
     source: AgentSource,
     chain: Pick<AgentDefinition, 'modelOrder' | 'model'> = {},
   ): AgentRow {
-    return { agent: { ...rowAgent(agentName, source), ...chain }, errors: 0, hints: 0 }
+    return {
+      agent: { ...rowAgent(agentName, source), ...chain },
+      diagnostics: { errors: 0, hints: 0 },
+    }
   }
 
   /** All five discovery roots, one row each. */

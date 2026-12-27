@@ -34,7 +34,7 @@ import type { AliasRegistrySource, PromptPreviewHandler } from '../../contract/i
 import type {
   AgentChainReport,
   AgentCollectionPayload,
-  ControlSnapshot,
+  AgentResource,
   GroupAvailabilityRequest,
   GroupAvailabilityWriteReport,
   PromptLineageView,
@@ -146,7 +146,8 @@ export type RegistryDestination = 'models' | 'prompts'
 export interface AgentListViewProps {
   /** Translator seat (ticket #101): the list chunk renders through it. */
   readonly t: ChunkTranslator
-  readonly snapshot: ControlSnapshot
+  /** `/agents` collection rows; counts come from each row's server diagnostics. */
+  readonly agents: readonly AgentResource[]
   /** Selected agent name; `null` clears the selection. */
   readonly selected: string | null
   onSelect(agentName: string | null): void
@@ -288,8 +289,8 @@ export type RegistryTranslator = ChunkTranslator
  * carries **pure data plus `on*` callbacks only**: the read-resource DTOs and
  * projections arrive through handlers, never a client/service object, and
  * never a re-merge. `refreshKey` is the page's explicit post-reload signal
- * (incremented only after a successful snapshot read-back); the registry pages
- * no longer consume `ControlSnapshot`.
+ * (incremented after a successful `/state` read-back or write); the registry pages
+ * no longer consume the aggregate snapshot.
  */
 export interface RegistryViewProps {
   /**
@@ -299,7 +300,7 @@ export interface RegistryViewProps {
    * is a dynamic key the extractor cannot read (#87 Q8 forbids it).
    */
   readonly t: RegistryTranslator
-  /** Page refresh signal: advances once per successful snapshot read-back. */
+  /** Page refresh signal: advances once per successful `/state` read-back or write. */
   readonly refreshKey: number
   /**
    * Pending focus target routed to this page (ticket 60). The page locates it

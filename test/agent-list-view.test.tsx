@@ -9,9 +9,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AgentListView } from '../src/client/chunks/list/index.tsx'
 import { testT } from './support/i18n.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
+import { agentResourceFrom } from './support/read-responses.ts'
 
 import type { AgentDefinition } from '../src/contract/index.ts'
-import type { ControlSnapshot } from '../src/control/index.ts'
+import type { AgentResource } from '../src/control/index.ts'
 import type { AgentListViewProps } from '../src/dsh/client/chunk-contracts.ts'
 import type { ReactElement } from 'react'
 
@@ -44,26 +45,11 @@ const BETA: AgentDefinition = {
   digests: TEST_DIGESTS,
 }
 
-function snapshot(): ControlSnapshot {
-  return {
-    agents: [ALPHA, BETA],
-    models: [],
-    aliases: [],
-    registryLayers: [],
-    agentDiagnostics: [],
-    aliasDiagnostics: [],
-    findings: [{
-      origin: 'cross-layer',
-      finding: {
-        code: 'unknown-alias',
-        severity: 'error',
-        message: 'bad link',
-        agentName: 'alpha',
-      },
-    }] as unknown as ControlSnapshot['findings'],
-    assemblies: {},
-    scope: { cwd: '/work', projectRoot: '/work' },
-  }
+function resourceAgents(): AgentResource[] {
+  return [
+    agentResourceFrom(ALPHA, { errors: 1, hints: 0 }),
+    agentResourceFrom(BETA),
+  ]
 }
 
 const scrollIntoView = vi.fn()
@@ -78,7 +64,7 @@ afterEach(() => {
 
 function mount(selected: string | null = null) {
   const onSelect = vi.fn()
-  const view = render(<ListView snapshot={snapshot()} selected={selected} onSelect={onSelect} t={testT} />)
+  const view = render(<ListView agents={resourceAgents()} selected={selected} onSelect={onSelect} t={testT} />)
   return { view, onSelect }
 }
 

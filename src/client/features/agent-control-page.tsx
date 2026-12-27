@@ -6,6 +6,7 @@ import { createHttpControlClient } from '../../control/http-client.ts'
 import { PAGE_ROOT_CLASS } from '../ui-core/class-names.ts'
 import { STALE_SCOPE_NOTICE, bootstrapScopeChoice } from '../ui-core/scope-bootstrap.ts'
 import { selectSnapshot, selectViews } from '../ui-core/selectors.ts'
+import { readStateValue } from '../ui-core/state-request.ts'
 import { cwdOf } from '../ui-core/workspace-scope.ts'
 import { useAbortableLoad } from '../ui-react/abortable-load.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
@@ -69,9 +70,9 @@ export function AgentControlPage(props: AgentControlPageProps): ReactNode {
   // 宿主重建 head / 插件重挂载时补一次（CSS 模块导出幂等的 ensure）。
   useEffect(() => { pageStyles.ensure?.() }, [])
 
-  // 快照状态机与三处懒加载共用（票 26 / 簇 G）：挂载即读一次，重试重跑同一个 loader。
+  // 壳只读 `/state` 最小状态（#274 / #279）：启动一次，重试重跑同一个 loader。
   const page = useAbortableLoad(
-    (signal) => client.snapshot({ signal, cwd: cwdOf(initialChoice) }),
+    (signal) => readStateValue(client, { cwd: cwdOf(initialChoice), signal }),
     [client, initialChoice],
   )
 
@@ -81,7 +82,7 @@ export function AgentControlPage(props: AgentControlPageProps): ReactNode {
       <div className={PAGE_ROOT_CLASS} data-testid={PAGE_TEST_ID}>
         <AgentsWorkspace
           client={client}
-          initialSnapshot={page.value}
+          initialState={page.value}
           initialChoice={initialChoice}
           initialNotice={boot.staleRemembered === undefined ? undefined : STALE_SCOPE_NOTICE}
           useWorkspaces={props.useWorkspaces}

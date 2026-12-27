@@ -1541,23 +1541,23 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 1. 一句话职责
 
-agent 列表的一行数据：`AgentDefinition` 加该 agent 的错误与提示计数（错误权重高于提示），是列表 query evaluator 的输入 / 输出单位。
+agent 列表的一行数据：`/agents` 集合的 `AgentResource` 与它携带的服务端轻量诊断计数（错误权重高于提示），是列表 query evaluator 的输入 / 输出单位。
 
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
-- **生产 / 消费**：列表 UI 由诊断计数构造行（`src/client/chunks/list/rows.ts` 的 `deriveRows`）；`evaluateAgentQuery()`（`src/control/query.ts`）过滤与排序；设置面板列表渲染。
+- **生产 / 消费**：列表 UI 由 `/agents` 集合行直接投影（`src/client/chunks/list/rows.ts` 的 `deriveRows` 取每行 `diagnostics`，客户端不再扫描 findings）；`evaluateAgentQuery()`（`src/control/query.ts`）过滤与排序；设置面板列表渲染。
 
 ### 3. 行为契约
 
-- 字段：`agent`（`AgentDefinition` 原样）、`errors`（错误数量）、`hints`（提示数量）。
-- 计数用于：`onlyIssues: true` 仅保留 `errors + hints > 0` 的行；`sort: 'issues'` 的权重为 `errors * 10 + hints`（与原型列表一致）。
-- 行由 UI 按诊断归属聚合得到，不是持久化域数据；`agent` 身份即 `agentName`，query 的 tie-breaker 按 `agent.agentName` 升序。
+- 字段：`agent`（`AgentResource` 原样，含 `diagnostics`）、`diagnostics`（服务端轻量计数 `{ errors, hints }`，与集合行 / 详情同值）。
+- 计数用于：`onlyIssues: true` 仅保留 `diagnostics.errors + diagnostics.hints > 0` 的行；`sort: 'issues'` 的权重为 `diagnostics.errors * 10 + diagnostics.hints`（与原型列表一致）。
+- 行由 UI 从 `/agents` 集合行投影得到，不是持久化域数据；`agent` 身份即 `agentName`，query 的 tie-breaker 按 `agent.agentName` 升序。
 
 ### 4. 不变量与状态 / 生命周期
 
 - `evaluateAgentQuery` 不修改输入数组与行对象，返回新数组；过滤先于排序，排序稳定，tie 永远按 name 升序。
-- 计数随快照 / 诊断刷新重建，不在行内缓存跨代状态；行内不携带编辑器或 UI 展开状态。
+- 计数随 `/agents` 集合刷新重建，不在行内缓存跨代状态；行内不携带编辑器或 UI 展开状态。
 
 ### 5. 错误与失败语义
 
@@ -3387,3 +3387,195 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)、[编辑与写回 · 写入计划](../learn/writing.md#写入计划)
 - [ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)、[control 模块说明](../../src/control/AGENTS.md)
++
+## AgentResource
+
+### 1. 一句话职责
+
+`AgentResource` 是 `/agents` 集合每行与 agent 资源写响应里的 agent 元数据投影：`AgentDefinition` 去掉正文与 `digests` 后加服务端 `entryETag`、有序 `chunks` 与轻量 `diagnostics` 计数；它不携带编辑器原始字节。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/read-resources.ts`（`AgentResource` / `AgentDiagnosticsCounts`）；经 `src/control/index.ts` type-only 导出。
+- **服务端入口**：`ControlCore.listAgents` / `agentDetail` 与资源写成功响应；REST `GET /agent-atelier/agents` 与 `/agents/<provider>/<origin>/<name>`；RPC `listAgents` / `agentDetail`。
+- **客户端消费**：`AgentReadPort.listAgents` 集合行派生列表（`evaluateAgentQuery` + 列表 chunk）、编辑器身份解析与顾问 agents 切片；详情 `AgentDetailPayload` 在其上附加 `framing` / `blocks`。
+
+### 3. 行为契约
+
+- 元数据字段来自 `AgentDefinition`（`agentName` / `name` / `description` / `source` / `origin` / `providerId` / `extra` / `modelOrder` / `model` / `requiredTools` / `skills` / `path` 等），不含 `body` 与 `digests`。
+- `entryETag` 是服务端资源逻辑 ETag，`chunks` 按 slot 升序（与 `ChunkPayload` 数组同源）；`diagnostics` 为 `{ errors, hints }`，两项始终存在、非负整数、无逐条明细，与同范围详情同值。
+- 集合与详情读不设 HTTP `ETag` / 304；`diagnostics` 只用于列表筛选 / 排序与轻量计数展示，完整 findings 归顾问按需读 `/findings`。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯 DTO、无内部状态 / 缓存；每次读取由服务端当前注册表内容派生；客户端不计算摘要、不组装 entry。
+- 资源身份是 `providerId` / `origin` / `agentName` 三元组；同名但不同 provider 或 origin 视为不同资源。
+
+### 5. 错误与失败语义
+
+- 未知身份经 `ResourceNotFoundError` 映射 404；非法路径段 400；传输 / 形状失败由适配器映射 `ControlClientError`；取消为 `AbortError`。
+
+### 6. 扩展点
+
+- 新增资源字段须同时扩 `AgentResource`、服务端严格结果 codec（含宿主 Gateway 校验）与三适配器读器；不要把正文或完整 findings 塞回集合行。
+
+### 7. 示例或测试指针
+
+- 测试：`test/agent-read-port.test.ts`、`test/read-resources.test.ts`、`test/agent-resource-read-port.test.ts`、`test/host-result-codec-runtime.test.ts`、`test/agent-list-view.test.tsx`、`test/control-core.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [AgentCollectionPayload 参考](./control.md#agentcollectionpayload)、[AgentDetailPayload 参考](./control.md#agentdetailpayload)、[AgentDiagnosticsCounts 参考](./control.md#agentdiagnosticscounts)、[AgentRow 参考](./control.md#agentrow)、[control README](../control/README.md)
+
+## AgentDiagnosticsCounts
+
+### 1. 一句话职责
+
+`AgentDiagnosticsCounts` 是每个 agent 的轻量诊断计数形状 `{ errors, hints }`：两项始终存在（含 0）、为非负整数、不携带逐条明细；它是 `/agents` 集合行与 agent 详情的 `diagnostics` 字段。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/read-resources.ts`；经 `src/control/index.ts` type-only 导出。
+- **生产者**：`ControlCore.listAgents` / `agentDetail` 经内部 `agentDiagnosticCountsOf` 计算；宿主 strict result codec 校验非负整数。
+- **客户端消费**：列表行直接取 `diagnostics.errors` / `diagnostics.hints` 做 `onlyIssues` 过滤与 issues 排序权重 `errors * 10 + hints`，不发 `/findings`。
+
+### 3. 行为契约
+
+- 只计带 `agentName` 的 `agent-scan` 与 `cross-layer` 发现：`unexpected-id` / `no-model-order` 归 hint，其余 `agent-scan` 归 error，`cross-layer` 按 `severity`；`registry-layer` 与无 `agentName` 的 finding 不计。
+- 与 `/findings` 共用归属与严重度规则；集合每行与详情同值；`/models` / `/aliases` 不携带该字段；`/agents` 查询仍只收 `cwd`，筛选 / 排序由客户端按计数求值。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯数据、无缓存；随同代集合 / 详情读取产生；计数随注册表内容变化而在下次读取更新，不在客户端跨代缓存。
+
+### 5. 错误与失败语义
+
+- 服务端与客户端读器拒绝缺字段、负数、小数、非数字；非法响应折成 500 `internal`（宿主 strict codec 在 Gateway 层拒绝畸形结果）。
+
+### 6. 扩展点
+
+- 新增计数维度须同步内部 `agentDiagnosticCountsOf`、本形状、服务端 strict codec、列表查询权重与测试；完整发现仍只归 `/findings`。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-core.test.ts`、`test/read-resources.test.ts`、`test/agent-read-port.test.ts`、`test/host-result-codec-runtime.test.ts`、`test/agent-list-view.test.tsx`、`test/agent-list-request.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [AgentResource 参考](./control.md#agentresource)、[AgentRow 参考](./control.md#agentrow)、[DiagnosticReadPort 参考](./control.md#diagnosticreadport)、[control README](../control/README.md)
+
+## AssembliesPayload
+
+### 1. 一句话职责
+
+`AssembliesPayload` 是只读诊断端点 `GET /agent-atelier/assemblies`（RPC `assemblies`）的响应：`cwd`、`scope` 与按 agent 名索引的装配计划映射；顾问面板展开后才按需读取。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/read-resources.ts`；经 `src/control/index.ts` type-only 导出。
+- **服务端入口**：`ControlCore.assemblies`、`ControlHandler.assemblies`；REST `GET /agent-atelier/assemblies`；RPC `assemblies(cwd?, signal?)`。
+- **客户端消费**：主壳 `advisorReadHandlerOf` 经可选 `DiagnosticReadPort.readAssemblies` 绑定 `cwd` / `signal`；顾问面板只在展开时并行读取，关闭清状态。
+
+### 3. 行为契约
+
+- 响应带 `cwd` / `scope` 与 `assemblies: Partial<Record<agentName, AssemblyPlan>>`；某 agent 缺 key 表示链不可解析或组装服务未挂载，不伪造计划。
+- 只读 GET、无 HTTP ETag / 304、查询只收软边界 `cwd`；不写盘、不触发预览 / observations 写入。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯派生、无缓存；每次请求按当前内容重新投影；客户端不把响应存进跨视图共享缓存。
+
+### 5. 错误与失败语义
+
+- 传输 / 形状失败映射 `ControlClientError`；取消为 `AbortError`；顾问面板展示加载失败与重试。
+
+### 6. 扩展点
+
+- 新增投影字段须同步 DTO、handler、宿主 strict codec 与三适配器 `readAssemblies`；不要把装配投影塞回 `/state`。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-assemblies.test.ts`、`test/rest-action-resources.test.ts`、`test/control-client.test.ts`、`test/agents-workspace.test.tsx`、`test/advisor-panel.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[组装与提示词 · 组装规划](../learn/composition.md#组装规划)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [DiagnosticReadPort 参考](./control.md#diagnosticreadport)、[AgentResource 参考](./control.md#agentresource)、[control README](../control/README.md)、[client README](../client/README.md)
+
+## ModelResource
+
+### 1. 一句话职责
+
+`ModelResource` 是 `/models` 集合每行与 model 资源写响应里的模型元数据投影：`ModelDefinition` 去掉 `sysPrompt` 与 `digests` 后加服务端 `entryETag` 与有序 `chunks`。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/read-resources.ts`；经 `src/control/index.ts` type-only 导出。
+- **服务端入口**：`ControlCore.listModels` / `modelDetail` 与 model 资源写响应；REST `GET /agent-atelier/models` 与 `/models/<name>`；RPC `listModels` / `modelDetail`。
+- **客户端消费**：顾问面板经 `DiagnosticReadPort.readModels` 消费 models 切片（别名影响预览）；模型关联页只消费服务端 `RegistryView` 投影，不从本 DTO 推导关系。
+
+### 3. 行为契约
+
+- 字段：`modelName`、`provider`、`model`、`available`、可选 `modelGroup` / `source` / `path` 等声明元数据，加 `entryETag` 与有序 `chunks`；不含 `sysPrompt` / `digests`。
+- 集合按服务端确定性顺序，无 HTTP ETag/304；model 缺少 `sysPrompt` 时写响应 / 详情的 `chunks` 为空数组，与 `.../chunks` 语义一致。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯 DTO、无状态 / 缓存；资源身份为 `modelName`；客户端不计算摘要、不组装 entry。
+
+### 5. 错误与失败语义
+
+- 未知模型 404 `not-found`，非法路径段 400，传输 / 形状失败映射 `ControlClientError`，取消为 `AbortError`。
+
+### 6. 扩展点
+
+- 新增模型元数据字段须同步 DTO、服务端 strict codec 与三适配器读器；不要在集合行携带 `sysPrompt`。
+
+### 7. 示例或测试指针
+
+- 测试：`test/read-resources.test.ts`、`test/rest-action-resources.test.ts`、`test/control-client.test.ts`（诊断读端口）、`test/resource-write-face.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [DiagnosticReadPort 参考](./control.md#diagnosticreadport)、[AgentResource 参考](./control.md#agentresource)、[control README](../control/README.md)
+
+## DiagnosticReadPort
+
+### 1. 一句话职责
+
+`DiagnosticReadPort` 是控制客户端上的可选诊断读面能力：`readFindings`、`readAssemblies`、`readModels`、`readAliases` 四个方法，均不扩冻结 `ControlClient` 成员表；顾问面板是客户端唯一消费者。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/diagnostic-read-port.ts`（`DiagnosticReadPort` / `DiagnosticReadCapableControlClient` / `isDiagnosticReadCapable`）；经 `src/control/index.ts` 导出。
+- **实现**：内存适配器委托 core 的 `findings` / `assemblies` / `listModels` / `listAliases`；HTTP 适配器走既有 `GET /findings` / `/assemblies` / `/models` / `/aliases`；RPC 适配器走既有 `findings` / `assemblies` / `listModels` / `listAliases`；三适配器均纳入 `ReadTokenCapableControlClient`。
+- **客户端接线**：`src/client/ui-core/diagnostic-read-request.ts` 的 `advisorReadHandlerOf` 并行绑定四项读（`src/client/features/use-advisor-data.ts` 管加载 / 失败重试 / 隐藏不取 / 关闭清状态）。
+
+### 3. 行为契约
+
+- 四个方法都接受 `ControlClientOptions`（`cwd` / `signal`）；`/findings` 返回 `{ cwd, scope, agentDiagnostics, aliasDiagnostics, findings }`，`/assemblies` 返回 `{ cwd, scope, assemblies }`，`readModels` / `readAliases` 返回对应集合 payload。
+- `isDiagnosticReadCapable` 只在四个方法均为函数时为真；无能力时返回 `undefined` 而不是回落到聚合快照。`/registry-layers` 不在本端口、客户端零请求。
+
+### 4. 不变量与状态 / 生命周期
+
+- 端口无内部缓存、无状态；每次调用独立请求；不写盘、不触发预览 / 装配或观测。
+
+### 5. 错误与失败语义
+
+- 传输 / 形状失败映射 `ControlClientError`，取消为 `AbortError`；读器校验 2xx 必填字段。
+
+### 6. 扩展点
+
+- 新增诊断读面先扩本端口、三适配器与契约测试，再补客户端 handler；不要把能力塞进冻结 `ControlClient` 或 `/state`。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（三适配器同值 + abort）、`test/rest-action-resources.test.ts`、`test/agents-workspace.test.tsx`、`test/host-client-views.test.tsx`（顾问展开四项并行、关闭再取）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [ControlClient 参考](./control.md#controlclient)、[ReadTokenCapableControlClient 参考](./control.md#readtokencapablecontrolclient)、[AgentResource 参考](./control.md#agentresource)、[control README](../control/README.md)、[client README](../client/README.md)

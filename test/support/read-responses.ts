@@ -5,11 +5,11 @@
  * prompt-lineage and the digest metadata from the resource headers.
  */
 import type { AgentDefinition, ModelDefinition } from '../../src/contract/index.ts'
-import type { ControlSnapshot } from '../../src/control/index.ts'
+import type { AgentDiagnosticsCounts, AgentResource, ControlSnapshot, ModelResource } from '../../src/control/index.ts'
 
 const FALLBACK_AGENT_ETAG = 'b3s:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 
-function diagnosticsOf(snapshot: ControlSnapshot, agentName: string): { errors: number; hints: number } {
+function diagnosticsOf(snapshot: ControlSnapshot, agentName: string): AgentDiagnosticsCounts {
   let errors = 0
   let hints = 0
   for (const entry of snapshot.findings) {
@@ -26,7 +26,29 @@ function diagnosticsOf(snapshot: ControlSnapshot, agentName: string): { errors: 
   return { errors, hints }
 }
 
-function agentResourceOf(snapshot: ControlSnapshot, agent: ControlSnapshot['agents'][number]): Record<string, unknown> {
+export function agentResourceFrom(
+  agent: AgentDefinition,
+  diagnostics: AgentDiagnosticsCounts = { errors: 0, hints: 0 },
+): AgentResource {
+  const { body: _body, digests, ...metadata } = agent
+  return {
+    ...metadata,
+    entryETag: digests?.entryETag ?? FALLBACK_AGENT_ETAG,
+    chunks: digests?.chunks ?? [],
+    diagnostics,
+  }
+}
+
+export function modelResourceFrom(model: ModelDefinition): ModelResource {
+  const { sysPrompt: _sysPrompt, digests, ...metadata } = model
+  return {
+    ...metadata,
+    entryETag: digests?.entryETag ?? null,
+    chunks: digests?.chunks ?? [],
+  }
+}
+
+function agentPayloadOf(snapshot: ControlSnapshot, agent: ControlSnapshot['agents'][number]): Record<string, unknown> {
   const { body: _body, digests, ...metadata } = agent as AgentDefinition
   return {
     ...metadata,
@@ -50,7 +72,7 @@ export function snapshotReadPayloads(snapshot: ControlSnapshot): Record<string, 
   const cwd = scope.cwd
   return {
     '/agent-atelier/state': { cwd, scope },
-    '/agent-atelier/agents': { cwd, scope, agents: snapshot.agents.map((agent) => agentResourceOf(snapshot, agent)) },
+    '/agent-atelier/agents': { cwd, scope, agents: snapshot.agents.map((agent) => agentPayloadOf(snapshot, agent)) },
     '/agent-atelier/models': { cwd, scope, models: snapshot.models.map(modelResourceOf) },
     '/agent-atelier/aliases': { cwd, scope, aliases: snapshot.aliases },
     '/agent-atelier/findings': {

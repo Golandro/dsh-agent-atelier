@@ -9,35 +9,20 @@ import { describe, expect, it } from 'vitest'
 import { focusedAgentName, panelTabOfFocus, routeFocusRequest } from '../src/client/ui-core/panel-focus.ts'
 
 import type { PanelFocus } from '../src/dsh/client/chunk-contracts.ts'
-import type { AgentDefinition } from '../src/contract/index.ts'
-import type { ControlSnapshot } from '../src/control/index.ts'
-import { TEST_DIGESTS } from './support/digests.ts'
+import type { AgentResource } from '../src/control/index.ts'
 
-const AGENT: AgentDefinition = {
+const AGENT: AgentResource = {
   agentName: 'fast-agent',
   name: 'Fast Agent',
   description: '',
-  body: '',
-  digests: TEST_DIGESTS,
   source: 'user-dsh',
   origin: 'user',
   providerId: 'fs',
   extra: {},
   path: '/home/u/.dsh/agents/fast-agent/fast-agent.agent.md',
-}
-
-function snapshotWithAgents(agents: readonly AgentDefinition[]): ControlSnapshot {
-  return {
-    agents,
-    models: [],
-    aliases: [],
-    registryLayers: [],
-    agentDiagnostics: [],
-    aliasDiagnostics: [],
-    findings: [],
-    assemblies: {},
-    scope: { cwd: null, projectRoot: null },
-  }
+  entryETag: 'b3s:entry',
+  chunks: [],
+  diagnostics: { errors: 0, hints: 0 },
 }
 
 describe('跨页聚焦路由', () => {
@@ -63,48 +48,42 @@ describe('跨页聚焦路由', () => {
 })
 
 describe('跳转结果（页面只照做不判断）', () => {
-  const snapshot = snapshotWithAgents([AGENT])
-
-  it('模型目标挂起到提示词页，待消费后才清空', () => {
+  it('模型目标挂起到提示词页，待目的页数据就绪后消费', () => {
     const focus: PanelFocus = { kind: 'model', name: 'fast', source: 'project-dsh' }
-    expect(routeFocusRequest(focus, undefined, snapshot)).toEqual({
+    expect(routeFocusRequest(focus, undefined)).toEqual({
       tab: 'prompts',
-      selection: null,
       pending: { destination: 'prompts', focus },
     })
   })
 
   it('模型显式落模型关联页；别名默认落模型关联页', () => {
     const model: PanelFocus = { kind: 'model', name: 'fast' }
-    expect(routeFocusRequest(model, 'models', snapshot).pending).toEqual({ destination: 'models', focus: model })
+    expect(routeFocusRequest(model, 'models').pending).toEqual({ destination: 'models', focus: model })
     const alias: PanelFocus = { kind: 'alias', name: 'fast-alias' }
-    expect(routeFocusRequest(alias, undefined, snapshot).pending).toEqual({ destination: 'models', focus: alias })
+    expect(routeFocusRequest(alias, undefined).pending).toEqual({ destination: 'models', focus: alias })
   })
 
-  it('智能体目标当场消费：在快照里就选中，不在就只切页签', () => {
-    expect(routeFocusRequest({ kind: 'agent', name: 'fast-agent' }, undefined, snapshot)).toEqual({
+  it('智能体目标同样挂起，等 /agents 就绪后再选中或只切页', () => {
+    const focus: PanelFocus = { kind: 'agent', name: 'fast-agent' }
+    expect(routeFocusRequest(focus, undefined)).toEqual({
       tab: 'agents',
-      selection: 'fast-agent',
-      pending: null,
+      pending: { destination: 'agents', focus },
     })
-    expect(routeFocusRequest({ kind: 'agent', name: 'missing-agent' }, 'models', snapshot)).toEqual({
+    expect(routeFocusRequest({ kind: 'agent', name: 'missing-agent' }, 'models')).toEqual({
       tab: 'agents',
-      selection: null,
-      pending: null,
+      pending: { destination: 'agents', focus: { kind: 'agent', name: 'missing-agent' } },
     })
   })
 })
 
 describe('智能体落点', () => {
-  const snapshot = snapshotWithAgents([AGENT])
-
-  it('目标在快照里才选中；不在时只切页签，不假装列表里有它', () => {
-    expect(focusedAgentName({ kind: 'agent', name: 'fast-agent' }, snapshot)).toBe('fast-agent')
-    expect(focusedAgentName({ kind: 'agent', name: 'missing-agent' }, snapshot)).toBeNull()
+  it('目标在 /agents 集合里才选中；不在时只切页签，不假装列表里有它', () => {
+    expect(focusedAgentName({ kind: 'agent', name: 'fast-agent' }, [AGENT])).toBe('fast-agent')
+    expect(focusedAgentName({ kind: 'agent', name: 'missing-agent' }, [AGENT])).toBeNull()
   })
 
   it('模型 / 别名目标不由壳层解析（目的页按自己的空间定位）', () => {
-    expect(focusedAgentName({ kind: 'model', name: 'fast-agent' }, snapshot)).toBeNull()
-    expect(focusedAgentName({ kind: 'alias', name: 'fast-agent' }, snapshot)).toBeNull()
+    expect(focusedAgentName({ kind: 'model', name: 'fast-agent' }, [AGENT])).toBeNull()
+    expect(focusedAgentName({ kind: 'alias', name: 'fast-agent' }, [AGENT])).toBeNull()
   })
 })

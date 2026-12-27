@@ -19,6 +19,7 @@ import { RegistryMount } from '../src/client/ui-react/registry-mount.tsx'
 import { installTranslatorRuntime } from '../src/client/ui-react/translator-runtime.tsx'
 import { TEST_DIGESTS } from './support/digests.ts'
 import { testT, withTranslator } from './support/i18n.ts'
+import { agentResourceFrom, modelResourceFrom } from './support/read-responses.ts'
 
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../src/contract/index.ts'
 import type { ControlSnapshot } from '../src/control/index.ts'
@@ -98,10 +99,29 @@ const DOC: AgentDetailPayload = {
   blocks: [],
 }
 
+function advisorPropsFromSnapshot(value: ControlSnapshot): {
+  readonly findings: ControlSnapshot['findings']
+  readonly assemblies: ControlSnapshot['assemblies']
+  readonly models: ReturnType<typeof modelResourceFrom>[]
+  readonly aliases: ControlSnapshot['aliases']
+  readonly agents: ReturnType<typeof agentResourceFrom>[]
+} {
+  return {
+    findings: value.findings,
+    assemblies: value.assemblies,
+    models: value.models.map(modelResourceFrom),
+    aliases: value.aliases,
+    agents: value.agents.map((agent) => agentResourceFrom(agent as AgentDefinition)),
+  }
+}
+
 function agentsViewProps(overrides: Partial<AgentsViewProps> = {}): AgentsViewProps {
   return {
     activeViewId: 'agents',
-    snapshot: SNAPSHOT,
+    agents: [agentResourceFrom(AGENT, { errors: 1, hints: 1 })],
+    agentsStatus: 'ready',
+    agentsError: '',
+    onRetryAgents: noop,
     selected: 'fast-agent',
     draftsForAgent: {},
     dirtyCount: 0,
@@ -111,6 +131,8 @@ function agentsViewProps(overrides: Partial<AgentsViewProps> = {}): AgentsViewPr
     save: { status: 'idle' },
     saveBusy: false,
     advisorOpen: false,
+    advisor: { status: 'idle' },
+    onRetryAdvisor: noop,
     onToggleAdvisor: noop,
     workspaceTitle: 'Alpha 工作区',
     pane: { listWidth: 300, min: 200, max: 500, onResize: noop, onReset: noop },
@@ -267,7 +289,7 @@ describe('编辑器工具条与计划预览', () => {
 describe('顾问面板：标签与按钮走宿主原语', () => {
   it('发现 / lint 标签走 Tag（data-tone），知识库徽标也不再带旧 tag 类', () => {
     const html = withTranslator(testT, () => renderToStaticMarkup(h(AdvisorPanel, {
-      snapshot: SNAPSHOT,
+      ...advisorPropsFromSnapshot(SNAPSHOT),
       selectedAgent: 'fast-agent',
       workspaceTitle: 'Alpha 工作区',
       onSelectAgent: noop,
@@ -287,7 +309,7 @@ describe('顾问面板：标签与按钮走宿主原语', () => {
     const picked: string[] = []
     withTranslator(testT, () => {
       const view = render(h(AdvisorPanel, {
-        snapshot: SNAPSHOT,
+        ...advisorPropsFromSnapshot(SNAPSHOT),
         selectedAgent: 'fast-agent',
         onSelectAgent: (name: string) => { picked.push(name) },
       }))

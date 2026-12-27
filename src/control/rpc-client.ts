@@ -842,6 +842,22 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
       return await invoke((namespace, cwd, signal) => namespace.listAgents(cwd, signal), call)
     },
 
+    async readFindings(call) {
+      return await invoke((namespace, cwd, signal) => namespace.findings(cwd, signal), call)
+    },
+
+    async readAssemblies(call) {
+      return await invoke((namespace, cwd, signal) => namespace.assemblies(cwd, signal), call)
+    },
+
+    async readModels(call) {
+      return await invoke((namespace, cwd, signal) => namespace.listModels(cwd, signal), call)
+    },
+
+    async readAliases(call) {
+      return await invoke((namespace, cwd, signal) => namespace.listAliases(cwd, signal), call)
+    },
+
     async readPromptLineage(call) {
       return await freshPromptLineage(call)
     },

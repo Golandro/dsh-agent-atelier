@@ -12,6 +12,7 @@ import { PathLabel, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { displayName, layerLabel, layerTag, layerTagLabel } from './rows.ts'
 import { toneOf } from './tag-tone.ts'
 import type { AgentDefinition } from './rows.ts'
+import type { AgentDiagnosticsCounts } from '../../../control/index.ts'
 import type { ChunkTranslator } from '../../../dsh/client/chunk-contracts.ts'
 
 export interface AgentRowProps {
@@ -19,8 +20,7 @@ export interface AgentRowProps {
   readonly t: ChunkTranslator
   readonly agent: AgentDefinition
   readonly selected: boolean
-  readonly errors: number
-  readonly hints: number
+  readonly diagnostics: AgentDiagnosticsCounts
   readonly expanded: boolean
   readonly onSelect: () => void
 }
@@ -28,6 +28,8 @@ export interface AgentRowProps {
 export function AgentRow(props: AgentRowProps): ReactNode {
   const { t } = props
   const agent = props.agent
+  const errors = props.diagnostics.errors
+  const hints = props.diagnostics.hints
   const tag = layerTag(agent.source)
   const rawModel = (agent.model ?? []).map((target) => `${target.provider}/${target.model}`)
   const modelChain = agent.modelOrder?.length
@@ -46,9 +48,9 @@ export function AgentRow(props: AgentRowProps): ReactNode {
   ]
     .filter((value): value is string => value !== null)
     .join(' · ')
-  const hasIssues = props.errors + props.hints > 0
+  const hasIssues = errors + hints > 0
   const desc = agent.description.trim() || t('list.row.noDescription')
-  const statusTitle = t('list.row.statusTitle', { errors: String(props.errors), hints: String(props.hints) })
+  const statusTitle = t('list.row.statusTitle', { errors: String(errors), hints: String(hints) })
 
   return (
     <div
@@ -59,8 +61,8 @@ export function AgentRow(props: AgentRowProps): ReactNode {
       aria-label={t('list.row.ariaLabel', {
         name: displayName(agent),
         layer: layerLabel(t, agent.source),
-        errors: String(props.errors),
-        hints: String(props.hints),
+        errors: String(errors),
+        hints: String(hints),
       })}
       tabIndex={0}
       onClick={props.onSelect}
@@ -81,8 +83,8 @@ export function AgentRow(props: AgentRowProps): ReactNode {
         <span className="agent-row-status" title={statusTitle}>
           {hasIssues
             ? (
-              <Tag tone={toneOf(props.errors > 0 ? 'err' : 'warn')}>
-                {`${props.errors > 0 ? `${props.errors}E` : ''}${props.hints > 0 ? `${props.hints}H` : ''}`}
+              <Tag tone={toneOf(errors > 0 ? 'err' : 'warn')}>
+                {`${errors > 0 ? `${errors}E` : ''}${hints > 0 ? `${hints}H` : ''}`}
               </Tag>
             )
             : <span className="agent-status-dot ok" aria-label={t('list.row.noDiagnostics')} />}
@@ -110,8 +112,7 @@ export interface AgentDetailProps {
   readonly t: ChunkTranslator
   readonly agent: AgentDefinition
   readonly selected: boolean
-  readonly errors: number
-  readonly hints: number
+  readonly diagnostics: AgentDiagnosticsCounts
   readonly onSelect: () => void
 }
 

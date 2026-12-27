@@ -10,7 +10,7 @@
  * - PromptRegistryView 是 chunk 入口，持有草稿 / 写状态 / 高亮，经
  *   `onPromptLineage` 读取服务端 `PromptLineageView`、经 `onAgentList` 读取
  *   `/agents` 集合作为预览名单，并消费跨页聚焦目标，只经页面的单一写通道
- *   （票 62）落盘；不再消费 `ControlSnapshot`。
+ *   （票 62）落盘；不再消费聚合快照。
  *
  * 高亮不随焦点清空而退场：消费焦点会立刻把 `focus` 置空，若在 effect 的
  * cleanup 里清定时器，高亮就永远不会消失（原型 SystemPrompts.tsx 的反例）。

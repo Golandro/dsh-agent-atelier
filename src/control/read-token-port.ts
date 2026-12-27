@@ -13,6 +13,7 @@
 import type { AgentReadPort } from './agent-read-port.ts'
 import type { AgentResourceReadPort } from './agent-resource-read-port.ts'
 import type { ControlClientOptions } from './client.ts'
+import type { DiagnosticReadPort } from './diagnostic-read-port.ts'
 import type { GroupAvailabilityPort } from './group-availability-port.ts'
 import type { PreviewCapableControlClient } from './preview.ts'
 import type { PromptLineagePort } from './prompt-lineage-port.ts'
@@ -85,7 +86,7 @@ export interface ReadTokenPort {
  * structural guard; use `isReadTokenCapable` to test only the `ReadTokenPort`
  * capability.
  */
-export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & AgentReadPort & AgentResourceReadPort & ReadTokenPort & GroupAvailabilityPort & ResourceWritePort
+export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & AgentReadPort & AgentResourceReadPort & DiagnosticReadPort & ReadTokenPort & GroupAvailabilityPort & ResourceWritePort
 
 /**
  * Structural guard for the `ReadTokenPort` capability: true only when the three

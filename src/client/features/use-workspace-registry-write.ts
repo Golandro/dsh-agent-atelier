@@ -8,14 +8,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { registryWriterOf } from '../ui-core/agent-identity.ts'
 import { createRegistryWriter, REGISTRY_WRITE_BUSY } from '../ui-core/registry-writes.ts'
 
-import type { ControlClient, ControlSnapshot } from '../../control/index.ts'
+import type { ControlClient } from '../../control/index.ts'
 import type { RegistryWriteHandler, RegistryWriteOutcome } from '../../dsh/client/chunk-contracts.ts'
-import type { ReloadSnapshotOptions } from './use-workspace-reload.ts'
 
 export interface WorkspaceRegistryWriteInput {
   readonly client: ControlClient
   readonly cwd: string | undefined
-  reloadSnapshot(options: ReloadSnapshotOptions): Promise<ControlSnapshot>
+  /** Successful write: advance refreshKey / mark views stale; no aggregate snapshot read. */
+  onWriteApplied(): void
 }
 
 export interface WorkspaceRegistryWriteController {
@@ -27,7 +27,7 @@ export interface WorkspaceRegistryWriteController {
 }
 
 export function useWorkspaceRegistryWrite(input: WorkspaceRegistryWriteInput): WorkspaceRegistryWriteController {
-  const { client, cwd, reloadSnapshot } = input
+  const { client, cwd, onWriteApplied } = input
   const [registryWriteBusy, setRegistryWriteBusy] = useState(false)
   const registryWriteAbortRef = useRef<AbortController | null>(null)
 
@@ -48,16 +48,11 @@ export function useWorkspaceRegistryWrite(input: WorkspaceRegistryWriteInput): W
       applyModelWrite: (modelName, edits, options) => writer.applyModelWrite(modelName, edits, options),
       planAliasWrite: (alias, edits, options) => writer.planAliasWrite(alias, edits, options),
       applyAliasWrite: (alias, edits, options) => writer.applyAliasWrite(alias, edits, options),
-      reloadAfterWrite: async (options) => {
-        await reloadSnapshot({
-          cwd: options.cwd,
-          signal: options.signal,
-          invalidate: false,
-          recompose: false,
-        })
+      reloadAfterWrite: async () => {
+        onWriteApplied()
       },
     })
-  }, [client, reloadSnapshot])
+  }, [client, onWriteApplied])
 
   /** registry 页拿到的写入口；写失败是数据，只有 abort 会 reject。 */
   const handleRegistryWrite = useMemo<RegistryWriteHandler | undefined>(() => {

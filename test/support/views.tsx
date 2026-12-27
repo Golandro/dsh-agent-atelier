@@ -2,24 +2,10 @@
 import { AgentsView, HistoryView, ModelsView, PromptsView } from '../../src/client/features/views.tsx'
 
 import type { AtelierDict, AtelierKey, AtelierT } from '../../src/client/index.ts'
-import type { ControlSnapshot } from '../../src/control/index.ts'
 import type { AtelierView } from '../../src/dsh/client/slot-contracts.ts'
 import type { ReactNode } from 'react'
 
 const noop = (): void => {}
-
-/** 空快照：纯视图只关心 DOM 契约时使用。 */
-export const EMPTY_SNAPSHOT: ControlSnapshot = {
-  agents: [],
-  models: [],
-  aliases: [],
-  registryLayers: [],
-  agentDiagnostics: [],
-  aliasDiagnostics: [],
-  findings: [],
-  assemblies: {},
-  scope: { cwd: null, projectRoot: null },
-}
 
 /**
  * 用给定译者座位构造四个内置视图的页签元数据（顺序同内置条目）。
@@ -45,7 +31,10 @@ export function builtinViews(activeViewId: string): ReactNode {
     <>
       <AgentsView
         activeViewId={activeViewId}
-        snapshot={EMPTY_SNAPSHOT}
+        agents={[]}
+        agentsStatus="ready"
+        agentsError=""
+        onRetryAgents={noop}
         selected={null}
         draftsForAgent={{}}
         dirtyCount={0}
@@ -55,6 +44,8 @@ export function builtinViews(activeViewId: string): ReactNode {
         save={{ status: 'idle' }}
         saveBusy={false}
         advisorOpen={false}
+        advisor={{ status: 'idle' }}
+        onRetryAdvisor={noop}
         onToggleAdvisor={noop}
         workspaceTitle=""
         pane={{ listWidth: 300, min: 200, max: 500, onResize: noop, onReset: noop }}

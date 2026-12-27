@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * 票 #217：AgentsWorkspace 拆成 use-agents-workspace 等 hook + AgentsWorkspaceView
- * 纯视图后的关键回归：范围切换走同一回读链、按工作空间分桶恢复选中、失败回退选择器
- * 与记忆、刷新失败留错误提示。
+ * AgentsWorkspace 按需读取 / 视图激活模型的关键回归（票 #279）：
+ * 外壳只读 /state；切工作空间先校验新 cwd 的 /state，失败回退；
+ * 智能体页首读 /agents，选中后并行读父详情 + chunks；写后只推进 refreshKey；
+ * 手动刷新发带 cwd 的 invalidate 再重读 /state，隐藏页签不重取。
  */
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,10 +16,10 @@ import { testT } from './support/i18n.ts'
 import { workspacesHook } from './support/scope-hooks.ts'
 import { testViews } from './support/views.tsx'
 import { TEST_DIGESTS } from './support/digests.ts'
+import { agentResourceFrom } from './support/read-responses.ts'
 
-import type { AgentChainReport, AgentDetailPayload, ComposedAgentDocument, ControlClient, ControlSnapshot, WritePlan, WriteReport } from '../src/control/index.ts'
-import type { WorkspaceChoice } from '../src/client/ui-core/workspace-scope.ts'
-import type { WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
+import type { AgentChainReport, AgentDetailPayload, ControlClient, DocumentEdit, WritePlan, WriteReport } from '../src/control/index.ts'
+import type { WorkspaceChoice, WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
 import type { AgentDefinition } from '../src/contract/index.ts'
 import type { ReactNode } from 'react'
 
@@ -79,20 +80,15 @@ const PLAN: WritePlan = {
   entries: [{ agentName: 'alpha', file: '/work/alpha/alpha.agent.md', content: 'changed', blockIds: ['prose'], baseText: 'original' }],
   rejections: [],
 }
-const REPORT: WriteReport = { results: [{ ok: true, file: '/work/alpha/alpha.agent.md' }], digests: [] }
+const APPLIED = {
+  status: 200 as const,
+  resource: { path: '/work/alpha/alpha.agent.md' },
+  unchanged: false,
+}
 
-function snapshotAt(cwd: string | undefined, agents: readonly AgentDefinition[] = [AGENT]): ControlSnapshot {
-  return {
-    agents,
-    models: [],
-    aliases: [],
-    registryLayers: [],
-    agentDiagnostics: [],
-    aliasDiagnostics: [],
-    findings: [],
-    assemblies: {},
-    scope: { cwd: cwd ?? null, projectRoot: cwd ?? null },
-  }
+function stateFor(choice: WorkspaceChoice): { cwd: string | null; scope: { cwd: string | null; projectRoot: string | null } } {
+  const cwd = choice.kind === 'workspace' ? choice.path : null
+  return { cwd, scope: { cwd, projectRoot: cwd } }
 }
 
 function Probe(): ReactNode {
@@ -101,7 +97,9 @@ function Probe(): ReactNode {
     <div
       data-testid="probe"
       data-selected={runtime.agents.selected ?? ''}
-      data-cwd={runtime.agents.snapshot.scope.cwd ?? ''}
+      data-agents={runtime.agents.agents.map((agent) => agent.agentName).join(',')}
+      data-agents-status={runtime.agents.agentsStatus}
+      data-advisor={runtime.agents.advisor.status}
       data-workspace={runtime.agents.workspaceTitle}
       data-models-refresh={String(runtime.models.refreshKey)}
       data-prompts-refresh={String(runtime.prompts.refreshKey)}
@@ -109,13 +107,18 @@ function Probe(): ReactNode {
       data-group-availability={runtime.models.onGroupAvailability === undefined ? '' : '1'}
     >
       <button onClick={() => runtime.agents.onSelect('alpha')}>select-alpha</button>
+      <button onClick={() => runtime.agents.onToggleAdvisor()}>toggle-advisor</button>
+      <button onClick={() => runtime.models.onRequestFocus?.({ kind: 'agent', name: 'alpha' })}>focus-alpha</button>
     </div>
   )
 }
 
 type WorkspaceClient = ControlClient & {
+  readonly readSnapshot: ReturnType<typeof vi.fn>
+  readonly listAgents: ReturnType<typeof vi.fn>
   readonly invalidate: ReturnType<typeof vi.fn>
   readonly readAgentDetail: ReturnType<typeof vi.fn>
+  readonly readAgentChunks: ReturnType<typeof vi.fn>
   readonly readAgentChainReport: ReturnType<typeof vi.fn>
   readonly readAgentPromptPreview: ReturnType<typeof vi.fn>
   readonly planAgentWrite: ReturnType<typeof vi.fn>
@@ -126,39 +129,48 @@ type WorkspaceClient = ControlClient & {
   readonly applyAliasWrite: ReturnType<typeof vi.fn>
 }
 
-const APPLIED = {
-  status: 200 as const,
-  resource: { path: '/work/alpha/alpha.agent.md' },
-  unchanged: false,
-}
-
 function clientWith(overrides: Partial<WorkspaceClient> = {}): WorkspaceClient {
+  const listAgents = vi.fn(async (options?: { cwd?: string }) => {
+    const cwd = options?.cwd ?? null
+    return {
+      cwd,
+      scope: { cwd, projectRoot: cwd },
+      agents: [agentResourceFrom(AGENT)],
+    }
+  })
+  const readSnapshot = vi.fn(async (options?: { cwd?: string }) => {
+    const cwd = options?.cwd ?? null
+    return { kind: 'fresh' as const, value: stateFor(cwd === null ? { kind: 'user' } : { kind: 'workspace', workspaceId: 'ws', title: cwd, path: cwd }), token: 'tok-1' }
+  })
   return {
-    snapshot: vi.fn(async (options) => snapshotAt(options?.cwd)),
-    compose: vi.fn(async () => DOC as unknown as ComposedAgentDocument),
+    snapshot: vi.fn(async () => { throw new Error('snapshot must not be called from the UI') }),
+    compose: vi.fn(async () => DOC as unknown as never),
     chainReport: vi.fn(async () => ({ report: {}, exhausted: false, healthObservation: { state: 'unavailable' } } as unknown as AgentChainReport)),
     plan: vi.fn(async () => PLAN),
-    commit: vi.fn(async () => REPORT),
-    applyRegistryEdit: vi.fn(async () => REPORT),
+    commit: vi.fn(async () => ({ results: [], digests: [] } as WriteReport)),
+    applyRegistryEdit: vi.fn(async () => ({ results: [], digests: [] } as WriteReport)),
     invalidate: vi.fn(async () => {}),
+    readSnapshot,
+    listAgents,
     readAgentDetail: vi.fn(async () => DOC),
+    readAgentChunks: vi.fn(async () => [{ slot: 0, etag: 'b3s:chunk', text: 'original' }]),
     readAgentChainReport: vi.fn(async () => ({ report: {}, exhausted: false, healthObservation: { state: 'unavailable' } })),
     readAgentPromptPreview: vi.fn(async () => ({ agentName: 'alpha' })),
-    planAgentWrite: vi.fn(async () => PLAN),
+    planAgentWrite: vi.fn(async (_identity: unknown, _edits: readonly DocumentEdit[]) => PLAN),
     applyAgentWrite: vi.fn(async () => APPLIED),
     planModelWrite: vi.fn(async () => PLAN),
     applyModelWrite: vi.fn(async () => APPLIED),
     planAliasWrite: vi.fn(async () => PLAN),
     applyAliasWrite: vi.fn(async () => APPLIED),
     ...overrides,
-  }
+  } as WorkspaceClient
 }
 
 function renderWorkspace(client: ControlClient, initialChoice: WorkspaceChoice = ALPHA_CHOICE) {
   return render(
     <AgentsWorkspace
       client={client}
-      initialSnapshot={snapshotAt(initialChoice.kind === 'workspace' ? initialChoice.path : undefined)}
+      initialState={stateFor(initialChoice)}
       initialChoice={initialChoice}
       useWorkspaces={workspacesHook({ items: [ALPHA_WS, BETA_WS], phase: 'ready' })}
       storage={sessionStorage}
@@ -187,44 +199,52 @@ function setupRuntime(): void {
   })
 }
 
-describe('AgentsWorkspace 拆分后的关键行为', () => {
-  it('切换工作空间走统一回读链，选中按工作空间分桶，切回时重新读文档', async () => {
+describe('AgentsWorkspace 按需读面与视图激活', () => {
+  it('首次激活只读 /agents；选中后读父详情 + chunks；切空间先校验 /state 再取新 cwd 清单', async () => {
     setupRuntime()
     const client = clientWith()
     const view = renderWorkspace(client)
     const probe = () => view.getByTestId('probe')
 
+    await waitFor(() => expect(client.listAgents).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/alpha' })))
+    expect(client.readSnapshot).not.toHaveBeenCalled()
+    expect(client.readAgentDetail).not.toHaveBeenCalled()
+    expect(client.readAgentChunks).not.toHaveBeenCalled()
+
     fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
     await waitFor(() => expect(client.readAgentDetail).toHaveBeenCalled())
+    await waitFor(() => expect(client.readAgentChunks).toHaveBeenCalled())
     expect(client.readAgentDetail.mock.calls[0]?.[1]).toMatchObject({ cwd: '/work/alpha' })
+    expect(client.readAgentChunks.mock.calls[0]?.[1]).toMatchObject({ cwd: '/work/alpha' })
     await waitFor(() => expect(probe().getAttribute('data-selected')).toBe('alpha'))
 
     fireEvent.click(view.getByRole('combobox'))
     fireEvent.click(view.getByRole('option', { name: /Beta/ }))
-    await waitFor(() => expect(client.snapshot).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/beta' })))
-    await waitFor(() => expect(probe().getAttribute('data-cwd')).toBe('/work/beta'))
+    await waitFor(() => expect(client.readSnapshot).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/beta' })))
+    await waitFor(() => expect(probe().getAttribute('data-workspace')).toBe('Beta'))
+    await waitFor(() => expect(client.listAgents).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/beta' })))
     expect(probe().getAttribute('data-selected')).toBe('')
-    expect(probe().getAttribute('data-workspace')).toBe('Beta')
     expect(sessionStorage.getItem(SCOPE_STORAGE_KEY)).toBe('ws-beta')
 
     fireEvent.click(view.getByRole('combobox'))
     fireEvent.click(view.getByRole('option', { name: /Alpha/ }))
-    await waitFor(() => expect(probe().getAttribute('data-cwd')).toBe('/work/alpha'))
+    await waitFor(() => expect(probe().getAttribute('data-workspace')).toBe('Alpha'))
     await waitFor(() => expect(probe().getAttribute('data-selected')).toBe('alpha'))
     await waitFor(() => expect(
       client.readAgentDetail.mock.calls.some((call) => (call[1] as { cwd?: string } | undefined)?.cwd === '/work/alpha'),
     ).toBe(true))
     expect(sessionStorage.getItem(SCOPE_STORAGE_KEY)).toBe('ws-alpha')
-    // 切空间与初始加载都不发缓存删除；只有手动刷新才发。
     expect(client.invalidate).not.toHaveBeenCalled()
+    expect(client.snapshot).not.toHaveBeenCalled()
   })
 
-  it('切换失败时把选择器与记忆退回原处并显示刷新失败', async () => {
+  it('切换失败：/state 校验失败时选择器保持原值并显示刷新失败，不读新 cwd 清单', async () => {
     setupRuntime()
+    sessionStorage.setItem(SCOPE_STORAGE_KEY, 'ws-alpha')
     const client = clientWith({
-      snapshot: vi.fn(async (options) => {
+      readSnapshot: vi.fn(async (options?: { cwd?: string }) => {
         if (options?.cwd === '/work/beta') throw new Error('beta unavailable')
-        return snapshotAt(options?.cwd)
+        return { kind: 'fresh', value: stateFor(ALPHA_CHOICE), token: 'tok-1' }
       }),
     })
     const view = renderWorkspace(client)
@@ -234,28 +254,28 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
     fireEvent.click(view.getByRole('option', { name: /Beta/ }))
     await waitFor(() => expect(view.getByRole('alert').textContent).toContain('beta unavailable'))
     expect(probe().getAttribute('data-workspace')).toBe('Alpha')
-    expect(probe().getAttribute('data-cwd')).toBe('/work/alpha')
     expect(sessionStorage.getItem(SCOPE_STORAGE_KEY)).toBe('ws-alpha')
+    expect(client.listAgents.mock.calls.some((call) => (call[0] as { cwd?: string } | undefined)?.cwd === '/work/beta')).toBe(false)
   })
 
-  it('刷新目录失败保留原快照并展示错误，不把选择器错判成切换', async () => {
+  it('手动刷新失败保留原状态并展示错误，refreshKey 不推进', async () => {
     setupRuntime()
     const client = clientWith({
-      snapshot: vi.fn(async () => { throw new Error('refresh failed') }),
+      readSnapshot: vi.fn(async () => { throw new Error('refresh failed') }),
     })
     const view = renderWorkspace(client)
     const probe = () => view.getByTestId('probe')
 
+    await waitFor(() => expect(probe().getAttribute('data-agents')).toBe('alpha'))
     fireEvent.click(view.getByRole('button', { name: '刷新目录' }))
     await waitFor(() => expect(view.getByRole('alert').textContent).toContain('refresh failed'))
     expect(client.invalidate).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/alpha' }))
-    expect(probe().getAttribute('data-cwd')).toBe('/work/alpha')
     expect(probe().getAttribute('data-workspace')).toBe('Alpha')
     expect(probe().getAttribute('data-models-refresh')).toBe('0')
     expect(probe().getAttribute('data-prompts-refresh')).toBe('0')
   })
 
-  it('用户全局手动刷新发当前 cwd（undefined）的失效请求后再重读', async () => {
+  it('用户全局手动刷新发当前 cwd（undefined）的作用域失效并重读 /state', async () => {
     setupRuntime()
     const client = clientWith()
     const view = renderWorkspace(client, { kind: 'user' })
@@ -265,13 +285,15 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
     await waitFor(() => expect(client.invalidate).toHaveBeenCalledTimes(1))
     const invalidateCall = client.invalidate.mock.calls[0]?.[0] as { cwd?: string; signal?: AbortSignal } | undefined
     expect(invalidateCall?.cwd).toBeUndefined()
-    await waitFor(() => expect(client.snapshot).toHaveBeenCalledWith(expect.objectContaining({ cwd: undefined })))
+    await waitFor(() => expect(client.readSnapshot).toHaveBeenCalledTimes(1))
+    expect((client.readSnapshot.mock.calls[0]?.[0] as { cwd?: string } | undefined)?.cwd).toBeUndefined()
   })
 
-  it('成功回读推进 registry 两页的 refreshKey，未接 listAgents 时名单 handler 缺席', async () => {
+  it('成功读回推进 refreshKey；未接 listAgents 时名单与组写面缺席', async () => {
     setupRuntime()
-    const base = clientWith()
+    const base = clientWith({ listAgents: undefined as never })
     const withoutAgentRead = renderWorkspace(base)
+    await waitFor(() => expect(withoutAgentRead.getByTestId('probe').getAttribute('data-agents-status')).toBe('unwired'))
     expect(withoutAgentRead.getByTestId('probe').getAttribute('data-models-refresh')).toBe('0')
     expect(withoutAgentRead.getByTestId('probe').getAttribute('data-prompts-refresh')).toBe('0')
     expect(withoutAgentRead.getByTestId('probe').getAttribute('data-agent-list')).toBe('')
@@ -281,7 +303,7 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
     const listAgents = vi.fn(async () => ({
       cwd: '/work/alpha',
       scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' },
-      agents: [],
+      agents: [agentResourceFrom(AGENT)],
     }))
     const applyGroupAvailability = vi.fn(async () => ({
       group: 'gpu', action: 'open', results: [], digests: [], skipped: [], unchanged: true,
@@ -296,8 +318,44 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
 
     fireEvent.click(view.getByRole('combobox'))
     fireEvent.click(view.getByRole('option', { name: /Beta/ }))
-    await waitFor(() => expect(probe().getAttribute('data-cwd')).toBe('/work/beta'))
+    await waitFor(() => expect(probe().getAttribute('data-workspace')).toBe('Beta'))
     expect(probe().getAttribute('data-models-refresh')).toBe('1')
     expect(probe().getAttribute('data-prompts-refresh')).toBe('1')
+  })
+
+  it('展开顾问才并行读四项诊断，关闭清状态，再开再取', async () => {
+    setupRuntime()
+    const calls: string[] = []
+    const client = clientWith({
+      readFindings: vi.fn(async () => { calls.push('findings'); return { cwd: '/work/alpha', scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' }, agentDiagnostics: [], aliasDiagnostics: [], findings: [] } }),
+      readAssemblies: vi.fn(async () => { calls.push('assemblies'); return { cwd: '/work/alpha', scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' }, assemblies: {} } }),
+      readModels: vi.fn(async () => { calls.push('models'); return { cwd: '/work/alpha', scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' }, models: [] } }),
+      readAliases: vi.fn(async () => { calls.push('aliases'); return { cwd: '/work/alpha', scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' }, aliases: [] } }),
+    } as unknown as Partial<WorkspaceClient>)
+    const view = renderWorkspace(client)
+    await waitFor(() => expect(view.getByTestId('probe').getAttribute('data-agents')).toBe('alpha'))
+    expect(calls).toEqual([])
+
+    fireEvent.click(view.getByRole('button', { name: 'toggle-advisor' }))
+    await waitFor(() => expect(calls.sort()).toEqual(['aliases', 'assemblies', 'findings', 'models']))
+    await waitFor(() => expect(view.getByTestId('probe').getAttribute('data-advisor')).toBe('ready'))
+
+    fireEvent.click(view.getByRole('button', { name: 'toggle-advisor' }))
+    fireEvent.click(view.getByRole('button', { name: 'toggle-advisor' }))
+    await waitFor(() => expect(calls.filter((name) => name === 'findings')).toHaveLength(2))
+  })
+
+  it('跨页聚焦到智能体：切到智能体页，等 /agents 就绪后选中；找不到只切页不假装选中', async () => {
+    setupRuntime()
+    let release: ((value: unknown) => void) | undefined
+    const listAgents = vi.fn(() => new Promise((resolve) => { release = resolve }))
+    const client = clientWith({ listAgents })
+    const view = renderWorkspace(client, { kind: 'user' })
+    const probe = () => view.getByTestId('probe')
+    fireEvent.click(view.getByRole('button', { name: 'focus-alpha' }))
+    expect(probe().getAttribute('data-selected')).toBe('')
+    if (release === undefined) throw new Error('listAgents was not called')
+    release({ cwd: null, scope: { cwd: null, projectRoot: null }, agents: [agentResourceFrom(AGENT)] })
+    await waitFor(() => expect(probe().getAttribute('data-selected')).toBe('alpha'))
   })
 })

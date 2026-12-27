@@ -31,6 +31,7 @@ import type {
 } from '../contract/index.ts'
 
 import type { ModelLandingReadOnlyReason } from './model-entry.ts'
+import type { AgentDiagnosticsCounts, AgentResource } from './read-resources.ts'
 
 /** Re-export the contract-owned field union so the control public entry keeps its shape. */
 export type { FrontmatterField } from '../contract/index.ts'
@@ -677,7 +678,7 @@ export interface AgentListQuery {
 
 /** One list row: the agent plus its issue counts (hints weigh less than errors). */
 export interface AgentRow {
-  readonly agent: SnapshotAgent
-  readonly errors: number
-  readonly hints: number
+  readonly agent: AgentResource
+  /** Server-side lightweight counts taken straight from `agent.diagnostics` (#275). */
+  readonly diagnostics: AgentDiagnosticsCounts
 }

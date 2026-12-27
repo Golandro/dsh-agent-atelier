@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { planAssembly } from '../src/assembly/index.ts'
 import { AdvisorPanel } from '../src/client/features/advisor.tsx'
 import { testT, testTEn, withTranslator } from './support/i18n.ts'
+import { agentResourceFrom, modelResourceFrom } from './support/read-responses.ts'
 
 import type {
   AgentDefinition,
@@ -63,9 +64,25 @@ function snapshot(assemblies: ControlSnapshot['assemblies']): ControlSnapshot {
   }
 }
 
+function advisorProps(value: ControlSnapshot): {
+  readonly findings: ControlSnapshot['findings']
+  readonly assemblies: ControlSnapshot['assemblies']
+  readonly models: ReturnType<typeof modelResourceFrom>[]
+  readonly aliases: ControlSnapshot['aliases']
+  readonly agents: ReturnType<typeof agentResourceFrom>[]
+} {
+  return {
+    findings: value.findings,
+    assemblies: value.assemblies,
+    models: value.models.map(modelResourceFrom),
+    aliases: value.aliases,
+    agents: value.agents.map((agent) => agentResourceFrom(agent as AgentDefinition)),
+  }
+}
+
 function render(snapshotValue: ControlSnapshot, selectedAgent: string | null, t: typeof testT = testT): string {
   return withTranslator(t, () => renderToStaticMarkup(h(AdvisorPanel, {
-    snapshot: snapshotValue, selectedAgent, onSelectAgent: () => {},
+    ...advisorProps(snapshotValue), selectedAgent, onSelectAgent: () => {},
   })))
 }
 
@@ -276,11 +293,11 @@ describe('顾问面板：逐节文案全覆盖（#102）', () => {
 
   it('工作空间范围行与「无发现」随座位换语言', () => {
     const withScope = withTranslator(testT, () => renderToStaticMarkup(h(AdvisorPanel, {
-      snapshot: richSnapshot(), selectedAgent: 'atlas', workspaceTitle: 'Alpha 工作区', onSelectAgent: () => {},
+      ...advisorProps(richSnapshot()), selectedAgent: 'atlas', workspaceTitle: 'Alpha 工作区', onSelectAgent: () => {},
     })))
     expect(withScope).toContain('工作空间：Alpha 工作区')
     const en = withTranslator(testTEn, () => renderToStaticMarkup(h(AdvisorPanel, {
-      snapshot: richSnapshot(), selectedAgent: 'atlas', workspaceTitle: 'Alpha', onSelectAgent: () => {},
+      ...advisorProps(richSnapshot()), selectedAgent: 'atlas', workspaceTitle: 'Alpha', onSelectAgent: () => {},
     })))
     expect(en).toContain('Workspace: Alpha')
     // 无发现档

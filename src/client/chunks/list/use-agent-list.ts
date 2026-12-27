@@ -16,9 +16,8 @@ import {
 import type { ColumnDef, ColumnFiltersState, SortingState } from '@tanstack/react-table'
 import type { SegmentedControlOption } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { evaluateAgentQuery } from '../../../control/query.ts'
-import type { AgentListQuery, AgentRow } from '../../../control/index.ts'
+import type { AgentListQuery, AgentResource, AgentRow, AgentDiagnosticsCounts } from '../../../control/index.ts'
 import type { AgentListViewProps, ChunkTranslator } from '../../../dsh/client/chunk-contracts.ts'
-import type { ControlSnapshot } from '../../../control/index.ts'
 import type { RefObject } from 'react'
 import { deriveRows, displayName, layerRank, modelCount } from './rows.ts'
 
@@ -61,7 +60,7 @@ const features = tableFeatures({
 const columns: ColumnDef<typeof features, AgentRow>[] = [
   { id: 'name', accessorFn: (row) => displayName(row.agent) },
   { id: 'layer', accessorFn: (row) => layerRank(row.agent.source) },
-  { id: 'issues', accessorFn: (row) => row.errors * 10 + row.hints },
+  { id: 'issues', accessorFn: (row) => row.diagnostics.errors * 10 + row.diagnostics.hints },
   { id: 'models', accessorFn: (row) => modelCount(row.agent) },
 ]
 
@@ -69,13 +68,12 @@ const columns: ColumnDef<typeof features, AgentRow>[] = [
 export interface AgentListRow {
   readonly key: string
   readonly agent: AgentRow['agent']
-  readonly errors: number
-  readonly hints: number
+  readonly diagnostics: AgentDiagnosticsCounts
 }
 
 export interface AgentListViewModel {
   readonly t: ChunkTranslator
-  readonly snapshot: ControlSnapshot
+  readonly agents: readonly AgentResource[]
   readonly selected: string | null
   readonly mode: ViewMode
   readonly ui: ListUiState
@@ -93,12 +91,12 @@ export interface AgentListViewModel {
 }
 
 export function useAgentList(props: AgentListViewProps): AgentListViewModel {
-  const { snapshot, selected, onSelect, t } = props
+  const { agents, selected, onSelect, t } = props
   const [mode, setMode] = useState<ViewMode>('content')
   const [ui, setUi] = useState<ListUiState>(INITIAL_UI)
   const listRef = useRef<HTMLElement>(null)
 
-  const allRows = useMemo(() => deriveRows(snapshot), [snapshot])
+  const allRows = useMemo(() => deriveRows(agents), [agents])
   /** UI 状态 → 冻结 AgentListQuery → 唯一求值器（filter 先行、排序稳定）。 */
   const query = useMemo<AgentListQuery>(
     () => ({
@@ -172,13 +170,12 @@ export function useAgentList(props: AgentListViewProps): AgentListViewModel {
   const listRows: readonly AgentListRow[] = tableRows.map((row) => ({
     key: row.id,
     agent: row.original.agent,
-    errors: row.original.errors,
-    hints: row.original.hints,
+    diagnostics: row.original.diagnostics,
   }))
 
   return {
     t,
-    snapshot,
+    agents,
     selected,
     mode,
     ui,

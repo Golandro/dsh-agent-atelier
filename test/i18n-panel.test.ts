@@ -73,6 +73,8 @@ const SNAPSHOT: ControlSnapshot = {
   scope: { cwd: null, projectRoot: null },
 }
 
+const STATE = { cwd: null, scope: { cwd: null, projectRoot: null } }
+
 const unused = async (): Promise<never> => { throw new Error('static render must not call the control client') }
 
 const CLIENT: ControlClient = {
@@ -88,7 +90,7 @@ const CLIENT: ControlClient = {
 function renderWorkspace(t: typeof testT): string {
   return withTranslator(t, () => renderToStaticMarkup(h(AgentsWorkspace, {
     client: CLIENT,
-    initialSnapshot: SNAPSHOT,
+    initialState: STATE,
     initialChoice: USER_CHOICE,
     useWorkspaces: UNAVAILABLE_WORKSPACES,
     views: testViews(t),
@@ -206,7 +208,7 @@ describe('主壳批次二：整页英文（#102）', () => {
 
   it('历史视图整块换英文（标题 / 计数 / 空态）', () => {
     const html = withTranslator(testTEn, () => renderToStaticMarkup(h(AgentsWorkspace, {
-      client: CLIENT, initialSnapshot: SNAPSHOT, initialChoice: USER_CHOICE,
+      client: CLIENT, initialState: STATE, initialChoice: USER_CHOICE,
       useWorkspaces: UNAVAILABLE_WORKSPACES,
       views: testViews(testTEn),
       renderViews: (owner) => builtinViews(owner.activeViewId),
@@ -221,7 +223,7 @@ describe('主壳批次二：整页英文（#102）', () => {
 
   it('历史视图中文侧逐字不变', () => {
     const html = withTranslator(testT, () => renderToStaticMarkup(h(AgentsWorkspace, {
-      client: CLIENT, initialSnapshot: SNAPSHOT, initialChoice: USER_CHOICE,
+      client: CLIENT, initialState: STATE, initialChoice: USER_CHOICE,
       useWorkspaces: UNAVAILABLE_WORKSPACES,
       views: testViews(testT),
       renderViews: (owner) => builtinViews(owner.activeViewId),
@@ -350,7 +352,7 @@ describe('端到端：英文座位下整块面板零中文（票 #108）', () =>
   function renderTab(tab: typeof TABS[number], t: typeof testT, initialNotice?: unknown): string {
     return withTranslator(t, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT,
-      initialSnapshot: SNAPSHOT,
+      initialState: STATE,
       initialChoice: USER_CHOICE,
       useWorkspaces: UNAVAILABLE_WORKSPACES,
       views: testViews(t),
@@ -412,10 +414,10 @@ describe('端到端：英文座位下整块面板零中文（票 #108）', () =>
 
     // 快照必须**属于所选范围**，否则 `scopeNoticeOf` 会先给出「已回退」把 bootNotice
     // 盖掉（那是真实行为，不是测试瑕疵）。所以这里让快照的 projectRoot 与选择一致。
-    const settled = { ...SNAPSHOT, scope: { cwd: '/work/alive', projectRoot: '/work/alive' } }
+    const settled = { cwd: '/work/alive', scope: { cwd: '/work/alive', projectRoot: '/work/alive' } }
     const renderWith = (t: typeof testT): string => withTranslator(t, () => renderToStaticMarkup(h(AgentsWorkspace, {
       client: CLIENT,
-      initialSnapshot: settled,
+      initialState: settled,
       initialChoice: boot.choice,
       initialNotice: STALE_SCOPE_NOTICE,
       useWorkspaces: workspacesHook(STALE_WORKSPACES),

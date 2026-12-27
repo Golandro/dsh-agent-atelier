@@ -193,9 +193,25 @@ export type {
   ReadTokenResult,
   ReadTokenResultBase,
 } from './read-token-port.ts'
-export type { AgentCollectionPayload, AgentDetailPayload, AgentResourceIdentity, ChunkPayload } from './read-resources.ts'
+export type {
+  AgentCollectionPayload,
+  AgentDetailPayload,
+  AgentDiagnosticsCounts,
+  AgentResource,
+  AgentResourceIdentity,
+  AliasCollectionPayload,
+  AssembliesPayload,
+  ChunkPayload,
+  FindingsPayload,
+  ModelCollectionPayload,
+  ModelDetailPayload,
+  ModelResource,
+  RegistryLayersPayload,
+} from './read-resources.ts'
 export type { AgentReadCapableControlClient, AgentReadPort } from './agent-read-port.ts'
 export type { AgentResourceReadPort } from './agent-resource-read-port.ts'
+export { isDiagnosticReadCapable } from './diagnostic-read-port.ts'
+export type { DiagnosticReadCapableControlClient, DiagnosticReadPort } from './diagnostic-read-port.ts'
 export {
   abortError,
   CLIENT_MARKER_HEADER,

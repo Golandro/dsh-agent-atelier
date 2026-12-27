@@ -105,7 +105,12 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
   const lineage = usePromptLineage(props.onPromptLineage, props.refreshKey, retryTick)
   const selectedRow = selectionState.selectedRow
   const aliasName = selectedRow?.kind === 'alias' ? selectedRow.name : null
-  const chainAgent = selectedRow?.kind === 'alias' ? selectedRow.users[0] : undefined
+  // The list auto-selects its first row for the detail view; `/chain-report`
+  // is still read only after an explicit alias selection (no eager prefetch).
+  const explicitAlias = state.selected?.kind === 'alias' ? state.selected.name : null
+  const chainAgent = selectedRow?.kind === 'alias' && explicitAlias === selectedRow.name
+    ? selectedRow.users[0]
+    : undefined
 
   // 按需读面：别名详情按「第一个使用方」读一次解析报告；切选中 / 回读会中止
   // 上一请求。切换瞬间仍拿到旧报告时，视图按 chainForAlias 当未读取处理。

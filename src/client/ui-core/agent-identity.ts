@@ -41,6 +41,11 @@ export function agentChainReaderOf(client: unknown): Pick<AgentResourceReadPort,
   return hasMethods(client, ['readAgentChainReport']) ? client as Pick<AgentResourceReadPort, 'readAgentChainReport'> : undefined
 }
 
+/** Structural slice of the canonical agent chunks read (#276). */
+export function agentChunksReaderOf(client: unknown): Pick<AgentResourceReadPort, 'readAgentChunks'> | undefined {
+  return hasMethods(client, ['readAgentChunks']) ? client as Pick<AgentResourceReadPort, 'readAgentChunks'> : undefined
+}
+
 /** Structural slice of the canonical agent prompt-preview read. */
 export function agentPromptPreviewReaderOf(client: unknown): Pick<AgentResourceReadPort, 'readAgentPromptPreview'> | undefined {
   return hasMethods(client, ['readAgentPromptPreview']) ? client as Pick<AgentResourceReadPort, 'readAgentPromptPreview'> : undefined

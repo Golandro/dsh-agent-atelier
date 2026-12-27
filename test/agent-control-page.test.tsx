@@ -18,7 +18,7 @@ import { createHttpControlClient } from '../src/control/http-client.ts'
 import { testT } from './support/i18n.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
 import { testViews } from './support/views.tsx'
-import { snapshotReadPayloads } from './support/read-responses.ts'
+import { agentResourceFrom, snapshotReadPayloads } from './support/read-responses.ts'
 
 import type { AgentControlPageProps } from '../src/client/index.ts'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -129,10 +129,12 @@ function pageProps(workspaces: WorkspaceListLike | undefined, sessions: SessionL
 }
 
 type SeatClient = ControlClient & {
+  readSnapshot(options?: { cwd?: string; signal?: AbortSignal }): Promise<{ kind: 'fresh'; value: { cwd: string | null; scope: { cwd: string | null; projectRoot: string | null } }; token: string }>
   listAgents(options?: { cwd?: string; signal?: AbortSignal }): Promise<AgentCollectionPayload>
   promptLineage(options?: { cwd?: string; signal?: AbortSignal }): Promise<PromptLineageView>
   registryView(query: RegistryViewQuery, options?: { cwd?: string; signal?: AbortSignal }): Promise<RegistryView>
   readAgentDetail(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<AgentDetailPayload>
+  readAgentChunks(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<readonly { slot: number; etag: string; text: string }[]>
   readAgentChainReport(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<AgentChainReport>
   readAgentPromptPreview(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<PromptPreviewView>
   planAgentWrite(identity: AgentResourceIdentity, edits: readonly DocumentEdit[], options?: { cwd?: string; signal?: AbortSignal }): Promise<WritePlan>
@@ -155,6 +157,11 @@ function createSeatClient(): { readonly client: SeatClient; readonly calls: Call
   const record = (method: keyof SeatClient, ...args: unknown[]): void => { calls.push({ method, args }) }
   const client: SeatClient = {
     async snapshot(options) { record('snapshot', options); return SEAT_STATE },
+    async readSnapshot(options) {
+      record('readSnapshot', options)
+      const cwd = options?.cwd ?? null
+      return { kind: 'fresh' as const, value: { cwd, scope: { cwd, projectRoot: cwd } }, token: 'tok-1' }
+    },
     async compose(agentName, options) { record('compose', agentName, options); return SEAT_DETAIL as unknown as ComposedAgentDocument },
     async chainReport(agentName, options) {
       record('chainReport', agentName, options)
@@ -166,11 +173,15 @@ function createSeatClient(): { readonly client: SeatClient; readonly calls: Call
     async invalidate(options) { record('invalidate', options) },
     async listAgents(options) {
       record('listAgents', options)
-      return { cwd: '/work/alpha', scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' }, agents: [] }
+      return { cwd: '/work/alpha', scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' }, agents: [agentResourceFrom(AGENT)] }
     },
     async readAgentDetail(identity, options) {
       record('readAgentDetail', identity, options)
       return SEAT_DETAIL
+    },
+    async readAgentChunks(identity, options) {
+      record('readAgentChunks', identity, options)
+      return [{ slot: 0, etag: 'b3s:chunk', text: 'original' }]
     },
     async readAgentChainReport(identity, options) {
       record('readAgentChainReport', identity, options)
@@ -227,6 +238,7 @@ function RuntimeProbe(): ReactNode {
     <div
       data-testid="runtime-probe"
       data-doc-ready={runtime.agents.doc !== null ? 'yes' : 'no'}
+      data-agents={runtime.agents.agents.length === 0 ? 'no' : 'yes'}
       data-dirty={String(runtime.agents.dirtyCount)}
       data-save={runtime.agents.save.status}
       data-agent-list={runtime.prompts.onAgentList === undefined ? 'no' : 'yes'}
@@ -275,6 +287,7 @@ beforeEach(() => {
     return {
       ok: true,
       status: 200,
+      headers: new Headers({ etag: '"tok-1"' }),
       text: async () => JSON.stringify(payloads[pathname] ?? {}),
     } as unknown as Response
   }) as typeof fetch
@@ -363,6 +376,7 @@ describe('面板壳：宿主 hook 数据链', () => {
       return {
         ok: true,
         status: 200,
+        headers: new Headers({ etag: '"tok-1"' }),
         text: async () => JSON.stringify(payloads[pathname] ?? {}),
       } as unknown as Response
     }) as typeof fetch
@@ -378,12 +392,15 @@ describe('面板壳：宿主 hook 数据链', () => {
   it('注入的 controlClient 座位承担全部读取、写入与回调，且不发任何 HTTP 请求', async () => {
     const { client, calls } = createSeatClient()
     const view = render(<AgentControlPage {...seatPageProps(client)} />)
-    await waitFor(() => expect(calls.some((call) => call.method === 'snapshot')).toBe(true))
-    expect(calls[0]?.method).toBe('snapshot')
+    await waitFor(() => expect(calls.some((call) => call.method === 'readSnapshot')).toBe(true))
+    expect(calls[0]?.method).toBe('readSnapshot')
     expect(calls[0]?.args[0]).toMatchObject({ cwd: '/work/alpha' })
+    expect(calls.some((call) => call.method === 'snapshot')).toBe(false)
+    await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-agents')).toBe('yes'))
 
     fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
     await waitFor(() => expect(calls.some((call) => call.method === 'readAgentDetail')).toBe(true))
+    await waitFor(() => expect(calls.some((call) => call.method === 'readAgentChunks')).toBe(true))
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-doc-ready')).toBe('yes'))
 
     fireEvent.click(view.getByRole('button', { name: 'draft' }))
@@ -406,21 +423,21 @@ describe('面板壳：宿主 hook 数据链', () => {
     await waitFor(() => expect(calls.some((call) => call.method === 'listAgents')).toBe(true))
     await waitFor(() => expect(calls.some((call) => call.method === 'registryView')).toBe(true))
 
-    const snapshotsBeforeWrite = calls.filter((call) => call.method === 'snapshot').length
+    const listBeforeWrite = calls.filter((call) => call.method === 'listAgents').length
     fireEvent.click(view.getByRole('button', { name: 'registry-write' }))
     await waitFor(() => expect(calls.some((call) => call.method === 'planModelWrite')).toBe(true))
     await waitFor(() => expect(calls.some((call) => call.method === 'applyModelWrite')).toBe(true))
-    await waitFor(() => expect(calls.filter((call) => call.method === 'snapshot').length).toBeGreaterThan(snapshotsBeforeWrite))
+    await waitFor(() => expect(calls.filter((call) => call.method === 'listAgents').length).toBeGreaterThan(listBeforeWrite))
 
-    const snapshotsBeforeRefresh = calls.filter((call) => call.method === 'snapshot').length
+    const statesBeforeRefresh = calls.filter((call) => call.method === 'readSnapshot').length
     fireEvent.click(view.getByRole('button', { name: '刷新目录' }))
     await waitFor(() => expect(calls.some((call) => call.method === 'invalidate')).toBe(true))
-    await waitFor(() => expect(calls.filter((call) => call.method === 'snapshot').length).toBeGreaterThan(snapshotsBeforeRefresh))
+    await waitFor(() => expect(calls.filter((call) => call.method === 'readSnapshot').length).toBeGreaterThan(statesBeforeRefresh))
 
     const expectedMethods: readonly (keyof SeatClient)[] = [
-      'snapshot', 'readAgentDetail', 'planAgentWrite', 'applyAgentWrite',
+      'readSnapshot', 'listAgents', 'readAgentDetail', 'readAgentChunks', 'planAgentWrite', 'applyAgentWrite',
       'readAgentChainReport', 'readAgentPromptPreview', 'promptLineage',
-      'listAgents', 'registryView', 'planModelWrite', 'applyModelWrite', 'invalidate',
+      'registryView', 'planModelWrite', 'applyModelWrite', 'invalidate',
     ]
     for (const method of expectedMethods) {
       expect(calls.some((call) => call.method === method), `${method} 应走注入的 client`).toBe(true)
@@ -428,6 +445,7 @@ describe('面板壳：宿主 hook 数据链', () => {
     for (const method of LEGACY_METHODS) {
       expect(calls.some((call) => call.method === method), `旧方法 ${method} 不应再被调用`).toBe(false)
     }
+    expect(calls.some((call) => call.method === 'snapshot'), '冻结的 snapshot() 不应由 UI 调用').toBe(false)
     const identityCalls = calls.filter((call) => ['readAgentDetail', 'readAgentChainReport', 'readAgentPromptPreview', 'planAgentWrite', 'applyAgentWrite'].includes(String(call.method)))
     for (const call of identityCalls) {
       expect(call.args[0]).toEqual({ providerId: 'fs', origin: 'user', agentName: 'alpha' })
@@ -484,6 +502,9 @@ describe('面板壳：宿主 hook 数据链', () => {
         case '/agent-atelier/agents/fs/user/alpha':
           payload = method === 'GET' ? SEAT_DETAIL : SEAT_OUTCOME.resource
           break
+        case '/agent-atelier/agents/fs/user/alpha/chunks':
+          payload = method === 'GET' ? [{ slot: 0, etag: 'b3s:chunk', text: 'original' }] : {}
+          break
         case '/agent-atelier/agents/fs/user/alpha/chain-report':
           payload = { cwd: '/work/alpha', report: {}, exhausted: false, healthObservation: { state: 'unavailable' } }
           break
@@ -510,9 +531,25 @@ describe('面板壳：宿主 hook 数据链', () => {
     const hasPath = (pathname: string): boolean => requests.some((request) => request.url.pathname === pathname)
     const view = render(<AgentControlPage {...seatPageProps(undefined)} />)
     await waitFor(() => expect(hasPath('/agent-atelier/state')).toBe(true))
+    await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-agents')).toBe('yes'))
+
+    // 首屏只有壳的 /state 与智能体页自己的 /agents；隐藏页签零请求。
+    for (const pathname of [
+      '/agent-atelier/findings',
+      '/agent-atelier/assemblies',
+      '/agent-atelier/models',
+      '/agent-atelier/aliases',
+      '/agent-atelier/registry-layers',
+      '/agent-atelier/prompt-lineage',
+      '/agent-atelier/registry-view',
+      '/agent-atelier/cache',
+    ]) {
+      expect(hasPath(pathname), `${pathname} 不应在首屏被请求`).toBe(false)
+    }
 
     fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
     await waitFor(() => expect(requests.some((request) => request.url.pathname === '/agent-atelier/agents/fs/user/alpha' && request.method === 'GET')).toBe(true))
+    await waitFor(() => expect(hasPath('/agent-atelier/agents/fs/user/alpha/chunks')).toBe(true))
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-doc-ready')).toBe('yes'))
     fireEvent.click(view.getByRole('button', { name: 'draft' }))
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-dirty')).toBe('1'))
@@ -521,6 +558,12 @@ describe('面板壳：宿主 hook 数据链', () => {
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-save')).toBe('planned'))
     fireEvent.click(view.getByRole('button', { name: 'commit' }))
     await waitFor(() => expect(requests.some((request) => request.url.pathname === '/agent-atelier/agents/fs/user/alpha' && request.method === 'PATCH')).toBe(true))
+    const stateCallsAfterCommit = requests.filter((request) => request.url.pathname === '/agent-atelier/state').length
+    await waitFor(() => expect(
+      requests.filter((request) => request.url.pathname === '/agent-atelier/agents').length,
+    ).toBeGreaterThan(1))
+    expect(requests.filter((request) => request.url.pathname === '/agent-atelier/state').length).toBe(stateCallsAfterCommit)
+    expect(hasPath('/agent-atelier/cache')).toBe(false)
 
     fireEvent.click(view.getByRole('button', { name: 'chain' }))
     fireEvent.click(view.getByRole('button', { name: 'preview' }))
@@ -528,14 +571,31 @@ describe('面板壳：宿主 hook 数据链', () => {
     fireEvent.click(view.getByRole('button', { name: 'agent-list' }))
     fireEvent.click(view.getByRole('button', { name: 'registry-view' }))
     const stateCallsBeforeWrite = requests.filter((request) => request.url.pathname === '/agent-atelier/state').length
+    const agentCallsBeforeWrite = requests.filter((request) => request.url.pathname === '/agent-atelier/agents').length
     fireEvent.click(view.getByRole('button', { name: 'registry-write' }))
     await waitFor(() => expect(hasPath('/agent-atelier/models/gpt5/write-plans')).toBe(true))
     await waitFor(() => expect(requests.some((request) => request.url.pathname === '/agent-atelier/models/gpt5' && request.method === 'PATCH')).toBe(true))
     await waitFor(() => expect(
-      requests.filter((request) => request.url.pathname === '/agent-atelier/state').length,
-    ).toBeGreaterThan(stateCallsBeforeWrite))
+      requests.filter((request) => request.url.pathname === '/agent-atelier/agents').length,
+    ).toBeGreaterThan(agentCallsBeforeWrite))
+    expect(requests.filter((request) => request.url.pathname === '/agent-atelier/state').length).toBe(stateCallsBeforeWrite)
     expect(requests.some((request) => request.url.pathname === '/agent-atelier/cache')).toBe(false)
+
+    const lineageCallsBeforeRefresh = requests.filter((request) => request.url.pathname === '/agent-atelier/prompt-lineage').length
+    const registryViewCallsBeforeRefresh = requests.filter((request) => request.url.pathname === '/agent-atelier/registry-view').length
+    const stateCallsBeforeRefresh = requests.filter((request) => request.url.pathname === '/agent-atelier/state').length
+    const agentCallsBeforeRefresh = requests.filter((request) => request.url.pathname === '/agent-atelier/agents').length
     fireEvent.click(view.getByRole('button', { name: '刷新目录' }))
+    await waitFor(() => expect(hasPath('/agent-atelier/cache')).toBe(true))
+    await waitFor(() => expect(
+      requests.filter((request) => request.url.pathname === '/agent-atelier/state').length,
+    ).toBeGreaterThan(stateCallsBeforeRefresh))
+    await waitFor(() => expect(
+      requests.filter((request) => request.url.pathname === '/agent-atelier/agents').length,
+    ).toBeGreaterThan(agentCallsBeforeRefresh))
+    // 当前是智能体页：手动刷新不重取隐藏的 registry 页清单。
+    expect(requests.filter((request) => request.url.pathname === '/agent-atelier/prompt-lineage').length).toBe(lineageCallsBeforeRefresh)
+    expect(requests.filter((request) => request.url.pathname === '/agent-atelier/registry-view').length).toBe(registryViewCallsBeforeRefresh)
     for (const pathname of [
       '/agent-atelier/agents/fs/user/alpha/chain-report',
       '/agent-atelier/agents/fs/user/alpha/prompt-previews',

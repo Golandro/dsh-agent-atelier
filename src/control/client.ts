@@ -499,6 +499,26 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
       return await core.listAgents(scopeOf(options))
     },
 
+    async readFindings(options) {
+      throwIfAborted(options?.signal)
+      return await core.findings(scopeOf(options))
+    },
+
+    async readAssemblies(options) {
+      throwIfAborted(options?.signal)
+      return await core.assemblies(scopeOf(options))
+    },
+
+    async readModels(options) {
+      throwIfAborted(options?.signal)
+      return await core.listModels(scopeOf(options))
+    },
+
+    async readAliases(options) {
+      throwIfAborted(options?.signal)
+      return await core.listAliases(scopeOf(options))
+    },
+
     async readSnapshot(options) {
       throwIfAborted(options?.signal)
       const scope = scopeOf(options)
