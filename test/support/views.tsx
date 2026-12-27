@@ -68,8 +68,8 @@ export function builtinViews(activeViewId: string): ReactNode {
         onConfirmCommit={noop}
         onRetryCompose={noop}
       />
-      <ModelsView activeViewId={activeViewId} snapshot={EMPTY_SNAPSHOT} />
-      <PromptsView activeViewId={activeViewId} snapshot={EMPTY_SNAPSHOT} />
+      <ModelsView activeViewId={activeViewId} refreshKey={0} />
+      <PromptsView activeViewId={activeViewId} refreshKey={0} />
       <HistoryView activeViewId={activeViewId} plan={null} reports={[]} />
     </>
   )

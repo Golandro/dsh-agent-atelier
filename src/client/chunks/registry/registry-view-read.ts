@@ -8,7 +8,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
 import type {
-  ControlSnapshot,
   RegistryRow,
   RegistrySpace,
   RegistryView,
@@ -59,7 +58,7 @@ async function readProjection(
 export interface RegistryProjectionInput {
   readonly handler: RegistryViewHandler | undefined
   readonly query: RegistryViewQuery
-  readonly snapshot: ControlSnapshot
+  readonly refreshKey: number
   readonly retryTick: number
   readonly selected: RegistrySelection | null
 }
@@ -84,9 +83,9 @@ export interface RegistryProjection {
 
 const EMPTY_SELECTION_STATE: RegistrySelectionState = { allRows: [], selection: null, selectedRow: null }
 
-/** 投影读取状态机：查询变化 / 写后快照变化 / 手动重试即发新请求。 */
+/** 投影读取状态机：查询变化 / 写后刷新信号变化 / 手动重试即发新请求。 */
 export function useRegistryProjection(input: RegistryProjectionInput): RegistryProjection {
-  const { handler, query, snapshot, retryTick, selected } = input
+  const { handler, query, refreshKey, retryTick, selected } = input
   const queryKey = useMemo(() => JSON.stringify(query), [query])
   const rowsCache = useMemo(() => new Map<string, RegistryRow>(), [handler])
   const [cacheVersion, setCacheVersion] = useState(0)
@@ -101,7 +100,7 @@ export function useRegistryProjection(input: RegistryProjectionInput): RegistryP
   }, [rowsCache])
 
   // 主查询：新请求一律中止旧请求，并用请求序号丢弃迟到结果，切换 space / kind / text
-  // 时旧响应不会覆盖新结果。写后回读成功换新 snapshot 触发重取。
+  // 时旧响应不会覆盖新结果。写后回读成功推进 refreshKey 触发重取。
   useEffect(() => {
     if (handler === undefined) {
       setLoad({ status: 'unavailable' })
@@ -134,7 +133,7 @@ export function useRegistryProjection(input: RegistryProjectionInput): RegistryP
         }))
       })
     return () => { controller.abort() }
-  }, [handler, query, queryKey, retryTick, snapshot, cacheView])
+  }, [handler, query, queryKey, retryTick, refreshKey, cacheView])
 
   const matchingView = load.view !== undefined && load.key === queryKey && load.handler === handler
     ? load.view
@@ -160,7 +159,7 @@ export function useRegistryProjection(input: RegistryProjectionInput): RegistryP
     ? load.error ?? ''
     : null
 
-  // 隐藏选中行不在当前查询响应里：写后快照 / 重试后按名称单独补读一次，详情不陈旧。
+  // 隐藏选中行不在当前查询响应里：写后刷新 / 重试后按名称单独补读一次，详情不陈旧。
   const effectiveSelected = selectionState.selection
   const hiddenSelection = displayView === null || effectiveSelected === null
     ? null
@@ -190,7 +189,7 @@ export function useRegistryProjection(input: RegistryProjectionInput): RegistryP
         // 选中行刷新失败保留上一帧；主查询的错误态负责反馈。
       })
     return () => { controller.abort() }
-  }, [handler, snapshot, retryTick, cacheView])
+  }, [handler, refreshKey, retryTick, cacheView])
 
   const loadFocusRows = useCallback(async (
     space: RegistrySpace,

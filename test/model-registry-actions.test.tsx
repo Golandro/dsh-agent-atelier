@@ -89,7 +89,7 @@ describe('ModelRegistryView 拆分后的交互', () => {
     Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText }, configurable: true })
     const snapshotValue = snapshot()
     const view = render(
-      <ModelRegistryView t={testT} snapshot={snapshotValue} onRegistryView={handlerFor(snapshotValue)} />,
+      <ModelRegistryView t={testT} refreshKey={0} onRegistryView={handlerFor(snapshotValue)} />,
     )
 
     await waitFor(() => expect(view.container.querySelector('[data-model-row="alias:merged:one"]')).not.toBeNull())
@@ -119,7 +119,7 @@ describe('ModelRegistryView 拆分后的交互', () => {
     const view = render(
       <ModelRegistryView
         t={testT}
-        snapshot={snapshotValue}
+        refreshKey={0}
         onRegistryView={handlerFor(snapshotValue)}
         onRegistryWrite={writeHandler}
       />,
@@ -138,5 +138,41 @@ describe('ModelRegistryView 拆分后的交互', () => {
     await waitFor(() => expect(writeHandler).toHaveBeenCalledTimes(1))
     expect(writeHandler.mock.calls[0]?.[0]).toEqual([{ kind: 'deleteModel', modelName: 'free' }])
     await waitFor(() => expect(view.container.querySelector('[data-model-delete-confirm="free"]')).toBeNull())
+  })
+
+  it('写后回读失败（reloadError）触发本地重取投影，不依赖快照变化', async () => {
+    const snapshotValue = snapshot()
+    let views = 0
+    const viewHandler = async (query: RegistryViewQuery): Promise<RegistryView> => {
+      views += 1
+      return viewOfSnapshot(snapshotValue, {
+        space: query.space,
+        kind: query.kind,
+        text: query.text,
+        sort: query.sort,
+        direction: query.direction,
+        onlyIssues: query.onlyIssues,
+      })
+    }
+    const writeHandler = vi.fn(async (): Promise<RegistryWriteOutcome> => ({
+      status: 'ok',
+      rows: [{ ok: true, file: PROJECT_PATH, editIndex: 0 }],
+      changedCount: 1,
+      reloadError: 'GET /agent-atelier/state 503',
+    }))
+    const view = render(
+      <ModelRegistryView t={testT} refreshKey={0} onRegistryView={viewHandler} onRegistryWrite={writeHandler} />,
+    )
+    await waitFor(() => expect(view.container.querySelector('[data-model-row="alias:merged:one"]')).not.toBeNull())
+    fireEvent.click(view.getByRole('tab', { name: testT('registry.kind.model') }))
+    await waitFor(() => expect(view.container.querySelector('[data-model-row="model:merged:free"]')).not.toBeNull())
+    fireEvent.click(view.container.querySelector('[data-model-row="model:merged:free"]')!)
+    await waitFor(() => expect(view.container.querySelector('[data-model-delete="free"]')).not.toBeNull())
+    fireEvent.click(view.container.querySelector('[data-model-delete="free"]')!)
+    await waitFor(() => expect(view.container.querySelector('[data-model-delete-confirm="free"]')).not.toBeNull())
+    const before = views
+    fireEvent.click(view.container.querySelector('[data-model-delete-confirm="free"]')!)
+    await waitFor(() => expect(writeHandler).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(views).toBeGreaterThan(before))
   })
 })

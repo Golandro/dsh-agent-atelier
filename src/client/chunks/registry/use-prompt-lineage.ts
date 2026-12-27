@@ -4,8 +4,8 @@
  * Keeps the abortable request, stale-answer discard and retry lifecycle in one
  * place; the page keeps draft / write / highlight state and renders the server
  * `PromptLineageView`. A changed handler (cwd / client) drops the previous
- * view; a snapshot change or retry keeps the previous view only while the new
- * request is loading, so write read-backs do not flash the page.
+ * view; a refresh-key change or retry keeps the previous view only while the
+ * new request is loading, so write read-backs do not flash the page.
  */
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
@@ -28,12 +28,12 @@ interface LineageLoadState {
 
 /**
  * @param handler - cwd-bound prompt-lineage handler from the page shell.
- * @param refreshKey - triggers a refetch when it changes (snapshot read-back).
+ * @param refreshKey - triggers a refetch when it changes (successful read-back).
  * @param retryTick - explicit retry tick after a read error / write without read-back.
  */
 export function usePromptLineage(
   handler: PromptLineageHandler | undefined,
-  refreshKey: unknown,
+  refreshKey: number,
   retryTick: number,
 ): PromptLineageLoad {
   const [state, setState] = useState<LineageLoadState>(() => handler === undefined

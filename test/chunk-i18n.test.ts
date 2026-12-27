@@ -226,11 +226,10 @@ describe('编辑器与 registry 挂载器的加载态走字典', () => {
   })
 
   it('registry 挂载器：两个页名的加载态各自成键', () => {
-    const snapshot = snapshotWith([])
-    expect(withTranslator(testT, () => renderToStaticMarkup(h(RegistryMount, { view: 'models', snapshot })))).toContain('模型关联加载中…')
-    expect(withTranslator(testT, () => renderToStaticMarkup(h(RegistryMount, { view: 'prompts', snapshot })))).toContain('系统提示词加载中…')
-    expect(withTranslator(testTEn, () => renderToStaticMarkup(h(RegistryMount, { view: 'models', snapshot })))).toContain('Loading model links…')
-    expect(withTranslator(testTEn, () => renderToStaticMarkup(h(RegistryMount, { view: 'prompts', snapshot })))).toContain('Loading system prompts…')
+    expect(withTranslator(testT, () => renderToStaticMarkup(h(RegistryMount, { view: 'models', refreshKey: 0 })))).toContain('模型关联加载中…')
+    expect(withTranslator(testT, () => renderToStaticMarkup(h(RegistryMount, { view: 'prompts', refreshKey: 0 })))).toContain('系统提示词加载中…')
+    expect(withTranslator(testTEn, () => renderToStaticMarkup(h(RegistryMount, { view: 'models', refreshKey: 0 })))).toContain('Loading model links…')
+    expect(withTranslator(testTEn, () => renderToStaticMarkup(h(RegistryMount, { view: 'prompts', refreshKey: 0 })))).toContain('Loading system prompts…')
   })
 })
 

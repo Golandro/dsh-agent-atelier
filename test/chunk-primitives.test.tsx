@@ -270,7 +270,7 @@ describe('prompt-preview 控件换成宿主原语', () => {
     const html = renderToStaticMarkup(h(PromptPreviewPanel, {
       t: testT,
       state: { ...INITIAL_PREVIEW_PANEL_STATE, agent: 'atlas', request: { status: 'ready', agent: 'atlas', view: fullView() } },
-      agents: ['atlas'],
+      agentList: { status: 'ready', names: ['atlas'] },
       wired: true,
       onRequest: () => {},
       onToggleGroup: () => {},

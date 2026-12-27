@@ -5,6 +5,7 @@
  * 只向页面容器与纯视图交付纯数据与回调；不直接渲染，不持有宿主 renderer。
  */
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { agentListHandlerOf } from '../ui-core/agent-list-request.ts'
 import { routeFocusRequest } from '../ui-core/panel-focus.ts'
 import { previewHandlerOf } from '../ui-core/preview-request.ts'
 import { promptLineageHandlerOf } from '../ui-core/prompt-lineage-request.ts'
@@ -35,6 +36,7 @@ import type {
   RegistryEdit,
 } from '../../control/index.ts'
 import type {
+  AgentListHandler,
   PanelFocus,
   PromptPreviewHandler,
   PromptLineageHandler,
@@ -74,6 +76,7 @@ export interface AgentsWorkspaceController {
   readonly scope: PanelHeaderScope
   readonly handleSelectWorkspace: (next: WorkspaceChoice) => void
   readonly snapshot: ControlSnapshot
+  readonly refreshKey: number
   readonly selected: string | null
   readonly draftsForAgent: Readonly<Record<string, string>>
   readonly dirtyCount: number
@@ -103,6 +106,7 @@ export interface AgentsWorkspaceController {
   readonly handleChainReport: (agentName: string, signal?: AbortSignal) => ReturnType<ControlClient['chainReport']>
   readonly handleRegistryView: RegistryViewHandler | undefined
   readonly handlePromptLineage: PromptLineageHandler | undefined
+  readonly handleAgentList: AgentListHandler | undefined
   readonly handlePreviewRequest: PromptPreviewHandler | undefined
   readonly reports: readonly HistoryEntry[]
 }
@@ -157,7 +161,7 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     workspaceTitle,
   })
 
-  const { snapshot, snapshotCwd, reload, reloadSnapshot, runReload } = useWorkspaceReload({
+  const { snapshot, snapshotCwd, refreshKey, reload, reloadSnapshot, runReload } = useWorkspaceReload({
     client: props.client,
     initialSnapshot: props.initialSnapshot,
     initialChoice: props.initialChoice,
@@ -253,6 +257,12 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     [props.client, cwd],
   )
 
+  /** agent 集合读面：提示词预览名单经 `/agents` 资源读取，cwd 跟随当前工作空间。 */
+  const handleAgentList = useMemo<AgentListHandler | undefined>(
+    () => agentListHandlerOf(props.client, cwd),
+    [props.client, cwd],
+  )
+
   /* ── 刷新目录 / 切换范围 / 写后回读：同一条管线 ── */
 
   const handleInvalidate = (): void => {
@@ -288,6 +298,7 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     scope,
     handleSelectWorkspace,
     snapshot,
+    refreshKey,
     selected,
     draftsForAgent,
     dirtyCount,
@@ -317,6 +328,7 @@ export function useAgentsWorkspace(props: AgentsWorkspaceHookProps): AgentsWorks
     handleChainReport,
     handleRegistryView,
     handlePromptLineage,
+    handleAgentList,
     handlePreviewRequest,
     reports,
   }

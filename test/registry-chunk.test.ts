@@ -59,38 +59,38 @@ const snapshot = snapshotWith([FAST], [SMART])
 
 describe('registry chunk 视图', () => {
   it('模型关联视图：未接入投影读面时如实说明，不自行从快照推导', () => {
-    const html = renderToStaticMarkup(h(ModelRegistryView, { t: testT, snapshot }))
+    const html = renderToStaticMarkup(h(ModelRegistryView, { t: testT, refreshKey: 0 }))
     expect(html).toContain('data-registry-view="models"')
     expect(html).toContain('没有接入关系投影读面')
     expect(html).not.toContain('model-row')
-    const en = renderToStaticMarkup(h(ModelRegistryView, { t: testTEn, snapshot }))
+    const en = renderToStaticMarkup(h(ModelRegistryView, { t: testTEn, refreshKey: 0 }))
     expect(en).toContain('aria-label="Model links"')
     expect(en).toContain('No relation-projection read face is wired')
   })
 
   it('模型关联视图：接入 handler 后首帧是投影读取态', () => {
     const handler = async () => viewOfSnapshot(snapshot, { space: 'merged', kind: 'alias' })
-    const html = renderToStaticMarkup(h(ModelRegistryView, { t: testT, snapshot, onRegistryView: handler }))
+    const html = renderToStaticMarkup(h(ModelRegistryView, { t: testT, refreshKey: 0, onRegistryView: handler }))
     expect(html).toContain('正在读取模型关联…')
-    const en = renderToStaticMarkup(h(ModelRegistryView, { t: testTEn, snapshot, onRegistryView: handler }))
+    const en = renderToStaticMarkup(h(ModelRegistryView, { t: testTEn, refreshKey: 0, onRegistryView: handler }))
     expect(en).toContain('Reading model links…')
   })
 
   it('系统提示词视图：未接入继承读面时如实说明，不从快照推导卡片', () => {
-    const html = renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot }))
+    const html = renderToStaticMarkup(h(PromptRegistryView, { t: testT, refreshKey: 0 }))
     expect(html).toContain('data-registry-view="prompts"')
     expect(html).toContain('没有接入提示词继承读面')
     expect(html).not.toContain('data-prompt-card')
-    const en = renderToStaticMarkup(h(PromptRegistryView, { t: testTEn, snapshot }))
+    const en = renderToStaticMarkup(h(PromptRegistryView, { t: testTEn, refreshKey: 0 }))
     expect(en).toContain('No prompt-inheritance read face is wired')
     expect(en).not.toContain('data-prompt-card')
   })
 
   it('系统提示词视图：接入 handler 后首帧是继承投影读取态', () => {
     const handler = async () => lineageOfSnapshot(snapshot)
-    const html = renderToStaticMarkup(h(PromptRegistryView, { t: testT, snapshot, onPromptLineage: handler }))
+    const html = renderToStaticMarkup(h(PromptRegistryView, { t: testT, refreshKey: 0, onPromptLineage: handler }))
     expect(html).toContain('正在读取系统提示词…')
-    const en = renderToStaticMarkup(h(PromptRegistryView, { t: testTEn, snapshot, onPromptLineage: handler }))
+    const en = renderToStaticMarkup(h(PromptRegistryView, { t: testTEn, refreshKey: 0, onPromptLineage: handler }))
     expect(en).toContain('Reading system prompts…')
   })
 
@@ -147,7 +147,7 @@ describe('registry chunk 视图', () => {
 
 describe('registry 挂载器', () => {
   it('首帧是加载态，带页名与加载中样式，不会白屏', () => {
-    const html = withTranslator(testT, () => renderToStaticMarkup(h(RegistryMount, { view: 'models', snapshot: snapshotWith([]) })))
+    const html = withTranslator(testT, () => renderToStaticMarkup(h(RegistryMount, { view: 'models', refreshKey: 0 })))
     expect(html).toContain('list-chunk-status')
     expect(html).toContain('模型关联加载中…')
   })

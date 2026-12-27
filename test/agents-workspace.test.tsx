@@ -98,6 +98,9 @@ function Probe(): ReactNode {
       data-selected={runtime.agents.selected ?? ''}
       data-cwd={runtime.agents.snapshot.scope.cwd ?? ''}
       data-workspace={runtime.agents.workspaceTitle}
+      data-models-refresh={String(runtime.models.refreshKey)}
+      data-prompts-refresh={String(runtime.prompts.refreshKey)}
+      data-agent-list={runtime.prompts.onAgentList === undefined ? '' : '1'}
     >
       <button onClick={() => runtime.agents.onSelect('alpha')}>select-alpha</button>
     </div>
@@ -213,5 +216,35 @@ describe('AgentsWorkspace 拆分后的关键行为', () => {
     expect(client.invalidate).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/alpha' }))
     expect(probe().getAttribute('data-cwd')).toBe('/work/alpha')
     expect(probe().getAttribute('data-workspace')).toBe('Alpha')
+    expect(probe().getAttribute('data-models-refresh')).toBe('0')
+    expect(probe().getAttribute('data-prompts-refresh')).toBe('0')
+  })
+
+  it('成功回读推进 registry 两页的 refreshKey，未接 listAgents 时名单 handler 缺席', async () => {
+    setupRuntime()
+    const base = clientWith()
+    const withoutAgentRead = renderWorkspace(base)
+    expect(withoutAgentRead.getByTestId('probe').getAttribute('data-models-refresh')).toBe('0')
+    expect(withoutAgentRead.getByTestId('probe').getAttribute('data-prompts-refresh')).toBe('0')
+    expect(withoutAgentRead.getByTestId('probe').getAttribute('data-agent-list')).toBe('')
+    cleanup()
+
+    const listAgents = vi.fn(async () => ({
+      cwd: '/work/alpha',
+      scope: { cwd: '/work/alpha', projectRoot: '/work/alpha' },
+      agents: [],
+    }))
+    const client = Object.assign(clientWith(), { listAgents }) as ControlClient
+    const view = renderWorkspace(client)
+    const probe = () => view.getByTestId('probe')
+    expect(probe().getAttribute('data-agent-list')).toBe('1')
+    expect(probe().getAttribute('data-models-refresh')).toBe('0')
+    expect(probe().getAttribute('data-prompts-refresh')).toBe('0')
+
+    fireEvent.click(view.getByRole('combobox'))
+    fireEvent.click(view.getByRole('option', { name: /Beta/ }))
+    await waitFor(() => expect(probe().getAttribute('data-cwd')).toBe('/work/beta'))
+    expect(probe().getAttribute('data-models-refresh')).toBe('1')
+    expect(probe().getAttribute('data-prompts-refresh')).toBe('1')
   })
 })

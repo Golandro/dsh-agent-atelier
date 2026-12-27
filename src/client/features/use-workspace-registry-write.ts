@@ -40,12 +40,14 @@ export function useWorkspaceRegistryWrite(input: WorkspaceRegistryWriteInput): W
   const registryWriter = useMemo(
     () => createRegistryWriter({
       applyRegistryEdit: (edit, options) => client.applyRegistryEdit(edit, options),
-      reloadAfterWrite: (options) => reloadSnapshot({
-        cwd: options.cwd,
-        signal: options.signal,
-        invalidate: false,
-        recompose: false,
-      }),
+      reloadAfterWrite: async (options) => {
+        await reloadSnapshot({
+          cwd: options.cwd,
+          signal: options.signal,
+          invalidate: false,
+          recompose: false,
+        })
+      },
     }),
     [client, reloadSnapshot],
   )

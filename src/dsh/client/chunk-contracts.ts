@@ -33,6 +33,7 @@
 import type { AliasRegistrySource, PromptPreviewHandler } from '../../contract/index.ts'
 import type {
   AgentChainReport,
+  AgentCollectionPayload,
   ControlSnapshot,
   PromptLineageView,
   RegistryEdit,
@@ -184,7 +185,7 @@ export type RegistryWriteRow =
  * but at least one failed, `failed` none succeeded, `busy` nothing was sent
  * because another batch is in flight.
  * `reloadError` is separate: the writes landed but the post-write read-back
- * failed; `snapshot` is present only when the read-back succeeded.
+ * failed; a successful read-back advances the page `refreshKey` instead.
  */
 export interface RegistryWriteOutcome {
   readonly status: 'ok' | 'partial' | 'failed' | 'busy'
@@ -193,8 +194,6 @@ export interface RegistryWriteOutcome {
   readonly changedCount: number
   /** Set when writes landed but the one post-write read-back failed. */
   readonly reloadError?: string | undefined
-  /** The snapshot produced by the one read-back; absent when it failed or was skipped. */
-  readonly snapshot?: ControlSnapshot | undefined
 }
 
 /**
@@ -238,6 +237,16 @@ export type PromptLineageHandler = (
 ) => Promise<PromptLineageView>
 
 /**
+ * One agent-collection read (#268): the page binds the control client's
+ * optional `AgentReadPort` to the current cwd; the prompts page uses it for
+ * the preview agent list. The DTO stays owned by `src/control/index.ts`
+ * (type-only import, no re-export).
+ */
+export type AgentListHandler = (
+  signal?: AbortSignal,
+) => Promise<AgentCollectionPayload>
+
+/**
  * The translator seat the registry chunk renders through (ticket #100).
  *
  * A chunk cannot reach `ctx.locale` (it only receives props), so the seat is
@@ -248,11 +257,12 @@ export type PromptLineageHandler = (
 export type RegistryTranslator = ChunkTranslator
 
 /**
- * Props the lazy registry views render from (ticket 59). The seam carries
- * **pure data plus `on*` callbacks only**: the host-resolved snapshot, never a
- * client/service object, and never a re-merge (the host already resolved
- * layers; `registryLayers` is the layered projection). Page-specific state and
- * callbacks land with their pages (tickets 63/68), which extend this shape.
+ * Props the lazy registry views render from (ticket 59 / #268). The seam
+ * carries **pure data plus `on*` callbacks only**: the read-resource DTOs and
+ * projections arrive through handlers, never a client/service object, and
+ * never a re-merge. `refreshKey` is the page's explicit post-reload signal
+ * (incremented only after a successful snapshot read-back); the registry pages
+ * no longer consume `ControlSnapshot`.
  */
 export interface RegistryViewProps {
   /**
@@ -262,7 +272,8 @@ export interface RegistryViewProps {
    * is a dynamic key the extractor cannot read (#87 Q8 forbids it).
    */
   readonly t: RegistryTranslator
-  readonly snapshot: ControlSnapshot
+  /** Page refresh signal: advances once per successful snapshot read-back. */
+  readonly refreshKey: number
   /**
    * Pending focus target routed to this page (ticket 60). The page locates it
    * (scroll + highlight) and then calls `onFocusConsumed()`; the shell clears
@@ -307,6 +318,12 @@ export interface RegistryViewProps {
    * `snapshot`.
    */
   readonly onPromptLineage?: PromptLineageHandler | undefined
+  /**
+   * On-demand agent collection (`GET /agent-atelier/agents`, #268): the prompts
+   * page builds its preview agent list from this resource read; absent means
+   * the list read face is not wired (never falls back to a snapshot).
+   */
+  readonly onAgentList?: AgentListHandler | undefined
   /**
    * On-demand system-prompt preview (ticket 85): the host read face for one
    * agent, already projected into segments. The chunk never projects, never

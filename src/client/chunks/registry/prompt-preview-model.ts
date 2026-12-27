@@ -365,9 +365,34 @@ export const INITIAL_PREVIEW_PANEL_STATE: PromptPreviewPanelState = {
   collapsed: {},
 }
 
-/** 可预览的 agent 名：快照里的 agent，按名字排序（稳定，不随发现顺序漂）。 */
+/** Agent-directory read state for the preview panel (#268), never derived from a snapshot. */
+export type PreviewAgentList =
+  | { readonly status: 'unwired' }
+  | { readonly status: 'loading' }
+  | { readonly status: 'error'; readonly message: string }
+  | { readonly status: 'ready'; readonly names: readonly string[] }
+
+/** 可预览的 agent 名：来自 `/agents` 集合，按名字排序（稳定，不随发现顺序漂）。 */
 export function previewAgentNames(agents: readonly { readonly agentName: string }[]): readonly string[] {
   return agents.map((agent) => agent.agentName).sort((left, right) => left.localeCompare(right, 'zh-CN'))
+}
+
+/**
+ * Reconcile the preview selection with a ready agent list (#268): keep a still
+ * valid selection, otherwise select the first sorted name, and reset the
+ * request to idle when the selection is gone. Never issues a preview request;
+ * when the selection is already valid this returns the same state object.
+ */
+export function previewStateForAgents(
+  state: PromptPreviewPanelState,
+  names: readonly string[],
+): PromptPreviewPanelState {
+  if (names.length === 0) {
+    if (state.agent === null && state.request.status === 'idle') return state
+    return { ...state, agent: null, request: { status: 'idle' } }
+  }
+  if (state.agent !== null && names.includes(state.agent)) return state
+  return { ...state, agent: names[0] ?? null, request: { status: 'idle' } }
 }
 
 /** 选中 agent：换人即把请求状态退回 idle（旧回答不属于新 agent）。 */

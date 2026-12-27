@@ -318,7 +318,7 @@ function basePreviewView(patch: Partial<PromptPreviewView>): PromptPreviewView {
 
 function renderPreview(view: PromptPreviewView, t: typeof testT): string {
   return renderToStaticMarkup(h(PromptPreviewPanel, {
-    t, state: previewState(view), agents: ['fast-agent'], wired: true,
+    t, state: previewState(view), agentList: { status: 'ready', names: ['fast-agent'] }, wired: true,
   }))
 }
 

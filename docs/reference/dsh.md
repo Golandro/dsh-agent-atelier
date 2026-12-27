@@ -115,14 +115,14 @@
 
 ### 1. 一句话职责
 
-`RegistryWriteOutcome` 是一批 registry 写请求的客户端结果信封：它把每条宿主结果行、成功计数、写后回读的快照或回读错误分开报告，回答“哪些行写成了、哪些没写成”，不决定写策略、不持有传输层，也不把失败变成异常。
+`RegistryWriteOutcome` 是一批 registry 写请求的客户端结果信封：它把每条宿主结果行、成功计数与写后回读错误分开报告，回答“哪些行写成了、哪些没写成、唯一一次回读是否失败”，不决定写策略、不携带快照、不持有传输层，也不把失败变成异常。
 
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/dsh/client/chunk-contracts.ts` 中的 `RegistryWriteOutcome`、`RegistryWriteRow`、`RegistryWriteFailureCode`、`RegistryWriteHandler`；窄子入口导出。
 - **客户端生产**：`src/client/ui-core/registry-writes.ts` 的 `createRegistryWriter`、`RegistryWriteDependencies`、`REGISTRY_WRITE_BUSY`。它接收 `applyRegistryEdit` 与唯一一次 `reloadAfterWrite`，向页面提供 `run` 与 `isBusy`。
 - **页面入口**：`src/client/features/page.tsx` 的 `handleRegistryWrite` 组装 writer；registry chunk 通过 `RegistryViewProps.onRegistryWrite` 与 `registryWriteBusy` 消费结果。`onRegistryWrite` 缺席就是视图唯一的只读信号。
-- **字段形状**：`status` 为 `ok` / `partial` / `failed` / `busy`；`rows` 为 `RegistryWriteRow` 列表；`changedCount` 是成功结果行数；可选的 `reloadError` 是写已落地但唯一一次回读失败时的错误消息；可选的 `snapshot` 只来自成功回读。结果行携带 `editIndex`；成功行有 `file`，失败行有 `code`、`message`，并按宿主原样保留可选的 `messageKey` / `params`（失败行的 `file` 在宿主解析出文件前可能缺席）。
+- **字段形状**：`status` 为 `ok` / `partial` / `failed` / `busy`；`rows` 为 `RegistryWriteRow` 列表；`changedCount` 是成功结果行数；可选的 `reloadError` 是写已落地但唯一一次回读失败时的错误消息；成功回读不携带快照，而由页面 reload 管线推进 `refreshKey`。结果行携带 `editIndex`；成功行有 `file`，失败行有 `code`、`message`，并按宿主原样保留可选的 `messageKey` / `params`（失败行的 `file` 在宿主解析出文件前可能缺席）。
 
 ### 3. 行为契约
 
@@ -135,7 +135,7 @@
 
 - **一批的真实结果**：writer 串行处理 edits，遇到某条 edit 失败仍继续后续 edit；每条 edit 映射为一或多个结果行，行按宿主结果顺序排列并用 `editIndex` 指回源 edit。`changedCount` 只数成功行。
 - **空批**：空 edits 返回 `ok`、`rows: []`、`changedCount: 0`，不发请求也不回读。
-- **有成功仍回读**：只要有至少一行成功，就只做一次写后回读；回读成功时在 `snapshot` 给出新快照；回读失败时 status 仍保留 `ok` / `partial`（status 只描述写行），只补 `reloadError`。全部失败时不做回读。
+- **有成功仍回读**：只要有至少一行成功，就只做一次写后回读；回读成功时页面 reload 管线替换状态并推进 `refreshKey`（页面据此重取投影 / 继承 / 名单）；回读失败时 status 仍保留 `ok` / `partial`（status 只描述写行），只补 `reloadError`，消费方据此触发本地重试。全部失败时不做回读。
 - **回读不是 invalidate**：页面绑定的是 `reloadSnapshot({ invalidate: false, recompose: false, … })`；`/agent-atelier/registry` 已在宿主侧推进 registry 失效，客户端不额外调用 `/invalidate`。
 - **单飞**：一个 writer 实例同一时刻只允许一批在途；第二批立即得到 `REGISTRY_WRITE_BUSY`（`status: busy`、空 `rows`、`changedCount: 0`），不触网。`finally` 复位在途标记。页面同时维护 `registryWriteBusy`、禁用写入口，并在刷新或切换工作空间前中止在途写。
 - **失败词汇**：失败行 `code` 是宿主 `WriteFailureCode`（`conflict`、`invalid-content`、`io-error`、`invalid-edit`、`not-found`、`read-only`）加上唯一的客户端原因 `network`；UI 只根据这套词汇分支，宿主 `message` 原文不重写。
@@ -158,14 +158,14 @@
 
 - 新增客户端失败原因：先扩展宿主的 `WriteFailureCode` 或在此契约层定义新词汇，并同步 `rowsFromError` / `codeForStatus` 映射与 UI 文案；不能让渲染点按自由字符串判断。
 - 新增写入口：所有 registry 修改必须继续经过唯一 writer 和 `applyRegistryEdit`，不要在视图里直接构造 HTTP 请求或另起写后刷新链。
-- 回读策略：`RegistryWriteDependencies.reloadAfterWrite` 是唯一边界；必须保持“写后最多一次、不额外 invalidate”，需要换快照内容时改页面的 reload 绑定而不是 writer。
-- 视图契约：只暴露 `RegistryViewProps` 上的 `onRegistryWrite` / `registryWriteBusy` / 结果字段；chunk 不 import `src/client/ui-core/registry-writes.ts`。
+- 回读策略：`RegistryWriteDependencies.reloadAfterWrite` 是唯一边界；必须保持“写后最多一次、不额外 invalidate”，刷新信号与回读后重取由页面的 reload 管线与 `refreshKey` 驱动而不是 writer 携带快照。
+- 视图契约：只暴露 `RegistryViewProps` 上的 `onRegistryWrite` / `registryWriteBusy` 与 `RegistryWriteOutcome` 的结果字段（`reloadError` 触发本地重试；成功回读由页面 `refreshKey` 驱动）；chunk 不 import `src/client/ui-core/registry-writes.ts`。
 
 ### 7. 示例或测试指针
 
 - 生产接线：`src/client/features/page.tsx` 的 `createRegistryWriter` / `handleRegistryWrite` / `registryWriteBusy`；控制层接口 `RegistryEdit` 与 `WriteReport` 来自 `src/control/types.ts`，错误工具来自 `src/control/client-errors.ts`。
 - 消费方：`src/client/chunks/registry/model-detail.ts` 的 `writeHeadlineOf` / `writeToneOf` / `writeLinesOf`；`src/client/chunks/registry/prompt-model.ts` 的 `draftClearedBy` / `draftsAfterWrite`；`src/client/chunks/registry/prompts.tsx`。
-- 测试：`test/registry-writes.test.ts`（串行、聚合、单飞、回读、abort 与非 2xx 映射）；`test/registry-model-detail.test.ts`、`test/registry-prompts-page.test.ts`（视图消费）；`test/registry-i18n-batch3.test.ts` 与 `test/registry-i18n-batch4.test.ts`（失败行文案座位）。
+- 测试：`test/registry-writes.test.ts`（串行、聚合、单飞、回读、abort 与非 2xx 映射）；`test/registry-model-detail.test.ts`、`test/registry-prompts-page.test.ts`（视图消费）；`test/registry-i18n-batch3.test.ts` 与 `test/registry-i18n-batch4.test.ts`（失败行文案座位）；`test/agents-workspace.test.tsx`（成功回读推进 `refreshKey`、失败不推进）。
 
 ### 8. 相关链接
 
@@ -656,6 +656,49 @@
 
 - 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
 - [dsh README](../dsh/README.md)、[control README](../control/README.md)、[Prompt Preview 核心接口参考](./prompt-preview.md)、[i18n 核心接口参考](./i18n.md)、[src/dsh/AGENTS.md](../../src/dsh/AGENTS.md)、[ADR-0009 提示词预览数据源](../adr/0009-prompt-preview-data-source.md)、[ADR-0010 诊断跨 wire 键化](../adr/0010-diagnostic-wire-keys.md)
+## RegistryViewProps
+
+### 1. 一句话职责
+
+`RegistryViewProps` 是懒加载 registry 两页（模型关联 / 系统提示词）的最小纯 props 契约：它把译者座位、页面刷新信号、聚焦目标与跨页跳转回调、读面 handler 与写通道交给 chunk，不再携带 `ControlSnapshot` 或 client / service 对象。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/dsh/client/chunk-contracts.ts` 的窄子入口导出；`RegistryMount`（`src/client/ui-react/registry-mount.tsx`）只补当前 `t` 座位再交给 `ModelRegistryView` / `PromptRegistryView`。
+- **页面装配**：`src/client/features/page.tsx` 的 models / prompts slice 只下传 `refreshKey`（prompts 另带 `onAgentList`）；`use-agents-workspace.ts` 用 `agentListHandlerOf` 把 `ControlClient` 的可选 `AgentReadPort` 绑定为 `onAgentList`，`views.tsx` 与挂载器只做纯透传。
+- **字段**：必填 `t` 与 `refreshKey: number`；可选 `focus` / `onFocusConsumed` / `onRequestFocus`、`onRegistryWrite` / `registryWriteBusy`、`onChainReport`、`onRegistryView`、`onPromptLineage`、`onAgentList`、`onPreviewRequest`。DTO 全部从 `src/control/index.ts` type-only 引用（含 `AgentCollectionPayload`），不在本文件重导出或复制。
+- **边界**：`AgentListViewProps.snapshot`、`AgentsView`、顾问、编辑器与 `panel-focus` 仍以 `ControlSnapshot` 为实现主读路径，不在此接口上。
+
+### 3. 行为契约
+
+- `refreshKey` 是显式刷新信号（初值 0）：`useWorkspaceReload` 仅在一次成功回读替换快照后递增一次，刷新目录、切空间与写后回读共用同一 `reloadSnapshot`；失败 / 拒绝 / 零写不推进。模型关联页据此重取投影 / 隐藏选中行 / 别名链，提示词页据此重取继承投影与预览 agent 名单。
+- 写后回读成功推进 `refreshKey` 触发重取；回读失败时 `RegistryWriteOutcome.reloadError` 在场，两页各自推进本地 `retryTick` 触发重取，`RegistryWriteOutcome` 不再携带快照。
+- handler 只在对应读面接线时存在：缺席时各页如实呈现未接线说明；`onAgentList` 只注入 prompts slice，预览名单来自 `/agents` 集合的 `agents[].agentName`，不从 `ControlSnapshot` 推导；`onRegistryView` / `onPromptLineage` 分别驱动模型关联投影与提示词继承投影。
+- 聚焦回调由主壳路由：`focus` 由目的页消费后调用 `onFocusConsumed()`；跨页跳转经 `onRequestFocus(focus, destination?)` 回传目标，页内找不到目标时等待下一次投影 / 快照，不伪造。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯 props、无内部生命周期；请求取消、迟到回答丢弃、已见行缓存隔离与重试状态留在 registry chunk 私有 hook（`useModelRegistryView` / `usePromptLineage` / `usePreviewAgentList`）。
+- 契约不加回 `snapshot`，不声明 `ControlSnapshot` 字段，不镜像 `RegistryView.groups` / `AgentCollectionPayload` 等 DTO 字段，不新增运行期窄入口。
+
+### 5. 错误与失败语义
+
+- handler Promise reject 由各 chunk 渲染为错误态与重试（abort 不算错误）；缺 handler 时显示未接线说明并禁用对应操作，不静默回落快照或伪造空列表。
+- 写失败行与 `reloadError` 作为数据进入 `RegistryWriteOutcome`，由页面 / chunk 渲染写反馈与重试，不抛出 DOM 或 IO 异常。
+
+### 6. 扩展点
+
+- 扩展 props 时只做加性字段，并同步 `chunk-contracts`、`RegistryMount`、`views.tsx`、`page.tsx` / `use-agents-workspace.ts` 与测试夹具；新读面先扩 control 可选端口、三适配器与请求绑定 helper。
+- 不要在 registry 两页重新引入 `snapshot` 或从快照重建投影 / 继承 / 预览名单。
+
+### 7. 示例或测试指针
+
+- 测试：`test/agent-list-request.test.ts`（页面 slice 只向 prompts 注入 `onAgentList`、views / mount 透传、契约无 snapshot 字段）、`test/agents-workspace.test.tsx`（成功回读推进 `refreshKey`、失败不推进、`onAgentList` 接线）、`test/registry-model-view.test.tsx` 与 `test/registry-prompts-view.test.tsx`（`refreshKey` 重取 / 写后刷新 / 名单四态）、`test/agent-control-page.test.tsx`（座位与 HTTP 回退经页面透传）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [client README](../client/README.md)、[RegistryViewHandler 参考](./dsh.md#registryviewhandler)、[AgentListHandler 参考](./dsh.md#agentlisthandler)、[PromptLineageHandler 参考](./dsh.md#promptlineagehandler)、[AgentCollectionPayload 参考](./control.md#agentcollectionpayload)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
 ## RegistryViewHandler
 
 ### 1. 一句话职责
@@ -688,7 +731,7 @@
 
 ### 7. 示例或测试指针
 
-- 测试：`test/registry-view-request.test.ts`（handler 绑定 cwd/signal、缺省能力返回 undefined、页面 / 挂载器透传）、`test/registry-model-view.test.tsx`（中止、迟到回答、重试、缓存按 cwd 隔离与写后刷新隐藏选中行）、`test/registry-view-port.test.ts`（适配器契约、错误映射与进行中 abort）。
+- 测试：`test/registry-view-request.test.ts`（handler 绑定 cwd/signal、缺省能力返回 undefined、页面 / 挂载器透传）、`test/registry-model-view.test.tsx`（中止、迟到回答、重试、缓存按 cwd 隔离与写后 `refreshKey` 重取隐藏选中行）、`test/registry-view-port.test.ts`（适配器契约、错误映射与进行中 abort）。
 
 ### 8. 相关链接
 
@@ -753,7 +796,7 @@
 ### 3. 行为契约
 
 - 调用方（系统提示词页与模型关联 chunk）不传查询串；`cwd` 由主壳绑定，切换工作空间换 handler 身份。
-- 每次引擎读取都可中止、丢弃迟到回答、失败重试，并在写后快照变化或回读失败重试时重取；系统提示词页卡片与模型详情提示词 / 新增校验 / 重映射候选只消费该投影，显示词、草稿与写状态留在客户端。
+- 每次引擎读取都可中止、丢弃迟到回答、失败重试，并在页面 `refreshKey` 推进或回读失败重试时重取；系统提示词页卡片与模型详情提示词 / 新增校验 / 重映射候选只消费该投影，显示词、草稿与写状态留在客户端。
 - handler 缺席表示继承投影读面未接线：提示词页如实显示未接线说明，模型详情的提示词 / 新增校验 / 重映射候选 fail-closed 或说明，不回落 `ControlSnapshot` 推导。
 
 ### 4. 不变量与状态 / 生命周期
@@ -776,3 +819,42 @@
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
 - [client README](../client/README.md)、[PromptLineageView 参考](./control.md#promptlineageview)、[PromptLineagePort 参考](./control.md#promptlineageport)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
+
+## AgentListHandler
+
+### 1. 一句话职责
+
+`AgentListHandler` 是 registry chunk 向主壳发起 agent 集合读取的纯回调座位：接收可选 `AbortSignal`，返回服务端 `AgentCollectionPayload`；它不持有 client、不从快照推导预览名单。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/dsh/client/chunk-contracts.ts`；类型只从该窄子入口导出，不进入 `src/dsh/client/index.ts` 或 `src/index.ts`。
+- **类型来源**：`AgentCollectionPayload` 由 `src/control/index.ts` type-only 引用，不在 `chunk-contracts` 重导出或复制。
+- **接线**：`RegistryViewProps.onAgentList`；主壳 `src/client/features/page.tsx` 经 `src/client/ui-core/agent-list-request.ts` 的 `agentListHandlerOf` 把当前 `cwd` 与调用 `signal` 绑定到 `ControlClient` 的可选 `AgentReadPort`，再经 `src/client/features/views.tsx`（仅 prompts 切片）与 `src/client/ui-react/registry-mount.tsx` 下传到系统提示词页。
+
+### 3. 行为契约
+
+- 调用方不传查询串；`cwd` 由主壳绑定，切换工作空间换 handler 身份，旧请求被中止、迟到回答被丢弃。
+- 系统提示词页经 chunk 私有 `use-preview-agent-list.ts` 读取 `/agents`：loading / ready / error（可重试）/ 未接线如实呈现；名单就绪后才校正选择（保持有效选择，否则选排序第一项，不自动发预览请求），选中项被移除时中止在途预览并重置选择。
+- handler 缺席表示名单读面未接线：预览面板显示未接线说明并禁用请求按钮，不从 `ControlSnapshot` 推导名单，也不把失败或未接线伪装成空列表。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯回调、无内部状态；请求生命周期（取消、迟到回答丢弃、重试、刷新）收在 chunk 私有 `use-preview-agent-list.ts`；handler 身份随 `client` 与当前 `cwd` 变化。
+
+### 5. 错误与失败语义
+
+- 失败由 handler 返回的 Promise reject 表达（`ControlClientError` / 网络错误）；abort 为 `AbortError`，chunk 不把它渲染成错误态；错误态提供重试并保留当前选择等本地状态。
+
+### 6. 扩展点
+
+- 新增集合读取能力先扩 `AgentReadPort`、适配器与端口契约测试，再同步本 handler 形状与页面接线；不要在 chunk 内直接构造 HTTP 请求或从 `snapshot.agents` 推导名单。
+
+### 7. 示例或测试指针
+
+- 测试：`test/agent-list-request.test.ts`（handler 绑定 `cwd` / `signal`、缺省能力返回 `undefined`、页面 / 挂载器透传、契约无 `snapshot` 属性）、`test/registry-prompts-view.test.tsx`（预览名单加载 / 失败重试 / 未接线 / 选择校正 / 中止旧请求）、`test/agent-read-port.test.ts` 与 `test/registry-prompts-page.test.ts`。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [client README](../client/README.md)、[AgentCollectionPayload 参考](./control.md#agentcollectionpayload)、[AgentReadPort 参考](./control.md#agentreadport)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)

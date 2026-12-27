@@ -113,7 +113,7 @@ describe('ModelRegistryView 异步投影读面', () => {
     const calls: DeferredCall[] = []
     const view = render(createElement(ModelRegistryView, {
       t: testT,
-      snapshot: snapshot(),
+      refreshKey: 0,
       onRegistryView: deferredHandler(calls),
     }))
     await waitFor(() => expect(calls).toHaveLength(1))
@@ -143,7 +143,7 @@ describe('ModelRegistryView 异步投影读面', () => {
     const calls: DeferredCall[] = []
     render(createElement(ModelRegistryView, {
       t: testT,
-      snapshot: snapshot(),
+      refreshKey: 0,
       onRegistryView: deferredHandler(calls),
     }))
     await waitFor(() => expect(calls).toHaveLength(1))
@@ -165,7 +165,7 @@ describe('ModelRegistryView 异步投影读面', () => {
     const calls: DeferredCall[] = []
     const view = render(createElement(ModelRegistryView, {
       t: testT,
-      snapshot: withProject,
+      refreshKey: 0,
       onRegistryView: deferredHandler(calls),
       onPromptLineage: async () => lineageOfSnapshot(withProject),
     }))
@@ -197,7 +197,7 @@ describe('ModelRegistryView 异步投影读面', () => {
     const calls: DeferredCall[] = []
     const view = render(createElement(ModelRegistryView, {
       t: testT,
-      snapshot: base,
+      refreshKey: 0,
       onRegistryView: deferredHandler(calls),
       onPromptLineage: async () => lineageOfSnapshot(withPrompt),
     }))
@@ -212,25 +212,23 @@ describe('ModelRegistryView 异步投影读面', () => {
     await waitFor(() => expect(view.container.querySelector('[data-model-prompt="fast"]')?.textContent).toBe('Be terse.'))
   })
 
-  it('过滤隐藏选中行时用已见行缓存保住详情，写后快照变化触发重取', async () => {
-    const initialSnapshot = snapshot()
+  it('过滤隐藏选中行时用已见行缓存保住详情，写后刷新信号变化触发重取', async () => {
     const nextSnapshot = snapshotWith(false)
     const calls: DeferredCall[] = []
     const handler = deferredHandler(calls)
 
     function Harness(): ReactNode {
-      const [current, setCurrent] = useState(initialSnapshot)
+      const [refreshKey, setRefreshKey] = useState(0)
       return createElement(ModelRegistryView, {
         t: testT,
-        snapshot: current,
+        refreshKey,
         onRegistryView: handler,
         onRegistryWrite: async (): Promise<RegistryWriteOutcome> => {
-          setCurrent(nextSnapshot)
+          setRefreshKey((value) => value + 1)
           return {
             status: 'ok',
             changedCount: 1,
             rows: [{ ok: true, file: PROJECT_PATH, editIndex: 0 }],
-            snapshot: nextSnapshot,
           }
         },
       })
@@ -283,7 +281,7 @@ describe('ModelRegistryView 异步投影读面', () => {
     const callsB: DeferredCall[] = []
     const view = render(createElement(ModelRegistryView, {
       t: testT,
-      snapshot: snapshot(),
+      refreshKey: 0,
       onRegistryView: deferredHandler(callsA),
     }))
     await waitFor(() => expect(callsA).toHaveLength(1))
@@ -306,7 +304,7 @@ describe('ModelRegistryView 异步投影读面', () => {
     const otherSnapshot = snapshotWith(true, '/other')
     view.rerender(createElement(ModelRegistryView, {
       t: testT,
-      snapshot: otherSnapshot,
+      refreshKey: 1,
       onRegistryView: deferredHandler(callsB),
     }))
     await waitFor(() => expect(callsB).toHaveLength(1))

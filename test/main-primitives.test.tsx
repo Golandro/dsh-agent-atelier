@@ -80,18 +80,6 @@ const SNAPSHOT: ControlSnapshot = {
   scope: { cwd: null, projectRoot: null },
 }
 
-const EMPTY_SNAPSHOT: ControlSnapshot = {
-  agents: [],
-  models: [],
-  aliases: [],
-  registryLayers: [],
-  agentDiagnostics: [],
-  aliasDiagnostics: [],
-  findings: [],
-  assemblies: {},
-  scope: { cwd: null, projectRoot: null },
-}
-
 const DOC: ComposedAgentDocument = {
   agentName: 'fast-agent',
   path: '/work/alpha/.dsh/agents/fast-agent/fast-agent.agent.md',
@@ -351,7 +339,7 @@ describe('懒加载失败重试：仍是宿主 Button', () => {
       const editorRetry = await editor.findByRole('button', { name: /重试/ })
       expect(editorRetry.className.split(' ')).not.toContain('btn')
       cleanup()
-      const registry = render(h(RegistryMount, { view: 'models', snapshot: EMPTY_SNAPSHOT }))
+      const registry = render(h(RegistryMount, { view: 'models', refreshKey: 0 }))
       const registryRetry = await registry.findByRole('button', { name: /重试/ })
       expect(registryRetry.className.split(' ')).not.toContain('btn')
       cleanup()

@@ -783,6 +783,10 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
       return (await freshPromptLineage(call)).value
     },
 
+    async listAgents(call) {
+      return await invoke((namespace, cwd, signal) => namespace.listAgents(cwd, signal), call)
+    },
+
     async readPromptLineage(call) {
       return await freshPromptLineage(call)
     },

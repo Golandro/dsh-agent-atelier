@@ -70,7 +70,7 @@ function renderFull(t: typeof testT, view: PromptPreviewView = fullView()): stri
   return renderToStaticMarkup(h(PromptPreviewPanel, {
     t,
     state: { ...INITIAL_PREVIEW_PANEL_STATE, agent: 'fast-agent', request: { status: 'ready', agent: 'fast-agent', view } },
-    agents: ['fast-agent'],
+    agentList: { status: 'ready', names: ['fast-agent'] },
     wired: true,
   }))
 }

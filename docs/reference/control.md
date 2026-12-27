@@ -1056,6 +1056,86 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
 - [control README](../control/README.md)、[PromptLineageView 参考](./control.md#promptlineageview)、[ReadTokenPort 参考](./control.md#readtokenport)、[client README](../client/README.md)
 
+## AgentCollectionPayload
+
+### 1. 一句话职责
+
+`AgentCollectionPayload` 是 `GET /agent-atelier/agents` 的读资源集合响应：`cwd`、`scope` 与 `AgentResource[]`（仅元数据、服务端 `entryETag` 与 `chunks`，不含正文）；它不计算摘要、不组装 entry，也不参与写面。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/read-resources.ts`（`AgentCollectionPayload` / `AgentResource`）；经 `src/control/index.ts` type-only 导出。
+- **服务端入口**：`ControlCore.listAgents`、`ControlHandler.listAgents`；REST `GET /agent-atelier/agents` 与 RPC `agent-atelier/listAgents(cwd?, signal?)`；三适配器经可选 `AgentReadPort.listAgents` 消费。
+- **客户端消费**：主壳 `src/client/ui-core/agent-list-request.ts` 的 `agentListHandlerOf` 把当前 `cwd` / `signal` 绑定为 `RegistryViewProps.onAgentList`；系统提示词页只用 `agents[].agentName` 生成预览名单，不读正文。
+
+### 3. 行为契约
+
+- `cwd` 是归一化后的软边界回显（缺失 / 坏值退用户全局），`scope` 与同代 `state` / 投影读面同源；`agents` 按服务端读取顺序给出，客户端不重排、不重算。
+- 每个 `AgentResource` 是 `AgentDefinition` 去掉正文与 `digests` 后加服务端 `entryETag` 与有序 `chunks`；客户端不散列、不组装 entry、不把摘要当作规则。
+- 集合读是只读 GET：不要求 mutation marker / JSON content-type，不触发 `/invalidate`，无 HTTP ETag/304（缓存失效走消费方自己的读取状态机）。
+
+### 4. 不变量与状态 / 生命周期
+
+- DTO 无缓存、无内部状态；值由一次请求产生，不跨代复用；正文只在 chunk 子资源出现，不进入集合载荷。
+- 可选能力边界：`AgentCollectionPayload` 只描述已成立形状，不做运行时校验；wire / 适配器的形状校验留在各自读器。
+
+### 5. 错误与失败语义
+
+- 传输 / 协议失败（含 2xx 缺必填字段或形状不符）由适配器映射为 `ControlClientError`；预取消 / 进行中取消为 `AbortError`；未知查询参数由宿主 400 `invalid-request`。
+- 客户端读不到集合时如实呈现 loading / error（可重试）/ 未接线，不伪装成空列表，也不回落到 `ControlSnapshot`。
+
+### 6. 扩展点
+
+- 新增集合读资源先扩 DTO 与 `ControlCore` / handler / 三适配器，并同步 `AgentReadPort`、`AgentListHandler` 与 `agentListHandlerOf`；不要在 chunk 内直接构造 HTTP 请求或从快照推导名单。
+
+### 7. 示例或测试指针
+
+- 测试：`test/agent-read-port.test.ts`（内存 / HTTP / RPC 同值、GET 查询与 abort）、`test/read-resources.test.ts`（REST/RPC 读资源镜像与 304 共存）、`test/agent-list-request.test.ts`（页面接线与缺省能力）、`test/registry-prompts-view.test.tsx`（预览名单四态、可中止、失败重试与选择校正）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [AgentReadPort 参考](./control.md#agentreadport)、[ControlClient 参考](./control.md#controlclient)、[ReadTokenPort 参考](./control.md#readtokenport)、[control README](../control/README.md)、[client README](../client/README.md)
+
+## AgentReadPort
+
+### 1. 一句话职责
+
+`AgentReadPort` 是控制客户端上的可选 agent 集合读取能力：`listAgents(options?)` 返回 `AgentCollectionPayload`；它不扩冻结的 `ControlClient`，也不把列表状态塞进客户端。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/agent-read-port.ts`（`AgentReadPort` / `AgentReadCapableControlClient`）；经 `src/control/index.ts` type-only 导出。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`ReadTokenCapableControlClient` 也包含它。
+- **对端**：`ControlHandler.listAgents`；REST `GET /agent-atelier/agents` 与 RPC `agent-atelier/listAgents(cwd?, signal?)`。
+- **UI 消费**：主壳 `src/client/ui-core/agent-list-request.ts` 的 `agentListHandlerOf` 把当前 `cwd` 与调用 `signal` 绑定到 `ControlClient` 的可选端口，生成 `RegistryViewProps.onAgentList`。
+
+### 3. 行为契约
+
+- 不修改冻结的 `ControlClient` 成员表；调用语义与 `ControlClientOptions` 一致（预取消检查、`cwd` 覆盖、错误映射）。
+- HTTP 走 `GET /agent-atelier/agents`（只发送软 `cwd` 查询，不带 mutation 头）；RPC 调命名空间 `listAgents(cwd, signal)`；内存适配器直接委托 core 的 `listAgents`；三者共享同一 DTO 与契约测试。
+- 不写盘、不触发摘要重算、不读 `ControlSnapshot`；消费方在 chunk 私有读状态机里处理 loading / ready / error / 未接线与迟到丢弃。
+
+### 4. 不变量与状态 / 生命周期
+
+- 可选能力、无内部缓存；每次调用独立请求，可中止；`cwd` 缺失沿用客户端构造默认值，不编造路径。
+
+### 5. 错误与失败语义
+
+- 传输 / 协议失败映射 `ControlClientError`；取消为 `AbortError`；未知查询参数由宿主 400 `invalid-request`。
+
+### 6. 扩展点
+
+- 新增 agent 读能力先扩端口方法、各适配器与端口契约测试，再更新 `chunk-contracts` handler 与页面接线（已落 `AgentListHandler` 与 `agentListHandlerOf`）；不要在客户端从 `snapshot.agents` 推导名单。
+
+### 7. 示例或测试指针
+
+- 测试：`test/agent-read-port.test.ts`（三适配器同值 / GET 查询 / abort）、`test/control-client.test.ts`（适配器共享契约）、`test/agent-list-request.test.ts`（页面 handler 注入与透传）、`test/registry-prompts-view.test.tsx`（提示词页预览名单消费）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
+- [AgentCollectionPayload 参考](./control.md#agentcollectionpayload)、[PromptLineagePort 参考](./control.md#promptlineageport)、[RegistryViewPort 参考](./control.md#registryviewport)、[control README](../control/README.md)、[client README](../client/README.md)
 ## ObservationResolver
 
 ### 1. 一句话职责
@@ -1952,7 +2032,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/control/registry-view.ts`；经 `src/control/index.ts` type-only 导出。
-- **消费方**：模型列表、模型详情（可用性、组事实、引用 / 触达、删除门禁）与提示词页的旧快照过渡路径。
+- **消费方**：模型列表、模型详情（可用性、组事实、引用 / 触达、删除门禁）；#268 后提示词页不再消费旧快照路径（改用 `/agents` 集合与 `PromptLineageView`）。
 
 ### 3. 行为契约
 

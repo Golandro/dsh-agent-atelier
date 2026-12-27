@@ -444,6 +444,11 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
       return await core.promptLineage(scopeOf(options))
     },
 
+    async listAgents(options) {
+      throwIfAborted(options?.signal)
+      return await core.listAgents(scopeOf(options))
+    },
+
     async readSnapshot(options) {
       throwIfAborted(options?.signal)
       const scope = scopeOf(options)

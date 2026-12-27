@@ -31,6 +31,8 @@ export interface WorkspaceReloadInput {
 export interface WorkspaceReloadController {
   readonly snapshot: ControlSnapshot
   readonly snapshotCwd: string | undefined
+  /** Advances once per successful snapshot read-back (manual refresh, scope switch, post-write reload). */
+  readonly refreshKey: number
   readonly reload: ReloadState
   reloadSnapshot(options: ReloadSnapshotOptions): Promise<ControlSnapshot>
   runReload(nextCwd: string | undefined, onFailure?: () => void): void
@@ -43,6 +45,8 @@ export function useWorkspaceReload(input: WorkspaceReloadInput): WorkspaceReload
   const [snapshot, setSnapshot] = useState(input.initialSnapshot)
   // 产生当前快照的 cwd：切换后新快照到达前，旧 scope 不能拿来判断「已回退」。
   const [snapshotCwd, setSnapshotCwd] = useState<string | undefined>(() => cwdOf(input.initialChoice))
+  // registry 两页的显式刷新信号：只有成功回读替换快照才推进一次。
+  const [refreshKey, setRefreshKey] = useState(0)
   const [reload, setReload] = useState<ReloadState>({ status: 'idle' })
 
   const reloadAbortRef = useRef<AbortController | null>(null)
@@ -70,6 +74,7 @@ export function useWorkspaceReload(input: WorkspaceReloadInput): WorkspaceReload
         if (controller.signal.aborted) throw abortError()
         setSnapshot(next)
         setSnapshotCwd(options.cwd)
+        setRefreshKey((value) => value + 1)
         setReload({ status: 'idle' })
         if (options.recompose) onRecompose()
         return next
@@ -97,7 +102,7 @@ export function useWorkspaceReload(input: WorkspaceReloadInput): WorkspaceReload
     })
   }
 
-  return { snapshot, snapshotCwd, reload, reloadSnapshot, runReload }
+  return { snapshot, snapshotCwd, refreshKey, reload, reloadSnapshot, runReload }
 }
 
 /** 把调用方信号挂到回读控制器上；返回解除监听的清理函数。 */

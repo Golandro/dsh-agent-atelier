@@ -6,8 +6,8 @@
  *   pendingArrival），所以这里不另建缓存。
  * - 加载中 / 失败带明确文案，失败态 role=alert 且带「重试」——重试重新走一次
  *   require.async，不白屏。
- * - chunk 视图只收 snapshot（纯数据）、聚焦目标与 on* 回调；本挂载器不把
- *   client / service 对象递进去。
+ * - chunk 视图只收纯数据（既含 `refreshKey` 刷新信号）、聚焦目标与 on* 回调；
+ *   本挂载器不把 client / service 对象递进去。
  * - 样式归属：页面样式仍由主 bundle 的 data-plugin 标记注入；挂载器与 chunk
  *   都不建 style 元素，宿主 claimStyles/removeOwnedStyles 不会摘掉页面样式。
  */
@@ -75,7 +75,7 @@ export function RegistryMount(props: RegistryMountProps): ReactNode {
       <View
         // 译者座位随 props 下传到 chunk（票 #100）：chunk 拿不到 ctx.locale。
         t={t}
-        snapshot={props.snapshot}
+        refreshKey={props.refreshKey}
         focus={props.focus ?? null}
         onFocusConsumed={props.onFocusConsumed}
         onRequestFocus={props.onRequestFocus}
@@ -84,6 +84,7 @@ export function RegistryMount(props: RegistryMountProps): ReactNode {
         onChainReport={props.onChainReport}
         onRegistryView={props.onRegistryView}
         onPromptLineage={props.onPromptLineage}
+        onAgentList={props.onAgentList}
         onPreviewRequest={props.onPreviewRequest}
       />
     </div>

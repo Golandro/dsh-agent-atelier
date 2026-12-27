@@ -93,7 +93,7 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
   } = useRegistryProjection({
     handler,
     query,
-    snapshot: props.snapshot,
+    refreshKey: props.refreshKey,
     retryTick,
     selected: state.selected,
   })
@@ -101,7 +101,7 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
     if (displayView === null) return
     setProjectAvailable(displayView.availability.spaces.project)
   }, [displayView])
-  const lineage = usePromptLineage(props.onPromptLineage, props.snapshot, retryTick)
+  const lineage = usePromptLineage(props.onPromptLineage, props.refreshKey, retryTick)
   const selectedRow = selectionState.selectedRow
   const aliasName = selectedRow?.kind === 'alias' ? selectedRow.name : null
   const chainAgent = selectedRow?.kind === 'alias' ? selectedRow.users[0] : undefined
@@ -134,7 +134,7 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
         setChain({ status: 'error', alias: aliasName, agent: chainAgent, message: errorMessage(error) })
       })
     return () => controller.abort()
-  }, [chainHandler, aliasName, chainAgent, chainAttempt, props.snapshot])
+  }, [chainHandler, aliasName, chainAgent, chainAttempt, props.refreshKey])
 
   // 复制名称：浏览器剪贴板缺失时给失败反馈，不静默。
   const [copy, setCopy] = useState<{ readonly name: string; readonly status: AliasCopyStatus } | null>(null)
@@ -162,8 +162,8 @@ export function useModelRegistryView(props: RegistryViewProps): ModelRegistryVie
       .then((outcome) => {
         setWrite({ status: 'done', outcome })
         if (outcome.changedCount > 0) {
-          // 写后回读成功会换新 snapshot（触发重取）；回读失败时主动重取投影。
-          if (outcome.snapshot === undefined) setRetryTick((value) => value + 1)
+          // 写后回读成功会推进 refreshKey（触发重取）；回读失败时主动重取投影。
+          if (outcome.reloadError !== undefined) setRetryTick((value) => value + 1)
           afterOk?.()
         }
       })

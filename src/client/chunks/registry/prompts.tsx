@@ -8,9 +8,9 @@
  * 两层结构：
  * - PromptsPageView 是受控视图（服务端继承投影 + 草稿 + 写状态 + 高亮名），静态可测；
  * - PromptRegistryView 是 chunk 入口，持有草稿 / 写状态 / 高亮，经
- *   `onPromptLineage` 读取服务端 `PromptLineageView` 并消费跨页聚焦目标，只经
- *   页面的单一写通道（票 62）落盘。提示词预览的 agent 名单仍过渡读取
- *   `snapshot.agents`（预览读面分面归后续迁移）。
+ *   `onPromptLineage` 读取服务端 `PromptLineageView`、经 `onAgentList` 读取
+ *   `/agents` 集合作为预览名单，并消费跨页聚焦目标，只经页面的单一写通道
+ *   （票 62）落盘；不再消费 `ControlSnapshot`。
  *
  * 高亮不随焦点清空而退场：消费焦点会立刻把 `focus` 置空，若在 effect 的
  * cleanup 里清定时器，高亮就永远不会消失（原型 SystemPrompts.tsx 的反例）。
@@ -33,7 +33,7 @@ import { sourceTagClass } from './model-links.ts'
 import { toneOf } from './tag-tone.ts'
 import {
   INITIAL_PREVIEW_PANEL_STATE,
-  previewAgentNames,
+  previewStateForAgents,
   previewStateLoading,
   previewStateSettled,
   previewStateWithAgent,
@@ -56,11 +56,12 @@ import {
   promptsEmptyOf,
   setSysPromptEditOf,
 } from './prompt-model.ts'
+import { usePreviewAgentList } from './use-preview-agent-list.ts'
 import { usePromptLineage } from './use-prompt-lineage.ts'
 
 import type { PromptCard, PromptDrafts } from './prompt-model.ts'
 import type { ModelWriteUi } from './model-detail.ts'
-import type { PromptPreviewPanelState } from './prompt-preview-model.ts'
+import type { PreviewAgentList, PromptPreviewPanelState } from './prompt-preview-model.ts'
 import { PromptPreviewPanel } from './prompt-preview.tsx'
 import type { PromptSourceId } from '../../../dsh/client/chunk-contracts.ts'
 
@@ -89,8 +90,10 @@ export interface PromptsPageViewProps {
   readonly onRevert?: ((card: PromptCard) => void) | undefined
   /** 系统提示词预览（票 85）：状态由 chunk 入口持有，本视图只渲染。 */
   readonly preview?: PromptPreviewPanelState | undefined
-  /** 可预览的 agent 名；空表时预览面板说「没有可预览的对象」。 */
-  readonly previewAgents?: readonly string[] | undefined
+  /** Agent 名单读面状态（`/agents` 集合，#268）。 */
+  readonly previewAgentList?: PreviewAgentList | undefined
+  /** 名单读取失败时的重试入口。 */
+  readonly onPreviewAgentsRetry?: (() => void) | undefined
   /** 没有预览读面时面板只读（按钮禁用并说明）。 */
   readonly previewWired?: boolean | undefined
   readonly onPreviewAgent?: ((agentName: string) => void) | undefined
@@ -104,7 +107,7 @@ export function PromptsPageView(props: PromptsPageViewProps): ReactNode {
   const dirty = dirtyPromptCount(cards, props.state.drafts)
   const bodyRef = useRef<HTMLElement | null>(null)
 
-  // 高亮落点滚动到视口中央；找不到卡片（目标刚离开快照）就什么都不做。
+  // 高亮落点滚动到视口中央；找不到卡片（目标刚离开投影）就什么都不做。
   useLayoutEffect(() => {
     const name = props.state.highlighted
     if (name === null) return
@@ -142,10 +145,11 @@ function promptsBody(props: PromptsPageViewProps, cards: readonly PromptCard[]):
           <PromptPreviewPanel
             t={props.t}
             state={props.preview}
-            agents={props.previewAgents ?? []}
+            agentList={props.previewAgentList ?? { status: 'unwired' }}
             wired={props.previewWired === true}
             onAgent={props.onPreviewAgent}
             onRequest={props.onPreviewRequest}
+            onRetryAgents={props.onPreviewAgentsRetry}
             onToggleGroup={props.onPreviewToggle}
           />
         )}
@@ -273,22 +277,34 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
   const [write, setWrite] = useState<ModelWriteUi>({ status: 'idle' })
   const [preview, setPreview] = useState<PromptPreviewPanelState>(INITIAL_PREVIEW_PANEL_STATE)
   const [retryTick, setRetryTick] = useState(0)
+  const [agentRetryTick, setAgentRetryTick] = useState(0)
   // 预览请求的取消器：换 agent / 卸载都中止在途请求，不让旧回答落到新面板上。
   // 卸载清理与高亮定时器共用同一个空依赖 effect（见下面「卸载清理」一处）。
   const previewAbort = useRef<AbortController | null>(null)
 
-  const lineage = usePromptLineage(props.onPromptLineage, props.snapshot, retryTick)
-  const previewAgents = useMemo(() => previewAgentNames(props.snapshot.agents), [props.snapshot.agents])
+  const lineage = usePromptLineage(props.onPromptLineage, props.refreshKey, retryTick)
+  const agentList = usePreviewAgentList(props.onAgentList, props.refreshKey, agentRetryTick)
   const previewWired = props.onPreviewRequest !== undefined
 
-  // 有 agent 但还没选：默认选第一个（只落选中，不自动请求——预览有副作用，
-  // 必须由用户点「读取预览」触发）。
+  // handler 变化（cwd / client）：丢弃旧名单并中止在途预览 / 名单请求，重置选择。
+  const previousAgentListHandler = useRef(props.onAgentList)
   useEffect(() => {
-    if (preview.agent !== null || previewAgents.length === 0) return
-    const first = previewAgents[0]
-    if (first === undefined) return
-    setPreview((previous) => previewStateWithAgent(previous, first))
-  }, [preview.agent, previewAgents])
+    if (previousAgentListHandler.current === props.onAgentList) return
+    previousAgentListHandler.current = props.onAgentList
+    previewAbort.current?.abort()
+    setPreview(INITIAL_PREVIEW_PANEL_STATE)
+  }, [props.onAgentList])
+
+  // 名单就绪后：当前选择为空或不在新名单里就选名称排序第一项（只落选中，不自动
+  // 请求——预览有副作用，必须由用户点「读取预览」触发）；选中项被移除时中止在途
+  // 预览并重置选择。
+  useEffect(() => {
+    if (agentList.status !== 'ready') return
+    const next = previewStateForAgents(preview, agentList.names)
+    if (next === preview) return
+    if (next.agent !== preview.agent) previewAbort.current?.abort()
+    setPreview(next)
+  }, [agentList, preview])
 
   const runPreview = useCallback((): void => {
     const handler = props.onPreviewRequest
@@ -336,7 +352,7 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
     handler(edits)
       .then((outcome) => {
         setWrite({ status: 'done', outcome })
-        if (outcome.changedCount > 0 && outcome.snapshot === undefined) {
+        if (outcome.changedCount > 0 && outcome.reloadError !== undefined) {
           setRetryTick((value) => value + 1)
         }
         afterOk?.(outcome)
@@ -408,7 +424,8 @@ export function PromptRegistryView(props: RegistryViewProps): ReactNode {
       onSave={props.onRegistryWrite === undefined ? undefined : save}
       onRevert={revertDraft}
       preview={preview}
-      previewAgents={previewAgents}
+      previewAgentList={agentList}
+      onPreviewAgentsRetry={() => setAgentRetryTick((value) => value + 1)}
       previewWired={previewWired}
       onPreviewAgent={(agent: string) => {
         previewAbort.current?.abort()

@@ -8,16 +8,17 @@
  *
  * The writer owns no transport of its own and never calls `/invalidate`:
  * `/agent-atelier/registry` already invalidates the host registry, so the only
- * thing left after a write is the page's snapshot reload (a plain
- * `GET /agent-atelier/state`). One writer instance allows one batch in flight;
- * a second submission is answered with `busy` and sends nothing.
+ * thing left after a write is the page's reload pipeline (a plain
+ * `GET /agent-atelier/state`, which advances the page refresh signal). One
+ * writer instance allows one batch in flight; a second submission is answered
+ * with `busy` and sends nothing.
  *
  * React-free and chunk-free: the lazy registry views receive the page's
  * `onRegistryWrite` callback through `chunk-contracts`, never this module.
  */
 import { ControlClientError, errorMessage, isAbortError, throwIfAborted } from '../../control/client-errors.ts'
 
-import type { ControlSnapshot, RegistryEdit, WriteReport, WriteResult } from '../../control/index.ts'
+import type { RegistryEdit, WriteReport, WriteResult } from '../../control/index.ts'
 import type { RegistryWriteFailureCode, RegistryWriteOutcome, RegistryWriteRow } from '../../dsh/client/chunk-contracts.ts'
 
 /** One batch's scope and cancellation. */
@@ -36,12 +37,13 @@ export interface RegistryWriteDependencies {
   ): Promise<WriteReport>
   /**
    * The one post-write read-back. Must be snapshot-only (no `/invalidate`);
-   * the page binds it to the invalidate:false branch of its single reload.
+   * the page binds it to the invalidate:false branch of its single reload and
+   * advances the page `refreshKey` only when it resolves.
    */
   reloadAfterWrite(options: {
     readonly cwd?: string | undefined
     readonly signal: AbortSignal
-  }): Promise<ControlSnapshot>
+  }): Promise<void>
 }
 
 /** One writer instance is one write channel with one in-flight batch. */
@@ -121,11 +123,11 @@ async function reloadAndCollect(
 ): Promise<RegistryWriteOutcome> {
   const status = allEditsSucceeded ? 'ok' : 'partial'
   try {
-    const snapshot = await dependencies.reloadAfterWrite({
+    await dependencies.reloadAfterWrite({
       cwd: options.cwd,
       signal: options.signal,
     })
-    return { status, rows, changedCount, snapshot }
+    return { status, rows, changedCount }
   } catch (error) {
     if (isAbortError(error)) throw error
     return { status, rows, changedCount, reloadError: errorMessage(error) }

@@ -137,7 +137,7 @@ describe('主壳注入预览回调（chunk 拿不到 http-client）', () => {
     const html = renderToStaticMarkup(h(PromptPreviewPanel, {
       t: testT,
       state: { ...INITIAL_PREVIEW_PANEL_STATE, agent: 'fast-agent', request: { status: 'idle' } },
-      agents: ['fast-agent'],
+      agentList: { status: 'ready', names: ['fast-agent'] },
       wired: true,
       onRequest: () => { calls += 1 },
     }))
@@ -156,7 +156,7 @@ describe('主壳注入预览回调（chunk 拿不到 http-client）', () => {
     const html = renderToStaticMarkup(h(PromptPreviewPanel, {
       t: testT,
       state: { ...INITIAL_PREVIEW_PANEL_STATE, agent: 'fast-agent', request: { status: 'idle' } },
-      agents: ['fast-agent'],
+      agentList: { status: 'ready', names: ['fast-agent'] },
       wired: true,
       onRequest: handler.onClick,
     }))

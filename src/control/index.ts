@@ -188,7 +188,8 @@ export type {
   ReadTokenResult,
   ReadTokenResultBase,
 } from './read-token-port.ts'
-export type { ChunkPayload } from './read-resources.ts'
+export type { AgentCollectionPayload, ChunkPayload } from './read-resources.ts'
+export type { AgentReadCapableControlClient, AgentReadPort } from './agent-read-port.ts'
 export {
   abortError,
   CLIENT_MARKER_HEADER,

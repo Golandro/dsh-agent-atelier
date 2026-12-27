@@ -571,8 +571,8 @@
 
 ### 3. 行为契约
 
-- Props 为 `t`、`state`（`PromptPreviewPanelState`）、`agents`（页面已排序的 agent 名）、`wired`、可选 `onAgent` / `onRequest` / `onToggleGroup`；受控视图，只渲染状态并回调，没有 `useEffect`、IO、轮询或订阅，可在 SSR / 组件测试直接渲染。
-- 首部：标题、段数徽标（只在 `full` 与 `plan-failed` 档显示，其它降级档显示「本次未装配」）、说明与段内块数据源说明；没有 agent 时不渲染选择器并说明；读取按钮在 `!wired`、请求中或未选 agent 时禁用，点击才经 `onRequest` 发请求。
+- Props 为 `t`、`state`（`PromptPreviewPanelState`）、`agentList`（`PreviewAgentList`：`unwired` / `loading` / `error(message)` / `ready(names)`，来自 `/agents` 集合，不再接收快照或裸 `agents` 数组）、`wired`、可选 `onAgent` / `onRequest` / `onRetryAgents` / `onToggleGroup`；受控视图，只渲染状态并回调，没有 `useEffect`、IO、轮询或订阅，可在 SSR / 组件测试直接渲染。
+- 首部：标题、段数徽标（只在 `full` 与 `plan-failed` 档显示，其它降级档显示「本次未装配」）、说明与段内块数据源说明；agent 名单按状态如实呈现（`data-preview-agents="unwired" | "loading" | "error" | "empty"` 或 `.preview-agent` 选择器）：未接线说明未接名单读面、加载中显示读取提示、失败显示原文并给重试按钮、空名单明说没有可预览对象；读取按钮在 `!wired`、请求中、未选 agent、名单未就绪或为空时禁用，点击才经 `onRequest` 发请求。
 - 请求态：未接入读面显示 `registry.preview.unwired`；`idle` 显示提示；`loading` 用 `role="status"`；`error` 用 `role="alert"` 展示错误原文并给重试按钮；`ready` 才取 `view`。
 - 档位口径：`degraded` 缺席为 `full`，否则取契约 `PromptPreviewTier`（含 `plan-failed`）；`full` 用 `tag-ok`，`static` / `plan-failed` 用 `tag-warn`，其余用 `tag-err`（chunk 私有 `toneOf` 把它们映射成宿主 `Tag` 的 tone）。`static` 档额外展示「非宿主装配结果」标签、本仓 `plan` 与生效 `staticConfig`；`missing` 与链解析报告按数据有无展示。
 - 来源组显示条件：`full` / `plan-failed` 或 `promptSegmentCount(view.segments) > 0` 才摆来源组；其它降级档不摆空组；`full` 即使 0 段也摆 7 个来源组。组标题含圈号、来源标题、段数与注册者；折叠由 `state.collapsed` 与 `onToggleGroup` 驱动，空组保留并显示空说明。
@@ -583,14 +583,14 @@
 
 ### 4. 不变量与状态 / 生命周期
 
-- 视图纯受控：不持有状态、不自动重载、不因快照变化自行发请求；旧 agent 的回答由 `previewStateSettled` 丢弃，组件只按 `state.request` 渲染。
+- 视图纯受控：不持有状态、不自动重载、不因状态或名单变化自行发请求；旧 agent 的回答由 `previewStateSettled` 丢弃，组件只按 `state.request` 渲染。
 - 来源组的顺序由投影方给出的 `PromptSegmentsView` 决定，视图不重排、不补造空组。
 - 读面给出的原文（段文本、sideEffects、notes、missing 原因）原样透传，不在 UI 改写；只有键在场时走翻译。
 
 ### 5. 错误与失败语义
 
 - 错误在受控状态中数据化为 `error` 状态（`role="alert"` + 重试）；abort 不进错误态（在模型中回到 `idle`）。
-- 未接入读面、无 agent、空视图都有对应只读／空态说明，不假装可用；不抛出 DOM 或 IO 异常。
+- 未接入读面、名单未接线 / 加载中 / 失败、无 agent、空视图都有对应只读／错误／空态说明，不假装可用；不抛出 DOM 或 IO 异常。
 - `degraded` 数据缺失或某个块为空时按条件不渲染该块，不编造内容。
 
 ### 6. 扩展点
@@ -601,7 +601,7 @@
 
 ### 7. 示例或测试指针
 
-- 测试：`test/prompt-preview-ui/preview-panel.test.ts`（各档位、来源组、段内块、新鲜度、副作用、样式与围栏）、`test/prompt-preview-ui/preview-seam.test.ts`（视图片段与契约）、`test/registry-prompts-page.test.ts`（页面挂载）、`test/prompt-preview-seam.test.ts`。
+- 测试：`test/prompt-preview-ui/preview-panel.test.ts`（各档位、来源组、段内块、新鲜度、副作用、样式与围栏、名单四态与按钮禁用说明）、`test/prompt-preview-ui/preview-seam.test.ts`（视图片段与契约）、`test/registry-prompts-page.test.ts`（页面挂载）、`test/registry-prompts-view.test.tsx`（名单读取 / 失败重试 / 选择校正）、`test/prompt-preview-seam.test.ts`。
 - 调用方：`src/client/chunks/registry/prompts.tsx`。
 
 ### 8. 相关链接
@@ -1186,7 +1186,8 @@ function MyViewEntry({ activeViewId }) {
 
 ### C3 `src/dsh/client/chunk-contracts.ts`：跨 bundle 形状
 
-- 导出跨 bundle 协作形状：`EditorChunk`、`ListChunk`、`RegistryChunk`、`DocumentEditorOptions` / `DocumentEditorHandle`、`EditorBlock` / `EditorBlockKind` / `EditorFraming`、`PanelFocus` / `PanelFocusKind` / `RegistryDestination`、`ChunkTranslator` / `RegistryTranslator`、`AgentListViewProps`、`RegistryViewProps`、`RegistryViewHandler`、`PromptLineageHandler`、`RegistryWriteOutcome` / `RegistryWriteRow` / `RegistryWriteFailureCode` / `RegistryWriteHandler`、`RegistryChainHandler`。
+- 导出跨 bundle 协作形状：`EditorChunk`、`ListChunk`、`RegistryChunk`、`DocumentEditorOptions` / `DocumentEditorHandle`、`EditorBlock` / `EditorBlockKind` / `EditorFraming`、`PanelFocus` / `PanelFocusKind` / `RegistryDestination`、`ChunkTranslator` / `RegistryTranslator`、`AgentListViewProps`、`RegistryViewProps`、`RegistryViewHandler`、`PromptLineageHandler`、`AgentListHandler`、`RegistryWriteOutcome` / `RegistryWriteRow` / `RegistryWriteFailureCode` / `RegistryWriteHandler`、`RegistryChainHandler`。
+- #268 起 `RegistryViewProps` 移除 `snapshot`，改为必填 `refreshKey: number`（页面 `useWorkspaceReload` 仅在成功回读替换后递增）并新增 `onAgentList?: AgentListHandler`（`(signal?) => Promise<AgentCollectionPayload>`；`AgentCollectionPayload` 从 `src/control/index.ts` type-only 引用）；`RegistryWriteOutcome` 同步移除 `snapshot`，成功回读靠 `refreshKey` 触发重取、失败靠 `reloadError` 触发本地重试；主壳 `src/client/ui-core/agent-list-request.ts` 绑定可选 `AgentReadPort`，只向 prompts slice 注入 `onAgentList`，`AgentListViewProps.snapshot` 与列表 / 顾问 / 编辑器 / `panel-focus` 的快照读取保持不变。
 - 关系投影读面的 `RegistryViewProps.onRegistryView` 只收 `RegistryViewHandler`（`(query, signal?) => Promise<RegistryView>`）；`RegistryView` / `RegistryViewQuery` 从 `src/control/index.ts` type-only 引用，不在本文件重导出或复制；#264 的组选择 / 管理归属 / 来源指针 / 诊断字段随 `RegistryView` 的形状进入（定义仍在 `src/control/registry-relation.ts` / `registry-view.ts`），本文件不声明 `GroupSelectionFacts` / `GroupManagementFacts` 或镜像字段；registry chunk 私有纯模块 `group-selection-state.ts` 的三态派生也不经本文件导出或新增运行期窄入口。主壳经 `src/client/ui-core/registry-view-request.ts` 把 `ControlClient` 的可选 `RegistryViewPort` 绑定 `cwd` / `signal` 注入。
 - 提示词继承投影读面的 `RegistryViewProps.onPromptLineage` 只收 `PromptLineageHandler`（`(signal?) => Promise<PromptLineageView>`）；`PromptLineageView` 从 `src/control/index.ts` type-only 引用，不在本文件重导出或复制；主壳经 `src/client/ui-core/prompt-lineage-request.ts` 把 `ControlClient` 的可选 `PromptLineagePort` 绑定 `cwd` / `signal` 注入，系统提示词页与模型详情只消费该投影。
 - 系统提示词预览的视图 DTO 与渲染信封在此做 **type-only re-export**：定义在 `src/contract/prompt-preview.ts` 与 `src/contract/prompt-preview-route.ts`（`PromptPreviewView`、`PromptPreviewHandler`、`PromptPreviewDegradation`、`PromptPreviewTier`、`PromptSegmentsView` 等），不保留第二份定义；投影函数留在 `src/assembly/`，运行期代码不过界。
@@ -1216,7 +1217,7 @@ function MyViewEntry({ activeViewId }) {
 - **读取面**：`AgentControlPage` 经 `main` 座位的 `PropsRuntime<'main'>` 拿 `useWorkspaces` / `useSessions`（声明合并见 `src/dsh/client/slot-contracts.ts`），在顶层无条件调用；`main` 的注册面 `inject` 提供 `useViews`（票 #155）与可选 `controlClient: ControlClient`（票 #200 / #211，页面直接消费，仅缺席时回退 HTTP），`ClientContext` 恢复窄只读 `get` 仅探测可选 `remote`（不写进 `inject`），不读取其他宿主客户端服务。两个快照切片是 `WorkspaceListLike` / `SessionListLike`。
 - **首帧**：`bootstrapScopeChoice({ workspaces, sessions, storage })` 在壳的 `useState` 惰性初始化里同步执行；`workspaces` 缺席或形状不对按「列表不可用」处理，`storage` 是 `getItem` / `setItem` 的最小切片（`sessionStorage` 在隐私模式下拿不到时缺席，面板仍可用只是不记住）。`initialChoice` 的 `cwdOf` 直接进首次快照请求。
 - **推导规则**（`deriveChoice` / `scopeNoticeOf`，纯函数）：记住的显式选择（`REMEMBERED_USER = 'user'` 或 workspaceId）→ 当前会话 cwd（`retainedBy.mainView > 0`，多行命中取 `updatedAt` 最大；cwd 没匹配到已注册工作区时诚实落 `USER_CHOICE`，不跳去别的工作区）→ 最近活跃工作区（工作区内会话最新 `updatedAt`，无会话用 `createdAt`，同分取先出现）→ `USER_CHOICE`。`listStatusOf`：`undefined` → `unavailable`、`phase === 'pending'` → `pending`、其余 → `ready`。记住的 workspace 已不在列表且 `listsReady !== false` 且列表非空时带 `staleRemembered` 并写回新选择（`SCOPE_STORAGE_KEY = 'dsh-agent-atelier/workspace-scope/v1'`）；列表未就绪不算失效。提示形状与 `DiagnosticWire` 同构（`severity` / 兜底 `text` / `textKey` / `params`）：列表不可用、服务端回退、项目根不同三种提示；`scopeSettled: false` 时跳过与旧快照相关的判断。
-- **下传与纯 props**：`AgentsWorkspace` 经 props 收 `useWorkspaces` 快照选择函数、`storage`、`initialChoice`、`views`（页签元数据）与 `renderViews` 回调；它持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id，把四个视图的纯 props 切片放进 React 上下文（`src/client/features/view-runtime.tsx`）供条目薄适配层读取，并用 `ViewRuntimeProvider` 包住页头与子槽出口。`PanelHeader` / `WorkspaceSelect` 仍纯 props；四个业务视图（`src/client/features/views.tsx`，编辑器子件在 `src/client/features/editor-parts.tsx`）与 `ATELIER_VIEW_COMPONENTS` 薄入口都不接触宿主 renderer。范围推导只保留 `workspace-scope.ts` 的纯函数与 `scope-bootstrap.ts` 的首帧推导 / 失效写回，数据全部来自宿主标准 hooks 与 `sessionStorage`。
+- **下传与纯 props**：`AgentsWorkspace` 经 props 收 `useWorkspaces` 快照选择函数、`storage`、`initialChoice`、`views`（页签元数据）与 `renderViews` 回调；它持有 snapshot / drafts / save / reports / 焦点回调与当前视图 id（`useWorkspaceReload` 另出 #268 显式 `refreshKey`，仅成功回读推进；`useAgentsWorkspace` 用 `agentListHandlerOf` 绑定提示词页 `onAgentList`），把四个视图的纯 props 切片放进 React 上下文（`src/client/features/view-runtime.tsx`）供条目薄适配层读取；models / prompts slice 只下传 `refreshKey`（prompts 另带 `onAgentList`），不再下传 snapshot；并用 `ViewRuntimeProvider` 包住页头与子槽出口。`PanelHeader` / `WorkspaceSelect` 仍纯 props；四个业务视图（`src/client/features/views.tsx`，编辑器子件在 `src/client/features/editor-parts.tsx`）与 `ATELIER_VIEW_COMPONENTS` 薄入口都不接触宿主 renderer。范围推导只保留 `workspace-scope.ts` 的纯函数与 `scope-bootstrap.ts` 的首帧推导 / 失效写回，数据全部来自宿主标准 hooks 与 `sessionStorage`。
 - **错误语义**：hook 快照缺席 / 形状不对落到用户全局（列表不可用提示）；存储读写抛错吞掉；`deriveChoice` 不抛错。
 - **测试**：`test/workspace-scope.test.ts`、`test/agent-control-page.test.tsx`、`test/panel-shell.test.ts`、`test/i18n-panel.test.ts`、`test/chunk-i18n.test.ts`、`test/dsh-client-apply.test.ts`、`test/host-client-views.test.tsx`。
 

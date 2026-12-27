@@ -323,8 +323,8 @@ describe('回读失败保留草稿（票 79 第 1 条）', () => {
     expect(draftsAfterWrite(fast, drafts, outcome)).toBe(drafts)
   })
 
-  it('回读成功 ⇒ 清草稿（新值已在快照里）', () => {
-    const outcome = outcomeOf({ snapshot: snapshot() })
+  it('回读成功 ⇒ 清草稿（新值已进入回读投影）', () => {
+    const outcome = outcomeOf({ status: 'ok' })
     expect(draftClearedBy(outcome)).toBe(true)
     expect(draftsAfterWrite(fast, drafts, outcome)).toEqual({})
   })
@@ -337,7 +337,7 @@ describe('回读失败保留草稿（票 79 第 1 条）', () => {
   it('其他卡片的草稿不受本次写入影响', () => {
     const slow = cardOf('slow')
     const both = { ...drafts, ...draftsOf(slow, 'slow draft') }
-    const next = draftsAfterWrite(fast, both, outcomeOf({ snapshot: snapshot() }))
+    const next = draftsAfterWrite(fast, both, outcomeOf({ status: 'ok' }))
     expect(next).toEqual(draftsOf(slow, 'slow draft'))
   })
 })

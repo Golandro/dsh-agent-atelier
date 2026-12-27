@@ -59,12 +59,15 @@ function readyState(view: PromptPreviewView): PromptPreviewPanelState {
 
 function renderPanel(
   state: PromptPreviewPanelState,
-  options: { readonly wired?: boolean; readonly agents?: readonly string[] } = {},
+  options: {
+    readonly wired?: boolean
+    readonly agentList?: Parameters<typeof PromptPreviewPanel>[0]['agentList']
+  } = {},
 ): string {
   return renderToStaticMarkup(h(PromptPreviewPanel, {
     t: testT,
     state,
-    agents: options.agents ?? AGENTS,
+    agentList: options.agentList ?? { status: 'ready', names: AGENTS },
     wired: options.wired ?? true,
   }))
 }
@@ -123,11 +126,37 @@ describe('首帧与读面接入', () => {
     expect(tagWith(renderPanel(panelState()), 'data-preview-request="1"')).not.toContain('disabled')
   })
 
-  it('快照里没有 agent 时不给选择器，明说没有可预览的对象', () => {
-    const html = renderPanel(panelState({ agent: null }), { agents: [] })
-    expect(html).toContain('快照里没有 agent')
-    expect(html).not.toContain('preview-agent')
+  it('名单为空时不给选择器，明说没有可预览的对象', () => {
+    const html = renderPanel(panelState({ agent: null }), { agentList: { status: 'ready', names: [] } })
+    expect(html).toContain('当前没有可选 agent')
+    expect(html).not.toContain('<select class="select preview-agent"')
     expect(tagWith(html, 'data-preview-request="1"')).toContain('disabled')
+  })
+
+  it('agent 名单未接线 / 加载中 / 失败各自如实呈现，按钮禁用且失败可重试', () => {
+    const unwired = renderPanel(panelState(), { agentList: { status: 'unwired' } })
+    expect(unwired).toContain('data-preview-agents="unwired"')
+    expect(unwired).toContain('没有接入 agent 名单读面')
+    expect(unwired).not.toContain('<select class="select preview-agent"')
+    expect(tagWith(unwired, 'data-preview-request="1"')).toContain('disabled')
+
+    const loading = renderPanel(panelState(), { agentList: { status: 'loading' } })
+    expect(loading).toContain('data-preview-agents="loading"')
+    expect(loading).toContain('正在读取 agent 名单')
+    expect(tagWith(loading, 'data-preview-request="1"')).toContain('disabled')
+
+    let retries = 0
+    const failed = renderToStaticMarkup(h(PromptPreviewPanel, {
+      t: testT,
+      state: panelState(),
+      agentList: { status: 'error', message: 'boom' },
+      wired: true,
+      onRetryAgents: () => { retries += 1 },
+    }))
+    expect(failed).toContain('data-preview-agents="error"')
+    expect(failed).toContain('agent 名单读取失败：boom')
+    expect(tagWith(failed, 'data-preview-request="1"')).toContain('disabled')
+    expect(retries).toBe(0)
   })
 
   it('加载中：role=status 的文案 + 按钮变「读取中…」且禁用', () => {
@@ -394,7 +423,7 @@ describe('挂在系统提示词页（不新增页签）', () => {
       lineage: lineageOfSnapshot(snapshotWithModel()),
       state: INITIAL_PROMPTS_PAGE_STATE,
       preview: readyState(fullView()),
-      previewAgents: AGENTS,
+      previewAgentList: { status: 'ready', names: AGENTS },
       previewWired: true,
     }))
     expect(html).toContain('data-registry-view="prompts"')
@@ -413,7 +442,7 @@ describe('挂在系统提示词页（不新增页签）', () => {
       lineage: lineageOfSnapshot(EMPTY_SNAPSHOT),
       state: INITIAL_PROMPTS_PAGE_STATE,
       preview: readyState(fullView()),
-      previewAgents: AGENTS,
+      previewAgentList: { status: 'ready', names: AGENTS },
       previewWired: true,
     }))
     expect(html).toContain('还没有任何模型条目')

@@ -54,7 +54,7 @@ import type {
   PromptSourceId,
   RegistryTranslator,
 } from '../../../dsh/client/chunk-contracts.ts'
-import type { PromptPreviewPanelState, PreviewSourceRow, PreviewTag } from './prompt-preview-model.ts'
+import type { PreviewAgentList, PromptPreviewPanelState, PreviewSourceRow, PreviewTag } from './prompt-preview-model.ts'
 import { toneOf } from './tag-tone.ts'
 
 /* ── 受控视图 ─────────────────────────────────────────────────────── */
@@ -63,12 +63,14 @@ export interface PromptPreviewPanelProps {
   /** 译者座位（票 #100）。 */
   readonly t: RegistryTranslator
   readonly state: PromptPreviewPanelState
-  /** 可预览的 agent 名（来自快照，页面已按名字排序）。 */
-  readonly agents: readonly string[]
+  /** Agent-directory read state (#268): names come from `/agents`, never a snapshot. */
+  readonly agentList: PreviewAgentList
   /** 没有 `onPreviewRequest` 时面板只读：按钮禁用并说明没接读面。 */
   readonly wired: boolean
   readonly onAgent?: ((agentName: string) => void) | undefined
   readonly onRequest?: (() => void) | undefined
+  /** Retry a failed agent-directory read. */
+  readonly onRetryAgents?: (() => void) | undefined
   readonly onToggleGroup?: ((source: PromptSourceId) => void) | undefined
 }
 
@@ -95,6 +97,7 @@ function previewHead(props: PromptPreviewPanelProps): ReactNode {
   const busy = props.state.request.status === 'loading'
   const agent = props.state.agent
   const view = props.state.request.status === 'ready' ? props.state.request.view : undefined
+  const agentListReady = props.agentList.status === 'ready' && props.agentList.names.length > 0
   return (
     <div className="preview-head">
       <h3 className="preview-title">{props.t('registry.preview.panel.label')}</h3>
@@ -116,24 +119,12 @@ function previewHead(props: PromptPreviewPanelProps): ReactNode {
       {/* 段内块标注位在本版永不亮（没有数据源）；说清楚，别让人读成「没有子块」。 */}
       <span className="dim preview-note" data-preview-parts-note="1">{previewPartsUnavailable(props.t)}</span>
       <span className="preview-head-fill" />
-      {props.agents.length === 0
-        ? <span className="dim preview-note">{props.t('registry.preview.noAgents')}</span>
-        : (
-            <select
-              className="select preview-agent"
-              value={agent ?? ''}
-              aria-label={props.t('registry.preview.agentSelect')}
-              onChange={(event: { target: { value: string } }) => props.onAgent?.(event.target.value)}
-            >
-              {agent === null ? <option value="">{props.t('registry.preview.agentPlaceholder')}</option> : null}
-              {props.agents.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
-          )}
+      <PreviewAgentDirectory props={props} />
       <Button
         size="sm"
         variant="primary"
         data-preview-request="1"
-        disabled={!props.wired || busy || agent === null}
+        disabled={!props.wired || busy || agent === null || !agentListReady}
         onClick={() => props.onRequest?.()}
       >
         {busy
@@ -141,6 +132,58 @@ function previewHead(props: PromptPreviewPanelProps): ReactNode {
           : view === undefined ? props.t('registry.preview.read') : props.t('registry.preview.reread')}
       </Button>
     </div>
+  )
+}
+
+/** Agent-directory state (unwired / loading / error+retry / empty / ready picker). */
+function PreviewAgentDirectory({ props }: { readonly props: PromptPreviewPanelProps }): ReactNode {
+  const list = props.agentList
+  if (list.status === 'unwired') {
+    return (
+      <span className="dim preview-note" data-preview-agents="unwired">
+        {props.t('registry.preview.agentsUnwired')}
+      </span>
+    )
+  }
+  if (list.status === 'loading') {
+    return (
+      <span className="dim preview-note" role="status" data-preview-agents="loading">
+        {props.t('registry.preview.agentsLoading')}
+      </span>
+    )
+  }
+  if (list.status === 'error') {
+    return (
+      <span className="preview-note" role="alert" data-preview-agents="error">
+        {props.t('registry.preview.agentsFailed', { message: list.message })}
+        {props.onRetryAgents === undefined
+          ? null
+          : (
+              <Button size="sm" variant="outline" onClick={() => props.onRetryAgents?.()}>
+                {props.t('shell.retry')}
+              </Button>
+            )}
+      </span>
+    )
+  }
+  if (list.names.length === 0) {
+    return (
+      <span className="dim preview-note" data-preview-agents="empty">
+        {props.t('registry.preview.noAgents')}
+      </span>
+    )
+  }
+  const agent = props.state.agent
+  return (
+    <select
+      className="select preview-agent"
+      value={agent ?? ''}
+      aria-label={props.t('registry.preview.agentSelect')}
+      onChange={(event: { target: { value: string } }) => props.onAgent?.(event.target.value)}
+    >
+      {agent === null ? <option value="">{props.t('registry.preview.agentPlaceholder')}</option> : null}
+      {list.names.map((name) => <option key={name} value={name}>{name}</option>)}
+    </select>
   )
 }
 

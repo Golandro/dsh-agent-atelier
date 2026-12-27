@@ -85,7 +85,7 @@ function harnessWithFetch(fetchImpl: typeof fetch, reload: ReloadFn = async () =
     applyRegistryEdit: (edit, options) => client.applyRegistryEdit(edit, options),
     reloadAfterWrite: async (options) => {
       reloads.push(options)
-      return await reload(options)
+      await reload(options)
     },
   })
   return { writer, reloads, fetchCalls: () => calls, requests }
@@ -111,7 +111,6 @@ describe('registry writes: single edit', () => {
     expect(outcome.status).toBe('ok')
     expect(outcome.changedCount).toBe(1)
     expect(outcome.rows).toEqual([{ ok: true, editIndex: 0, file: REGISTRY }])
-    expect(outcome.snapshot).toEqual(SNAPSHOT)
     expect(h.reloads).toHaveLength(1)
     expect(h.reloads[0]?.cwd).toBe(PROJECT)
   })
@@ -421,7 +420,6 @@ describe('registry writes: abort and reload failure', () => {
     expect(outcome.changedCount).toBe(1)
     expect(outcome.rows[0]).toMatchObject({ ok: true, file: REGISTRY })
     expect(outcome.reloadError).toBe('state read failed')
-    expect(outcome.snapshot).toBeUndefined()
     expect(h.reloads).toHaveLength(1)
   })
 
@@ -444,7 +442,6 @@ describe('registry writes: abort and reload failure', () => {
       },
       reloadAfterWrite: async (options) => {
         reloads.push(options)
-        return SNAPSHOT
       },
     })
 

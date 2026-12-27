@@ -25,6 +25,7 @@ import { OperationHistory } from './operation-history.tsx'
 
 import type { ComposedAgentDocument, ControlSnapshot, WritePlan } from '../../control/index.ts'
 import type {
+  AgentListHandler,
   PanelFocus,
   PromptLineageHandler,
   PromptPreviewHandler,
@@ -77,7 +78,8 @@ export interface AgentsViewProps {
 
 /** registry 两页共享的纯 props 切片（t 座位由挂载器从全局运行时取）。 */
 export interface RegistryBaseViewProps {
-  readonly snapshot: ControlSnapshot
+  /** 页面回读成功信号：registry 两页据此重取投影 / 继承 / 链。 */
+  readonly refreshKey: number
   readonly focus?: PanelFocus | null | undefined
   onFocusConsumed?: (() => void) | undefined
   onRequestFocus?: ((focus: PanelFocus, destination?: RegistryDestination) => void) | undefined
@@ -96,6 +98,8 @@ export interface ModelsViewProps extends RegistryBaseViewProps {
 /** 系统提示词视图的纯 props。 */
 export interface PromptsViewProps extends RegistryBaseViewProps {
   readonly activeViewId: string
+  /** 提示词预览 agent 名单读面（`/agents` 集合）；缺席时预览名单不接线。 */
+  readonly onAgentList?: AgentListHandler | undefined
   readonly onPreviewRequest?: PromptPreviewHandler | undefined
 }
 
@@ -255,7 +259,7 @@ export function ModelsView(props: ModelsViewProps): ReactNode {
       {/* 挂载器从全局运行时取当前座位并下传到 registry chunk（票 #100 / #153）。 */}
       <RegistryMount
         view="models"
-        snapshot={props.snapshot}
+        refreshKey={props.refreshKey}
         focus={props.focus}
         onFocusConsumed={props.onFocusConsumed}
         onRequestFocus={props.onRequestFocus}
@@ -281,7 +285,8 @@ export function PromptsView(props: PromptsViewProps): ReactNode {
     >
       <RegistryMount
         view="prompts"
-        snapshot={props.snapshot}
+        refreshKey={props.refreshKey}
+        onAgentList={props.onAgentList}
         focus={props.focus}
         onFocusConsumed={props.onFocusConsumed}
         onRequestFocus={props.onRequestFocus}

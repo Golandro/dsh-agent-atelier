@@ -338,6 +338,16 @@ _Avoid_: 新动作式 `plan` REST 路由、通用 `/change-set-*`、把 `{cwd, p
 _Owner_: control
 _Avoid_: 扩冻结 `ControlClient` 成员、客户端自算摘要 / 组装 entry、HTTP plan 不支持 / 跳过、条件写
 
+**agent 集合读取端口（AgentReadPort）**:
+#268 的控制客户端可选能力交叉类型（不扩冻结 `ControlClient`）：`listAgents(options?)` 读 `GET /agent-atelier/agents` 集合（`AgentCollectionPayload`），内存、HTTP、RPC 三适配器实现并跑同一契约；HTTP 只发软 `cwd` 查询、无 mutation 头；主壳经 `agentListHandlerOf` 绑定为 `RegistryViewProps.onAgentList` 供系统提示词页预览名单，不从 `ControlSnapshot` 推导。
+_Owner_: control
+_Avoid_: 扩冻结 `ControlClient` 成员、客户端从快照推导预览名单、把集合读当写面
+
+**刷新信号（refreshKey）**:
+#268 的页面显式刷新信号：`useWorkspaceReload` 只在一次成功快照回读替换后递增，经 `RegistryViewProps.refreshKey` 传给 registry 两页驱动投影 / 继承 / `/agents` 名单重取；`RegistryWriteOutcome` 不再携带快照，回读失败经 `reloadError` 触发本地重试；失败 / 拒绝 / 零写不推进。
+_Owner_: client
+_Avoid_: 把快照引用变化当刷新信号、回读失败推进信号、在 chunk 内自行发起 reload
+
 **模型关系投影（model relation projection）**:
 控制核心从同代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断、注入观测与同代组态 / 管理归属解析计算出的只读 DTO：三空间两类别行、层关系、池与 fan-in / 触达、组折叠与组选择 / 管理归属事实、计数、可用性与查询结果；健康只在就绪观测轴上给逐条目最终值，不写回配置、不缓存、不重跑层合并。组选择 / 管理归属 / 来源指针 / 诊断字段属业务展示字段并进入 `/registry-view` 内容清单令牌；`PromptLineage` 不承载组选择事实。
 _Owner_: control

@@ -70,6 +70,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
     scope,
     handleSelectWorkspace,
     snapshot,
+    refreshKey,
     selected,
     draftsForAgent,
     dirtyCount,
@@ -99,6 +100,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
     handleChainReport,
     handleRegistryView,
     handlePromptLineage,
+    handleAgentList,
     handlePreviewRequest,
     reports,
   } = useAgentsWorkspace(props)
@@ -130,7 +132,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
       onRetryCompose: requestCompose,
     },
     models: {
-      snapshot,
+      refreshKey,
       focus: pendingFocus?.destination === 'models' ? pendingFocus.focus : null,
       onFocusConsumed: handleFocusConsumed,
       onRequestFocus: handleFocusRequest,
@@ -141,7 +143,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
       onPromptLineage: handlePromptLineage,
     },
     prompts: {
-      snapshot,
+      refreshKey,
       focus: pendingFocus?.destination === 'prompts' ? pendingFocus.focus : null,
       onFocusConsumed: handleFocusConsumed,
       onRequestFocus: handleFocusRequest,
@@ -149,6 +151,7 @@ export function AgentsWorkspace(props: AgentsWorkspaceProps): ReactNode {
       registryWriteBusy,
       onChainReport: handleChainReport,
       onPromptLineage: handlePromptLineage,
+      onAgentList: handleAgentList,
       onPreviewRequest: handlePreviewRequest,
     },
     history: {

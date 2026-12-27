@@ -327,6 +327,11 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       return readPromptLineage(body)
     },
 
+    async listAgents(call) {
+      const body = await request('agents', 'GET', undefined, call)
+      return readCollectionPayload<AgentCollectionPayload>(body, 'agents')
+    },
+
     async readPromptLineage(call) {
       return await requestRead('prompt-lineage', readPromptLineage, call)
     },

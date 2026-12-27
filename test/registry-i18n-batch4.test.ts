@@ -197,7 +197,7 @@ function previewPanel(t: typeof testT, request: unknown, extra: Record<string, u
   return renderToStaticMarkup(h(PromptPreviewPanel, {
     t,
     state: { ...INITIAL_PREVIEW_PANEL_STATE, agent: 'reviewer', request } as any,
-    agents: ['reviewer', 'coder'],
+    agentList: { status: 'ready', names: ['reviewer', 'coder'] },
     wired: true,
     onAgent: () => {},
     onRequest: () => {},
@@ -288,7 +288,7 @@ describe('批次四：中文逐字不变', () => {
     expect(previewPanel(testT, { status: 'loading', agent: 'reviewer' })).toContain('正在装配 reviewer 的系统提示词…')
     expect(previewPanel(testT, { status: 'error', agent: 'reviewer', message: 'boom' })).toContain('预览读取失败：boom')
     expect(renderToStaticMarkup(h(PromptPreviewPanel, {
-      t: testT, state: INITIAL_PREVIEW_PANEL_STATE, agents: [], wired: false,
+      t: testT, state: INITIAL_PREVIEW_PANEL_STATE, agentList: { status: 'ready', names: [] }, wired: false,
     }))).toContain('没有接入预览读面')
   })
 
