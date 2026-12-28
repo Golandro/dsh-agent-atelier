@@ -12,7 +12,7 @@
  *        首次激活才挂载、之后 hidden 保活，选中 agent、草稿与滚动位置不丢。
  *
  * 数据流：页面持有本组件作用域内的一个控制客户端实例（由壳按座位优先、缺席回退选出）；
- *   onSelect → /agents 集合解析身份 → 父详情 + chunks；
+ *   onSelect → /agents 集合解析身份 → 只读一次父详情（不读 chunks）；
  *   drafts 按「工作空间 + agent」分桶（Record<scopeKey, Record<agentName, Record<blockId, string>>>），
  *   草稿文本与块原文一致时清除（不打扰编辑器，仅记账）。
  *

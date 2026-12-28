@@ -5,7 +5,8 @@
  * core, and returns domain data. Failures keep the control domain shapes:
  * plan rejections and write reports are data; hard failures are the domain
  * errors the core throws. The three manifest read faces (`state`,
- * `registryView`, `promptLineage`) carry one server-authoritative content
+ * `registryView`, `promptLineage`) and the model detail read carry one
+ * server-authoritative content
  * manifest token (`b3s:` + base64url(BLAKE3(canonical JSON manifest))); token
  * values are opaque data here, with HTTP quoting belonging to the wire. Read
  * resources return payloads without an `etag`; chunk payloads carry their own
@@ -16,6 +17,7 @@ import { isAbsolute } from 'node:path'
 import { errorMessage, isAbortError, throwIfAborted } from './client-contract/client-errors.ts'
 import { planDirtyEdits } from './core.ts'
 import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
+import { manifestTokenOfModelDetail } from './read-manifest.ts'
 
 import type { PromptPreviewResponse } from '../contract/index.ts'
 import type { ControlCore } from './core.ts'
@@ -259,7 +261,11 @@ export interface ControlHandler {
     cwd: string | null | undefined,
     call?: EndpointCallOptions,
   ): Promise<AgentDetailPayload>
-  modelDetail(modelName: string, cwd: string | null | undefined, call?: EndpointCallOptions): Promise<ModelDetailPayload>
+  modelDetail(
+    modelName: string,
+    cwd: string | null | undefined,
+    call?: EndpointCallOptions,
+  ): Promise<EndpointRead<ModelDetailPayload>>
   agentChunks(
     providerId: string,
     origin: string,
@@ -518,7 +524,8 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
 
     async modelDetail(modelName, cwd, call) {
       guard(call)
-      return await deps.core.modelDetail(modelName, { cwd: normalizeEndpointCwd(cwd) })
+      const value = await deps.core.modelDetail(modelName, { cwd: normalizeEndpointCwd(cwd) })
+      return { value, etag: manifestTokenOfModelDetail(value) }
     },
 
     async agentChunks(providerId, origin, agentName, cwd, call) {

@@ -21,7 +21,6 @@ import type {
   AgentResourceIdentity,
   AliasCollectionPayload,
   AssembliesPayload,
-  ChunkPayload,
   FindingsPayload,
   ModelCollectionPayload,
   ModelResource,
@@ -147,19 +146,6 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     const { response, parsed } = await requestRaw(endpoint, method, payload, call, query, undefined, cwdPlacement)
     if (!response.ok) throw errorFromBody(response.status, isRecord(parsed) ? parsed : {})
     if (!isRecord(parsed)) throw new ControlClientError(500, 'internal', 'control route returned a non-object body')
-    return parsed
-  }
-
-  /** Send one GET read whose success body is a JSON array (no envelope). */
-  async function requestArray(
-    endpoint: string,
-    call: ControlClientOptions | undefined,
-  ): Promise<readonly unknown[]> {
-    const { response, parsed } = await requestRaw(endpoint, 'GET', undefined, call)
-    if (!response.ok) throw errorFromBody(response.status, isRecord(parsed) ? parsed : {})
-    if (!Array.isArray(parsed)) {
-      throw new ControlClientError(500, 'internal', 'control route response must be a JSON array')
-    }
     return parsed
   }
 
@@ -305,11 +291,6 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     async readAgentDetail(target, call) {
       const body = await request(agentResourceEndpoint(target), 'GET', undefined, call)
       return readAgentDetailPayload(body)
-    },
-
-    async readAgentChunks(target, call) {
-      const body = await requestArray(agentResourceEndpoint(target, 'chunks'), call)
-      return readChunkPayloads(body)
     },
 
     async chainReport(agentName, call) {
@@ -647,25 +628,6 @@ function readAgentDetailPayload(body: JsonRecord): AgentDetailPayload {
     throw new ControlClientError(500, 'internal', 'control route agent detail is missing or invalid "blocks"')
   }
   return body as unknown as AgentDetailPayload
-}
-
-function readChunkPayloads(value: readonly unknown[]): readonly ChunkPayload[] {
-  return value.map((raw, index) => {
-    if (!isRecord(raw)) {
-      throw new ControlClientError(500, 'internal', `control route chunks[${index}] must be an object`)
-    }
-    const { slot, etag, text } = raw
-    if (typeof slot !== 'number' || !Number.isInteger(slot) || slot < 0) {
-      throw new ControlClientError(500, 'internal', `control route chunks[${index}].slot must be a non-negative integer`)
-    }
-    if (typeof etag !== 'string' || etag.length === 0) {
-      throw new ControlClientError(500, 'internal', `control route chunks[${index}].etag must be a nonempty string`)
-    }
-    if (typeof text !== 'string') {
-      throw new ControlClientError(500, 'internal', `control route chunks[${index}].text must be a string`)
-    }
-    return { slot, etag, text }
-  })
 }
 
 function trimTrailingSlash(value: string): string {

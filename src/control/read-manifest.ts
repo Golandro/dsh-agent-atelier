@@ -8,6 +8,7 @@ import { contentTokenOf } from '../catalog/index.ts'
 
 import type { RegistryView } from './registry-view.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
+import type { ModelDetailPayload } from './client-contract/read-resources.ts'
 import type { ControlStatePayload } from './types.ts'
 
 /** Raised when a read-face response carries a field with no manifest classification. */
@@ -101,6 +102,25 @@ const modelDefinitionSchema = object({
   path: field(),
   synthesized: field(),
   digests: field(digestsSchema),
+})
+
+// Model detail is the effective-entry projection without `sysPrompt` / `digests`;
+// its digest metadata (`entryETag` + ordered `chunks`) is catalog-owned server
+// data and is classified explicitly here instead of being recomputed.
+const modelDetailSchema = object({
+  cwd: field(),
+  scope: field(scopeSchema),
+  modelName: field(),
+  provider: field(),
+  model: field(),
+  available: field(),
+  modelGroup: field(),
+  effort: field(),
+  source: field(),
+  path: field(),
+  synthesized: field(),
+  entryETag: field(),
+  chunks: field(arrayItems(chunkDigestSchema)),
 })
 
 const aliasDeclarationSchema = object({
@@ -463,6 +483,16 @@ export function manifestOfState(state: ControlStatePayload): unknown {
 /** Content manifest token of `/state`. */
 export function manifestTokenOfState(state: ControlStatePayload): string {
   return contentTokenOf(manifestOfState(state))
+}
+
+/** Classified manifest of one model detail read (digest fields are server-owned data). */
+export function manifestOfModelDetail(detail: ModelDetailPayload): unknown {
+  return projectSchema(detail, modelDetailSchema, EMPTY_CONTEXT, 'modelDetail')
+}
+
+/** Content manifest token of one model detail read. */
+export function manifestTokenOfModelDetail(detail: ModelDetailPayload): string {
+  return contentTokenOf(manifestOfModelDetail(detail))
 }
 
 /** Classified manifest of `/registry-view`; `observedAt` is excluded. */

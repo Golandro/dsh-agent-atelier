@@ -1,8 +1,9 @@
 /**
- * Canonical agent-resource reads + cache route (#257 frontend switch, #276):
- * the memory, HTTP and RPC adapters answer the same parent detail / chunks /
- * chain-report / prompt-preview values; HTTP uses the canonical resource
- * routes and RPC its canonical methods; the cache clear goes to DELETE /cache.
+ * Canonical agent-resource reads + cache route (#257 frontend switch, #276 / #286):
+ * the memory, HTTP and RPC adapters answer the same parent detail and other
+ * reads (chain-report / prompt-preview); the editor no longer has a chunk read
+ * on this port. HTTP uses the canonical resource routes and RPC its canonical
+ * methods; the cache clear goes to DELETE /cache.
  */
 import { join } from 'node:path'
 
@@ -94,9 +95,6 @@ function rpcRemoteOf(core: InMemoryControlCore, calls: string[] = []): AgentAtel
     agentDetail: async (providerId: string, origin: string, agentName: string, cwd?: string | null, signal?: AbortSignal) => {
       return await wrap('agentDetail', () => service.agentDetail(providerId, origin, agentName, cwd, signal))
     },
-    agentChunks: async (providerId: string, origin: string, agentName: string, cwd?: string | null, signal?: AbortSignal) => {
-      return await wrap('agentChunks', () => service.agentChunks(providerId, origin, agentName, cwd, signal))
-    },
     chain: async (agentName: string, cwd?: string | null, signal?: AbortSignal) => {
       return await wrap('chain', () => service.chain(agentName, cwd, signal))
     },
@@ -125,120 +123,134 @@ function adapters() {
   }
 }
 
-describe('agent resource read port adapters (#257)', () => {
-  it('returns the same detail, chunks, chain report and prompt preview through memory, HTTP and RPC', async () => {
-    const pair = adapters()
-    const [memoryDetail, httpDetail, rpcDetail] = await Promise.all([
-      pair.memory.readAgentDetail(IDENTITY),
-      pair.http.readAgentDetail(IDENTITY),
-      pair.rpc.readAgentDetail(IDENTITY),
-    ])
-    expect(httpDetail).toEqual(memoryDetail)
-    expect(rpcDetail).toEqual(memoryDetail)
-    expect(memoryDetail.agentName).toBe('alpha')
-    expect(memoryDetail.framing).toEqual({ kind: 'fenced', opening: '---\n', closing: '---\n' })
-    expect(memoryDetail.blocks).toEqual([
-      { id: 'frontmatter', kind: 'frontmatter', file: join(AGENTS, 'alpha', 'alpha.agent.md'), text: 'name: Alpha\n' },
-      { id: 'prose', kind: 'prose', file: join(AGENTS, 'alpha', 'alpha.agent.md'), text: 'Alpha body\n' },
-    ])
+describe('agent resource read port adapters (#257 / #286)', () => {
+  describe('文档读', () => {
+    it('returns the same parent detail with framing and blocks through memory, HTTP and RPC', async () => {
+      const pair = adapters()
+      const [memoryDetail, httpDetail, rpcDetail] = await Promise.all([
+        pair.memory.readAgentDetail(IDENTITY),
+        pair.http.readAgentDetail(IDENTITY),
+        pair.rpc.readAgentDetail(IDENTITY),
+      ])
+      expect(httpDetail).toEqual(memoryDetail)
+      expect(rpcDetail).toEqual(memoryDetail)
+      expect(memoryDetail.agentName).toBe('alpha')
+      expect(memoryDetail.framing).toEqual({ kind: 'fenced', opening: '---\n', closing: '---\n' })
+      expect(memoryDetail.blocks).toEqual([
+        { id: 'frontmatter', kind: 'frontmatter', file: join(AGENTS, 'alpha', 'alpha.agent.md'), text: 'name: Alpha\n' },
+        { id: 'prose', kind: 'prose', file: join(AGENTS, 'alpha', 'alpha.agent.md'), text: 'Alpha body\n' },
+      ])
+      expect(pair.rpcCalls).toEqual(['agentDetail'])
+    })
 
-    const [memoryChunks, httpChunks, rpcChunks] = await Promise.all([
-      pair.memory.readAgentChunks(IDENTITY),
-      pair.http.readAgentChunks(IDENTITY),
-      pair.rpc.readAgentChunks(IDENTITY),
-    ])
-    expect(httpChunks).toEqual(memoryChunks)
-    expect(rpcChunks).toEqual(memoryChunks)
-    expect(memoryChunks).toEqual([{ slot: 0, text: 'Alpha body', etag: expect.any(String) }])
-    expect(memoryChunks[0]?.etag).toBe(memoryDetail.chunks[0]?.etag)
+    it('requests only the canonical detail path with query cwd and never the removed chunk arrays or legacy actions', async () => {
+      const core = createCore()
+      const requests: { url: URL; method: string; headers: Record<string, string>; body: string | undefined }[] = []
+      const recording: typeof fetch = async (input, init) => {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+        requests.push({
+          url,
+          method: init?.method ?? 'GET',
+          headers: Object.fromEntries(new Headers(init?.headers).entries()),
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        })
+        return await bridge(core)(input, init)
+      }
+      const http = createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: recording, cwd: PROJECT })
+      await http.readAgentDetail(IDENTITY)
 
-    const [memoryChain, httpChain, rpcChain] = await Promise.all([
-      pair.memory.readAgentChainReport(IDENTITY),
-      pair.http.readAgentChainReport(IDENTITY),
-      pair.rpc.readAgentChainReport(IDENTITY),
-    ])
-    expect(httpChain).toEqual(memoryChain)
-    expect(rpcChain).toEqual(memoryChain)
+      expect(requests.map((request) => request.url.pathname)).toEqual([
+        '/agent-atelier/agents/project-dsh/user/alpha',
+      ])
+      expect(requests.map((request) => request.method)).toEqual(['GET'])
+      expect(Object.fromEntries(requests[0]!.url.searchParams)).toEqual({ cwd: PROJECT })
+      expect(requests[0]?.headers[CLIENT_MARKER_HEADER]).toBeUndefined()
+      expect(requests.some((request) => request.url.pathname.includes('/chunks'))).toBe(false)
+      expect(requests.some((request) => request.url.pathname.endsWith('/document'))).toBe(false)
+      expect(requests.some((request) => /\/(compose|chain|prompt-preview)$/u.test(request.url.pathname))).toBe(false)
+    })
 
-    const [memoryPreview, httpPreview, rpcPreview] = await Promise.all([
-      pair.memory.readAgentPromptPreview(IDENTITY),
-      pair.http.readAgentPromptPreview(IDENTITY),
-      pair.rpc.readAgentPromptPreview(IDENTITY),
-    ])
-    expect(httpPreview).toEqual(memoryPreview)
-    expect(rpcPreview).toEqual(memoryPreview)
-    expect(memoryPreview.agentName).toBe('alpha')
-    expect(pair.rpcCalls).toEqual(['agentDetail', 'agentChunks', 'chain', 'promptPreview'])
+    it('unknown identity rejects with 404 on detail through every adapter', async () => {
+      const pair = adapters()
+      const wrong: AgentResourceIdentity = { providerId: 'user-dsh', origin: 'user', agentName: 'alpha' }
+      const errors = await Promise.all([
+        pair.memory.readAgentDetail(wrong).catch((error: unknown) => error),
+        pair.http.readAgentDetail(wrong).catch((error: unknown) => error),
+        pair.rpc.readAgentDetail(wrong).catch((error: unknown) => error),
+      ])
+      for (const error of errors) {
+        expect(error).toBeInstanceOf(ControlClientError)
+        expect((error as ControlClientError).status).toBe(404)
+        expect((error as ControlClientError).code).toBe('not-found')
+      }
+    })
+
+    it('pre-aborted detail calls reject with AbortError through every adapter', async () => {
+      const pair = adapters()
+      const controller = new AbortController()
+      controller.abort()
+      const errors = await Promise.all([
+        pair.memory.readAgentDetail(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+        pair.http.readAgentDetail(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+        pair.rpc.readAgentDetail(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+      ])
+      for (const error of errors) expect(isAbortError(error)).toBe(true)
+    })
   })
 
-  it('HTTP reads hit the canonical resource routes with query cwd and no legacy action routes', async () => {
-    const core = createCore()
-    const requests: { url: URL; method: string; headers: Record<string, string>; body: string | undefined }[] = []
-    const recording: typeof fetch = async (input, init) => {
-      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
-      requests.push({
-        url,
-        method: init?.method ?? 'GET',
-        headers: Object.fromEntries(new Headers(init?.headers).entries()),
-        body: typeof init?.body === 'string' ? init.body : undefined,
-      })
-      return await bridge(core)(input, init)
-    }
-    const http = createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: recording, cwd: PROJECT })
-    await http.readAgentDetail(IDENTITY)
-    await http.readAgentChunks(IDENTITY)
-    await http.readAgentChainReport(IDENTITY)
-    await http.readAgentPromptPreview(IDENTITY)
+  describe('其他读', () => {
+    it('returns the same chain report and prompt preview through memory, HTTP and RPC', async () => {
+      const pair = adapters()
+      const [memoryChain, httpChain, rpcChain] = await Promise.all([
+        pair.memory.readAgentChainReport(IDENTITY),
+        pair.http.readAgentChainReport(IDENTITY),
+        pair.rpc.readAgentChainReport(IDENTITY),
+      ])
+      expect(httpChain).toEqual(memoryChain)
+      expect(rpcChain).toEqual(memoryChain)
 
-    expect(requests.map((request) => request.url.pathname)).toEqual([
-      '/agent-atelier/agents/project-dsh/user/alpha',
-      '/agent-atelier/agents/project-dsh/user/alpha/chunks',
-      '/agent-atelier/agents/project-dsh/user/alpha/chain-report',
-      '/agent-atelier/agents/project-dsh/user/alpha/prompt-previews',
-    ])
-    expect(requests.map((request) => request.method)).toEqual(['GET', 'GET', 'GET', 'POST'])
-    for (const request of requests) {
-      expect(Object.fromEntries(request.url.searchParams)).toEqual({ cwd: PROJECT })
-    }
-    expect(requests[0]?.headers[CLIENT_MARKER_HEADER]).toBeUndefined()
-    expect(requests[1]?.headers[CLIENT_MARKER_HEADER]).toBeUndefined()
-    expect(requests[2]?.headers[CLIENT_MARKER_HEADER]).toBeUndefined()
-    expect(requests[3]?.headers[CLIENT_MARKER_HEADER]).toBe(CLIENT_MARKER_VALUE)
-    expect(requests[3]?.headers['content-type']).toBe('application/json')
-    expect(requests.some((request) => request.url.pathname.endsWith('/document'))).toBe(false)
-  })
+      const [memoryPreview, httpPreview, rpcPreview] = await Promise.all([
+        pair.memory.readAgentPromptPreview(IDENTITY),
+        pair.http.readAgentPromptPreview(IDENTITY),
+        pair.rpc.readAgentPromptPreview(IDENTITY),
+      ])
+      expect(httpPreview).toEqual(memoryPreview)
+      expect(rpcPreview).toEqual(memoryPreview)
+      expect(memoryPreview.agentName).toBe('alpha')
+      expect(pair.rpcCalls).not.toContain('agentChunks')
+    })
 
-  it('unknown identity rejects with 404 on detail and chunks through every adapter', async () => {
-    const pair = adapters()
-    const wrong: AgentResourceIdentity = { providerId: 'user-dsh', origin: 'user', agentName: 'alpha' }
-    const errors = await Promise.all([
-      pair.memory.readAgentDetail(wrong).catch((error: unknown) => error),
-      pair.http.readAgentDetail(wrong).catch((error: unknown) => error),
-      pair.rpc.readAgentDetail(wrong).catch((error: unknown) => error),
-      pair.memory.readAgentChunks(wrong).catch((error: unknown) => error),
-      pair.http.readAgentChunks(wrong).catch((error: unknown) => error),
-      pair.rpc.readAgentChunks(wrong).catch((error: unknown) => error),
-    ])
-    for (const error of errors) {
-      expect(error).toBeInstanceOf(ControlClientError)
-      expect((error as ControlClientError).status).toBe(404)
-      expect((error as ControlClientError).code).toBe('not-found')
-    }
-  })
+    it('HTTP other reads hit the canonical routes with query cwd and no chunk arrays or legacy actions', async () => {
+      const core = createCore()
+      const requests: { url: URL; method: string; headers: Record<string, string>; body: string | undefined }[] = []
+      const recording: typeof fetch = async (input, init) => {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+        requests.push({
+          url,
+          method: init?.method ?? 'GET',
+          headers: Object.fromEntries(new Headers(init?.headers).entries()),
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        })
+        return await bridge(core)(input, init)
+      }
+      const http = createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: recording, cwd: PROJECT })
+      await http.readAgentChainReport(IDENTITY)
+      await http.readAgentPromptPreview(IDENTITY)
 
-  it('pre-aborted calls reject with AbortError through every adapter', async () => {
-    const pair = adapters()
-    const controller = new AbortController()
-    controller.abort()
-    const errors = await Promise.all([
-      pair.memory.readAgentDetail(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
-      pair.http.readAgentDetail(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
-      pair.rpc.readAgentDetail(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
-      pair.memory.readAgentChunks(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
-      pair.http.readAgentChunks(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
-      pair.rpc.readAgentChunks(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
-    ])
-    for (const error of errors) expect(isAbortError(error)).toBe(true)
+      expect(requests.map((request) => request.url.pathname)).toEqual([
+        '/agent-atelier/agents/project-dsh/user/alpha/chain-report',
+        '/agent-atelier/agents/project-dsh/user/alpha/prompt-previews',
+      ])
+      expect(requests.map((request) => request.method)).toEqual(['GET', 'POST'])
+      for (const request of requests) {
+        expect(Object.fromEntries(request.url.searchParams)).toEqual({ cwd: PROJECT })
+      }
+      expect(requests[0]?.headers[CLIENT_MARKER_HEADER]).toBeUndefined()
+      expect(requests[1]?.headers[CLIENT_MARKER_HEADER]).toBe(CLIENT_MARKER_VALUE)
+      expect(requests[1]?.headers['content-type']).toBe('application/json')
+      expect(requests.some((request) => request.url.pathname.includes('/chunks'))).toBe(false)
+      expect(requests.some((request) => request.url.pathname.endsWith('/document'))).toBe(false)
+    })
   })
 })
 

@@ -43,7 +43,6 @@ import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } f
 import type {
   AgentResource,
   AgentResourceIdentity,
-  ChunkPayload,
   ModelResource,
 } from './client-contract/read-resources.ts'
 import type {
@@ -334,15 +333,6 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
       throwIfAborted(options?.signal)
       try {
         return await core.agentDetail(target.providerId, target.origin, target.agentName, scopeOf(options))
-      } catch (error) {
-        throw composeError(error)
-      }
-    },
-
-    async readAgentChunks(target, options): Promise<readonly ChunkPayload[]> {
-      throwIfAborted(options?.signal)
-      try {
-        return await core.agentChunks(target.providerId, target.origin, target.agentName, scopeOf(options))
       } catch (error) {
         throw composeError(error)
       }

@@ -2,7 +2,7 @@
 /**
  * AgentsWorkspace 按需读取 / 视图激活模型的关键回归（票 #279）：
  * 外壳只读 /state；切工作空间先校验新 cwd 的 /state，失败回退；
- * 智能体页首读 /agents，选中后并行读父详情 + chunks；写后只推进 refreshKey；
+ * 智能体页首读 /agents，选中后只读一次父详情（不再读 chunks）；写后只推进 refreshKey；
  * 手动刷新发带 cwd 的 invalidate 再重读 /state，隐藏页签不重取。
  */
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
@@ -99,6 +99,9 @@ function Probe(): ReactNode {
       data-selected={runtime.agents.selected ?? ''}
       data-agents={runtime.agents.agents.map((agent) => agent.agentName).join(',')}
       data-agents-status={runtime.agents.agentsStatus}
+      data-doc-ready={runtime.agents.doc !== null ? 'yes' : 'no'}
+      data-save={runtime.agents.save.status}
+      data-dirty={String(runtime.agents.dirtyCount)}
       data-advisor={runtime.agents.advisor.status}
       data-workspace={runtime.agents.workspaceTitle}
       data-models-refresh={String(runtime.models.refreshKey)}
@@ -113,6 +116,9 @@ function Probe(): ReactNode {
       <button onClick={() => { void runtime.models.onChainReport?.('alpha').catch(() => {}) }}>chain</button>
       <button onClick={() => { void runtime.prompts.onAgentList?.().catch(() => {}) }}>agent-list</button>
       <button onClick={() => { void runtime.prompts.onPreviewRequest?.('alpha').catch(() => {}) }}>preview</button>
+      <button onClick={() => runtime.agents.onDraftText('prose', 'changed')}>draft</button>
+      <button onClick={() => runtime.agents.onSaveAll()}>save-all</button>
+      <button onClick={() => runtime.agents.onConfirmCommit()}>confirm</button>
     </div>
   )
 }
@@ -122,7 +128,6 @@ type WorkspaceClient = ControlClient & {
   readonly listAgents: ReturnType<typeof vi.fn>
   readonly invalidate: ReturnType<typeof vi.fn>
   readonly readAgentDetail: ReturnType<typeof vi.fn>
-  readonly readAgentChunks: ReturnType<typeof vi.fn>
   readonly readAgentChainReport: ReturnType<typeof vi.fn>
   readonly readAgentPromptPreview: ReturnType<typeof vi.fn>
   readonly planAgentWrite: ReturnType<typeof vi.fn>
@@ -158,7 +163,6 @@ function clientWith(overrides: Partial<WorkspaceClient> = {}): WorkspaceClient {
     readSnapshot,
     listAgents,
     readAgentDetail: vi.fn(async () => DOC),
-    readAgentChunks: vi.fn(async () => [{ slot: 0, etag: 'b3s:chunk', text: 'original' }]),
     readAgentChainReport: vi.fn(async () => ({ report: {}, exhausted: false, healthObservation: { state: 'unavailable' } })),
     readAgentPromptPreview: vi.fn(async () => ({ agentName: 'alpha' })),
     planAgentWrite: vi.fn(async (_identity: unknown, _edits: readonly DocumentEdit[]) => PLAN),
@@ -207,7 +211,7 @@ function setupRuntime(): void {
 }
 
 describe('AgentsWorkspace 按需读面与视图激活', () => {
-  it('首次激活只读 /agents；选中后读父详情 + chunks；切空间先校验 /state 再取新 cwd 清单', async () => {
+  it('首次激活只读 /agents；选中后只读一次父详情；切空间先校验 /state 再取新 cwd 清单', async () => {
     setupRuntime()
     const client = clientWith()
     const view = renderWorkspace(client)
@@ -216,13 +220,11 @@ describe('AgentsWorkspace 按需读面与视图激活', () => {
     await waitFor(() => expect(client.listAgents).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/alpha' })))
     expect(client.readSnapshot).not.toHaveBeenCalled()
     expect(client.readAgentDetail).not.toHaveBeenCalled()
-    expect(client.readAgentChunks).not.toHaveBeenCalled()
 
     fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
     await waitFor(() => expect(client.readAgentDetail).toHaveBeenCalled())
-    await waitFor(() => expect(client.readAgentChunks).toHaveBeenCalled())
+    expect(client.readAgentDetail).toHaveBeenCalledTimes(1)
     expect(client.readAgentDetail.mock.calls[0]?.[1]).toMatchObject({ cwd: '/work/alpha' })
-    expect(client.readAgentChunks.mock.calls[0]?.[1]).toMatchObject({ cwd: '/work/alpha' })
     await waitFor(() => expect(probe().getAttribute('data-selected')).toBe('alpha'))
 
     fireEvent.click(view.getByRole('combobox'))
@@ -243,6 +245,33 @@ describe('AgentsWorkspace 按需读面与视图激活', () => {
     expect(sessionStorage.getItem(SCOPE_STORAGE_KEY)).toBe('ws-alpha')
     expect(client.invalidate).not.toHaveBeenCalled()
     expect(client.snapshot).not.toHaveBeenCalled()
+  })
+
+  it('无 chunk 能力或 readAgentChunks 抛错时，编辑器仍只读一次详情并可编辑保存', async () => {
+    setupRuntime()
+    const toxicChunks = vi.fn(async () => { throw new Error('chunk route should never be read') })
+    const client = Object.assign(clientWith(), { readAgentChunks: toxicChunks }) as WorkspaceClient & { readAgentChunks: typeof toxicChunks }
+    const view = renderWorkspace(client)
+    const probe = () => view.getByTestId('probe')
+
+    await waitFor(() => expect(probe().getAttribute('data-agents')).toBe('alpha'))
+    fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
+    await waitFor(() => expect(probe().getAttribute('data-doc-ready')).toBe('yes'))
+    expect(client.readAgentDetail).toHaveBeenCalledTimes(1)
+    expect(toxicChunks).not.toHaveBeenCalled()
+
+    fireEvent.click(view.getByRole('button', { name: 'draft' }))
+    await waitFor(() => expect(probe().getAttribute('data-dirty')).toBe('1'))
+    fireEvent.click(view.getByRole('button', { name: 'save-all' }))
+    await waitFor(() => expect(client.planAgentWrite).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(probe().getAttribute('data-save')).toBe('planned'))
+    fireEvent.click(view.getByRole('button', { name: 'confirm' }))
+    await waitFor(() => expect(client.applyAgentWrite).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(client.readAgentDetail).toHaveBeenCalledTimes(2))
+    expect(toxicChunks).not.toHaveBeenCalled()
+    const [identity, edits] = client.planAgentWrite.mock.calls[0] as [unknown, { kind: string; blockId?: string; text?: string }[]]
+    expect(identity).toEqual({ providerId: 'fs', origin: 'user', agentName: 'alpha' })
+    expect(edits).toEqual([{ kind: 'setBlockText', agentName: 'alpha', blockId: 'prose', text: 'changed' }])
   })
 
   it('切换失败：/state 校验失败时选择器保持原值并显示刷新失败，不读新 cwd 清单', async () => {

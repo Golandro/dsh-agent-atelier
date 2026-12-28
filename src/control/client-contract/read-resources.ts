@@ -1,8 +1,9 @@
 // Browser-safe read-resource DTOs and snapshot composition (#255).
 //
 // The REST resource faces and RPC read methods expose registry metadata
-// without prompt bodies: an agent's body and a model's effective `sysPrompt`
-// live only in the chunk subresource. Digest metadata is returned as the
+// without slot payload text: an agent's parent detail carries its raw
+// `framing` / `blocks` (never chunk text) and a model's effective `sysPrompt`
+// lives only in the chunk subresource. Digest metadata is returned as the
 // server-computed `entryETag` plus ordered `chunks`; clients never hash a
 // payload or assemble an entry ETag themselves. The legacy `ControlSnapshot`
 // on HTTP/RPC is assembled from these server reads so it carries metadata
@@ -78,7 +79,7 @@ export interface AliasCollectionPayload {
   readonly aliases: readonly AliasDefinition[]
 }
 
-/** `GET /agent-atelier/models/<modelName>` answer. */
+/** `GET /agent-atelier/models/<modelName>` answer (body; manifest token travels in the ETag / RPC `{ value, etag }`). */
 export interface ModelDetailPayload extends ModelResource {
   readonly cwd: string | null
   readonly scope: ControlScope

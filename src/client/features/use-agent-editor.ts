@@ -1,13 +1,13 @@
 /**
- * 智能体编辑器的选中 / 草稿 / compose / 保存管线 hook（票 #217 从 AgentsWorkspace 拆出）。
+ * 智能体编辑器的选中 / 草稿 / 文档读取 / 保存管线 hook（票 #217 从 AgentsWorkspace 拆出）。
  *
- * 草稿按「工作空间 + agent」分桶；compose 随选中与范围重跑；保存统一走
+ * 草稿按「工作空间 + agent」分桶；父详情读取随选中与范围重跑；保存统一走
  * plan 预览 → commit 的单一写管线，并记录历史报告。只经传入的 ControlClient
  * 发请求，不读宿主服务。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ControlClientError, errorMessage, isAbortError } from '../../control/client-contract/client-errors.ts'
-import { agentChunksReaderOf, agentDetailReaderOf, agentIdentityOf, agentWriterOf } from '../ui-core/agent-identity.ts'
+import { agentDetailReaderOf, agentIdentityOf, agentWriterOf } from '../ui-core/agent-identity.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
 
 import type { AgentDetailPayload, AgentResource, ControlClient, DocumentEdit, WriteResult } from '../../control/index.ts'
@@ -101,7 +101,8 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
     writeAbortRef.current?.abort()
   }, [])
 
-  // 文档读取：选中 + 集合身份就绪后并行读父详情与 chunks；隐藏期间不重取，
+  // 文档读取：选中 + 集合身份就绪且视图激活后只读一次父详情（framing + blocks）；
+  // 不读 chunk，chunk 端点失败与编辑器无关；隐藏期间不重取，
   // 重新激活时仅 cwd / refreshKey / 选中变化（陈旧）才重读。
   useEffect(() => {
     if (selected === null) {
@@ -142,13 +143,9 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
       setDocError(t('panel.editor.documentReadUnavailable'))
       return () => controller.abort()
     }
-    const chunksReader = agentChunksReaderOf(client)
     const detailRead = reader.readAgentDetail(selectedIdentity, { signal: controller.signal, cwd })
-    const chunksRead = chunksReader === undefined
-      ? Promise.resolve([])
-      : chunksReader.readAgentChunks(selectedIdentity, { signal: controller.signal, cwd })
-    Promise.all([detailRead, chunksRead])
-      .then(([next]) => {
+    detailRead
+      .then((next) => {
         if (controller.signal.aborted) return
         composeKeyRef.current = requestKey
         setDoc(next)
@@ -287,7 +284,7 @@ export function useAgentEditor(input: AgentEditorInput): AgentEditorController {
         if (controller.signal.aborted) return
         const file = outcome.resource?.path ?? plan.entries[0]?.file ?? ''
         recordResults([{ ok: true, file, ...(outcome.unchanged ? { unchanged: true } : {}) }])
-        // 成功后只推进 refreshKey（当前视图据此重新 compose 父详情 + chunks）并清已提交块草稿。
+        // 成功后只推进 refreshKey（当前视图据此重新读取一次父详情）并清已提交块草稿。
         clearCommittedDrafts(edits)
         setSave({ status: 'idle' })
         onWriteApplied()

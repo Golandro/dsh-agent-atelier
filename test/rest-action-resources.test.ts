@@ -108,30 +108,25 @@ function previewResponse(request: PromptPreviewRequest): PromptPreviewResponse {
 }
 
 describe('REST resource routes (#258)', () => {
-  it('removes GET document and serves chunk arrays as bare JSON arrays without HTTP ETags', async () => {
+  it('removes GET document and the collection chunk array routes', async () => {
     const core = createCore()
     const gone = await call(core, `${AGENT_PATH}/document`, { search: cwdSearch() })
     expect(gone.status).toBe(404)
     expect(errorCode(gone)).toBe('not-found')
 
     const canonical = await call(core, AGENT_CHUNKS_PATH, { search: cwdSearch() })
-    expect(canonical.status).toBe(200)
-    expect(canonical.headers).toBeUndefined()
-    expect(Array.isArray(canonical.body)).toBe(true)
-    expect(canonical.body).toEqual([{ slot: 0, text: 'Alpha body', etag: expect.any(String) }])
+    expect(canonical.status).toBe(404)
+    expect(errorCode(canonical)).toBe('not-found')
 
     const conditional = await call(core, AGENT_CHUNKS_PATH, {
       search: cwdSearch(),
       headers: { 'if-none-match': '*' },
     })
-    expect(conditional.status).toBe(200)
-    expect(conditional.headers).toBeUndefined()
-    expect(conditional.body).toEqual(canonical.body)
+    expect(conditional.status).toBe(404)
 
     const modelChunks = await call(core, `${BASE}/models/gpt5/chunks`, { search: cwdSearch() })
-    expect(modelChunks.status).toBe(200)
-    expect(modelChunks.headers).toBeUndefined()
-    expect(modelChunks.body).toEqual([])
+    expect(modelChunks.status).toBe(404)
+    expect(errorCode(modelChunks)).toBe('not-found')
   })
 
   it('serves GET chain-report with the same payload as /chain, keeping exhaustion at 200', async () => {
@@ -151,15 +146,19 @@ describe('REST resource routes (#258)', () => {
 
   it('maps unknown and malformed identities and strict query failures on chunks/chain-report', async () => {
     const core = createCore()
-    for (const pathname of [AGENT_CHUNKS_PATH, CHAIN_REPORT_PATH]) {
-      const unknownName = await call(core, `${BASE}/agents/${PROVIDER}/${ORIGIN}/ghost/${pathname.split('/').at(-1)}`, { search: cwdSearch() })
+    const pathCases = [
+      [`${AGENT_CHUNKS_PATH}/0`, 'chunks/0'],
+      [CHAIN_REPORT_PATH, 'chain-report'],
+    ] as const
+    for (const [pathname, suffix] of pathCases) {
+      const unknownName = await call(core, `${BASE}/agents/${PROVIDER}/${ORIGIN}/ghost/${suffix}`, { search: cwdSearch() })
       expect(unknownName.status).toBe(404)
       expect(errorCode(unknownName)).toBe('not-found')
 
-      const wrongOrigin = await call(core, `${BASE}/agents/${PROVIDER}/built-in/${NAME}/${pathname.split('/').at(-1)}`, { search: cwdSearch() })
+      const wrongOrigin = await call(core, `${BASE}/agents/${PROVIDER}/built-in/${NAME}/${suffix}`, { search: cwdSearch() })
       expect(wrongOrigin.status).toBe(404)
 
-      const invalidOrigin = await call(core, `${BASE}/agents/${PROVIDER}/bogus/${NAME}/${pathname.split('/').at(-1)}`, { search: cwdSearch() })
+      const invalidOrigin = await call(core, `${BASE}/agents/${PROVIDER}/bogus/${NAME}/${suffix}`, { search: cwdSearch() })
       expect(invalidOrigin.status).toBe(400)
       expect(errorCode(invalidOrigin)).toBe('invalid-request')
 
@@ -171,7 +170,7 @@ describe('REST resource routes (#258)', () => {
       expect(duplicateCwd.status).toBe(400)
       expect(errorCode(duplicateCwd)).toBe('invalid-request')
 
-      const encodedSlash = await call(core, `${BASE}/agents/${PROVIDER}%2Fdsh/${ORIGIN}/${NAME}/${pathname.split('/').at(-1)}`, { search: cwdSearch() })
+      const encodedSlash = await call(core, `${BASE}/agents/${PROVIDER}%2Fdsh/${ORIGIN}/${NAME}/${suffix}`, { search: cwdSearch() })
       expect(encodedSlash.status).toBe(400)
       expect(errorCode(encodedSlash)).toBe('invalid-request')
     }
@@ -187,12 +186,13 @@ describe('REST resource routes (#258)', () => {
         [globalDoc]: '---\nname: Global\n---\nglobal body\n',
       },
     })
-    const chunks = await call(core, `${BASE}/agents/user-dsh/user/global/chunks`, {
+    const chunks = await call(core, `${BASE}/agents/user-dsh/user/global/chunks/0`, {
       search: new URLSearchParams({ cwd: 'relative/path' }),
     })
     expect(chunks.status).toBe(200)
-    expect(chunks.body).toEqual([{ slot: 0, text: 'global body', etag: expect.any(String) }])
-    const hiddenProject = await call(core, AGENT_CHUNKS_PATH, {
+    expect(chunks.text).toBe('global body')
+    expect(chunks.headers?.etag).toMatch(/^"b3s:/u)
+    const hiddenProject = await call(core, `${AGENT_CHUNKS_PATH}/0`, {
       search: new URLSearchParams({ cwd: 'relative/path' }),
     })
     expect(hiddenProject.status).toBe(404)
@@ -207,7 +207,6 @@ describe('REST resource routes (#258)', () => {
   it('enforces per-subresource methods and Allow headers under the /agents prefix', async () => {
     const core = createCore()
     const cases: readonly (readonly [string, string, string])[] = [
-      [AGENT_CHUNKS_PATH, 'POST', 'GET'],
       [CHAIN_REPORT_PATH, 'DELETE', 'GET'],
       [PROMPT_PREVIEWS_PATH, 'GET', 'POST'],
       [AGENT_PATH, 'POST', 'GET, PATCH'],
@@ -216,7 +215,6 @@ describe('REST resource routes (#258)', () => {
       [`${BASE}/agents`, 'POST', 'GET'],
       [`${BASE}/models`, 'POST', 'GET'],
       [`${BASE}/models/gpt5`, 'PUT', 'GET, PATCH, POST, DELETE'],
-      [`${BASE}/models/gpt5/chunks`, 'POST', 'GET'],
       [`${BASE}/models/gpt5/write-plans`, 'GET', 'POST'],
       [`${BASE}/aliases/smart`, 'GET', 'PATCH, POST, DELETE'],
       [`${BASE}/aliases/smart/write-plans`, 'GET', 'POST'],
@@ -453,6 +451,9 @@ describe('REST resource routes (#258)', () => {
     expect(detail.blocks.map((block) => [block.id, block.kind])).toEqual([['frontmatter', 'frontmatter'], ['prose', 'prose']])
     const chunks = await handler.agentChunks(PROVIDER, ORIGIN, NAME, PROJECT)
     expect(chunks).toEqual([{ slot: 0, text: 'Alpha body', etag: detail.chunks[0]?.etag }])
+    const model = await handler.modelDetail('gpt5', PROJECT)
+    expect(model.etag).toMatch(/^b3s:/u)
+    expect(model.value.modelName).toBe('gpt5')
     expect(await handler.modelChunks('gpt5', PROJECT)).toEqual([])
     const chain = await handler.agentChainReport(PROVIDER, ORIGIN, NAME, PROJECT)
     expect(chain.exhausted).toBe(true)

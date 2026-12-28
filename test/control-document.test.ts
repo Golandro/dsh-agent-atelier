@@ -457,18 +457,6 @@ describe('single-slot chunk reads across the control faces', () => {
     await expect(fake.core.agentChunks('project-dsh', 'user', 'alpha', { cwd: PROJECT })).rejects.toBeInstanceOf(DocumentContractError)
     await expect(fake.core.agentChunk('project-dsh', 'user', 'alpha', 0, { cwd: PROJECT })).rejects.toBeInstanceOf(DocumentContractError)
 
-    const http = await dispatchControlRequest({
-      control: fake.core,
-      method: 'GET',
-      pathname: '/agent-atelier/agents/project-dsh/user/alpha/chunks',
-      search: new URLSearchParams({ cwd: PROJECT }),
-      headers: {},
-      bodyText: null,
-      scanId: 1,
-    })
-    expect(http.status).toBe(500)
-    expect((http.body as { error?: { code?: string } }).error?.code).toBe('internal')
-
     const slotHttp = await dispatchControlRequest({
       control: fake.core,
       method: 'GET',
@@ -499,7 +487,7 @@ describe('single-slot chunk reads across the control faces', () => {
     const http = await dispatchControlRequest({
       control: fake.core,
       method: 'GET',
-      pathname: '/agent-atelier/models/chat/chunks',
+      pathname: '/agent-atelier/models/chat/chunks/0',
       search: new URLSearchParams({ cwd: PROJECT }),
       headers: {},
       bodyText: null,

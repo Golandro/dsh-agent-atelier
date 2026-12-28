@@ -182,7 +182,11 @@ export interface AgentAtelierRpcNamespace {
     cwd?: string | null,
     signal?: AbortSignal,
   ): Promise<RpcControlResult<AgentDetailPayload>>
-  modelDetail(modelName: string, cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<ModelDetailPayload>>
+  modelDetail(
+    modelName: string,
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<RpcEndpointRead<ModelDetailPayload>>>
   agentChunk(
     providerId: string,
     origin: string,
@@ -647,8 +651,8 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
     call: ControlClientOptions | undefined,
   ): Promise<ModelResource | undefined> {
     try {
-      const detail = await invoke((namespace, cwd, signal) => namespace.modelDetail(modelName, cwd, signal), call)
-      const { cwd: _cwd, scope: _scope, ...resource } = detail
+      const read = await invoke((namespace, cwd, signal) => namespace.modelDetail(modelName, cwd, signal), call)
+      const { cwd: _cwd, scope: _scope, ...resource } = read.value
       return resource
     } catch (error) {
       if (error instanceof ControlClientError && error.status === 404 && error.code === 'not-found') return undefined
@@ -764,13 +768,6 @@ export function createRpcControlClient(options: RpcControlClientOptions): ReadTo
     async readAgentDetail(target, call) {
       return await invoke(
         (namespace, cwd, signal) => namespace.agentDetail(target.providerId, target.origin, target.agentName, cwd, signal),
-        call,
-      )
-    },
-
-    async readAgentChunks(target, call) {
-      return await invoke(
-        (namespace, cwd, signal) => namespace.agentChunks(target.providerId, target.origin, target.agentName, cwd, signal),
         call,
       )
     },

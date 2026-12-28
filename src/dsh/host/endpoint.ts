@@ -429,6 +429,41 @@ const listAgentsResultCodec = collectionCodec(
 const listModelsResultCodec = collectionCodec('dsh-agent-atelier#list-models-result', 'listModels', 'models')
 const listAliasesResultCodec = collectionCodec('dsh-agent-atelier#list-aliases-result', 'listAliases', 'aliases')
 
+function expectDetailValue(
+  value: unknown,
+  subject: string,
+  requiresDocument = false,
+  requiresAgentDiagnostics = false,
+): void {
+  const result = expectRecord(value, subject)
+  expectCwd(result, subject)
+  expectRecord(result.scope, `${subject}.scope`)
+  if (result.entryETag !== null && typeof result.entryETag !== 'string') {
+    throw new TypeError(`${subject}.entryETag must be a string or null`)
+  }
+  if (!Array.isArray(result.chunks)) throw new TypeError(`${subject}.chunks must be an array`)
+  if (requiresAgentDiagnostics) expectAgentDiagnostics(result.diagnostics, `${subject}.diagnostics`)
+  if (requiresDocument) {
+    const framing = expectRecord(result.framing, `${subject}.framing`)
+    if (framing.kind !== 'plain' && framing.kind !== 'fenced') {
+      throw new TypeError(`${subject}.framing.kind must be plain or fenced`)
+    }
+    if (framing.kind === 'fenced') {
+      if (typeof framing.opening !== 'string' || typeof framing.closing !== 'string') {
+        throw new TypeError(`${subject}.framing must carry opening and closing strings`)
+      }
+    }
+    if (!Array.isArray(result.blocks)) throw new TypeError(`${subject}.blocks must be an array`)
+    for (const [index, raw] of result.blocks.entries()) {
+      const block = expectRecord(raw, `${subject}.blocks[${index}]`)
+      if (typeof block.id !== 'string' || typeof block.kind !== 'string'
+        || typeof block.file !== 'string' || typeof block.text !== 'string') {
+        throw new TypeError(`${subject}.blocks[${index}] must carry id/kind/file/text strings`)
+      }
+    }
+  }
+}
+
 function detailCodec(
   symbol: string,
   subject: string,
@@ -436,39 +471,18 @@ function detailCodec(
   requiresAgentDiagnostics = false,
 ): TypertCodec {
   return strictResultCodec(symbol, (value) => {
-    const result = expectRecord(value, subject)
-    expectCwd(result, subject)
-    expectRecord(result.scope, `${subject}.scope`)
-    if (result.entryETag !== null && typeof result.entryETag !== 'string') {
-      throw new TypeError(`${subject}.entryETag must be a string or null`)
-    }
-    if (!Array.isArray(result.chunks)) throw new TypeError(`${subject}.chunks must be an array`)
-    if (requiresAgentDiagnostics) expectAgentDiagnostics(result.diagnostics, `${subject}.diagnostics`)
-    if (requiresDocument) {
-      const framing = expectRecord(result.framing, `${subject}.framing`)
-      if (framing.kind !== 'plain' && framing.kind !== 'fenced') {
-        throw new TypeError(`${subject}.framing.kind must be plain or fenced`)
-      }
-      if (framing.kind === 'fenced') {
-        if (typeof framing.opening !== 'string' || typeof framing.closing !== 'string') {
-          throw new TypeError(`${subject}.framing must carry opening and closing strings`)
-        }
-      }
-      if (!Array.isArray(result.blocks)) throw new TypeError(`${subject}.blocks must be an array`)
-      for (const [index, raw] of result.blocks.entries()) {
-        const block = expectRecord(raw, `${subject}.blocks[${index}]`)
-        if (typeof block.id !== 'string' || typeof block.kind !== 'string'
-          || typeof block.file !== 'string' || typeof block.text !== 'string') {
-          throw new TypeError(`${subject}.blocks[${index}] must carry id/kind/file/text strings`)
-        }
-      }
-    }
+    expectDetailValue(value, subject, requiresDocument, requiresAgentDiagnostics)
     return value
   })
 }
 
 const agentDetailResultCodec = detailCodec('dsh-agent-atelier#agent-detail-result', 'agentDetail', true, true)
-const modelDetailResultCodec = detailCodec('dsh-agent-atelier#model-detail-result', 'modelDetail')
+const modelDetailResultCodec = strictResultCodec('dsh-agent-atelier#model-detail-result', (value) => {
+  expectReadResult(value, 'modelDetail')
+  const read = value as Record<string, unknown>
+  expectDetailValue(read.value, 'modelDetail.value')
+  return value
+})
 
 function readChunkValue(value: unknown, subject: string): void {
   const result = expectRecord(value, subject)

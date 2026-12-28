@@ -17,12 +17,10 @@
  *   GET  /agent-atelier/assemblies?cwd=…   → { cwd, scope, assemblies }
  *   GET  /agent-atelier/registry-layers?cwd=… → { cwd, scope, registryLayers }
  *   GET  /agent-atelier/agents/<provider>/<origin>/<name>?cwd=… → metadata + entryETag + chunks + framing + blocks (no body, no HTTP ETag)
- *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/chunks?cwd=… → ChunkPayload[] (raw array; no HTTP ETag)
  *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/chain-report?cwd=… → { cwd, report, exhausted, healthObservation } (canonical; no HTTP ETag)
  *   POST /agent-atelier/agents/<provider>/<origin>/<name>/prompt-previews?cwd=… → prompt preview (canonical; marker + JSON content-type)
  *   GET  /agent-atelier/agents/<provider>/<origin>/<name>/chunks/<slot>?cwd=… → text/plain, strong ETag, exact 304/404
- *   GET  /agent-atelier/models/<modelName>?cwd=… → metadata + entryETag + chunks (no sysPrompt, no HTTP ETag)
- *   GET  /agent-atelier/models/<modelName>/chunks?cwd=… → ChunkPayload[] (raw array; no HTTP ETag)
+ *   GET  /agent-atelier/models/<modelName>?cwd=… → metadata + entryETag + chunks (+ content ETag)
  *   GET  /agent-atelier/models/<modelName>/chunks/<slot>?cwd=… → text/plain, strong ETag, exact 304/404
  *   PATCH /agent-atelier/agents/<provider>/<origin>/<name> {edits[], base?} → 200 representation (+ top-level unchanged?: true)
  *   PATCH|POST|DELETE /agent-atelier/models/<modelName> {edits[], base?} → 200 / 201 representation | 204 (no body)
@@ -57,10 +55,11 @@
  * routes require neither marker, content-type, nor body. The envelope policy is
  * declared per route/subresource, never a coarse "non-mutation" check. The host
  * WebServer applies route admission (`auth`) before dispatch. The three manifest
- * GET routes carry their content token as a quoted strong `ETag` and honour an
- * exact single-token `If-None-Match` with a bodyless 304; `*`, lists and weak
- * tags never match. Chunk routes carry their chunk digest ETag and support the
- * same exact conditional read.
+ * Manifest GET routes (the three read faces and model detail) carry their
+ * content token as a quoted strong `ETag` and honour an exact single-token
+ * `If-None-Match` with a bodyless 304; `*`, lists and weak tags never match.
+ * Chunk routes carry their chunk digest ETag and support the same exact
+ * conditional read.
  *
  * Unlike the three GET read routes, `/prompt-preview` (ticket 83) is a POST route
  * that changes no document, no registry entry and no session, but it is **not**
@@ -603,7 +602,8 @@ async function representationOf(
       return resource as unknown as Record<string, unknown>
     }
     if (target.kind === 'model') {
-      const detail = await handler.modelDetail(target.modelName, cwd, callOf(input))
+      const read = await handler.modelDetail(target.modelName, cwd, callOf(input))
+      const detail = read.value
       const { cwd: _cwd, scope: _scope, ...resource } = detail
       return resource as unknown as Record<string, unknown>
     }
@@ -775,21 +775,6 @@ async function handleAgentsResource(input: ControlDispatchInput, pathname: strin
       throw error
     }
   }
-  if (parts.length === 4 && parts[3] === 'chunks') {
-    const [providerId, origin, agentName] = parts
-    const identity = readAgentIdentity(providerId, origin, agentName)
-    if (!identity.ok) return fail(400, 'invalid-request', identity.message)
-    const cwd = readCwdOnlyQuery(input.search)
-    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
-    const chunks = await handler.agentChunks(
-      identity.value.providerId,
-      identity.value.origin,
-      identity.value.agentName,
-      cwd.value,
-      callOf(input),
-    )
-    return { status: 200, body: chunks }
-  }
   if (parts.length === 5 && parts[3] === 'chunks') {
     const [providerId, origin, agentName] = parts
     const identity = readAgentIdentity(providerId, origin, agentName)
@@ -822,16 +807,10 @@ async function handleModelsResource(input: ControlDispatchInput, pathname: strin
     if (input.method !== 'GET') return await handleModelWrite(input, modelName.value)
     const cwd = readCwdOnlyQuery(input.search)
     if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
-    return { status: 200, body: await handler.modelDetail(modelName.value, cwd.value, callOf(input)) }
+    return readResult(await handler.modelDetail(modelName.value, cwd.value, callOf(input)), input.headers)
   }
   if (parts.length === 2 && parts[1] === 'write-plans') {
     return await handleModelWritePlan(input, modelName.value)
-  }
-  if (parts.length === 2 && parts[1] === 'chunks') {
-    const cwd = readCwdOnlyQuery(input.search)
-    if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
-    const chunks = await handler.modelChunks(modelName.value, cwd.value, callOf(input))
-    return { status: 200, body: chunks }
   }
   if (parts.length === 3 && parts[1] === 'chunks') {
     const cwd = readCwdOnlyQuery(input.search)

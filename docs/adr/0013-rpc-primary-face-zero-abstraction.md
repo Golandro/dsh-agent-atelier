@@ -2,6 +2,12 @@
 
 状态：**2026-12-21 落定**（来源：map [#197](https://github.com/Golandro/dsh-agent-atelier/issues/197)；研究记录 [2026-12-21-endpoint-seam-typert-rpc.md](../research/2026-12-21-endpoint-seam-typert-rpc.md)）。本文修订 [ADR-0004](0004-runtime-cordis-service-base.md) 的宿主翼运行期边界（见该 ADR 的 #197 修订）；只记决策摘要与指针，符号真相在 `src/`。
 
+**修订（#285 / W1-4）**：读面同构定义、chunk 两面分工与模型详情内容清单令牌落地，并关闭 map #271 遗留 Fog「RPC 与 REST 读面同构」。
+
+- **读面同构**：同一领域读模型经共享 handler / 领域投影在 REST 与 RPC 两面提供时，资源身份、字段名、字段语义、排序、空值 / 缺席规则、错误码与 `cwd` 软边界保持一致；RPC 以单一 `agent-atelier` 命名空间的具名方法与结构化结果承载，REST 以资源路径、HTTP 方法 / 状态码与传输适配承载（如 `text/plain`、带引号强 ETag、条件请求 304，以及用 REST header 表达 RPC `{ value, etag }` 的等价值）。两面不互相派生路由或方法名、不建 endpoint ↔ path 映射表；结构化读结果（集合 / 详情 / chunks 数组）在 REST JSON body 与 RPC result 中字段级同构；RPC 的 `compose` 返回 `{ cwd, document }`，REST `POST /compose` 同语义，旧动作 alias 保留既有兼容窗口。
+- **读资源与 chunk 分面**：不新增 `GET .../document` 端点和 RPC `agentDocument`；agent 父详情保持自包含（元数据、`diagnostics`、`entryETag` / `chunks` 摘要索引仅 `slot` + `etag`、`framing`、`blocks`），不重复携带槽位正文；旧 `POST /compose` 与 RPC `compose` 继续是兼容 alias 并共用领域实现。REST 只保留单槽 `GET .../agents/<provider>/<origin>/<name>/chunks/<slot>` 与模型槽位路由（`text/plain; charset=utf-8`、带引号强 `b3s:` ETag、精确 `If-None-Match` 304、`Cache-Control: no-store`、未知令牌 200、不存在 404），移除集合式 `GET .../chunks` 裸数组路由；RPC 保留 `agentChunk` / `agentChunks` / `modelChunk` / `modelChunks`（31 个 RPC 方法不增删），条件判断由调用方基于返回的 etag / token 数据自行实现。所有 chunk 路径继续共用 v1 单槽校验。
+- **模型详情内容清单令牌**：模型详情新增内容清单令牌（catalog `contentTokenOf` + 显式字段分类，`entryETag` / `chunks` 作为 catalog 摘要归属的服务器数据显式入清单）；REST 以带引号强 `ETag` 头承载并支持精确 `If-None-Match` 304（304 仍重算清单，仅省略 body），RPC 以 `{ value, etag }` 数据承载、不新增条件参数。Agent 父详情仍无 HTTP ETag / 304；集合列表 / chunks 数组 / `chain-report` / `prompt-previews` 仍无 HTTP ETag；`/state` / `/registry-view` / `/prompt-lineage` 三读面令牌不变；软 `cwd`、400 / 404 / 405 / `Allow` 与信封语义不变。预览继续走有副作用的物化 / 装配面（`prompt-previews` / 旧 `/prompt-preview`），不并入纯读资源、不作文档端点或缓存单位。
+
 **修订（#209）**：REST 固定路由清单由九条增至十条——新增只读 `GET /agent-atelier/prompt-lineage`，作为第 10 个 `ControlHandler` 操作 `promptLineage` 与 RPC 双面暴露；RPC 主面、两面入口形状不同与不互相派生的决定不变。
 
 **修订（#212）**：RPC 方法名与业务参数元数据（顺序、可选性、参数种类、参数 `typeSymbol`）、`cancellation` 与结果 codec 键收敛到浏览器安全的纯数据表，宿主 strict descriptor 与客户端手写 contribution 由同一张表派生；REST exact 路由与显式只读围栏仍由 `wire.ts` 本地声明（#258 起扩展为按具体路径 / 子资源的信封策略）、不从 RPC 派生，也不建跨面 endpoint ↔ path 映射表；`ControlHandler`、宿主 service 薄方法与三适配器保留显式实现，「零抽象」不变。

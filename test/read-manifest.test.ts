@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest'
 
 import {
   ManifestFieldClassificationError,
+  manifestOfModelDetail,
   manifestOfPromptLineage,
   manifestOfRegistryView,
   manifestOfState,
+  manifestTokenOfModelDetail,
   manifestTokenOfPromptLineage,
   manifestTokenOfRegistryView,
   manifestTokenOfState,
@@ -108,6 +110,72 @@ describe('read-face content manifest tokens', () => {
 
     const retagged = manifestTokenOfPromptLineage(lineage.value, new Map([['project prompt', 'b3s:different']]))
     expect(retagged).not.toBe(lineage.token)
+  })
+
+  it('derives a classified content manifest token for model detail and keeps all fields conserved', async () => {
+    const core = createCore()
+    const detail = await core.modelDetail('chat', { cwd: PROJECT })
+    const token = manifestTokenOfModelDetail(detail)
+    expect(token).toMatch(TOKEN)
+    expect(token).toBe(manifestTokenOfModelDetail(detail))
+    const manifest = manifestOfModelDetail(detail)
+    expect(manifest).toEqual({
+      cwd: PROJECT,
+      scope: { cwd: PROJECT, projectRoot: PROJECT },
+      modelName: 'chat',
+      provider: 'openai',
+      model: 'gpt-5',
+      available: true,
+      source: 'project-dsh',
+      path: join(AGENTS, 'registry.yaml'),
+      entryETag: detail.entryETag,
+      chunks: [{ slot: 0, etag: detail.chunks[0]?.etag }],
+    })
+    expect(JSON.stringify(manifest)).not.toContain('system prompt')
+
+    const full = {
+      ...detail,
+      modelGroup: 'g',
+      effort: 'high',
+      synthesized: true,
+      path: '/custom/registry.yaml',
+    }
+    const fullToken = manifestTokenOfModelDetail(full)
+    const mutations: readonly [string, unknown][] = [
+      ['cwd', { ...full, cwd: null }],
+      ['scope', { ...full, scope: { cwd: null, projectRoot: null } }],
+      ['modelName', { ...full, modelName: 'other' }],
+      ['provider', { ...full, provider: 'vendor' }],
+      ['model', { ...full, model: 'gpt-4' }],
+      ['available', { ...full, available: false }],
+      ['modelGroup', { ...full, modelGroup: 'other' }],
+      ['effort', { ...full, effort: 'low' }],
+      ['source', { ...full, source: 'user-dsh' }],
+      ['path', { ...full, path: '/another/registry.yaml' }],
+      ['synthesized', { ...full, synthesized: false }],
+      ['entryETag', { ...full, entryETag: 'b3s:different' }],
+      ['chunks', { ...full, chunks: [{ slot: 0, etag: 'b3s:different' }] }],
+    ]
+    for (const [field, mutated] of mutations) {
+      expect(manifestTokenOfModelDetail(mutated as typeof detail), field).not.toBe(fullToken)
+    }
+
+    expect(() => manifestTokenOfModelDetail({ ...detail, extra: true } as typeof detail))
+      .toThrow(ManifestFieldClassificationError)
+    expect(() => manifestTokenOfModelDetail({
+      ...detail,
+      scope: { ...detail.scope, extra: true } as typeof detail.scope,
+    })).toThrow(ManifestFieldClassificationError)
+    expect(() => manifestTokenOfModelDetail({
+      ...detail,
+      chunks: [{ ...detail.chunks[0]!, extra: true }] as unknown as typeof detail.chunks,
+    })).toThrow(ManifestFieldClassificationError)
+
+    const noPrompt = { ...detail, modelName: 'no-prompt', provider: 'vendor', model: 'retired', entryETag: null, chunks: [] }
+    const noPromptToken = manifestTokenOfModelDetail(noPrompt)
+    expect(noPromptToken).toMatch(TOKEN)
+    expect(noPromptToken).not.toBe(token)
+    expect(manifestOfModelDetail(noPrompt)).toMatchObject({ entryETag: null, chunks: [] })
   })
 
   it('excludes transport fields (observedAt) from the registry-view manifest', async () => {

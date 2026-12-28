@@ -496,6 +496,29 @@ describe('host endpoint factory', () => {
     const parseModelName = parserOf(parameterCodec(modelDetail, 'modelName'))
     expect(parseModelName('gpt5')).toBe('gpt5')
     expect(() => parseModelName('gpt/5')).toThrow(TypeError)
+    const parseModelDetailResult = encoderOf(modelDetail.result)
+    const validModelDetail = {
+      value: {
+        cwd: null,
+        scope: { cwd: null, projectRoot: null },
+        modelName: 'chat',
+        provider: 'openai',
+        model: 'gpt-5',
+        available: true,
+        source: 'project-dsh',
+        path: '/project/.dsh/agents/registry.yaml',
+        entryETag: 'b3s:entry',
+        chunks: [{ slot: 0, etag: 'b3s:chunk' }],
+      },
+      etag: 'b3s:token',
+    }
+    expect(parseModelDetailResult(validModelDetail)).toBe(validModelDetail)
+    expect(() => parseModelDetailResult({ ...validModelDetail, etag: '' })).toThrow(/modelDetail\.etag must be a nonempty string/u)
+    expect(() => parseModelDetailResult({ ...validModelDetail, etag: 7 })).toThrow(TypeError)
+    expect(() => parseModelDetailResult({ value: validModelDetail.value, etag: 'b3s:token', extra: true })).not.toThrow()
+    expect(() => parseModelDetailResult({ ...validModelDetail, value: { ...validModelDetail.value, entryETag: 7 } })).toThrow(TypeError)
+    expect(() => parseModelDetailResult({ ...validModelDetail, value: { ...validModelDetail.value, chunks: 'no' } })).toThrow(TypeError)
+    expect(() => parseModelDetailResult(validModelDetail.value)).toThrow(TypeError)
     const agentDetail = descriptorOf(endpoint.contribution, 'agentDetail')
     const parseProviderId = parserOf(parameterCodec(agentDetail, 'providerId'))
     expect(parseProviderId('project-dsh')).toBe('project-dsh')
@@ -772,7 +795,8 @@ describe('host row: one handler, two faces', () => {
     const viewRoute = mounted.routes.get('/agent-atelier/registry-view')
     const lineageRoute = mounted.routes.get('/agent-atelier/prompt-lineage')
     const composeRoute = mounted.routes.get('/agent-atelier/compose')
-    if (stateRoute === undefined || viewRoute === undefined || lineageRoute === undefined || composeRoute === undefined) throw new Error('routes missing')
+    const modelsRoute = mounted.routes.get('/agent-atelier/models')
+    if (stateRoute === undefined || viewRoute === undefined || lineageRoute === undefined || composeRoute === undefined || modelsRoute === undefined) throw new Error('routes missing')
     const service = mounted.ctx.get(AGENT_ENDPOINT_SERVICE) as HostEndpointService
     const snapshotDescriptor = descriptorOf(contribution, 'snapshot')
     const viewDescriptor = descriptorOf(contribution, 'registryView')
@@ -814,6 +838,29 @@ describe('host row: one handler, two faces', () => {
     const rpcLineage = await invoke(service, lineageDescriptor, { cwd: PROJECT }) as { readonly value: unknown; readonly etag: string }
     expect(`"${rpcLineage.etag}"`).toBe(lineageEtag)
     expect(rpcLineage.value).toEqual(restLineage.body())
+
+    const modelUrl = `/agent-atelier/models/chat?cwd=${encodeURIComponent(PROJECT)}`
+    const restModel = await callRoute(modelsRoute, 'GET', modelUrl)
+    expect(restModel.status()).toBe(200)
+    const modelEtag = restModel.headers.get('etag')
+    expect(modelEtag).toMatch(/^"b3s:[A-Za-z0-9_-]{43}"$/u)
+    const rpcModel = await invoke(service, descriptorOf(contribution, 'modelDetail'), { modelName: 'chat', cwd: PROJECT }) as {
+      readonly value: unknown
+      readonly etag: string
+    }
+    expect(`"${rpcModel.etag}"`).toBe(modelEtag)
+    expect(rpcModel.value).toEqual(restModel.body())
+    const cachedModel = await callRoute(modelsRoute, 'GET', modelUrl, { headers: { 'if-none-match': modelEtag as string } })
+    expect(cachedModel.status()).toBe(304)
+    expect(cachedModel.text()).toBeUndefined()
+    expect(cachedModel.headers.get('etag')).toBe(modelEtag)
+    expect(cachedModel.headers.get('cache-control')).toBe('no-store')
+    const agentDetailUrl = `/agent-atelier/agents/project-dsh/user/alpha?cwd=${encodeURIComponent(PROJECT)}`
+    const agentsRoute = mounted.routes.get('/agent-atelier/agents')
+    if (agentsRoute === undefined) throw new Error('agents route missing')
+    const restAgent = await callRoute(agentsRoute, 'GET', agentDetailUrl, { headers: { 'if-none-match': '*' } })
+    expect(restAgent.status()).toBe(200)
+    expect(restAgent.headers.get('etag')).toBeUndefined()
 
     const restCompose = await callRoute(composeRoute, 'POST', '/agent-atelier/compose', {
       body: JSON.stringify({ agentName: 'alpha', cwd: PROJECT }),

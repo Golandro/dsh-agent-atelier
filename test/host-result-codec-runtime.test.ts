@@ -184,6 +184,23 @@ function malformedHandler(): ControlHandler {
         diagnostics: { errors: 0, hints: 1.5 },
       }
     },
+    async modelDetail() {
+      return {
+        value: {
+          cwd: null,
+          scope: {},
+          modelName: 'chat',
+          provider: 'openai',
+          model: 'gpt-5',
+          available: true,
+          source: 'project-dsh',
+          path: '/project/.dsh/agents/registry.yaml',
+          entryETag: 'b3s:entry',
+          chunks: [],
+        },
+        etag: '',
+      }
+    },
     async listAgents() {
       return {
         cwd: null,
@@ -252,8 +269,13 @@ describe('strict result codec runtime validation (#213)', () => {
       expect(agents.ok).toBe(true)
       const detail = await ns.agentDetail!('project-dsh', 'user', 'alpha', PROJECT) as { readonly ok: boolean }
       expect(detail.ok).toBe(true)
-      const model = await ns.modelDetail!('chat', PROJECT) as { readonly ok: boolean }
+      const model = await ns.modelDetail!('chat', PROJECT) as {
+        readonly ok: boolean
+        readonly value?: { readonly etag?: string; readonly value?: { readonly modelName?: string } }
+      }
       expect(model.ok).toBe(true)
+      expect(model.value?.etag).toMatch(/^b3s:/u)
+      expect(model.value?.value?.modelName).toBe('chat')
       const chunk = await ns.modelChunk!('chat', 0, PROJECT) as { readonly ok: boolean }
       expect(chunk.ok).toBe(true)
       const agentChunks = await ns.agentChunks!('project-dsh', 'user', 'alpha', PROJECT) as {
@@ -284,6 +306,7 @@ describe('strict result codec runtime validation (#213)', () => {
         ['promptLineage', ns.promptLineage!(null), /promptLineage\.value\.layers must be an array/u],
         ['listAgents', ns.listAgents!(null), /listAgents\.agents\[0\]\.diagnostics\.errors must be a nonnegative integer/u],
         ['agentDetail', ns.agentDetail!('project-dsh', 'user', 'alpha', null), /agentDetail\.diagnostics\.hints must be a nonnegative integer/u],
+        ['modelDetail', ns.modelDetail!('chat', null), /modelDetail\.etag must be a nonempty string/u],
         ['modelChunk', ns.modelChunk!('chat', 0, null), /chunk\.etag must be a nonempty string/u],
         ['agentChunks', ns.agentChunks!('project-dsh', 'user', 'alpha', null), /agentChunks\[0\]\.etag must be a nonempty string/u],
         ['modelChunks', ns.modelChunks!('chat', null), /modelChunks must be an array/u],

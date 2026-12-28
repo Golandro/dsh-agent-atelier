@@ -134,7 +134,6 @@ type SeatClient = ControlClient & {
   promptLineage(options?: { cwd?: string; signal?: AbortSignal }): Promise<PromptLineageView>
   registryView(query: RegistryViewQuery, options?: { cwd?: string; signal?: AbortSignal }): Promise<RegistryView>
   readAgentDetail(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<AgentDetailPayload>
-  readAgentChunks(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<readonly { slot: number; etag: string; text: string }[]>
   readAgentChainReport(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<AgentChainReport>
   readAgentPromptPreview(identity: AgentResourceIdentity, options?: { cwd?: string; signal?: AbortSignal }): Promise<PromptPreviewView>
   planAgentWrite(identity: AgentResourceIdentity, edits: readonly DocumentEdit[], options?: { cwd?: string; signal?: AbortSignal }): Promise<WritePlan>
@@ -178,10 +177,6 @@ function createSeatClient(): { readonly client: SeatClient; readonly calls: Call
     async readAgentDetail(identity, options) {
       record('readAgentDetail', identity, options)
       return SEAT_DETAIL
-    },
-    async readAgentChunks(identity, options) {
-      record('readAgentChunks', identity, options)
-      return [{ slot: 0, etag: 'b3s:chunk', text: 'original' }]
     },
     async readAgentChainReport(identity, options) {
       record('readAgentChainReport', identity, options)
@@ -400,7 +395,7 @@ describe('面板壳：宿主 hook 数据链', () => {
 
     fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
     await waitFor(() => expect(calls.some((call) => call.method === 'readAgentDetail')).toBe(true))
-    await waitFor(() => expect(calls.some((call) => call.method === 'readAgentChunks')).toBe(true))
+    expect(calls.filter((call) => call.method === 'readAgentDetail')).toHaveLength(1)
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-doc-ready')).toBe('yes'))
 
     fireEvent.click(view.getByRole('button', { name: 'draft' }))
@@ -435,7 +430,7 @@ describe('面板壳：宿主 hook 数据链', () => {
     await waitFor(() => expect(calls.filter((call) => call.method === 'readSnapshot').length).toBeGreaterThan(statesBeforeRefresh))
 
     const expectedMethods: readonly (keyof SeatClient)[] = [
-      'readSnapshot', 'listAgents', 'readAgentDetail', 'readAgentChunks', 'planAgentWrite', 'applyAgentWrite',
+      'readSnapshot', 'listAgents', 'readAgentDetail', 'planAgentWrite', 'applyAgentWrite',
       'readAgentChainReport', 'readAgentPromptPreview', 'promptLineage',
       'registryView', 'planModelWrite', 'applyModelWrite', 'invalidate',
     ]
@@ -472,13 +467,14 @@ describe('面板壳：宿主 hook 数据链', () => {
     await waitFor(() => expect(view.container.textContent).toContain('智能体工坊'))
   })
 
-  it('HTTP 回退的后续控制调用全部走新后端资源路由与查询串 cwd，旧动作路由零调用', async () => {
+  it('HTTP 回退的后续控制调用全部走新后端资源路由与查询串 cwd，旧动作路由零调用；chunk 端点即使配置为 500 也不影响文档编辑提交', async () => {
     interface RequestRecord {
       readonly url: URL
       readonly method: string
       readonly body: Record<string, unknown> | undefined
     }
     const requests: RequestRecord[] = []
+    const failedChunkRequests: string[] = []
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       const url = new URL(raw, 'http://atelier.test/')
@@ -486,6 +482,15 @@ describe('面板壳：宿主 hook 数据链', () => {
       const body = bodyText === undefined ? undefined : JSON.parse(bodyText) as Record<string, unknown>
       const method = init?.method ?? 'GET'
       requests.push({ url, method, body })
+      if (url.pathname.includes('/chunks')) {
+        failedChunkRequests.push(url.pathname)
+        return {
+          ok: false,
+          status: 500,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          text: async () => JSON.stringify({ error: { code: 'internal', message: 'chunk endpoint failed' } }),
+        } as unknown as Response
+      }
       if (url.pathname === '/agent-atelier/cache') {
         return {
           ok: true,
@@ -501,9 +506,6 @@ describe('面板壳：宿主 hook 数据链', () => {
         case '/agent-atelier/agents/fs/user/alpha/write-plans': payload = SEAT_PLAN; break
         case '/agent-atelier/agents/fs/user/alpha':
           payload = method === 'GET' ? SEAT_DETAIL : SEAT_OUTCOME.resource
-          break
-        case '/agent-atelier/agents/fs/user/alpha/chunks':
-          payload = method === 'GET' ? [{ slot: 0, etag: 'b3s:chunk', text: 'original' }] : {}
           break
         case '/agent-atelier/agents/fs/user/alpha/chain-report':
           payload = { cwd: '/work/alpha', report: {}, exhausted: false, healthObservation: { state: 'unavailable' } }
@@ -549,7 +551,10 @@ describe('面板壳：宿主 hook 数据链', () => {
 
     fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
     await waitFor(() => expect(requests.some((request) => request.url.pathname === '/agent-atelier/agents/fs/user/alpha' && request.method === 'GET')).toBe(true))
-    await waitFor(() => expect(hasPath('/agent-atelier/agents/fs/user/alpha/chunks')).toBe(true))
+    expect(requests.filter((request) => request.url.pathname === '/agent-atelier/agents/fs/user/alpha' && request.method === 'GET')).toHaveLength(1)
+    expect(hasPath('/agent-atelier/agents/fs/user/alpha/chunks')).toBe(false)
+    expect(requests.some((request) => request.url.pathname.includes('/chunks'))).toBe(false)
+    expect(failedChunkRequests).toEqual([])
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-doc-ready')).toBe('yes'))
     fireEvent.click(view.getByRole('button', { name: 'draft' }))
     await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-dirty')).toBe('1'))
