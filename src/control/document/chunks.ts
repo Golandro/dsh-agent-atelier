@@ -2,26 +2,24 @@
  * v1 prompt-chunk read helpers (single-slot lock, #283 / #300).
  *
  * Every chunk read path maps through here: one prompt payload is exactly one
- * chunk at slot 0 (`PROMPT_CHUNK_SLOT` in the contract). A summary of any
+ * chunk at slot 0 (`PROMPT_CHUNK_SLOT` in the contract, imported at runtime). A summary of any
  * other shape is an internal contract violation, never a 404 and never copied
  * across multiple slots. Unknown slots on a valid single-slot entry are left to
  * the caller, which maps them to `ResourceNotFoundError` (404).
  */
+import { PROMPT_CHUNK_SLOT } from '../../contract/index.ts'
 import type { PromptChunkDigest } from '../../contract/index.ts'
 import type { ChunkPayload } from '../client-contract/read-resources.ts'
 import { DocumentContractError } from './errors.ts'
 
-/** v1 prompt payload slot, matching contract `PROMPT_CHUNK_SLOT` (0). */
-const V1_PROMPT_CHUNK_SLOT = 0
-
-/** Validate the v1 shape: exactly one chunk at slot 0. */
+/** Validate the v1 shape: exactly one chunk at the contract slot. */
 function singleSlotChunkOf(chunks: readonly PromptChunkDigest[]): PromptChunkDigest {
   if (chunks.length !== 1) {
     throw new DocumentContractError(`prompt chunk summary must contain exactly one slot, received ${chunks.length}`)
   }
   const chunk = chunks[0]
-  if (chunk === undefined || chunk.slot !== V1_PROMPT_CHUNK_SLOT) {
-    throw new DocumentContractError(`prompt chunk summary must be slot ${V1_PROMPT_CHUNK_SLOT}, received ${String(chunk?.slot)}`)
+  if (chunk === undefined || chunk.slot !== PROMPT_CHUNK_SLOT) {
+    throw new DocumentContractError(`prompt chunk summary must be slot ${PROMPT_CHUNK_SLOT}, received ${String(chunk?.slot)}`)
   }
   return chunk
 }

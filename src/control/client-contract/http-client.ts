@@ -12,6 +12,7 @@ import { abortError, CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientErr
 import { errorMessage } from './client-errors.ts'
 import { encodeResourcePathSegment, resourceWriteMethodOf, resourceWriteStatusOf } from './resource-write-port.ts'
 import { composeControlSnapshot } from './read-resources.ts'
+import { AGENT_SOURCE_RANK } from '../../contract/index.ts'
 
 import type { ControlClientOptions } from '../client.ts'
 import type { PromptLineageView } from '../prompt-lineage.ts'
@@ -621,13 +622,104 @@ function readRegistryLayersPayload(body: JsonRecord): RegistryLayersPayload {
 
 function readAgentDetailPayload(body: JsonRecord): AgentDetailPayload {
   expectScope(body, 'agent detail')
-  if (!isRecord(body.framing)) {
-    throw new ControlClientError(500, 'internal', 'control route agent detail is missing or invalid "framing"')
+  readAgentResourceMetadata(body)
+  if (typeof body.entryETag !== 'string' || body.entryETag.length === 0) {
+    throw badAgentDetail('is missing or invalid "entryETag"')
   }
+  readAgentDetailChunks(body.chunks)
+  readAgentDetailDiagnostics(body.diagnostics)
+  readAgentDetailFraming(body.framing)
   if (!Array.isArray(body.blocks)) {
-    throw new ControlClientError(500, 'internal', 'control route agent detail is missing or invalid "blocks"')
+    throw badAgentDetail('is missing or invalid "blocks"')
+  }
+  for (const [index, raw] of body.blocks.entries()) {
+    if (!isRecord(raw)) throw badAgentDetail(`blocks[${index}] must be an object`)
+    const { id, kind, file, text } = raw
+    if (typeof id !== 'string' || typeof kind !== 'string' || typeof file !== 'string' || typeof text !== 'string') {
+      throw badAgentDetail(`blocks[${index}] must carry id/kind/file/text strings`)
+    }
+    if (!AGENT_DETAIL_BLOCK_IDS.has(id) || !AGENT_DETAIL_BLOCK_IDS.has(kind)) {
+      throw badAgentDetail(`blocks[${index}] must carry a valid BlockId`)
+    }
   }
   return body as unknown as AgentDetailPayload
+}
+
+const AGENT_DETAIL_BLOCK_IDS: ReadonlySet<string> = new Set(['frontmatter', 'prose'])
+const AGENT_DETAIL_ORIGINS: ReadonlySet<string> = new Set(['built-in', 'user'])
+const AGENT_DETAIL_SPAWNS: ReadonlySet<string> = new Set(['spawn', 'fork'])
+
+function badAgentDetail(problem: string): ControlClientError {
+  return new ControlClientError(500, 'internal', `control route agent detail ${problem}`)
+}
+
+/** Validate the AgentResource metadata shared by the agent collection and detail responses. */
+function readAgentResourceMetadata(body: JsonRecord): void {
+  for (const field of ['agentName', 'name', 'description', 'providerId', 'path']) {
+    if (typeof body[field] !== 'string') throw badAgentDetail(`is missing or invalid "${field}"`)
+  }
+  if (typeof body.origin !== 'string' || !AGENT_DETAIL_ORIGINS.has(body.origin)) {
+    throw badAgentDetail('has an invalid "origin"')
+  }
+  if (typeof body.source !== 'string' || !Object.hasOwn(AGENT_SOURCE_RANK, body.source)) {
+    throw badAgentDetail('has an invalid "source"')
+  }
+  if (!isRecord(body.extra) || Object.values(body.extra).some((value) => typeof value !== 'string')) {
+    throw badAgentDetail('has an invalid "extra"')
+  }
+  for (const field of ['reasoningEffort', 'color', 'emoji']) {
+    if (body[field] !== undefined && typeof body[field] !== 'string') throw badAgentDetail(`has an invalid "${field}"`)
+  }
+  if (body.spawn !== undefined && (typeof body.spawn !== 'string' || !AGENT_DETAIL_SPAWNS.has(body.spawn))) {
+    throw badAgentDetail('has an invalid "spawn"')
+  }
+  for (const field of ['modelOrder', 'requiredTools', 'skills']) {
+    const value = body[field]
+    if (value !== undefined && (!Array.isArray(value) || value.some((item) => typeof item !== 'string'))) {
+      throw badAgentDetail(`has an invalid "${field}"`)
+    }
+  }
+  if (body.model !== undefined) {
+    if (!Array.isArray(body.model)) throw badAgentDetail('has an invalid "model"')
+    for (const [index, route] of body.model.entries()) {
+      if (!isRecord(route) || typeof route.provider !== 'string' || typeof route.model !== 'string') {
+        throw badAgentDetail(`has an invalid "model[${index}]"`)
+      }
+    }
+  }
+}
+
+function readAgentDetailChunks(value: unknown): void {
+  if (!Array.isArray(value)) throw badAgentDetail('is missing or invalid "chunks"')
+  for (const [index, raw] of value.entries()) {
+    if (!isRecord(raw)) throw badAgentDetail(`chunks[${index}] must be an object`)
+    if (typeof raw.slot !== 'number' || !Number.isInteger(raw.slot) || raw.slot < 0) {
+      throw badAgentDetail(`chunks[${index}].slot must be a nonnegative integer`)
+    }
+    if (typeof raw.etag !== 'string' || raw.etag.length === 0) {
+      throw badAgentDetail(`chunks[${index}].etag must be a nonempty string`)
+    }
+  }
+}
+
+function readAgentDetailDiagnostics(value: unknown): void {
+  if (!isRecord(value)) throw badAgentDetail('is missing or invalid "diagnostics"')
+  for (const field of ['errors', 'hints']) {
+    const count = value[field]
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+      throw badAgentDetail(`diagnostics.${field} must be a nonnegative integer`)
+    }
+  }
+}
+
+function readAgentDetailFraming(value: unknown): void {
+  if (!isRecord(value)) throw badAgentDetail('is missing or invalid "framing"')
+  if (value.kind !== 'plain' && value.kind !== 'fenced') {
+    throw badAgentDetail('framing.kind must be plain or fenced')
+  }
+  if (value.kind === 'fenced' && (typeof value.opening !== 'string' || typeof value.closing !== 'string')) {
+    throw badAgentDetail('framing must carry opening and closing strings')
+  }
 }
 
 function trimTrailingSlash(value: string): string {

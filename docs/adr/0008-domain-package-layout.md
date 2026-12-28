@@ -10,7 +10,7 @@
 - 层配置新增 `browserSafe`（缺省 false）：为 true 时 `node: []`、`cordis: false`、不得允许摘要依赖；运行期相对边的目标层也必须 `browserSafe`。闭包守卫与矩阵共用 `layerOf` 与同一判定，检查 `browserSafe` 层全部文件的运行期出边（不再只从手写窄入口出发），错误带传递链；纯类型边不参与运行期安全闭包，但仍受 `entries ∪ typeEntries` 授权约束。
 - `scripts/checklist/matrix.mjs` 只维护唯一「目标文件 → 允许的运行期消费层 / 纯类型消费层」授权表；各层 `entries` / `typeEntries`、导出视图 `PUBLIC_ENTRIES` / `CLIENT_ENTRIES` / `CHUNK_ENTRIES` 以及 `dsh/client`、`dsh/host` 的 `entries` 均由它派生；`analyzeImportMatrix` / `checkImportMatrix` 支持可选注入 `{ layers }`（默认现行层表），self-test 以合成层表覆盖正负例。
 - W1-1 只落地机制与 self-test：真实仓库暂不启用 `browserSafe` 标记迁移，保留旧闭包守卫直到 W1-2 注册真实子层并迁移 10 个浏览器安全模块。
-- 补记（W1-2 / #299）：真实仓库已注册 `control/client-contract` 二级子层并启用 `contract` / `yaml` / `client` / 三个 `client/chunk-*` / `dsh/client` 的 `browserSafe` 标记；十个浏览器安全模块迁入子层、旧路径与旧窄入口黑名单已删除，父 `control` 只经 `typeEntries` 纯类型引用子层；`model-entry.ts` / `read-token-port.ts` 留在父 `control` 层且当前无浏览器运行期消费。入口与闭包细节以 `scripts/checklist/matrix.mjs` 为准。
+- 补记（W1-2 / #299）：真实仓库已注册 `control/client-contract` 二级子层并启用 `contract` / `yaml` / `client` / 三个 `client/chunk-*` / `dsh/client` 的 `browserSafe` 标记；十个浏览器安全模块迁入子层、旧路径与旧窄入口黑名单已删除，父 `control` 运行期消费子层授权入口 / 模块（如 `control/client-contract/index.ts`、`client-errors.ts`、`read-resources.ts`、`document/index.ts` 等，以 `scripts/checklist/matrix.mjs` 入口授权表为准），子层只经 `typeEntries` 纯类型引用父 `control` 授权文件、禁止运行期引父层或任何非 `browserSafe` 层；`model-entry.ts` / `read-token-port.ts` 留在父 `control` 层且当前无浏览器运行期消费。入口与闭包细节以 `scripts/checklist/matrix.mjs` 为准。
 
 `src/` 的层名不再按技术分层表达（`core` / `control` / `providers` 这类名字只说明「在流水线的哪一段」），改按**能力域**拆包。每个包一个职责、一个公共入口（`index.ts`，或显式列出的窄子入口），跨包只准落在入口上；包内部可以深引用。依赖方向由 `scripts/checklist/matrix.mjs` 的 AST 矩阵强制执行，矩阵与 self-test 是唯一执行面。
 

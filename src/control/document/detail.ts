@@ -87,14 +87,27 @@ export function agentDocumentSourceMismatch(
   return undefined
 }
 
+interface StoredAgentDocument {
+  readonly baseText: string
+  readonly document: ComposedAgentDocument
+}
+
+/** Read the stored bytes and compose them once; missing bytes stay a hard error. */
+async function readStoredAgentDocument(
+  fileSystem: AgentDocumentFileSource,
+  definition: AgentDefinition,
+): Promise<StoredAgentDocument> {
+  const baseText = await fileSystem.readTextFile(definition.path)
+  if (baseText === undefined) throw new Error(`agent document is unreadable: ${definition.path}`)
+  return { baseText, document: composeAgentDocument(definition, baseText) }
+}
+
 /** Read and compose one stored agent document; missing bytes stay a hard error. */
 export async function composeStoredAgentDocument(
   fileSystem: AgentDocumentFileSource,
   definition: AgentDefinition,
 ): Promise<ComposedAgentDocument> {
-  const baseText = await fileSystem.readTextFile(definition.path)
-  if (baseText === undefined) throw new Error(`agent document is unreadable: ${definition.path}`)
-  return composeAgentDocument(definition, baseText)
+  return (await readStoredAgentDocument(fileSystem, definition)).document
 }
 
 interface AgentDetailAttempt {
@@ -117,12 +130,11 @@ async function readDetailAttempt(
   if (agent === undefined) {
     throw context.notFound(`unknown agent resource: ${identity.providerId}/${identity.origin}/${identity.agentName}`)
   }
-  const baseText = await context.fileSystem.readTextFile(agent.path)
-  if (baseText === undefined) throw new Error(`agent document is unreadable: ${agent.path}`)
+  const { baseText, document } = await readStoredAgentDocument(context.fileSystem, agent)
   return {
     agent,
     counts: counts.get(agent.agentName),
-    document: composeAgentDocument(agent, baseText),
+    document,
     mismatch: agentDocumentSourceMismatch(baseText, agent),
   }
 }

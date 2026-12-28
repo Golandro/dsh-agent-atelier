@@ -5,9 +5,10 @@
  * `browserSafe`): owns the single block split/composition implementation, the
  * document types and parent-detail DTO, stored-document composition, the
  * same-source detail read/retry rule, and the v1 single-slot chunk helpers.
- * Runtime dependencies stay inside this layer plus `catalog/index.ts`; shared
- * read-resource DTOs are type-only imports from `client-contract/read-resources.ts`
- * and the parent control barrel is never imported or re-exported.
+ * Runtime dependencies stay inside this layer plus `catalog/index.ts` and the
+ * `contract/index.ts` slot constant; shared read-resource DTOs are type-only
+ * imports from `client-contract/read-resources.ts` and the parent control
+ * barrel is never imported or re-exported.
  */
 export { assembleAgentDocument, composeAgentDocument } from './compose.ts'
 export { chunkPayloadOf, chunksPayloadOf } from './chunks.ts'

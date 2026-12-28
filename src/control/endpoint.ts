@@ -9,8 +9,9 @@
  * server-authoritative content
  * manifest token (`b3s:` + base64url(BLAKE3(canonical JSON manifest))); token
  * values are opaque data here, with HTTP quoting belonging to the wire. Read
- * resources return payloads without an `etag`; chunk payloads carry their own
- * chunk etag as data, and unknown entries / slots raise `ResourceNotFoundError`.
+ * resources generally return payloads without an `etag` (model detail carries
+ * a content manifest token through `EndpointRead`); chunk payloads carry their
+ * own chunk etag as data, and unknown entries / slots raise `ResourceNotFoundError`.
  */
 import { isAbsolute } from 'node:path'
 

@@ -170,6 +170,56 @@ describe('agent resource read port adapters (#257 / #286)', () => {
       expect(requests.some((request) => /\/(compose|chain|prompt-preview)$/u.test(request.url.pathname))).toBe(false)
     })
 
+    it('rejects malformed 2xx detail responses with 500 internal', async () => {
+      const pair = adapters()
+      const valid = await pair.memory.readAgentDetail(IDENTITY)
+      const variants: { readonly name: string; readonly mutate: (body: Record<string, unknown>) => void }[] = [
+        { name: 'missing entryETag', mutate: (body) => { delete body.entryETag } },
+        { name: 'missing chunks', mutate: (body) => { delete body.chunks } },
+        { name: 'bad chunk item', mutate: (body) => { body.chunks = [{ slot: 0 }] } },
+        { name: 'missing diagnostics', mutate: (body) => { delete body.diagnostics } },
+        { name: 'negative diagnostics', mutate: (body) => { body.diagnostics = { errors: -1, hints: 0 } } },
+        { name: 'bad framing kind', mutate: (body) => { body.framing = { kind: 'broken' } } },
+        { name: 'fenced framing without closing', mutate: (body) => { body.framing = { kind: 'fenced', opening: '---\n' } } },
+        { name: 'incomplete block', mutate: (body) => { body.blocks = [{ id: 'prose', kind: 'prose', file: 'x' }] } },
+        { name: 'invalid block id', mutate: (body) => { body.blocks = [{ id: 'unknown', kind: 'prose', file: 'x', text: '' }] } },
+        { name: 'invalid block kind', mutate: (body) => { body.blocks = [{ id: 'prose', kind: 'unknown', file: 'x', text: '' }] } },
+        { name: 'missing agent metadata', mutate: (body) => { delete body.agentName } },
+        { name: 'invalid block body', mutate: (body) => { body.blocks = 'not-an-array' } },
+      ]
+      for (const variant of variants) {
+        const body = structuredClone(valid) as unknown as Record<string, unknown>
+        variant.mutate(body)
+        const http = createHttpControlClient({
+          baseUrl: 'http://host/agent-atelier',
+          fetchImpl: async () => new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+          cwd: PROJECT,
+        })
+        const error = await http.readAgentDetail(IDENTITY).catch((failure: unknown) => failure)
+        expect(error, variant.name).toBeInstanceOf(ControlClientError)
+        expect((error as ControlClientError).status, variant.name).toBe(500)
+        expect((error as ControlClientError).code, variant.name).toBe('internal')
+      }
+    })
+
+    it('accepts a valid detail response whose cwd is null', async () => {
+      const pair = adapters()
+      const valid = await pair.memory.readAgentDetail(IDENTITY)
+      const body = { ...valid, cwd: null, scope: { cwd: null, projectRoot: null } }
+      const http = createHttpControlClient({
+        baseUrl: 'http://host/agent-atelier',
+        fetchImpl: async () => new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+        cwd: PROJECT,
+      })
+      await expect(http.readAgentDetail(IDENTITY)).resolves.toEqual(body)
+    })
+
     it('unknown identity rejects with 404 on detail through every adapter', async () => {
       const pair = adapters()
       const wrong: AgentResourceIdentity = { providerId: 'user-dsh', origin: 'user', agentName: 'alpha' }

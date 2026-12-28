@@ -7,9 +7,11 @@
  * - the parent-detail DTO that combines a resource metadata projection with
  *   the editor document view.
  *
- * This module only type-references the shared read-resource DTOs (one-way:
- * document -> client-contract/read-resources); the shared DTO module never
- * imports this one, so there is no type cycle.
+ * Direct type dependency is one-way: this module only type-references the
+ * shared read-resource DTOs (document -> client-contract/read-resources), and
+ * the shared DTO module does not directly import this module. The shared DTO
+ * module reaches the parent `control/types` module, which references this
+ * module, so transitive type edges still exist and no acyclicity is claimed.
  */
 import type { AgentOrigin, AgentSource } from '../../contract/index.ts'
 import type { AgentResource } from '../client-contract/read-resources.ts'
