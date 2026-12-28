@@ -2,7 +2,11 @@
  * import 矩阵检查（ticket 16 / 17）：TS AST 判定，不读 `lib/`。
  *
  * 扫描根为 `src/`；泛 UI 与三个 chunk 源码统一归 client 层。
- * 跨层只准公共入口；`@deepseek-ai/*` 的边界按翼分（ADR-0012）：宿主翼（dsh/host）
+ * 入口授权唯一真相是 ENTRY_AUTHORIZATION（#282 / #284 / W1-1）：目标文件 → 允许的
+ * 运行期消费层 / 纯类型消费层；层 entries/typeEntries 与导出视图均由它派生。
+ * 层归属按最长前缀；跨层运行期边只准 entries，纯类型边可落在 entries ∪ typeEntries；
+ * browserSafe 层运行期边目标也必须是 browserSafe 层（闭包守卫共用同一 layerOf）。
+ * `@deepseek-ai/*` 的边界按翼分（ADR-0012）：宿主翼（dsh/host）
  * 只认 cordis 且 type-only，另对 `dsh-typert-protocol` 开运行期例外（#197 / ADR-0004
  * 修订，用途 RemoteError）；浏览器翼（client / dsh/client / 三个 chunk）放开 type-only，
  * 运行期只对宿主平台模块 `ui-primitives` 开例外；node:fs 只在 providers/dsh/host。
@@ -16,45 +20,66 @@ import { parseSourceFile } from './parse-cache.mjs'
 import { ROOT } from './paths.mjs'
 import { dim, red } from './ui.mjs'
 
-/** 公共入口：跨层 import 只准落在这些文件上（ticket 16 的矩阵白名单）。 */
-export const PUBLIC_ENTRIES = [
-  'src/contract/index.ts',
-  'src/yaml/index.ts',
-  'src/catalog/index.ts',
-  'src/catalog/ports.ts',
-  'src/resolve/index.ts',
-  'src/providers/index.ts',
-  'src/providers/fs/index.ts',
-  'src/assembly/index.ts',
-  'src/control/index.ts',
-  'src/control/client-errors.ts',
-  'src/control/endpoint-operations.ts',
-  'src/control/query.ts',
-  'src/control/model-entry.ts',
-  'src/control/diagnostic-text.ts',
-  'src/control/http-client.ts',
-  'src/control/read-token-port.ts',
-  'src/control/rpc-client.ts',
-  'src/control/surface.ts',
-  'src/dsh/host/index.ts',
-]
+/**
+ * 单一入口授权表（#282 / #284 / W1-1）：目标文件 → 允许的运行期消费层 / 纯类型消费层。
+ * 各层 entries / typeEntries、导出视图 PUBLIC_ENTRIES / CLIENT_ENTRIES / CHUNK_ENTRIES 与
+ * dsh/client、dsh/host 的 entries 全部由它派生；新增或调整入口只改这里与 self-test。
+ */
+const ENTRY_AUTHORIZATION = {
+  'src/contract/index.ts': { runtime: ['yaml', 'catalog', 'resolve', 'providers', 'assembly', 'control', 'client', 'dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/yaml/index.ts': { runtime: ['catalog', 'control', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/catalog/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/catalog/ports.ts': { runtime: ['providers', 'control', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/resolve/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/providers/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/providers/fs/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/assembly/index.ts': { runtime: ['dsh/host', 'entry'], typeOnly: [] },
+  // 浏览器各层只准 type-only 引 control barrel（运行期值走授权表里的浏览器安全目标）。
+  'src/control/index.ts': { runtime: ['dsh/host', 'entry'], typeOnly: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'dsh/client'] },
+  'src/control/client-errors.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
+  'src/control/endpoint-operations.ts': { runtime: ['dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/control/query.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
+  'src/control/model-entry.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
+  'src/control/diagnostic-text.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
+  'src/control/http-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
+  'src/control/read-token-port.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
+  'src/control/rpc-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
+  'src/control/surface.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
+  'src/dsh/host/index.ts': { runtime: ['entry'], typeOnly: [] },
+  'src/dsh/client/chunk-contracts.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry'], typeOnly: [] },
+  'src/dsh/client/chunk-loader.ts': { runtime: ['client'], typeOnly: [] },
+  'src/dsh/client/slot-contracts.ts': { runtime: ['client'], typeOnly: [] },
+  'src/client/index.ts': { runtime: ['dsh/client'], typeOnly: [] },
+}
 
-/** client 主壳的跨包接触面：control 公共面加 dsh/client 的三个窄宿主适配入口。 */
-export const CLIENT_ENTRIES = [
-  'src/contract/index.ts',
-  'src/control/index.ts',
-  'src/control/client-errors.ts',
-  'src/control/query.ts',
-  'src/control/model-entry.ts',
-  'src/control/diagnostic-text.ts',
-  'src/control/http-client.ts',
-  'src/control/read-token-port.ts',
-  'src/control/rpc-client.ts',
-  'src/control/surface.ts',
-  'src/dsh/client/chunk-contracts.ts',
-  'src/dsh/client/chunk-loader.ts',
-  'src/dsh/client/slot-contracts.ts',
-]
+const CHUNK_LAYER_NAMES = ['client/chunk-editor', 'client/chunk-list', 'client/chunk-registry']
+
+function targetsForLayer(layerName, kind) {
+  return Object.entries(ENTRY_AUTHORIZATION)
+    .filter(([, auth]) => auth[kind].includes(layerName))
+    .map(([target]) => target)
+}
+
+function surfaceForLayer(layerName) {
+  return Object.entries(ENTRY_AUTHORIZATION)
+    .filter(([, auth]) => auth.runtime.includes(layerName) || auth.typeOnly.includes(layerName))
+    .map(([target]) => target)
+}
+
+function surfaceForLayers(layerNames) {
+  return Object.entries(ENTRY_AUTHORIZATION)
+    .filter(([, auth]) => layerNames.some((name) => auth.runtime.includes(name) || auth.typeOnly.includes(name)))
+    .map(([target]) => target)
+}
+
+/** 公共入口视图：入口层完整接触面（由 ENTRY_AUTHORIZATION 派生）。 */
+export const PUBLIC_ENTRIES = surfaceForLayer('entry')
+
+/** client 主壳的跨包接触面（entries ∪ typeEntries，由授权表派生）。 */
+export const CLIENT_ENTRIES = surfaceForLayer('client')
+
+/** 三个发布 chunk 的跨包接触面（entries ∪ typeEntries，由授权表派生）。 */
+export const CHUNK_ENTRIES = surfaceForLayers(CHUNK_LAYER_NAMES)
 
 /**
  * 平台注入的运行时模块白名单：`react` 本体，以及 automatic JSX 转换合成的
@@ -81,26 +106,15 @@ export const HOST_RUNTIME = PRIMITIVES_EXTERNALS
  */
 export const DSH_HOST_RUNTIME = ['@deepseek-ai/dsh-typert-protocol']
 
-/**
- * 三个发布 chunk 源码层仍各自封口：类型可读 control 公共入口与 chunk-contracts，
- * 运行期值只走浏览器安全窄子入口（client-errors / diagnostic-text / query / model-entry），
- * 避免构建图经 control barrel 拉起服务端模块；产物层共享 chunk 由 Vite 自然拆分。
- */
-export const CHUNK_ENTRIES = [
-  'src/control/index.ts',
-  'src/control/query.ts',
-  'src/control/model-entry.ts',
-  'src/control/client-errors.ts',
-  'src/control/diagnostic-text.ts',
-  'src/dsh/client/chunk-contracts.ts',
-]
-
 /** #254: the one server-only digest dependency and its only allowed file. */
 export const DIGEST_DEPENDENCY = '@napi-rs/blake-hash'
 export const DIGEST_HELPER_FILE = 'src/catalog/digest.ts'
 
 /**
- * 每层的依赖面：`dir` 内部深引用随便；跨层只准 `entries`；
+ * 每层的依赖面：`dir` 内部深引用随便（与最长前缀归属一致）；跨层运行期只准 `entries`，
+ * 跨层纯类型边可落在 `entries ∪ typeEntries`；`entries` / `typeEntries` 由
+ * ENTRY_AUTHORIZATION 派生；`browserSafe` 缺省 false，为 true 时 node 必须为空、
+ * cordis 必须 false、不得允许摘要依赖，且运行期相对边目标层也必须 browserSafe；
  * `node` 列出允许的 `node:` 模块（true = 全部）；`cordis` = 允许 `@deepseek-ai/cordis`
  * 且仅 type-only（Q5 的运行期 `Service` 例外在 P2 生效）；`external` = 由宿主
  * 平台注入的运行时模块白名单（client 层的 `react` 与 automatic JSX 合成的
@@ -115,32 +129,37 @@ export const DIGEST_HELPER_FILE = 'src/catalog/digest.ts'
  * 运行期上再开 `DSH_HOST_RUNTIME` 的 protocol 例外（#197 / ADR-0004 修订）。
  */
 const IMPORT_MATRIX = [
-  { name: 'contract', dir: 'src/contract/', entries: [], node: [], cordis: false },
+  { name: 'contract', dir: 'src/contract/', node: [], cordis: false },
   // Shared raw-YAML text surgery: browser-safe, no host, used by both wings.
-  { name: 'yaml', dir: 'src/yaml/', entries: ['src/contract/index.ts'], node: [], cordis: false },
+  { name: 'yaml', dir: 'src/yaml/', node: [], cordis: false },
   // Domain package: discovery, document/registry readers, roots, and the fs ports.
-  { name: 'catalog', dir: 'src/catalog/', entries: ['src/contract/index.ts', 'src/yaml/index.ts'], node: ['node:path', 'node:os'], cordis: false },
+  { name: 'catalog', dir: 'src/catalog/', node: ['node:path', 'node:os'], cordis: false },
   // Pure model-chain resolution and failure-ledger projection; injected data only.
-  { name: 'resolve', dir: 'src/resolve/', entries: ['src/contract/index.ts'], node: [], cordis: false },
-  { name: 'providers', dir: 'src/providers/', entries: ['src/contract/index.ts', 'src/catalog/ports.ts'], node: true, cordis: false },
-  { name: 'assembly', dir: 'src/assembly/', entries: ['src/contract/index.ts'], node: [], cordis: false },
-  { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts'], node: ['node:path'], cordis: false },
+  { name: 'resolve', dir: 'src/resolve/', node: [], cordis: false },
+  { name: 'providers', dir: 'src/providers/', node: true, cordis: false },
+  { name: 'assembly', dir: 'src/assembly/', node: [], cordis: false },
+  { name: 'control', dir: 'src/control/', node: ['node:path'], cordis: false },
   // 发布 chunk 是 client 包的子层而非独立包：源码层保留各自的封口，防止互相或向主壳回流；
   // 产物层允许 Vite 拆出共享 chunk。
-  { name: 'client/chunk-editor', dir: 'src/client/chunks/editor/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true },
-  { name: 'client/chunk-list', dir: 'src/client/chunks/list/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
-  { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', entries: CHUNK_ENTRIES, node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
-  { name: 'client', dir: 'src/client/', entries: CLIENT_ENTRIES, node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
-  { name: 'dsh/client', dir: 'src/dsh/client/', entries: ['src/contract/index.ts', 'src/control/index.ts', 'src/control/endpoint-operations.ts', 'src/control/http-client.ts', 'src/control/read-token-port.ts', 'src/control/rpc-client.ts', 'src/control/surface.ts', 'src/client/index.ts'], node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true },
-  { name: 'dsh/host', dir: 'src/dsh/host/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/catalog/ports.ts', 'src/resolve/index.ts', 'src/providers/index.ts', 'src/providers/fs/index.ts', 'src/assembly/index.ts', 'src/control/index.ts', 'src/control/endpoint-operations.ts'], node: true, cordis: true, hostRuntime: DSH_HOST_RUNTIME },
-  { name: 'entry', dir: null, entries: PUBLIC_ENTRIES, node: [], cordis: false },
-]
+  { name: 'client/chunk-editor', dir: 'src/client/chunks/editor/', node: [], cordis: false, thirdParty: true, hostTypeOnly: true },
+  { name: 'client/chunk-list', dir: 'src/client/chunks/list/', node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
+  { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
+  { name: 'client', dir: 'src/client/', node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
+  { name: 'dsh/client', dir: 'src/dsh/client/', node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true },
+  { name: 'dsh/host', dir: 'src/dsh/host/', node: true, cordis: true, hostRuntime: DSH_HOST_RUNTIME },
+  { name: 'entry', dir: null, node: [], cordis: false },
+].map((layer) => ({
+  ...layer,
+  browserSafe: layer.browserSafe === true,
+  entries: targetsForLayer(layer.name, 'runtime'),
+  typeEntries: targetsForLayer(layer.name, 'typeOnly'),
+}))
 
 /** 矩阵扫描根：所有运行时代码（含发布 chunk 源码）都在 src/ 的领域包内。 */
 const MATRIX_ROOTS = ['src']
 
 /**
- * 浏览器窄入口清单（#212）：这些模块的运行期传递闭包必须保持浏览器安全。
+ * 浏览器窄入口清单（#212）：W1-2 完成 browserSafe 标记迁移前保留的旧闭包守卫起点。
  * 路径是相对 POSIX 路径；文件不存在时静默跳过，兼容 self-test 的合成残缺树。
  */
 const BROWSER_NARROW_ENTRIES = [
@@ -174,6 +193,16 @@ function readTextIfPresent(root, file) {
   }
 }
 
+/** 相对 import/export 的仓库内目标（POSIX 形式），矩阵与新闭包守卫共用。 */
+function resolveRelativeTarget(root, importer, source) {
+  return relative(root, resolve(root, dirname(importer), source)).split('\\').join('/')
+}
+
+/** browserSafe 判定单一入口：矩阵、配置自检与闭包守卫共用。 */
+function isBrowserSafe(layer) {
+  return layer?.browserSafe === true
+}
+
 /**
  * 浏览器窄入口的运行期传递闭包守卫（#212）：只沿 runtime 相对 import 边 DFS，
  * 拒绝 node:* 模块与命中服务端禁止名单的传递链；type-only 边自动跳过。
@@ -196,7 +225,7 @@ function browserClosureProblems(root) {
           continue
         }
         if (!imp.source.startsWith('.')) continue
-        const target = relative(root, resolve(root, dirname(file), imp.source)).split('\\').join('/')
+        const target = resolveRelativeTarget(root, file, imp.source)
         const targetText = readTextIfPresent(root, target)
         if (targetText === undefined) continue
         if (isBrowserServerForbidden(target)) {
@@ -211,6 +240,54 @@ function browserClosureProblems(root) {
     walk(entry, entryText, [entry])
   }
   return problems
+}
+
+/**
+ * browserSafe 层运行期闭包守卫（#284 / W1-1）：与矩阵共用 layerOf 与同一判定，
+ * 从 browserSafe 层全部文件（不再只从手写窄入口）出发沿 runtime 边遍历；
+ * type-only 边跳过，错误带传递链。
+ */
+function browserSafeClosureProblems(root, layers, sourceFiles) {
+  const problems = []
+  const safeStarts = sourceFiles.filter((file) => isBrowserSafe(layerOf(file, layers)))
+  const textCache = new Map()
+  const textOf = (file) => {
+    if (!textCache.has(file)) textCache.set(file, readTextIfPresent(root, file))
+    return textCache.get(file)
+  }
+  for (const entry of safeStarts) {
+    const entryText = textOf(entry)
+    if (entryText === undefined) continue
+    const visited = new Set([entry])
+    const walk = (file, text, chain) => {
+      for (const imp of scanImports(file, text)) {
+        if (!imp.runtime) continue
+        if (imp.source.startsWith('node:')) {
+          problems.push(`浏览器安全闭包：${[...chain, imp.source].join(' -> ')}（browserSafe 层运行期闭包引入 node 模块）`)
+          continue
+        }
+        if (imp.source === DIGEST_DEPENDENCY) {
+          problems.push(`浏览器安全闭包：${[...chain, imp.source].join(' -> ')}（browserSafe 层运行期闭包引入摘要依赖）`)
+          continue
+        }
+        if (!imp.source.startsWith('.')) continue
+        const target = resolveRelativeTarget(root, file, imp.source)
+        const targetLayer = layerOf(target, layers)
+        if (!isBrowserSafe(targetLayer)) {
+          const reason = targetLayer === undefined ? '目标不在任何层' : `运行期进入非 browserSafe 层 ${targetLayer.name}`
+          problems.push(`浏览器安全闭包：${[...chain, target].join(' -> ')}（${reason}）`)
+          continue
+        }
+        const targetText = textOf(target)
+        if (targetText === undefined) continue
+        if (visited.has(target)) continue
+        visited.add(target)
+        walk(target, targetText, [...chain, target])
+      }
+    }
+    walk(entry, entryText, [entry])
+  }
+  return [...new Set(problems)]
 }
 
 /**
@@ -273,12 +350,67 @@ export function scanImports(fileName, text) {
   return imports.sort((a, b) => a.line - b.line)
 }
 
-/** src/ 文件属于哪一层；不在任何层返回 undefined（本身就是要报的问题）。 */
-function layerOf(file) {
-  for (const layer of IMPORT_MATRIX) {
-    if (layer.dir === null ? file === 'src/index.ts' : file.startsWith(layer.dir)) return layer
+/**
+ * src/ 文件属于哪一层（最长前缀匹配，与声明顺序无关；dir === null 的入口层只精确匹配
+ * src/index.ts）；不在任何层返回 undefined（本身就是要报的问题）。
+ */
+function layerOf(file, layers = IMPORT_MATRIX) {
+  let match
+  for (const layer of layers) {
+    if (layer.dir === null) {
+      if (file === 'src/index.ts' && match === undefined) match = layer
+      continue
+    }
+    if (typeof layer.dir === 'string' && file.startsWith(layer.dir)) {
+      if (match === undefined || match.dir === null || layer.dir.length > match.dir.length) match = layer
+    }
   }
-  return undefined
+  return match
+}
+
+function normalizeLayers(layers) {
+  return layers.map((layer) => ({
+    ...layer,
+    browserSafe: layer.browserSafe === true,
+    entries: Array.isArray(layer.entries) ? layer.entries : [],
+    typeEntries: Array.isArray(layer.typeEntries) ? layer.typeEntries : [],
+  }))
+}
+
+/** 层配置自检：name / dir 唯一、非 null dir 以 / 结尾、browserSafe 约束；坏配置作为矩阵问题上报。 */
+function layerConfigProblems(layers) {
+  const problems = []
+  const seenNames = new Set()
+  const seenDirs = new Set()
+  for (const layer of layers) {
+    if (seenNames.has(layer.name)) problems.push(`矩阵配置：层名重复 "${layer.name}"`)
+    seenNames.add(layer.name)
+    const dirKey = layer.dir === null ? '<null>' : String(layer.dir)
+    if (seenDirs.has(dirKey)) problems.push(`矩阵配置：层 dir 重复 "${layer.dir === null ? 'null' : layer.dir}"`)
+    seenDirs.add(dirKey)
+    if (layer.dir !== null && (typeof layer.dir !== 'string' || !layer.dir.endsWith('/'))) {
+      problems.push(`矩阵配置：层 "${layer.name}" 的 dir 必须以 "/" 结尾（实际为 "${String(layer.dir)}"）`)
+    }
+  }
+  for (const layer of layers) {
+    if (!isBrowserSafe(layer)) continue
+    if (!Array.isArray(layer.node) || layer.node.length !== 0) {
+      problems.push(`矩阵配置：browserSafe 层 "${layer.name}" 的 node 必须为 []`)
+    }
+    if (layer.cordis !== false) {
+      problems.push(`矩阵配置：browserSafe 层 "${layer.name}" 的 cordis 必须为 false`)
+    }
+    if (typeof layer.dir === 'string' && DIGEST_HELPER_FILE.startsWith(layer.dir)) {
+      problems.push(`矩阵配置：browserSafe 层 "${layer.name}" 不得允许摘要依赖`)
+    }
+    for (const entry of layer.entries) {
+      const targetLayer = layerOf(entry, layers)
+      if (!isBrowserSafe(targetLayer)) {
+        problems.push(`矩阵配置：browserSafe 层 "${layer.name}" 的运行期 entries 指向非 browserSafe 层（${entry}）`)
+      }
+    }
+  }
+  return problems
 }
 
 /**
@@ -286,18 +418,20 @@ function layerOf(file) {
  * 扫描根：`src/`。
  * @returns {{problems: string[], files: number, imports: number, byLayer: Record<string, number>}}
  */
-export function analyzeImportMatrix(root = ROOT) {
-  const problems = []
-  const byLayer = Object.fromEntries(IMPORT_MATRIX.map((layer) => [layer.name, 0]))
+export function analyzeImportMatrix(root = ROOT, options = {}) {
+  const injected = options.layers !== undefined
+  const layers = normalizeLayers(injected ? options.layers : IMPORT_MATRIX)
+  const problems = layerConfigProblems(layers)
+  const byLayer = Object.fromEntries(layers.map((layer) => [layer.name, 0]))
   let files = 0
   let imports = 0
   const sourceFiles = MATRIX_ROOTS
     .flatMap((base) => listFiles(join(root, base), join(root, base)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${base}/${f}`))
     .sort()
   for (const rel of sourceFiles) {
-    const layer = layerOf(rel)
+    const layer = layerOf(rel, layers)
     if (layer === undefined) {
-      problems.push(`矩阵：${rel} 不在任何层（contract/yaml/catalog/resolve/providers/assembly/control/client/chunk-*/dsh/client/dsh/host，或入口 src/index.ts）`)
+      problems.push(`矩阵：${rel} 不在任何层（${layers.map((item) => item.name).join('/')}，或入口 src/index.ts）`)
       continue
     }
     files += 1
@@ -307,16 +441,30 @@ export function analyzeImportMatrix(root = ROOT) {
       const where = `${rel}:${imp.line}`
       const source = imp.source
       if (source.startsWith('.')) {
-        const target = relative(root, resolve(root, dirname(rel), source)).split('\\').join('/')
-        const within = layer.dir !== null && target.startsWith(layer.dir)
-        if (within || layer.entries.includes(target)) continue
-        problems.push(`矩阵：${where} 相对引用 "${source}" 越层（${layer.name} 层跨层只准 ${layer.entries.join(', ') || '无'}）`)
+        const target = resolveRelativeTarget(root, rel, source)
+        const targetLayer = layerOf(target, layers)
+        const within = targetLayer === layer
+        if (within) continue
+        if (imp.runtime) {
+          if (!layer.entries.includes(target)) {
+            problems.push(`矩阵：${where} 相对引用 "${source}" 越层（${layer.name} 层运行期跨层只准 ${layer.entries.join(', ') || '无'}）`)
+            continue
+          }
+          if (isBrowserSafe(layer) && !isBrowserSafe(targetLayer)) {
+            problems.push(`矩阵：${where} 运行期相对引用 "${source}" 目标层 ${targetLayer?.name ?? '(不在任何层)'} 不是 browserSafe（${layer.name} 层运行期边只准落在 browserSafe 层）`)
+          }
+        } else if (!layer.entries.includes(target) && !layer.typeEntries.includes(target)) {
+          const allowed = [...layer.entries, ...layer.typeEntries]
+          problems.push(`矩阵：${where} 相对引用 "${source}" 越层（${layer.name} 层纯类型跨层只准 ${allowed.join(', ') || '无'}）`)
+        }
       } else if (source.startsWith('node:')) {
         if (layer.node !== true && !layer.node.includes(source)) {
           problems.push(`矩阵：${where} 引用 "${source}"（${layer.name} 层只准 ${Array.isArray(layer.node) && layer.node.length > 0 ? layer.node.join('/') : '无 node:'}）`)
         }
       } else if (source === DIGEST_DEPENDENCY) {
-        if (rel !== DIGEST_HELPER_FILE) {
+        if (isBrowserSafe(layer)) {
+          problems.push(`矩阵：${where} 引用外部包 "${source}"（${layer.name} 层为 browserSafe，不得允许摘要依赖）`)
+        } else if (rel !== DIGEST_HELPER_FILE) {
           problems.push(`矩阵：${where} 引用外部包 "${source}"（仅 ${DIGEST_HELPER_FILE} 允许摘要依赖）`)
         }
       } else if (layer.cordis && source === '@deepseek-ai/cordis') {
@@ -340,13 +488,15 @@ export function analyzeImportMatrix(root = ROOT) {
       }
     }
   }
-  problems.push(...browserClosureProblems(root))
+  problems.push(...browserSafeClosureProblems(root, layers, sourceFiles))
+  // 旧闭包守卫只随默认真实层表运行（W1-2 完成 browserSafe 标记迁移后删除）。
+  if (!injected) problems.push(...browserClosureProblems(root))
   return { problems, files, imports, byLayer }
 }
 
 /** 兼容旧调用：只取违规清单。@returns {string[]} 每条 `矩阵：<file>:<line> …` */
-export function checkImportMatrix(root = ROOT) {
-  return analyzeImportMatrix(root).problems
+export function checkImportMatrix(root = ROOT, options = {}) {
+  return analyzeImportMatrix(root, options).problems
 }
 
 export function runMatrix({ root = ROOT, verbose = false } = {}) {

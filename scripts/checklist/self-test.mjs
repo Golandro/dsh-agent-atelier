@@ -25,7 +25,7 @@ import { analyzeDocSkills, docSkillsGuard } from './doc-skills.mjs'
 import { defineDocGuard } from './doc-guard.mjs'
 import { collectHeadingAnchors, extractMarkdownLinks, findStatusLine } from './doc-utils.mjs'
 import { analyzeUiCopy, DICTIONARY_EXPORT, extractDictionaryKeys, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
-import { checkImportMatrix, scanImports } from './matrix.mjs'
+import { analyzeImportMatrix, checkImportMatrix, CHUNK_ENTRIES, CLIENT_ENTRIES, PUBLIC_ENTRIES, scanImports } from './matrix.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
 import { findScratchDirs, runScratch } from './scratch.mjs'
 // 两条扫描各有自己的棘轮，名字必须分开（#132 §5：数字不能混用）。
@@ -377,6 +377,156 @@ function selfTest() {
       check('matrix 浏览器窄入口闭包：传递链引入摘要依赖应报错', checkImportMatrix(mtmp).some((p) => p.includes('浏览器窄入口闭包：') && p.includes('http-client.ts') && p.includes('internal-pure.ts') && p.includes('digest.ts') && p.includes('@napi-rs/blake-hash')))
     } finally {
       rmSync(mtmp, { recursive: true, force: true })
+    }
+
+    // W1-1（#282 / #284 / #298）：合成层表注入验证子层、typeEntries 与 browserSafe 机制。
+    // 真实仓库暂不启用 browserSafe 标记迁移，本段用独立合成树覆盖新规则与闭包。
+    const ltmp = mkdtempSync(join(tmpdir(), 'check-matrix-layers-'))
+    try {
+      const lput = (file, content) => {
+        mkdirSync(dirname(join(ltmp, file)), { recursive: true })
+        writeFileSync(join(ltmp, file), content)
+      }
+      // 最长前缀的最坏声明顺序：父层 control 声明在子层之前。
+      const controlLayers = [
+        { name: 'contract', dir: 'src/contract/', entries: [], typeEntries: [], node: [], cordis: false, browserSafe: true },
+        { name: 'catalog', dir: 'src/catalog/', entries: ['src/contract/index.ts'], typeEntries: [], node: [], cordis: false },
+        { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts'], typeEntries: [], node: ['node:path'], cordis: false },
+        { name: 'control/document', dir: 'src/control/document/', entries: ['src/contract/index.ts'], typeEntries: [], node: [], cordis: false },
+        { name: 'control/server', dir: 'src/control/server/', entries: ['src/contract/index.ts'], typeEntries: [], node: ['node:path'], cordis: false },
+        { name: 'control/browser', dir: 'src/control/browser/', entries: ['src/contract/index.ts', 'src/control/browser-shared/index.ts'], typeEntries: ['src/control/index.ts', 'src/control/shared-types.ts'], node: [], cordis: false, browserSafe: true },
+        { name: 'control/browser-shared', dir: 'src/control/browser-shared/', entries: ['src/contract/index.ts'], typeEntries: [], node: [], cordis: false, browserSafe: true },
+        { name: 'control/pseudo', dir: 'src/control/pseudo/', entries: [], typeEntries: [], node: [], cordis: false, browserSafe: true },
+        { name: 'entry', dir: null, entries: ['src/contract/index.ts', 'src/control/index.ts'], typeEntries: [], node: [], cordis: false },
+      ]
+      lput('src/index.ts', 'export const top = 1\n')
+      lput('src/contract/index.ts', 'export interface A { readonly a: string }\nexport const contractValue = 1\n')
+      lput('src/control/index.ts', 'export interface RootShape { readonly root: number }\nexport const rootValue = 1\n')
+      lput('src/control/shared-types.ts', "import { join } from 'node:path'\nexport interface SharedShape { readonly p: string }\nexport const sharedPath = join('a', 'b')\n")
+      lput('src/control/document/internal.ts', 'export interface DocInternal { readonly x: string }\nexport const docInternal = 1\n')
+      lput('src/control/document/within.ts', "import { docInternal } from './internal.ts'\nexport const within = docInternal\n")
+      lput('src/control/server/internal.ts', 'export interface ServerThing { readonly s: string }\nexport const serverInternal = 1\n')
+      lput('src/control/server/core.ts', "import { join } from 'node:path'\nexport const serverCore = join('a', 'b')\n")
+      lput('src/control/browser/local.ts', "import { contractValue } from '../../contract/index.ts'\nexport const local = contractValue\n")
+      lput('src/control/browser/index.ts', "import { local } from './local.ts'\nexport const browserEntry = local\n")
+      lput('src/control/browser-shared/index.ts', 'export const sharedValue = 2\n')
+      lput('src/control/browser/use-shared.ts', "import { sharedValue } from '../browser-shared/index.ts'\nexport const used = sharedValue\n")
+      lput('src/control/browser/type-reader.ts', "import type { RootShape } from '../index.ts'\nimport type { SharedShape } from '../shared-types.ts'\nexport type Reads = RootShape & SharedShape\n")
+
+      const cleanMatrix = analyzeImportMatrix(ltmp, { layers: controlLayers })
+      const cleanReversed = analyzeImportMatrix(ltmp, { layers: [...controlLayers].reverse() })
+      check('matrix 合成层：合法树零违规（层内深引、跨 browserSafe 层运行期与跨层 type-only 放行）', cleanMatrix.problems.length === 0)
+      check('matrix 合成层：最长前缀归属与声明顺序无关', cleanMatrix.byLayer.contract === 1
+        && cleanMatrix.byLayer['control'] === 2
+        && cleanMatrix.byLayer['control/document'] === 2
+        && cleanMatrix.byLayer['control/browser'] === 4
+        && cleanReversed.byLayer.contract === 1
+        && cleanReversed.byLayer['control'] === 2
+        && cleanReversed.byLayer['control/document'] === 2
+        && cleanReversed.byLayer['control/browser'] === 4
+        && cleanReversed.problems.length === 0)
+      check('matrix 入口视图由授权表派生（control 公共入口保留在客户端与 chunk 视图、contract 不授权 chunk）',
+        PUBLIC_ENTRIES.every((path) => typeof path === 'string')
+        && PUBLIC_ENTRIES.includes('src/control/index.ts')
+        && CLIENT_ENTRIES.includes('src/control/index.ts')
+        && CLIENT_ENTRIES.includes('src/control/query.ts')
+        && CHUNK_ENTRIES.includes('src/control/index.ts')
+        && CHUNK_ENTRIES.includes('src/dsh/client/chunk-contracts.ts')
+        && !CHUNK_ENTRIES.includes('src/contract/index.ts'))
+      const layersWithoutTypeEntries = controlLayers.map(({ typeEntries, ...rest }) => rest)
+      check('matrix 合成层：typeEntries 缺省为 []（不授权跨层 type-only）',
+        checkImportMatrix(ltmp, { layers: layersWithoutTypeEntries }).some((p) => p.includes('src/control/browser/type-reader.ts:1') && p.includes('越层')))
+
+      // 负例：子层、父层、类型边、顶层 barrel、browserSafe 闭包与摘要/node 边界。
+      lput('src/control/document/bad-to-server.ts', "import { serverInternal } from '../server/internal.ts'\nexport const leaked = serverInternal\n")
+      lput('src/control/document/index.ts', "import { rootValue } from '../index.ts'\nexport const docIndex = rootValue\n")
+      lput('src/control/document/bad-root-loop.ts', "import { top } from '../../index.ts'\nexport const loop = top\n")
+      lput('src/control/bad-parent-runtime.ts', "import { docInternal } from './document/internal.ts'\nexport const leaked = docInternal\n")
+      lput('src/control/bad-parent-type.ts', "import type { DocInternal } from './document/internal.ts'\nexport type Leak = DocInternal\n")
+      lput('src/control/document/bad-type-cross.ts', "import type { ServerThing } from '../server/internal.ts'\nexport type Leak = ServerThing\n")
+      lput('src/control/document/bad-type-query.ts', "export type Leak = import('../server/internal.ts').ServerThing\n")
+      lput('src/control/browser/bad-runtime-barrel.ts', "import { rootValue } from '../index.ts'\nexport const leaked = rootValue\n")
+      lput('src/control/browser/bad-unsafe.ts', "import { serverInternal } from '../server/internal.ts'\nexport const leaked = serverInternal\n")
+      lput('src/control/server/deep/moved-core.ts', 'export const movedCore = 1\n')
+      lput('src/control/browser/chain-mid.ts', "import { movedCore } from '../server/deep/moved-core.ts'\nexport const mid = movedCore\n")
+      lput('src/control/browser/chain-entry.ts', "import { mid } from './chain-mid.ts'\nexport const entry = mid\n")
+      lput('src/control/browser/http-client.ts', "import { isAbsolute } from 'node:path'\nexport const f = isAbsolute\n")
+      lput('src/control/server/endpoint.ts', 'export const endpoint = 1\n')
+      lput('src/control/browser/internal-pure.ts', "import { endpoint } from '../server/endpoint.ts'\nexport const pure = endpoint\n")
+      lput('src/control/browser/http-client-chain.ts', "import { pure } from './internal-pure.ts'\nexport const f = pure\n")
+      lput('src/catalog/digest.ts', "import { blake3 } from '@napi-rs/blake-hash'\nexport const digest = blake3\n")
+      lput('src/control/browser/internal-digest.ts', "import { digest } from '../../catalog/digest.ts'\nexport const d = digest\n")
+      lput('src/control/browser/digest-chain.ts', "import { d } from './internal-digest.ts'\nexport const de = d\n")
+      lput('src/control/browser/digest-mid.ts', "import { blake3 } from '@napi-rs/blake-hash'\nexport const b = blake3\n")
+      lput('src/control/browser/digest-entry.ts', "import { b } from './digest-mid.ts'\nexport const de = b\n")
+      lput('src/control/pseudo/index.ts', "export { serverCore } from '../server/core.ts'\n")
+      lput('src/index.tsx', 'export const root = 1\n')
+
+      const afterNegatives = analyzeImportMatrix(ltmp, { layers: controlLayers })
+      const layerProblems = afterNegatives.problems
+      const reversedLayerProblems = checkImportMatrix(ltmp, { layers: [...controlLayers].reverse() })
+      check('matrix 合成层：子 A → 子 B 内部文件跨子层运行期深引报错',
+        layerProblems.some((p) => p.includes('src/control/document/bad-to-server.ts:1') && p.includes('越层')))
+      check('matrix 合成层：父层根文件 → 子层内部文件运行期报错（父层先声明也成立）',
+        layerProblems.some((p) => p.includes('src/control/bad-parent-runtime.ts:1') && p.includes('越层'))
+        && reversedLayerProblems.some((p) => p.includes('src/control/bad-parent-runtime.ts:1') && p.includes('越层')))
+      check('matrix 合成层：父层根文件 → 子层内部文件 type-only 仍报错',
+        layerProblems.some((p) => p.includes('src/control/bad-parent-type.ts:1') && p.includes('越层') && p.includes('纯类型')))
+      check('matrix 合成层：跨子层未授权 type-only 报错',
+        layerProblems.some((p) => p.includes('src/control/document/bad-type-cross.ts:1') && p.includes('越层') && p.includes('纯类型')))
+      check('matrix 合成层：跨子层未授权 import() 类型查询报错',
+        layerProblems.some((p) => p.includes('src/control/document/bad-type-query.ts:1') && p.includes('越层') && p.includes('纯类型')))
+      check('matrix 合成层：子层 index.ts 运行期引顶层 control barrel 报错',
+        layerProblems.some((p) => p.includes('src/control/document/index.ts:1') && p.includes('越层')))
+      check('matrix 合成层：子层文件运行期回环顶层 src/index.ts 报错',
+        layerProblems.some((p) => p.includes('src/control/document/bad-root-loop.ts:1') && p.includes('越层')))
+      check('matrix 合成层：浏览器层运行期值 import 仅列在 typeEntries 的 control barrel 报错，type-only 放行',
+        layerProblems.some((p) => p.includes('src/control/browser/bad-runtime-barrel.ts:1') && p.includes('越层') && p.includes('运行期'))
+        && !layerProblems.some((p) => p.includes('type-reader.ts')))
+      check('matrix 合成层：dir=null 只精确匹配 src/index.ts（src/index.tsx 不在任何层）',
+        layerProblems.some((p) => p.includes('src/index.tsx') && p.includes('不在任何层'))
+        && afterNegatives.byLayer.entry === 1)
+      check('matrix browserSafe：服务端模块移入非 browserSafe 深层子目录后仍被入口传递引用，报错带链',
+        layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/chain-entry.ts -> src/control/browser/chain-mid.ts -> src/control/server/deep/moved-core.ts')
+          && p.includes('非 browserSafe 层')))
+      check('matrix browserSafe：browserSafe 子层运行期引非 browserSafe 子层报错',
+        layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/bad-unsafe.ts -> src/control/server/internal.ts'))
+        && layerProblems.some((p) => p.includes('src/control/browser/bad-unsafe.ts:1') && p.includes('越层')))
+      check('matrix browserSafe：伪 browserSafe index.ts 运行期 re-export 服务端模块报错',
+        layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/pseudo/index.ts -> src/control/server/core.ts'))
+        && layerProblems.some((p) => p.includes('src/control/pseudo/index.ts:1') && p.includes('越层')))
+      check('matrix browserSafe：node:* 与摘要依赖仍拒（矩阵与闭包都有牙）',
+        layerProblems.some((p) => p.includes('src/control/browser/http-client.ts:1') && p.includes('引用 "node:path"'))
+        && layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/http-client.ts -> node:path'))
+        && layerProblems.some((p) => p.includes('src/control/browser/digest-mid.ts:1') && p.includes('@napi-rs/blake-hash') && p.includes('browserSafe'))
+        && layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/digest-entry.ts -> src/control/browser/digest-mid.ts -> @napi-rs/blake-hash')))
+      check('matrix browserSafe：既有 endpoint / internal-pure 闭包负例在子层坐标保留等价覆盖',
+        layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/http-client-chain.ts -> src/control/browser/internal-pure.ts -> src/control/server/endpoint.ts'))
+        && layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/digest-chain.ts -> src/control/browser/internal-digest.ts -> src/catalog/digest.ts')))
+
+      // 层配置坏例：无树根只检查配置问题。
+      const configRoot = join(ltmp, '__config_only__')
+      const configProblems = (layers) => checkImportMatrix(configRoot, { layers })
+      const layer = (name, dir, extra = {}) => ({ name, dir, entries: [], typeEntries: [], node: [], cordis: false, ...extra })
+      check('matrix 层配置：dir 必须以 / 结尾',
+        configProblems([layer('x', 'src/x')]).some((p) => p.includes('dir 必须以 "/" 结尾') && p.includes('"x"')))
+      check('matrix 层配置：name 全表唯一',
+        configProblems([layer('x', 'src/x/'), layer('x', 'src/y/')]).some((p) => p.includes('层名重复 "x"')))
+      check('matrix 层配置：dir 全表唯一',
+        configProblems([layer('x', 'src/x/'), layer('y', 'src/x/')]).some((p) => p.includes('层 dir 重复 "src/x/"')))
+      check('matrix 层配置：browserSafe 层 node 必须为空',
+        configProblems([layer('safe', 'src/safe/', { browserSafe: true, node: ['node:path'] })]).some((p) => p.includes('browserSafe 层 "safe"') && p.includes('node 必须为 []')))
+      check('matrix 层配置：browserSafe 层 cordis 必须为 false',
+        configProblems([layer('safe', 'src/safe/', { browserSafe: true, cordis: true })]).some((p) => p.includes('browserSafe 层 "safe"') && p.includes('cordis 必须为 false')))
+      check('matrix 层配置：browserSafe 层运行期 entries 不得指向非 browserSafe 层',
+        configProblems([
+          layer('server', 'src/server/'),
+          layer('safe', 'src/safe/', { browserSafe: true, entries: ['src/server/index.ts'] }),
+        ]).some((p) => p.includes('browserSafe 层 "safe"') && p.includes('运行期 entries 指向非 browserSafe 层') && p.includes('src/server/index.ts')))
+      check('matrix 层配置：browserSafe 层不得允许摘要依赖',
+        configProblems([layer('catalog', 'src/catalog/', { browserSafe: true })]).some((p) => p.includes('browserSafe 层 "catalog"') && p.includes('不得允许摘要依赖')))
+    } finally {
+      rmSync(ltmp, { recursive: true, force: true })
     }
 
     // ui-copy 守卫（票 96）：输出位的字面量必须键化，中英文一视同仁；

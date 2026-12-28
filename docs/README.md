@@ -113,8 +113,8 @@
 - `contract` 是零外部 import 的叶子；所有域只经 `src/contract/index.ts` 读它。
 - `yaml` 只读 contract；`catalog` 读 contract 与 yaml，外加 `node:path` / `node:os`，以及仅限私有摘要 helper `src/catalog/digest.ts` 的 `@napi-rs/blake-hash` 1.4.0（服务端 Node ≥24，矩阵只对此 helper 放行；客户端/浏览器不可达）；`resolve` 只读 contract。
 - `control` 读 contract、yaml、catalog、resolve、providers；`assembly` 只读 contract。
-- `providers` 读 contract 与 catalog 的 ports 子入口；client 读 contract、control 与 dsh/client 的窄入口；`dsh/host` 读各域公共入口；`dsh/client` 只读 contract、control 与 client 公共入口。
-- 跨域只准落在对方声明的公共入口或显式子入口；层内可以深引用。唯一执行面是 `scripts/checklist/matrix.mjs` 的 AST 矩阵。client 主壳与发布 chunk 的运行期值只走 control 的浏览器安全窄子入口（`client-errors` / `http-client` / `diagnostic-text` / `query` / `model-entry`），不经过 `control/index.ts` barrel。
+- `providers` 读 contract 与 catalog 的 ports 子入口；client 读 contract、control 与 dsh/client 的授权入口；`dsh/host` 读各域公共入口；`dsh/client` 只读 contract、control 与 client 公共入口。
+- 跨域只准落在入口授权表授权的公共入口或显式子入口；层内可以深引用。唯一执行面是 `scripts/checklist/matrix.mjs` 的 AST 矩阵与入口授权表（运行期 `entries`、纯类型 `typeEntries`、`browserSafe` 层闭包；规则见 [ADR-0008](adr/0008-domain-package-layout.md) 顶部修订）。client 主壳与发布 chunk 的运行期值只走表里授权的浏览器安全目标，`src/control/index.ts` 仅作纯类型入口，避免构建图经 barrel 拉起服务端模块。
 
 ## 跨域专题（`docs/reference/`）
 
@@ -216,7 +216,7 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 - **文档落点**：学习文档放 `docs/learn/`；任务指南放 `docs/guides/`（按 mode 的快速开始放 `docs/guides/quick-starts/`）；能力域目录只放该域的 README；跨域专题放 `docs/reference/`；协作规则放 `docs/agents/`；开发 agent 指南放 `src/<domain>/AGENTS.md`（按需创建，判据见 `AGENTS.md`）；历史快照放 `docs/archive/`；带日期研究放 `docs/research/`。
 - **项目 Skills**：放 `.agents/skills/<name>/SKILL.md`；目录名 = frontmatter `name`（kebab-case，≤64 字符），`description` 必填且 ≤1024 字符；新增、移动、重命名或删除 skill 同一提交更新本页「项目 Skills」表与相关基线；知识内容不归守卫评审。
 - **新增能力域**：先在 `src/` 下建 `<domain>/index.ts` 公共入口、矩阵层行与 self-test，再在本页加一行、建分页。
-- **子入口**：子入口是显式窄面，不叫 index 的深路径不算入口。当前允许的典型子入口：`src/catalog/ports.ts`、`src/providers/fs/index.ts`、`src/control/client-errors.ts`、`src/control/query.ts`、`src/control/model-entry.ts`、`src/control/http-client.ts`、`src/control/endpoint-operations.ts`、`src/control/diagnostic-text.ts`、`src/dsh/client/chunk-contracts.ts`、`src/dsh/client/chunk-loader.ts`、`src/dsh/client/slot-contracts.ts`。
+- **子入口**：子入口是显式窄面，不叫 index 的深路径不算入口。当前授权的子入口与消费层以 `scripts/checklist/matrix.mjs` 的入口授权表为唯一真相，本文不逐项手抄；新增或调整子入口先改矩阵与 self-test，再改代码与文档。
 - **路径与锚点**：文档与项目 Skills 里反引号包裹的 `src/...` 令牌会被 anchors 守卫逐条检查，只写已存在的路径；不写 `path:line` 锚点（行号会漂）；不存在的未来路径不要放进反引号。
 - **移动代码**：同步改入口、矩阵、测试 import 与本页链接，不要靠放宽扫描过关；禁止 `utils/`、`shared/`、`common/` 垃圾抽屉，共享代码必须归某个能力域。
 - **守卫扩展**：新增文档守卫扩展现有 `pnpm run check`；不新增 CI，不引入 CODEOWNERS。

@@ -13,7 +13,7 @@
 - **发现与身份**：Agent 文档、Agent 目录（agent-name）、发现根、Agent 注册表、预置技能、默认 Agent——把发现根里的 agent 目录读成 Agent 注册表可查询的定义。
 - **模型与别名**：模型条目（model entry）、别名（alias）、别名注册表（alias registry）、层（layer）、生效声明（effective declaration）、Dsh-default——registry.yaml 的真实模型条目、纯指针别名与跨层合并语义。
 - **校验信号**：诊断、发现（finding）——不阻断启动的问题记录与面向可修的信号。
-- **提示词摘要**：摘要状态（digest state）、分块摘要 / chunk ETag、entry ETag（条目摘要）——Agent 正文与模型生效 `sysPrompt` 的 BLAKE3 双 ETag 以加载代际保存在两个注册表内，供其他域只读消费；同一 helper 另导出 `contentTokenOf`，对 control 读面传入的规范 JSON 清单做 BLAKE3 输出 `b3s:` 内容令牌，字段分类仍归 control。
+- **提示词摘要**：提示词载荷（prompt payload）、摘要状态（digest state）、分块摘要 / chunk ETag、entry ETag（条目摘要）——提示词载荷是参与摘要的正文输入（Agent 去 frontmatter 正文或模型生效 `sysPrompt`），其 BLAKE3 双 ETag 以加载代际保存在两个注册表内，供其他域只读消费；同一 helper 另导出 `contentTokenOf`，对 control 读面传入的规范 JSON 清单做 BLAKE3 输出 `b3s:` 内容令牌，字段分类仍归 control。
 
 ## 心智模型与不变量
 

@@ -284,9 +284,9 @@ _Owner_: control
 _Avoid_: 编辑器视图模型（偏移/折叠状态归 UI 层）、AgentDefinition（冻结读面的扁平形状，其 body 已 trim，不携带原始字节）
 
 **块（Block）**:
-组合文档里一段连续原文（`id` / `kind` / `file` / `text`）。v1 只有两种：`frontmatter` 与 `prose`（Q1 裁决：单文件 body，无切片）；`id` 是稳定派生键，行号与数组下标不是身份。
+**组合文档**按文件结构边界切出的一段连续原文视图；v1 只有 frontmatter 与 prose 两种，其中 prose 保留未 trim 的原始字节（含首尾换行）。块 id 是稳定派生键，行号与数组下标不是身份。
 _Owner_: control
-_Avoid_: 切片 / section（v1 不存在，归 14 票再议）
+_Avoid_: 切片 / section（v1 不存在）、提示词载荷 chunk、面板 chunk（构建产物）
 
 **写入计划（WritePlan）**:
 纯规划的输出：逐文件条目 `{ agentName?, resourceKind?, resourceName?, file, content, blockIds, baseText, editIndices?, createFile? }` ＋ 数据化拒绝（rejection，带 `editIndex` 与可选的已解析目标 `file`，永不 throw）；`agentName` 保留文档身份映射供 legacy `/commit` 写后摘要读取，资源内核计划另带不透明读集 `base`，计划本身不带摘要元数据（旧 `/plan` 无 `digests`）。`commit` 逐条目原子落盘（temp ＋ rename、`0600`）、写后重读验证、覆盖冲突拒绝；所有失败都是 `WriteReport` 里的行，不是异常。0600 私密保证仅 POSIX 成立；Windows 不承诺位模式。旧 `/plan` 的 legacy 投影只保留 `entries` / `rejections`，不输出 `base`、`editIndices` 或拒绝 `file`；#261 的写计划资源（`POST .../write-plans`）与 RPC `plan*Write` 返回带 `base` 的资源计划。
@@ -344,9 +344,9 @@ _Owner_: control
 _Avoid_: 扩冻结 `ControlClient` 成员、客户端从快照推导预览名单、把集合读当写面
 
 **agent 资源读端口（AgentResourceReadPort）**:
-#257 / #276 的控制客户端可选严格身份读能力（不扩冻结 `ControlClient`）：`readAgentDetail` / `readAgentChunks` / `readAgentChainReport` / `readAgentPromptPreview` 按 `providerId` / `origin` / `agentName` 三元身份读取；REST 走规范 `GET .../agents/<p>/<o>/<n>` 父详情 / `GET .../chunks` 裸数组 / `.../chain-report` / `.../prompt-previews`，RPC 走 `agentDetail` / `agentChunks` / `chain` / `promptPreview`，内存委托 core 严格身份读取；界面翼用 `/agents` 集合解析身份，选中后并行读父详情（`framing` / `blocks`）与 chunks，链报告与提示词预览也经 `agentIdentityOf` 解析身份后消费，不再有 `.../document` 资源，旧按名动作路由只作兼容。
+客户端按 `providerId` / `origin` / `agentName` 三元身份严格读取单个 Agent **读资源**的可选能力端口，不扩冻结的**客户端控制端口**；身份未知时以未找到失败，不回落按名匹配或改走旧动作路由。端口只声明读取能力与身份不变量，具体方法构成由端口契约定义，不规定界面一次要并行发哪些请求。
 _Owner_: control
-_Avoid_: 扩冻结 `ControlClient` 成员、按名回落旧动作路由、在页面拼 REST 路径
+_Avoid_: 扩冻结 ControlClient 成员、按名回落旧动作路由、把并行双读父详情与 chunk 当领域不变量、在页面拼 REST 路径
 
 **诊断读面能力端口（DiagnosticReadPort）**:
 #279 的控制客户端可选能力交叉类型（不扩冻结 `ControlClient`）：`readFindings` / `readAssemblies` / `readModels` / `readAliases`；HTTP 走既有 `GET /findings` / `/assemblies` / `/models` / `/aliases`，RPC 走既有 `findings` / `assemblies` / `listModels` / `listAliases`，内存委托 core；`isDiagnosticReadCapable` 结构判定。客户端只有顾问面板在展开时经 `advisorReadHandlerOf` 并行消费四项（关闭清状态、再开再取），`/registry-layers` 不在端口内、客户端零请求。
@@ -354,9 +354,9 @@ _Owner_: control
 _Avoid_: 把四项塞进冻结 `ControlClient` 或 `/state`、首屏预取、客户端扫描 findings 重建诊断
 
 **刷新信号（refreshKey）**:
-#268 / #279 的页面显式刷新信号：`useWorkspaceReload` 在成功读回 `/state`（切换校验 / 手动刷新）或写成功后递增，经 `RegistryViewProps.refreshKey` 与视图切片驱动当前激活视图按自己的清单重取（编辑器重 compose 父详情 + chunks，registry 页按既有 token 感知读面回读）；隐藏视图冻结切片，只在重新激活且 cwd / refreshKey 陈旧时再取；`RegistryWriteOutcome` 不再携带快照，回读失败经 `reloadError` 触发本地重试；失败 / 拒绝 / 零写不推进。
+提示各视图其**读资源**或投影读面可能已陈旧的单调信号：状态校验或手动刷新成功、以及写通道正常返回结果（含净零未落盘与部分成功批次）时递增；抛错拒绝、中止或整体失败不递增。激活视图据此重读自己的读面清单，隐藏视图冻结到下次激活且信号已陈旧时再读。
 _Owner_: client
-_Avoid_: 把快照引用变化当刷新信号、回读失败推进信号、在 chunk 内自行发起 reload、写后重读聚合快照
+_Avoid_: 把快照引用变化当刷新信号、把零写未落盘等同于状态未变化、让隐藏视图立即重读、写后重读聚合快照
 
 **模型关系投影（model relation projection）**:
 控制核心从同代 agents / 合并模型与别名快照 / 原始层投影 / 层诊断、注入观测与同代组态 / 管理归属解析计算出的只读 DTO：三空间两类别行、层关系、池与 fan-in / 触达、组折叠与组选择 / 管理归属事实、计数、可用性与查询结果；健康只在就绪观测轴上给逐条目最终值，不写回配置、不缓存、不重跑层合并。组选择 / 管理归属 / 来源指针 / 诊断字段属业务展示字段并进入 `/registry-view` 内容清单令牌；`PromptLineage` 不承载组选择事实。
@@ -384,9 +384,9 @@ _Owner_: control
 _Avoid_: 读面失效令牌 / 读令牌 / revision / 读键（旧称，已退役）、内容哈希（不是整段响应哈希）、弱 ETag（无 `W/` 比较）
 
 **读资源（read resource）**:
-REST 读面的资源化读取：`GET /agent-atelier/agents` / `/models` / `/aliases` 集合（确定性顺序、完整不分页、剔除 agent `body` 与 model `sysPrompt`）、`/agents` 集合每行与 `/agents/<providerId>/<origin>/<agentName>` 详情带轻量 `diagnostics: { errors, hints }` 计数（见「诊断计数」）、详情（元数据 + `entryETag` + 有序 `chunks` + `diagnostics` + 字节精确 `framing` / `blocks`）、`/models/<modelName>` 详情（元数据 + `entryETag` + 有序 `chunks`）、`GET .../chunks` 提示词载荷分块数组（agent / model 裸 JSON 数组 `[{slot,text,etag}]`，槽位升序；agent 空正文为单槽 0 字节块，model 缺 / 空 `sysPrompt` 为 `[]`；无 HTTP `ETag` / 304）、`.../chunks/<slot>` 正文子资源，以及 `GET .../chain-report`、`POST .../prompt-previews`（无 HTTP `ETag` / 304，沿用原动作表示）；`.../document` 已删除。集合、详情、chunks 数组、派生资源与投影端点不设 HTTP `ETag` / 304；chunk 槽位带强 `ETag` 与精确条件请求。资源身份稳定、每次从当前注册表内容纯派生；v1 不提供物化 chunk 删除，扫描缓存失效由 `DELETE /agent-atelier/cache` 承接。
+从当前注册表内容纯派生、资源身份稳定的资源化只读视图：集合与详情提供资源元数据、轻量**诊断计数**与摘要索引，Agent 详情另带编辑器用的**组合文档**原文视图；**提示词载荷**的分块列表与槽位正文作为分块读取面，链报告与提示词预览作为派生资源沿用各自领域表示。具体路由、响应字段与 HTTP 缓存规则见 `docs/reference/control.md` 与 `docs/control/README.md`。
 _Owner_: control
-_Avoid_: `/state` 快照聚合（旧形状已退役）、RPC 万能 `readResource`、HTTP 列表分页 / 截断、把兼容 alias 当成第二套响应格式
+_Avoid_: 聚合快照（旧形状已退役）、RPC 万能 readResource、列表分页 / 截断、把兼容别名当成第二套领域表示、物化 chunk 存储
 
 **诊断计数（agent diagnostics counts）**:
 `AgentResource`（`/agents` 集合每行与 agent 详情）上的轻量 `diagnostics: { errors, hints }`：两项始终存在（含 0）、为非负整数、不携带逐条明细；由服务端从同代 `agents` + `aliasSnapshot` + `agentDiagnostics` 经与 `/findings` 共用的纯计数规则计算——只计带 `agentName` 的 `agent-scan` 与 `cross-layer`（`unexpected-id` / `no-model-order` 归 hint，其余 agent-scan 归 error；cross-layer 按 `severity`），`registry-layer` 与无 `agentName` 的 finding 不计；集合行与详情同值，宿主 strict result codec 校验非负整数，`/findings` 完整端点与 `/agents` 查询参数（仍只收 `cwd`）不变，`/models` / `/aliases` 不加；客户端列表用 `/agents` 集合行直接派生（`AgentRow` 携带 `diagnostics`）并消费计数筛选 / 排序（`onlyIssues`/issues 排序按 `errors + hints` 本地求值，不新增服务端查询参数，不请求 `/findings`；完整 findings 只归顾问）。
@@ -404,9 +404,9 @@ _Owner_: dsh
 _Avoid_: 双写双响应、格式协商、靠别名派生新的 RPC 方法名
 
 **chunk 子资源（chunk subresource）**:
-`GET /agent-atelier/agents/<providerId>/<origin>/<agentName>/chunks` 与 `/models/<modelName>/chunks` 返回裸 JSON 数组 `[{ slot, text, etag }]`（槽位升序；无信封、无 HTTP ETag / 304；agent 空正文 = 一个 0 字节槽 0，model 缺 / 空 `sysPrompt` = `[]`）；槽位子资源 `GET .../chunks/<slot>` 为 `text/plain; charset=utf-8`，强 `ETag: "b3s:<chunkDigest>"`，精确单令牌 `If-None-Match` 命中回 304（带 ETag、`Cache-Control: no-store`、无 body），槽位 / 条目不存在 404，旧或未知令牌、`*`、多值列表、无引号、`W/` 都按 200 新内容；每次从当前内容派生、不依赖先读详情或物化缓存。
+按槽位寻址的**提示词载荷**正文读取面：给定资源与槽位身份返回该槽位的提示词载荷文本及其分块摘要，内容每次从当前注册表内容派生，不依赖先读父详情或物化存储。集合式分块列表与槽位正文的传输格式、ETag / 304 规则见 `docs/reference/control.md` 与 `docs/dsh/README.md`。
 _Owner_: control
-_Avoid_: 静态 chunk 文件 / 物化依赖（v1 不采用）、整段响应哈希、弱 ETag
+_Avoid_: 块（文件原文视图）、把分块摘要索引当正文、静态 chunk 文件 / 物化依赖、弱 ETag
 
 **读面投影端点（read projection endpoint）**:
 承接 `/state` 瘦身后原聚合字段的只读 HTTP 端点：`GET /agent-atelier/findings`（诊断与 findings）、`/assemblies`（逐 agent 装配计划）、`/registry-layers`（原始层投影）；响应统一带 `cwd` / `scope`，与原读面同源同代；都不设 HTTP `ETag` / 304。客户端消费：`/findings`、`/assemblies`、`/models`、`/aliases` 只在顾问面板展开时经 `DiagnosticReadPort` 并行读取（关闭清状态），`/registry-layers` 客户端零请求。
@@ -418,10 +418,15 @@ _Avoid_: 把聚合字段塞回 `/state`、客户端重算 findings / assemblies 
 _Owner_: catalog
 _Avoid_: 持久化摘要文件（v1 不落盘）、watcher（无）、mtime 新鲜度
 
-**分块摘要 / chunk ETag**:
-服务端资源级逻辑块的完整 BLAKE3 摘要，线格式为 `b3s:` + base64url(BLAKE3(块字节))。v1 每个存在的提示词载荷 1 块，Agent 空正文为 0 字节块，模型缺 `sysPrompt` 或为空串时无摘要；HTTP ETag 加引号只在传输层，RPC 可带 `etag` 作为数据。
+**提示词载荷（prompt payload）**:
+参与提示词内容摘要的资源正文：Agent 文档去掉 frontmatter 后的正文（trim 后口径），或模型条目生效的 sysPrompt；不等于经宿主装配后的完整系统提示词，也不等于文件原文块。它按槽位组织分块并派生**分块摘要 / chunk ETag**；v1 每个存在的提示词载荷占单个槽位（Agent 空正文仍是 0 字节载荷，模型缺 sysPrompt 或为空串则无载荷）。
 _Owner_: catalog
-_Avoid_: 整段 1 KiB 分块（v1 不采用）、弱 ETag、按摘要寻址
+_Avoid_: 块（未 trim 的文件原文视图）、提示词预览（宿主 assemble 产物）、面板 chunk（构建产物）、分块摘要（摘要值而非载荷本身）
+
+**分块摘要 / chunk ETag**:
+**提示词载荷**一个逻辑分块的强内容摘要：对载荷字节求 BLAKE3 得到的完整内容验证值，按槽位标识；v1 每个存在的提示词载荷一块（Agent 空正文为 0 字节块），模型无载荷时无分块摘要。线格式、编码与 HTTP 传输规则见 ADR-0015。
+_Owner_: catalog
+_Avoid_: 整段 1 KiB 分块（v1 不采用）、弱 ETag、按摘要寻址、把分块摘要值当作载荷正文
 
 **entry ETag（条目摘要）**:
 资源条目的组装摘要，线格式为 `b3s:` + base64url(BLAKE3(按序拼接的 32 字节完整 chunk 摘要))；单块也按组装公式计算，因此单块 entry ETag 不等于 chunk ETag。Agent 空正文仍有 entry 摘要；模型缺 `sysPrompt` 或为空串时无 chunks、无 entry ETag。与 plan base 独立构造，不复用。
