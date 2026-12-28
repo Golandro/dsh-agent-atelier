@@ -7,7 +7,7 @@ import {
   InvalidWriteRequestError,
 } from '../src/control/index.ts'
 import { planRegistryResource, type RegistryWriteReadSet } from '../src/control/registry-edit.ts'
-import { resourceWriteMethodOf } from '../src/control/resource-write-port.ts'
+import { resourceWriteMethodOf } from '../src/control/client-contract/resource-write-port.ts'
 import { validateResourceWriteRequest } from '../src/control/resource-writes.ts'
 import { registryEditDigestTargets } from '../src/control/write-digests.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'

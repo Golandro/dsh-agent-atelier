@@ -31,7 +31,7 @@ import type {
 } from '../contract/index.ts'
 
 import type { ModelLandingReadOnlyReason } from './model-entry.ts'
-import type { AgentDiagnosticsCounts, AgentResource } from './read-resources.ts'
+import type { AgentDiagnosticsCounts, AgentResource } from './client-contract/read-resources.ts'
 
 /** Re-export the contract-owned field union so the control public entry keeps its shape. */
 export type { FrontmatterField } from '../contract/index.ts'

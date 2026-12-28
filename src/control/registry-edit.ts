@@ -23,7 +23,7 @@ import type {
   ModelDefinition,
   WriteDiagnosticKey,
 } from '../contract/index.ts'
-import { InvalidWriteRequestError } from './client-errors.ts'
+import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
 import { groupKeyProblem } from './group-selection.ts'
 import { modelLandingOf } from './model-entry.ts'
 import { serializeFrontmatterScalar } from './frontmatter-edit.ts'

@@ -7,8 +7,8 @@ import {
   CLIENT_MARKER_VALUE,
   createControlHandler,
 } from '../src/control/index.ts'
-import { ENDPOINT_OPERATIONS } from '../src/control/endpoint-operations.ts'
-import { createHttpControlClient } from '../src/control/http-client.ts'
+import { ENDPOINT_OPERATIONS } from '../src/control/client-contract/endpoint-operations.ts'
+import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'

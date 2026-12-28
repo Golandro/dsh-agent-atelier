@@ -17,7 +17,7 @@ import type {
   AssemblyPlan,
   ModelDefinition,
   PromptChunkDigest,
-} from '../contract/index.ts'
+} from '../../contract/index.ts'
 import type {
   ComposedBlock,
   ControlFinding,
@@ -25,8 +25,8 @@ import type {
   ControlSnapshot,
   DocumentFraming,
   SnapshotAgent,
-} from './types.ts'
-import type { PromptLineageView } from './prompt-lineage.ts'
+} from '../types.ts'
+import type { PromptLineageView } from '../prompt-lineage.ts'
 
 /** Lightweight per-agent diagnostics counts carried by every agent resource (#278). */
 export interface AgentDiagnosticsCounts {

@@ -10,11 +10,11 @@ import {
   isGroupSelectionCapable,
   InvalidWriteRequestError,
 } from '../src/control/index.ts'
-import { createHttpControlClient } from '../src/control/http-client.ts'
-import { createRpcControlClient } from '../src/control/rpc-client.ts'
+import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
+import { createRpcControlClient } from '../src/control/client-contract/rpc-client.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
-import { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE } from '../src/control/client-errors.ts'
+import { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE } from '../src/control/client-contract/client-errors.ts'
 import { GENERIC_MANAGER_ID, MANAGEMENT_API_VERSION, RESOURCE_KINDS } from '../src/contract/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 

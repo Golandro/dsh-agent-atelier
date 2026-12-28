@@ -4,7 +4,7 @@
  * 行派生只做视图级投影：每 agent 一行，诊断计数直接取 `/agents` 集合每行
  * 服务端给出的 `diagnostics` 计数（#275 / #279），客户端不再扫描 findings。
  */
-import { layerRankOf } from '../../../control/query.ts'
+import { layerRankOf } from '../../../control/client-contract/query.ts'
 import type { AgentResource, AgentRow } from '../../../control/index.ts'
 import type { ChunkTranslator } from '../../../dsh/client/chunk-contracts.ts'
 

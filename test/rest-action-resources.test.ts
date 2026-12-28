@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { PROMPT_PREVIEW_SIDE_EFFECTS } from '../src/contract/index.ts'
 import { emptyPromptSegments } from '../src/assembly/index.ts'
-import { ENDPOINT_OPERATION_METHODS } from '../src/control/endpoint-operations.ts'
+import { ENDPOINT_OPERATION_METHODS } from '../src/control/client-contract/endpoint-operations.ts'
 import {
   CLIENT_MARKER_HEADER,
   EndpointUnavailableError,

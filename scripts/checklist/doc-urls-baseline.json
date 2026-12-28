@@ -3,7 +3,7 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 75,
-    "urls": 2487,
+    "urls": 2488,
     "redirects": 0,
     "aliases": 28
   },
@@ -381,6 +381,7 @@
     "docs/contract/README.md#职责",
     "docs/control/README.md",
     "docs/control/README.md#control-写作核心",
+    "docs/control/README.md#二级子包",
     "docs/control/README.md#何时用-何时不用",
     "docs/control/README.md#公共入口与链接",
     "docs/control/README.md#心智模型与不变量",

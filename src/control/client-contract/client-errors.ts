@@ -14,7 +14,7 @@ import type {
   WriteRejection,
   WriteReport,
   WriteResult,
-} from './types.ts'
+} from '../types.ts'
 
 /** Mutation marker header; browser clients must send it (CSRF defence in depth). */
 export const CLIENT_MARKER_HEADER = 'x-dsh-agent-atelier'

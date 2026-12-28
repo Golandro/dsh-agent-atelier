@@ -163,7 +163,7 @@
 
 ### 7. 示例或测试指针
 
-- 生产接线：`src/client/features/page.tsx` 的 `createRegistryWriter` / `handleRegistryWrite` / `registryWriteBusy`；控制层接口 `RegistryEdit` 与 `WriteReport` 来自 `src/control/types.ts`，错误工具来自 `src/control/client-errors.ts`。
+- 生产接线：`src/client/features/page.tsx` 的 `createRegistryWriter` / `handleRegistryWrite` / `registryWriteBusy`；控制层接口 `RegistryEdit` 与 `WriteReport` 来自 `src/control/types.ts`，错误工具来自 `src/control/client-contract/client-errors.ts`。
 - 消费方：`src/client/chunks/registry/model-detail.ts` 的 `writeHeadlineOf` / `writeToneOf` / `writeLinesOf`；`src/client/chunks/registry/prompt-model.ts` 的 `draftClearedBy` / `draftsAfterWrite`；`src/client/chunks/registry/prompts.tsx`。
 - 测试：`test/registry-writes.test.ts`（串行、聚合、单飞、回读、abort 与非 2xx 映射）；`test/registry-model-detail.test.ts`、`test/registry-prompts-page.test.ts`（视图消费）；`test/registry-i18n-batch3.test.ts` 与 `test/registry-i18n-batch4.test.ts`（失败行文案座位）；`test/agents-workspace.test.tsx`（成功回读推进 `refreshKey`、失败不推进）。
 
@@ -247,7 +247,7 @@
 
 ### 2. 定义 / 入口
 
-- **函数、类型与出口**：`src/dsh/host/wire.ts` 的 `dispatchControlRequest`、`ControlDispatchInput`、`ControlDispatchResult`；同文件持有本地 `EXACT_ROUTE_DECLARATIONS` + `PREFIX_ROUTE_DECLARATIONS` 声明表、由它们派生的 `CONTROL_BASE_PATH`（`/agent-atelier`）/ `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` / `RouteName` / `ROUTES`、路径级方法与信封判定（`matchRoute` / `checkEnvelope`）、各校验上限常量（`MAX_EDITS` 从 control 单一来源 `src/control/limits.ts` 重导出），以及 `CLIENT_MARKER_HEADER` / `CLIENT_MARKER_VALUE` 的宿主侧转出（唯一定义在 `src/control/client-errors.ts`）。本函数与类型仅经 `src/dsh/host/index.ts`（域公共入口）导出，不在 bundle 兼容入口 `src/index.ts` 导出。
+- **函数、类型与出口**：`src/dsh/host/wire.ts` 的 `dispatchControlRequest`、`ControlDispatchInput`、`ControlDispatchResult`；同文件持有本地 `EXACT_ROUTE_DECLARATIONS` + `PREFIX_ROUTE_DECLARATIONS` 声明表、由它们派生的 `CONTROL_BASE_PATH`（`/agent-atelier`）/ `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` / `RouteName` / `ROUTES`、路径级方法与信封判定（`matchRoute` / `checkEnvelope`）、各校验上限常量（`MAX_EDITS` 从 control 单一来源 `src/control/limits.ts` 重导出），以及 `CLIENT_MARKER_HEADER` / `CLIENT_MARKER_VALUE` 的宿主侧转出（唯一定义在 `src/control/client-contract/client-errors.ts`）。本函数与类型仅经 `src/dsh/host/index.ts`（域公共入口）导出，不在 bundle 兼容入口 `src/index.ts` 导出。
 - **传输适配器**：`src/dsh/host/ui-host.ts` 的 `applyUiHost` 把 exact 路由与 `/agents`、`/models`、`/aliases` 三个 prefix 路由注册到 `ctx.webServer` 并声明宿主 `auth` 准入：有 `connection` 服务时 `required`、完全缺席时 `anonymous`；handler 接收宿主传入的 Peer 参数。`handleControlRequest` 读取有上限的 UTF-8 请求体、创建 response-close 的 `AbortController`，然后调用本分发器；准入由宿主 WebServer 在进入 handler 前完成。`applyUiHost` 需要的 `agentControl` / `webServer` 缺席时只 warn、不挂路由、不使插件激活失败；挂载了旧形状 `connection` 而无人响应 `webserver/authorize` 时，路由仍声明 `required`，由宿主返回 503。
 
 ### 3. 行为契约

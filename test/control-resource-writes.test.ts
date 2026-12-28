@@ -9,7 +9,7 @@ import {
   MAX_EDITS,
   planDirtyEdits,
 } from '../src/control/index.ts'
-import { reportOrThrow } from '../src/control/client-errors.ts'
+import { reportOrThrow } from '../src/control/client-contract/client-errors.ts'
 import { planResourceEdits, validateResourceWriteRequest } from '../src/control/resource-writes.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 

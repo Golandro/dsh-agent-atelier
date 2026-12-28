@@ -8,7 +8,7 @@
  * new request is loading, so write read-backs do not flash the page.
  */
 import { useEffect, useRef, useState } from 'react'
-import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
+import { errorMessage, isAbortError } from '../../../control/client-contract/client-errors.ts'
 
 import type { PromptLineageView } from '../../../control/index.ts'
 import type { PromptLineageHandler } from '../../../dsh/client/chunk-contracts.ts'

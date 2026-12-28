@@ -139,23 +139,23 @@ export type {
 export type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, ComposedAgentSession, SessionStartParameters } from './session.ts'
 export { createMemoryControlClient } from './client.ts'
 export type { ControlClient, ControlClientOptions, MemoryControlClientOptions } from './client.ts'
-export { createHttpControlClient } from './http-client.ts'
+export { createHttpControlClient } from './client-contract/index.ts'
 export {
   AGENT_ATELIER_RPC_NAMESPACE,
   AGENT_ATELIER_RPC_PACKAGE,
   AGENT_ATELIER_RPC_SERVICE,
   createRpcControlClient,
-} from './rpc-client.ts'
+} from './client-contract/index.ts'
 export {
   CONTROL_SURFACE_QUERY_PARAM,
   parseControlSurfaceDebug,
   readControlSurfaceDebug,
   resolveControlSurfaceDebug,
   selectControlSurface,
-} from './surface.ts'
+} from './client-contract/index.ts'
 export { isReadTokenCapable } from './read-token-port.ts'
-export { previewViewOf } from './preview.ts'
-export type { PreviewCapableControlClient, PromptPreviewPort } from './preview.ts'
+export { previewViewOf } from './client-contract/index.ts'
+export type { PreviewCapableControlClient, PromptPreviewPort } from './client-contract/index.ts'
 export type { RegistryViewCapableControlClient, RegistryViewPort } from './registry-view-port.ts'
 export type { PromptLineagePort } from './prompt-lineage-port.ts'
 export type {
@@ -163,8 +163,8 @@ export type {
   ResourceWriteOptions,
   ResourceWriteOutcome,
   ResourceWritePort,
-} from './resource-write-port.ts'
-export type { HttpControlClientOptions } from './http-client.ts'
+} from './client-contract/index.ts'
+export type { HttpControlClientOptions } from './client-contract/index.ts'
 export type {
   AgentAtelierRpcNamespace,
   AgentAtelierRpcRemote,
@@ -176,14 +176,14 @@ export type {
   RpcControlSuccess,
   RpcChainPayload,
   RpcEndpointRead,
-} from './rpc-client.ts'
+} from './client-contract/index.ts'
 export type {
   ControlSurface,
   ControlSurfaceDebug,
   ControlSurfaceDebugConfig,
   ControlSurfaceInput,
   ControlSurfaceWeights,
-} from './surface.ts'
+} from './client-contract/index.ts'
 export type {
   FreshReadTokenResult,
   NotModifiedReadTokenResult,
@@ -207,7 +207,7 @@ export type {
   ModelDetailPayload,
   ModelResource,
   RegistryLayersPayload,
-} from './read-resources.ts'
+} from './client-contract/index.ts'
 export type { AgentReadCapableControlClient, AgentReadPort } from './agent-read-port.ts'
 export type { AgentResourceReadPort } from './agent-resource-read-port.ts'
 export { isDiagnosticReadCapable } from './diagnostic-read-port.ts'
@@ -229,10 +229,10 @@ export {
   ResourceNotFoundError,
   throwIfAborted,
   UnknownAgentError,
-} from './client-errors.ts'
-export type { WriteReportFold } from './client-errors.ts'
-export { diagnosticText } from './diagnostic-text.ts'
-export { evaluateAgentQuery, layerRankOf } from './query.ts'
+} from './client-contract/index.ts'
+export type { WriteReportFold } from './client-contract/index.ts'
+export { diagnosticText } from './client-contract/index.ts'
+export { evaluateAgentQuery, layerRankOf } from './client-contract/index.ts'
 export type { AliasRegistryLayerSource, AliasRegistrySource } from '../contract/index.ts'
 export type {
   AgentListQuery,

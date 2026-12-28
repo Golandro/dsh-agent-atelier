@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { abortError, ControlClientError, isAbortError } from '../src/control/client-errors.ts'
+import { abortError, ControlClientError, isAbortError } from '../src/control/client-contract/client-errors.ts'
 import { createRegistryWriter } from '../src/client/ui-core/registry-writes.ts'
 
 import type { RegistryEdit, WritePlan, WriteRejection } from '../src/control/index.ts'

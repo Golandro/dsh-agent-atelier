@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createAgentRegistryService, createAliasRegistryService, findProjectRoot } from '../src/catalog/index.ts'
 import { createControlCore, createGenericPolicyManager, createPolicyManagers } from '../src/control/index.ts'
-import { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE } from '../src/control/client-errors.ts'
+import { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE } from '../src/control/client-contract/client-errors.ts'
 import { createControlHandler } from '../src/control/index.ts'
 import { dispatchControlRequest } from '../src/dsh/host/wire.ts'
 import { createAgentProviders } from '../src/providers/index.ts'

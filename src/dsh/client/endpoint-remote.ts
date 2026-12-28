@@ -15,14 +15,14 @@ import {
   AGENT_ATELIER_RPC_NAMESPACE,
   AGENT_ATELIER_RPC_PACKAGE,
   AGENT_ATELIER_RPC_SERVICE,
-} from '../../control/rpc-client.ts'
-import { ENDPOINT_OPERATION_METHODS, ENDPOINT_OPERATIONS } from '../../control/endpoint-operations.ts'
+} from '../../control/client-contract/rpc-client.ts'
+import { ENDPOINT_OPERATION_METHODS, ENDPOINT_OPERATIONS } from '../../control/client-contract/endpoint-operations.ts'
 
 import type { InvocationDescriptor, InvocationParameterDescriptor, TypertCodec, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   EndpointOperationMethod,
   EndpointOperationParameter,
-} from '../../control/endpoint-operations.ts'
+} from '../../control/client-contract/endpoint-operations.ts'
 
 /** Names of the twenty-eight Remote methods in descriptor order. */
 export const ENDPOINT_REMOTE_METHODS = ENDPOINT_OPERATION_METHODS

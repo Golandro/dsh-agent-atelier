@@ -7,9 +7,9 @@
  * Issue weights follow the prototype's formula (`errors * 10 + hints`), which
  * used to be rewritten inline by the list it now serves.
  */
-import { AGENT_SOURCE_RANK } from '../contract/index.ts'
-import type { AgentSource } from '../contract/index.ts'
-import type { AgentListQuery, AgentRow } from './types.ts'
+import { AGENT_SOURCE_RANK } from '../../contract/index.ts'
+import type { AgentSource } from '../../contract/index.ts'
+import type { AgentListQuery, AgentRow } from '../types.ts'
 import type { AgentResource } from './read-resources.ts'
 
 /**

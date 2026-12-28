@@ -2,7 +2,7 @@
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useState } from 'react'
 
-import { createHttpControlClient } from '../../control/http-client.ts'
+import { createHttpControlClient } from '../../control/client-contract/http-client.ts'
 import { PAGE_ROOT_CLASS } from '../ui-core/class-names.ts'
 import { STALE_SCOPE_NOTICE, bootstrapScopeChoice } from '../ui-core/scope-bootstrap.ts'
 import { selectSnapshot, selectViews } from '../ui-core/selectors.ts'

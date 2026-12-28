@@ -11,7 +11,7 @@
  * 变才替换；不重试、失败静默。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
+import { errorMessage, isAbortError } from '../../../control/client-contract/client-errors.ts'
 import type {
   RegistryRow,
   RegistrySpace,

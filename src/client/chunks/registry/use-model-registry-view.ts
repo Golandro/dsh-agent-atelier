@@ -6,7 +6,7 @@
  * 状态的组合与写后刷新，不重算服务端关系规则。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ControlClientError, errorMessage, isAbortError } from '../../../control/client-errors.ts'
+import { ControlClientError, errorMessage, isAbortError } from '../../../control/client-contract/client-errors.ts'
 import {
   EMPTY_ADD_MODEL_DRAFT,
   addModelCheckOf,

@@ -8,8 +8,8 @@ import {
   createMemoryControlClient,
   isAbortError,
 } from '../src/control/index.ts'
-import { createHttpControlClient } from '../src/control/http-client.ts'
-import { createRpcControlClient } from '../src/control/rpc-client.ts'
+import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
+import { createRpcControlClient } from '../src/control/client-contract/rpc-client.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
@@ -24,7 +24,7 @@ import type {
   WriteReport,
   WriteResult,
 } from '../src/control/index.ts'
-import type { AgentResourceIdentity } from '../src/control/read-resources.ts'
+import type { AgentResourceIdentity } from '../src/control/client-contract/read-resources.ts'
 import type { InMemoryControlCore } from './support/memory.ts'
 
 const PROJECT = '/write-proj'

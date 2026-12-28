@@ -15,7 +15,7 @@ import { dirname } from 'node:path'
 import { parseAgentDocument, readRegistryLayer } from '../catalog/index.ts'
 
 import type { ControlFileSystem } from '../catalog/ports.ts'
-import { errorMessage } from './client-errors.ts'
+import { errorMessage } from './client-contract/client-errors.ts'
 import { assembleAgentDocument } from './compose.ts'
 import { applyFrontmatterField } from './frontmatter-edit.ts'
 import type { DiagnosticParams, WriteDiagnosticKey } from '../contract/index.ts'

@@ -7,7 +7,7 @@
  * stays request-free). Loading / error / retry stay page-local.
  */
 import { useEffect, useRef, useState } from 'react'
-import { errorMessage, isAbortError } from '../../control/client-errors.ts'
+import { errorMessage, isAbortError } from '../../control/client-contract/client-errors.ts'
 
 import type { AgentResource } from '../../control/index.ts'
 import type { AgentListHandler } from '../../dsh/client/chunk-contracts.ts'

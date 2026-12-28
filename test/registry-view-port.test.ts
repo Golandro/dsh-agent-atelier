@@ -7,8 +7,8 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { CLIENT_MARKER_HEADER, isAbortError } from '../src/control/client-errors.ts'
-import { createHttpControlClient } from '../src/control/http-client.ts'
+import { CLIENT_MARKER_HEADER, isAbortError } from '../src/control/client-contract/client-errors.ts'
+import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
 import { ControlClientError, createMemoryControlClient } from '../src/control/index.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createInMemoryControlCore } from './support/memory.ts'

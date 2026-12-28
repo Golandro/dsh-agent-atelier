@@ -10,6 +10,7 @@
 - 层配置新增 `browserSafe`（缺省 false）：为 true 时 `node: []`、`cordis: false`、不得允许摘要依赖；运行期相对边的目标层也必须 `browserSafe`。闭包守卫与矩阵共用 `layerOf` 与同一判定，检查 `browserSafe` 层全部文件的运行期出边（不再只从手写窄入口出发），错误带传递链；纯类型边不参与运行期安全闭包，但仍受 `entries ∪ typeEntries` 授权约束。
 - `scripts/checklist/matrix.mjs` 只维护唯一「目标文件 → 允许的运行期消费层 / 纯类型消费层」授权表；各层 `entries` / `typeEntries`、导出视图 `PUBLIC_ENTRIES` / `CLIENT_ENTRIES` / `CHUNK_ENTRIES` 以及 `dsh/client`、`dsh/host` 的 `entries` 均由它派生；`analyzeImportMatrix` / `checkImportMatrix` 支持可选注入 `{ layers }`（默认现行层表），self-test 以合成层表覆盖正负例。
 - W1-1 只落地机制与 self-test：真实仓库暂不启用 `browserSafe` 标记迁移，保留旧闭包守卫直到 W1-2 注册真实子层并迁移 10 个浏览器安全模块。
+- 补记（W1-2 / #299）：真实仓库已注册 `control/client-contract` 二级子层并启用 `contract` / `yaml` / `client` / 三个 `client/chunk-*` / `dsh/client` 的 `browserSafe` 标记；十个浏览器安全模块迁入子层、旧路径与旧窄入口黑名单已删除，父 `control` 只经 `typeEntries` 纯类型引用子层；`model-entry.ts` / `read-token-port.ts` 留在父 `control` 层且当前无浏览器运行期消费。入口与闭包细节以 `scripts/checklist/matrix.mjs` 为准。
 
 `src/` 的层名不再按技术分层表达（`core` / `control` / `providers` 这类名字只说明「在流水线的哪一段」），改按**能力域**拆包。每个包一个职责、一个公共入口（`index.ts`，或显式列出的窄子入口），跨包只准落在入口上；包内部可以深引用。依赖方向由 `scripts/checklist/matrix.mjs` 的 AST 矩阵强制执行，矩阵与 self-test 是唯一执行面。
 
@@ -21,13 +22,13 @@
 | yaml | 原始 YAML 的行级手术：行工具、scalar 规则、frontmatter 字段表 | `src/yaml/index.ts` | contract | `docs/yaml/` |
 | catalog | 发现、frontmatter / registry.yaml 读器、alias registry、roots、文件系统端口 | `src/catalog/index.ts`；端口窄子入口 `src/catalog/ports.ts` | contract、yaml、`node:path`、`node:os` | `docs/catalog/` |
 | resolve | 纯算法：模型链解析、失败台账投影 | `src/resolve/index.ts` | contract | `docs/resolve/` |
-| control | 写作核心：compose / plan / commit / frontmatter 与 registry 编辑 / session / chain 查询 | `src/control/index.ts`；子入口 `src/control/client-errors.ts`、`src/control/http-client.ts`、`src/control/diagnostic-text.ts` | contract、yaml、catalog、resolve、providers | `docs/control/` |
+| control | 写作核心：compose / plan / commit / frontmatter 与 registry 编辑 / session / chain 查询 | `src/control/index.ts`；子入口 `src/control/client-contract/client-errors.ts`、`src/control/client-contract/http-client.ts`、`src/control/client-contract/diagnostic-text.ts` | contract、yaml、catalog、resolve、providers | `docs/control/` |
 | assembly | 装配规划与目录注入渲染 | `src/assembly/index.ts` | contract | `docs/assembly/` |
 | providers | `agentProviders` 注册表 + 文件系统 provider | `src/providers/index.ts`；`src/providers/fs/index.ts` | contract、catalog 的 ports 子入口、`node:*` | `docs/providers/` |
-| client | 浏览器界面翼：ui-core / ui-react / features / chunks | `src/client/index.ts` | contract；control 入口与 `client-errors` / `http-client` / `diagnostic-text` 子入口；dsh/client 的 `chunk-contracts` / `chunk-loader` / `slot-contracts` 窄入口 | `docs/client/` |
+| client | 浏览器界面翼：ui-core / ui-react / features / chunks | `src/client/index.ts` | contract；control 入口与 `client-contract` 二级子层的精确窄子入口；dsh/client 的 `chunk-contracts` / `chunk-loader` / `slot-contracts` 窄入口 | `docs/client/` |
 | dsh | DSH 连接器：宿主插件行、wire、slots、chunk-loader | `src/dsh/host/index.ts`；浏览器侧入口 `src/dsh/client/index.ts` | 宿主翼可读各领域包；浏览器侧只读 contract、control 与 client 公共入口 | `docs/dsh/` |
 
-**修订（#173，2026-12-20）**：control 新增浏览器安全窄子入口 `src/control/query.ts`、`src/control/model-entry.ts`；client 主壳与三个发布 chunk 的运行期值只走 `client-errors.ts` / `diagnostic-text.ts` / `query.ts` / `model-entry.ts`（类型可继续经 `src/control/index.ts`），避免构建图经 barrel 拉起服务端模块。
+**修订（#173，2026-12-20）**：control 新增浏览器安全窄子入口 `src/control/client-contract/query.ts`、`src/control/model-entry.ts`；client 主壳与三个发布 chunk 的运行期值只走 `client-errors.ts` / `diagnostic-text.ts` / `query.ts` / `model-entry.ts`（类型可继续经 `src/control/index.ts`），避免构建图经 barrel 拉起服务端模块。
 
 禁止 `utils/`、`shared/`、`common/` 垃圾抽屉：共享代码必须属于某个领域包（例如原始 YAML 规则归 yaml，文件系统端口归 catalog）；「不知道放哪」意味着包边界还没想清楚，不是新建抽屉的理由。
 
@@ -44,7 +45,7 @@
 
 - 泛 UI 按职责归入 `src/client/ui-core/`、`src/client/ui-react/` 与 `src/client/features/`；三个根 chunk 目录收进 `src/client/chunks/`。
 - 新增 `src/client/index.ts` 公共入口；`src/dsh/client/` 只保留 slots、chunk 契约 / 加载、observable 与 scope 宿主读取面，并 re-export 既有页面符号。**修订（#154）**：observable / scope 宿主读取面已随数据链迁移到宿主标准 hooks 删除；`src/dsh/client/` 只剩 slots 注册、slot 契约与 chunk 契约 / 加载。
-- 矩阵新增 client 层与三个 client/chunk 子层，收敛为 `src/` 单扫描根；主壳只 external React 运行时面，chunk 子层各自封口。**修订（票 #110）**：平台 external 面是 `react` 加 automatic JSX 转换合成的 `react/jsx-runtime`（唯一来源 `scripts/jsx-runtime.mjs` 的 `REACT_EXTERNALS`，矩阵直接 import 它），不再是单一个 `react`。构建产物名、`package.json` exports、`cordis.patch.yml` 与包根导出面不变。**修订（#173，2026-12-20）**：客户端构建改为 `scripts/vite-client.config.ts` 组装的单入口 Vite lib CJS 构建（`scripts/build-client.ts` 调用；旧手写 `scripts/build-client.mjs` / `scripts/build-chunks.mjs` 等与 JSX 探针、`test/client-build.test.ts` 已删除），平台 external 的唯一来源仍为 `scripts/platform-runtime.mjs` 的 `PLATFORM_EXTERNALS`（React 运行时面来自 `scripts/jsx-runtime.ts` 的 `REACT_EXTERNALS`，由矩阵与 Vite 构建共用）；当前没有构建单测，产物形状与源映射验收留待独立编辑器无头单测（#167/#169）。chunk 源码层仍各自封口，产物层允许 Vite 拆出共享 `client.<name>.js` chunk 并在注册头带同步 `deps`；client 主壳与发布 chunk 的运行期值改走 control 浏览器安全窄子入口（`query.ts` / `model-entry.ts` / `client-errors.ts` / `diagnostic-text.ts`），矩阵同步放行 `src/control/query.ts` 与 `src/control/model-entry.ts`。
+- 矩阵新增 client 层与三个 client/chunk 子层，收敛为 `src/` 单扫描根；主壳只 external React 运行时面，chunk 子层各自封口。**修订（票 #110）**：平台 external 面是 `react` 加 automatic JSX 转换合成的 `react/jsx-runtime`（唯一来源 `scripts/jsx-runtime.mjs` 的 `REACT_EXTERNALS`，矩阵直接 import 它），不再是单一个 `react`。构建产物名、`package.json` exports、`cordis.patch.yml` 与包根导出面不变。**修订（#173，2026-12-20）**：客户端构建改为 `scripts/vite-client.config.ts` 组装的单入口 Vite lib CJS 构建（`scripts/build-client.ts` 调用；旧手写 `scripts/build-client.mjs` / `scripts/build-chunks.mjs` 等与 JSX 探针、`test/client-build.test.ts` 已删除），平台 external 的唯一来源仍为 `scripts/platform-runtime.mjs` 的 `PLATFORM_EXTERNALS`（React 运行时面来自 `scripts/jsx-runtime.ts` 的 `REACT_EXTERNALS`，由矩阵与 Vite 构建共用）；当前没有构建单测，产物形状与源映射验收留待独立编辑器无头单测（#167/#169）。chunk 源码层仍各自封口，产物层允许 Vite 拆出共享 `client.<name>.js` chunk 并在注册头带同步 `deps`；client 主壳与发布 chunk 的运行期值改走 control 浏览器安全窄子入口（`query.ts` / `model-entry.ts` / `client-errors.ts` / `diagnostic-text.ts`），矩阵同步放行 `src/control/client-contract/query.ts` 与 `src/control/model-entry.ts`。
 - registry 层轴保留视图常量，以 snapshot 层表同序断言守门，不改变查询求值器签名。
 
 ## 本票已落地（包抽象 3，2026-11-15）

@@ -4,7 +4,7 @@
  * DTO，提示词 / 层 / 声明事实来自服务端 PromptLineageView 投影；删除 / 新增只
  * 产出 RegistryEdit，真正落盘仍走页面的单一写通道（票 62）。
  */
-import { diagnosticText } from '../../../control/diagnostic-text.ts'
+import { diagnosticText } from '../../../control/client-contract/diagnostic-text.ts'
 import type {
   AliasRegistryLayerSource,
   GroupAvailabilitySkipped,

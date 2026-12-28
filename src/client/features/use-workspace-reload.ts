@@ -7,7 +7,7 @@
  * 写成功后只推进 `refreshKey` / 标记陈旧，不再重读聚合快照。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { abortError, errorMessage, isAbortError } from '../../control/client-errors.ts'
+import { abortError, errorMessage, isAbortError } from '../../control/client-contract/client-errors.ts'
 import { readStateValue } from '../ui-core/state-request.ts'
 
 import type { ControlClient, ControlStatePayload } from '../../control/index.ts'

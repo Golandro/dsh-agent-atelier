@@ -14,7 +14,7 @@ import { AgentControlPage } from '../src/client/features/agent-control-page.tsx'
 import { useViewRuntime } from '../src/client/features/view-runtime.tsx'
 import { installTranslatorRuntime } from '../src/client/ui-react/translator-runtime.tsx'
 import { SCOPE_STORAGE_KEY } from '../src/client/ui-core/workspace-scope.ts'
-import { createHttpControlClient } from '../src/control/http-client.ts'
+import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
 import { testT } from './support/i18n.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
 import { testViews } from './support/views.tsx'
@@ -27,8 +27,8 @@ import type { PromptPreviewView } from '../src/contract/index.ts'
 import type { SessionListLike, WorkspaceListLike } from '../src/client/ui-core/workspace-scope.ts'
 import type { ReactNode } from 'react'
 
-vi.mock('../src/control/http-client.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/control/http-client.ts')>()
+vi.mock('../src/control/client-contract/http-client.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/control/client-contract/http-client.ts')>()
   return {
     ...actual,
     createHttpControlClient: vi.fn(actual.createHttpControlClient),

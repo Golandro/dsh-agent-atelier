@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { createHttpControlClient } from '../src/control/http-client.ts'
-import { createRpcControlClient } from '../src/control/rpc-client.ts'
-import { ENDPOINT_OPERATIONS } from '../src/control/endpoint-operations.ts'
+import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
+import { createRpcControlClient } from '../src/control/client-contract/rpc-client.ts'
+import { ENDPOINT_OPERATIONS } from '../src/control/client-contract/endpoint-operations.ts'
 import {
   createControlHandler,
   createMemoryControlClient,

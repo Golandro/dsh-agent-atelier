@@ -7,8 +7,8 @@ import {
   createControlHandler,
   createMemoryControlClient,
 } from '../src/control/index.ts'
-import { createRpcControlClient } from '../src/control/rpc-client.ts'
-import { createHttpControlClient } from '../src/control/http-client.ts'
+import { createRpcControlClient } from '../src/control/client-contract/rpc-client.ts'
+import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/wire.ts'
 import { createControlFixture, STANDARD_DOC_TEXT } from './support/control-fixture.ts'

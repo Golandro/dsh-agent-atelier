@@ -6,9 +6,9 @@
  * failure falls back to REST (#211) so the panel remains mountable; the mount
  * primitive itself stays fail-closed.
  */
-import { createHttpControlClient } from '../../control/http-client.ts'
-import { createRpcControlClient } from '../../control/rpc-client.ts'
-import { resolveControlSurfaceDebug, selectControlSurface } from '../../control/surface.ts'
+import { createHttpControlClient } from '../../control/client-contract/http-client.ts'
+import { createRpcControlClient } from '../../control/client-contract/rpc-client.ts'
+import { resolveControlSurfaceDebug, selectControlSurface } from '../../control/client-contract/surface.ts'
 import { hasEndpointRemoteNamespace, isEndpointRemoteService, mountEndpointRemote } from './endpoint-remote.ts'
 
 import type { AgentAtelierRpcRemote, ControlSurface, ReadTokenCapableControlClient } from '../../control/index.ts'

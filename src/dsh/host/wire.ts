@@ -89,7 +89,7 @@ import {
   normalizeEndpointCwd,
   throwIfAborted,
 } from '../../control/index.ts'
-import { ENDPOINT_OPERATIONS } from '../../control/endpoint-operations.ts'
+import { ENDPOINT_OPERATIONS } from '../../control/client-contract/endpoint-operations.ts'
 import { FRONTMATTER_FIELD_KEYS, isFrontmatterField } from '../../yaml/index.ts'
 import {
   ALIAS_REGISTRY_LAYER_SOURCES,
@@ -186,7 +186,7 @@ export {
 
 /**
  * Mutation marker header and its only accepted value — the one shared
- * definition lives in `src/control/client-errors.ts` (browser-safe, so the
+ * definition lives in `src/control/client-contract/client-errors.ts` (browser-safe, so the
  * HTTP client and this wire cannot drift); re-exported here because host-side
  * consumers import the wire's surface.
  */

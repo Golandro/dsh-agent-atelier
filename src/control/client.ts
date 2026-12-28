@@ -24,7 +24,7 @@ import {
   ResourceNotFoundError,
   reportOrThrow,
   throwIfAborted,
-} from './client-errors.ts'
+} from './client-contract/client-errors.ts'
 import { normalizeEndpointCwd } from './endpoint.ts'
 import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
 import {
@@ -32,11 +32,11 @@ import {
   resourceWriteStatusOf,
   resourceWriteUnchanged,
   type ResourceWriteMethod,
-} from './resource-write-port.ts'
+} from './client-contract/resource-write-port.ts'
 
 import type { AgentChainReport } from './session.ts'
 import type { AliasDefinition, PromptPreviewView } from '../contract/index.ts'
-import type { PromptPreviewPort } from './preview.ts'
+import type { PromptPreviewPort } from './client-contract/preview.ts'
 import type { ReadTokenCapableControlClient } from './read-token-port.ts'
 import type { GroupAvailabilityCapableControlClient } from './group-availability-port.ts'
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
@@ -46,7 +46,7 @@ import type {
   AgentResourceIdentity,
   ChunkPayload,
   ModelResource,
-} from './read-resources.ts'
+} from './client-contract/read-resources.ts'
 import type {
   ComposedAgentDocument,
   ControlSnapshot,

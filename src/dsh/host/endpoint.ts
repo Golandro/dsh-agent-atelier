@@ -21,7 +21,7 @@ import {
   ENDPOINT_OPERATION_METHODS,
   ENDPOINT_OPERATIONS,
   ENDPOINT_PARAMETER_TYPE_SYMBOLS,
-} from '../../control/endpoint-operations.ts'
+} from '../../control/client-contract/endpoint-operations.ts'
 import {
   REGISTRY_KINDS,
   REGISTRY_SPACES,
@@ -68,7 +68,7 @@ import type {
   EndpointOperationParameter,
   EndpointParameterKind,
   EndpointResultCodecKey,
-} from '../../control/endpoint-operations.ts'
+} from '../../control/client-contract/endpoint-operations.ts'
 import type { DocumentEdit, RegistryEdit, WriteRejection, WriteReport } from '../../control/index.ts'
 
 /** npm package that owns the Remote methods (the published bundle name). */

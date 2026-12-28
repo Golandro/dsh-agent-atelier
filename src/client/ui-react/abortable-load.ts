@@ -5,7 +5,7 @@
  *
  * 语义：`start()` 先推 loading 帧，再等 loader；旧的一轮在新一轮开始时即被
  * abort，重启 / 卸载之后迟到的结果一律丢弃；loader 自己抛的 abort 不算错误帧
- * （与 `src/control/client-errors.ts` 的 abort 形状一致）。
+ * （与 `src/control/client-contract/client-errors.ts` 的 abort 形状一致）。
  *
  * 可测的 seam 是 `createAbortableLoad`：本仓没有 DOM 测试基座（完整组件基座
  * 归 #14，本票不引入 DOM 测试依赖），所以 node 测试直接驱动机器；hook 只加
@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { errorMessage, isAbortError } from '../../control/client-errors.ts'
+import { errorMessage, isAbortError } from '../../control/client-contract/client-errors.ts'
 
 /** One frame of an abortable load; `value` / `error` are set only in their own status. */
 export type AbortableLoadState<T> =

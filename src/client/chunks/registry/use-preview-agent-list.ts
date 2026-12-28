@@ -7,7 +7,7 @@
  * explicit. Nothing here falls back to a snapshot.
  */
 import { useEffect, useRef, useState } from 'react'
-import { errorMessage, isAbortError } from '../../../control/client-errors.ts'
+import { errorMessage, isAbortError } from '../../../control/client-contract/client-errors.ts'
 import type { AgentListHandler } from '../../../dsh/client/chunk-contracts.ts'
 import { previewAgentNames, type PreviewAgentList } from './prompt-preview-model.ts'
 

@@ -163,7 +163,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 - **类型定义**：`src/contract/types.ts`（`AliasDeclaration`、`AliasDefinition`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/registry-file.ts`（解析/校验）、`src/catalog/alias-registry.ts`（合并、内置指针、inspection）。
-- **消费者**：`src/resolve/model-chain.ts`、`src/control/query.ts`、`src/control/registry-edit.ts`、客户端别名/模型详情。
+- **消费者**：`src/resolve/model-chain.ts`、`src/control/client-contract/query.ts`、`src/control/registry-edit.ts`、客户端别名/模型详情。
 
 ### 3. 行为契约
 
@@ -220,7 +220,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/contract/layers.ts`（`AgentSource`、`AGENT_SOURCE_RANK`）、`src/contract/types.ts`（`AgentOrigin`）；经 `src/contract/index.ts`（域公共入口）导出。
-- **实现**：`src/dsh/host/providers.ts`（默认 provider 注册与根解析）、`src/providers/fs/source.ts`、`src/catalog/discovery.ts`、`src/control/query.ts`。
+- **实现**：`src/dsh/host/providers.ts`（默认 provider 注册与根解析）、`src/providers/fs/source.ts`、`src/catalog/discovery.ts`、`src/control/client-contract/query.ts`。
 
 ### 3. 行为契约
 
@@ -253,7 +253,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 7. 示例或测试指针
 
-- 消费者：`src/catalog/discovery.ts`、`src/control/query.ts`、`src/providers/fs/source.ts`。
+- 消费者：`src/catalog/discovery.ts`、`src/control/client-contract/query.ts`、`src/providers/fs/source.ts`。
 - 测试：`test/discovery.test.ts`、`test/providers-registry.test.ts`、`test/source-provider.test.ts`、`test/plugin.test.ts`。
 
 ### 8. 相关链接
@@ -272,7 +272,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 - **类型定义**：`src/contract/types.ts`（`AgentRegistry`、`AgentLookupOptions`、`AgentDiagnosticsOptions`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/discovery.ts` 的 `createAgentRegistryService`；惰性加载在 `src/catalog/lazy-load.ts`；内部容器 `src/catalog/registry.ts`；项目根解析 `src/catalog/roots.ts`。
-- **注册与消费者**：`src/dsh/host/core.ts`（provide）、`src/control/core.ts` / `src/control/query.ts`、`src/catalog/discovery.ts`。
+- **注册与消费者**：`src/dsh/host/core.ts`（provide）、`src/control/core.ts` / `src/control/client-contract/query.ts`、`src/catalog/discovery.ts`。
 
 ### 3. 行为契约
 
@@ -325,7 +325,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 - **类型定义**：`src/contract/types.ts`（`AgentDiagnostic`、`AgentDiagnosticCode`）；键闭集在 `src/contract/diagnostics.ts` 的 `agent` 族；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/discovery.ts`。
-- **消费者**：`src/dsh/host/catalog.ts`、`src/control/types.ts` / `src/control/query.ts`、`src/client/chunks/list/rows.ts`（经 `src/control/diagnostic-text.ts` 渲染）。
+- **消费者**：`src/dsh/host/catalog.ts`、`src/control/types.ts` / `src/control/client-contract/query.ts`、`src/client/chunks/list/rows.ts`（经 `src/control/client-contract/diagnostic-text.ts` 渲染）。
 
 ### 3. 行为契约
 
@@ -1081,7 +1081,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 - **类型定义**：`src/contract/prompt-preview.ts`（`PromptSegmentsView`、`PromptSourceGroup`、`UnattributedPromptSegment`、`PromptSegment`、`PromptSegmentBase`、`PromptPart`、`PromptShadow`、`PromptSegmentDiagnostic`、`PromptSegmentDiagnosticCode`、`PromptSegmentParts`、`PromptSegmentSurface`）；经 `src/contract/index.ts`（域公共入口）与 `src/dsh/client/chunk-contracts.ts`（窄子入口）导出。
 - **实现投影**：`src/assembly/segments.ts`（`buildPromptSegments`、`emptyPromptSegments`、`promptSegmentParts`）；宿主侧 `src/dsh/host/prompt-preview.ts`。
-- **消费者**：`src/control/preview.ts`、`src/client/chunks/registry/prompt-preview-model.ts` / `prompt-preview.tsx` / `prompts.tsx`、`src/client/ui-core/preview-request.ts`。
+- **消费者**：`src/control/client-contract/preview.ts`、`src/client/chunks/registry/prompt-preview-model.ts` / `prompt-preview.tsx` / `prompts.tsx`、`src/client/ui-core/preview-request.ts`。
 
 ### 3. 行为契约
 
@@ -1215,7 +1215,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/contract/prompt-preview-route.ts`（`PromptPreviewView`、`PromptPreviewHandler`）；经 `src/contract/index.ts`（域公共入口）与 `src/dsh/client/chunk-contracts.ts`（窄子入口）导出。
-- **接线与搬移**：`src/client/ui-core/preview-request.ts`（`hasPromptPreview`、`previewHandlerOf`）、`src/control/preview.ts`（`PromptPreviewPort`、`PreviewCapableControlClient`、`previewViewOf`）、`src/control/http-client.ts`。
+- **接线与搬移**：`src/client/ui-core/preview-request.ts`（`hasPromptPreview`、`previewHandlerOf`）、`src/control/client-contract/preview.ts`（`PromptPreviewPort`、`PreviewCapableControlClient`、`previewViewOf`）、`src/control/client-contract/http-client.ts`。
 - **宿主投影**：`src/dsh/host/prompt-preview.ts`。
 
 ### 3. 行为契约
@@ -1353,7 +1353,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 ### 6. 扩展点
 
 - 新增档位 = contract + wire + UI 模型 + i18n 四边同步；新增缺口项须同时更新 `PromptPreviewMissingItem`、`PreviewMissingKey` 与词典。
-- 实现：`src/dsh/host/prompt-preview.ts`（`previewOnce`、`staticFallback`、`readStaticConfig`）；消费：`src/control/preview.ts`、`src/client/chunks/registry/prompt-preview-model.ts`。
+- 实现：`src/dsh/host/prompt-preview.ts`（`previewOnce`、`staticFallback`、`readStaticConfig`）；消费：`src/control/client-contract/preview.ts`、`src/client/chunks/registry/prompt-preview-model.ts`。
 
 ### 7. 示例或测试指针
 
@@ -1599,7 +1599,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 6. 扩展点
 
 - 新增文案键先加 `zh.ts`（`AtelierKey` 自动扩展），`en.ts` 必须补齐；新增占位符后 `AtelierT` 自动要求调用方传对参数。
-- 渲染 helper 在 `src/control/diagnostic-text.ts`（`diagnosticText`）与 UI 组件；主 bundle 的座位接线在 `src/client/ui-react/translator-runtime.tsx`，连接器在 `src/dsh/client/index.ts` 安装它。
+- 渲染 helper 在 `src/control/client-contract/diagnostic-text.ts`（`diagnosticText`）与 UI 组件；主 bundle 的座位接线在 `src/client/ui-react/translator-runtime.tsx`，连接器在 `src/dsh/client/index.ts` 安装它。
 
 ### 7. 示例或测试指针
 
@@ -1620,7 +1620,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 2. 定义 / 入口
 
 - **定义**：`src/contract/diagnostics.ts`（`DiagnosticParams`、`DiagnosticWire`、`DiagnosticKeyTable`、`DiagnosticKeysOf`、`DiagnosticKey`、各族键别名、`ScopeNoticeKeyTable`、`ScopeNoticeKey`）；经 `src/contract/index.ts`（域公共入口）导出。
-- **渲染点**：`src/control/diagnostic-text.ts`；字典 `src/client/locales/zh.ts` / `en.ts`。
+- **渲染点**：`src/control/client-contract/diagnostic-text.ts`；字典 `src/client/locales/zh.ts` / `en.ts`。
 
 ### 3. 行为契约
 
@@ -1714,7 +1714,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 6. 扩展点
 
 - 新增说明条目先加 `notes` 键（`DiagnosticKeyTable.preview` + 词典）或直接以 `message` 兜底；修改副作用声明必须同改 `PROMPT_PREVIEW_SIDE_EFFECTS`、文案字典与测试。
-- 生产：`src/dsh/host/prompt-preview.ts`；消费：`src/control/preview.ts`、`src/client/chunks/registry/prompt-preview-model.ts`。
+- 生产：`src/dsh/host/prompt-preview.ts`；消费：`src/control/client-contract/preview.ts`、`src/client/chunks/registry/prompt-preview-model.ts`。
 
 ### 7. 示例或测试指针
 

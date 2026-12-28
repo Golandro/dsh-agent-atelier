@@ -10,7 +10,7 @@
  * after a batch with at least one successful row. The write is abortable and
  * write failures stay data (only abort rejects).
  */
-import { ControlClientError, errorMessage, isAbortError, throwIfAborted } from '../../control/client-errors.ts'
+import { ControlClientError, errorMessage, isAbortError, throwIfAborted } from '../../control/client-contract/client-errors.ts'
 
 import type { RegistryEdit, ResourceWritePort, WriteFailureCode, WritePlan, WriteRejection } from '../../control/index.ts'
 import type { RegistryWriteFailureCode, RegistryWriteOutcome, RegistryWriteRow } from '../../dsh/client/chunk-contracts.ts'

@@ -12,7 +12,7 @@
  * managers are never consulted.
  */
 import { modelGroupOf } from '../catalog/index.ts'
-import { InvalidWriteRequestError } from './client-errors.ts'
+import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
 import { groupKeyProblem } from './group-selection.ts'
 import { compareCodepoint } from './group-selection-write.ts'
 import { modelLandingOf } from './model-entry.ts'

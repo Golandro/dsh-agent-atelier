@@ -264,16 +264,16 @@ function selfTest() {
       put('src/dsh/host/index.ts', 'export * from \'./plugin.ts\'\n')
       put('src/index.ts', 'export { A } from \'./contract/index.ts\'\n')
       check('matrix 干净领域包树应零违规', checkImportMatrix(mtmp).length === 0)
-      put('src/control/client-errors.ts', 'export const e = 1\nexport function errorMessage(): string { return \'e\' }\n')
+      put('src/control/client-contract/client-errors.ts', 'export const e = 1\nexport function errorMessage(): string { return \'e\' }\n')
       put('src/control/index.ts', 'export const e = 1\n')
-      put('src/control/query.ts', 'export function evaluateAgentQuery(): string { return \'q\' }\nexport function layerRankOf(): number { return 1 }\n')
+      put('src/control/client-contract/query.ts', 'export function evaluateAgentQuery(): string { return \'q\' }\nexport function layerRankOf(): number { return 1 }\n')
       put('src/control/model-entry.ts', 'export function isReadOnlyModelEntry(): boolean { return false }\n')
-      put('src/control/diagnostic-text.ts', 'export function diagnosticText(): string { return \'d\' }\n')
+      put('src/control/client-contract/diagnostic-text.ts', 'export function diagnosticText(): string { return \'d\' }\n')
       put('src/dsh/client/chunk-contracts.ts', 'export interface ChunkProps { readonly p: string }\n')
       put('src/dsh/client/chunk-loader.ts', 'export function load(): Promise<unknown> { return Promise.resolve(1) }\n')
       put('src/dsh/client/slot-contracts.ts', 'export interface AtelierViewsOwner { readonly activeViewId: string }\n')
       put('src/client/index.ts', 'export { Page } from \'./ui-react.ts\'\n')
-      put('src/client/ui-react.ts', 'import { e, errorMessage } from \'../control/client-errors.ts\'\nimport { evaluateAgentQuery } from \'../control/query.ts\'\nimport { isReadOnlyModelEntry } from \'../control/model-entry.ts\'\nimport { load } from \'../dsh/client/chunk-loader.ts\'\nimport type { AtelierViewsOwner } from \'../dsh/client/slot-contracts.ts\'\nimport { createElement } from \'react\'\nexport type Owner = AtelierViewsOwner\nexport function Page(): unknown { return createElement(\'div\', null, e, errorMessage, evaluateAgentQuery, isReadOnlyModelEntry, load) }\n')
+      put('src/client/ui-react.ts', 'import { e, errorMessage } from \'../control/client-contract/client-errors.ts\'\nimport { evaluateAgentQuery } from \'../control/client-contract/query.ts\'\nimport { load } from \'../dsh/client/chunk-loader.ts\'\nimport type { AtelierViewsOwner } from \'../dsh/client/slot-contracts.ts\'\nimport { createElement } from \'react\'\nexport type Owner = AtelierViewsOwner\nexport function Page(): unknown { return createElement(\'div\', null, e, errorMessage, evaluateAgentQuery, load) }\n')
       put('src/dsh/client/index.ts', 'import { view } from \'../../client/index.ts\'\nimport { createElement } from \'react\'\nexport function apply(): unknown { return createElement(\'div\', null, view) }\n')
       check('matrix client 层允许 react、control 子入口与 dsh/client 窄入口', checkImportMatrix(mtmp).length === 0)
       // 票 110：automatic JSX 运行时合成的 `react/jsx-runtime` 是平台 external，
@@ -295,15 +295,14 @@ function selfTest() {
       put('src/client/chunks/editor/index.ts', 'import type { ChunkProps } from \'../../../dsh/client/chunk-contracts.ts\'\nimport { layoutDocument } from \'./layout.ts\'\nexport const props: ChunkProps = { p: layoutDocument() }\n')
       put('src/client/chunks/editor/layout.ts', 'import { EditorState } from \'@codemirror/state\'\nexport function layoutDocument(): string { return EditorState.allowMultipleSelections.toString() }\n')
       put('src/client/chunks/list/rows.ts', 'export const rows: string[] = []\n')
-      put('src/client/chunks/list/index.tsx', 'import { createElement as h } from \'react\'\nimport { useTable } from \'@tanstack/react-table\'\nimport { evaluateAgentQuery } from \'../../../control/query.ts\'\nimport type { ControlSnapshot } from \'../../../control/index.ts\'\nimport type { ChunkProps } from \'../../../dsh/client/chunk-contracts.ts\'\nimport { rows } from \'./rows.ts\'\nexport const view = (props: ChunkProps) => h(\'div\', null, useTable, evaluateAgentQuery(), rows, props) as unknown as ControlSnapshot\n')
+      put('src/client/chunks/list/index.tsx', 'import { createElement as h } from \'react\'\nimport { useTable } from \'@tanstack/react-table\'\nimport { evaluateAgentQuery } from \'../../../control/client-contract/query.ts\'\nimport type { ControlSnapshot } from \'../../../control/index.ts\'\nimport type { ChunkProps } from \'../../../dsh/client/chunk-contracts.ts\'\nimport { rows } from \'./rows.ts\'\nexport const view = (props: ChunkProps) => h(\'div\', null, useTable, evaluateAgentQuery(), rows, props) as unknown as ControlSnapshot\n')
       put('src/client/chunks/registry/pane.tsx', 'export const pane = 1\n')
-      put('src/client/chunks/registry/index.tsx', 'import { createElement as h } from \'react\'\nimport { errorMessage } from \'../../../control/client-errors.ts\'\nimport { diagnosticText } from \'../../../control/diagnostic-text.ts\'\nimport { isReadOnlyModelEntry } from \'../../../control/model-entry.ts\'\nimport type { ChunkProps } from \'../../../dsh/client/chunk-contracts.ts\'\nimport { pane } from \'./pane.tsx\'\nexport const view = (props: ChunkProps) => h(\'div\', null, errorMessage(), diagnosticText(), isReadOnlyModelEntry(), pane, props)\n')
+      put('src/client/chunks/registry/index.tsx', 'import { createElement as h } from \'react\'\nimport { errorMessage } from \'../../../control/client-contract/client-errors.ts\'\nimport { diagnosticText } from \'../../../control/client-contract/diagnostic-text.ts\'\nimport type { ChunkProps } from \'../../../dsh/client/chunk-contracts.ts\'\nimport { pane } from \'./pane.tsx\'\nexport const view = (props: ChunkProps) => h(\'div\', null, errorMessage(), diagnosticText(), pane, props)\n')
       check('matrix client 三个 chunk 子层零违规（白名单 + vendor 第三方库）', checkImportMatrix(mtmp).length === 0)
-      // #212：浏览器窄入口运行期传递闭包守卫。先验证 type-only 引服务端类型
-      // 被放行；负例放在既有 violation 段之后，避免污染上面的零违规正例。
-      put('src/control/local-data.ts', 'export const local = 1\n')
-      put('src/control/rpc-client.ts', 'import type { ControlHandler } from \'./endpoint.ts\'\nimport { local } from \'./local-data.ts\'\nexport const f = (handler: ControlHandler) => local\n')
-      check('matrix 浏览器窄入口闭包：type-only 引服务端类型放行', checkImportMatrix(mtmp).length === 0)
+      // #299：浏览器安全层经 typeEntries 纯类型引父 control 类型放行（运行期不进入闭包）。
+      put('src/control/client-contract/local-data.ts', 'export const local = 1\n')
+      put('src/control/client-contract/rpc-client.ts', 'import type { ControlHandler } from \'../endpoint.ts\'\nimport { local } from \'./local-data.ts\'\nexport const f = (handler: ControlHandler) => local\n')
+      check('matrix 浏览器安全层：type-only 引父 control 类型放行', checkImportMatrix(mtmp).length === 0)
       put('src/client/chunks/editor/host-types.ts', 'import type { SlotMap } from \'@deepseek-ai/dsh-client-ui-slots/client\'\nexport type Views = keyof SlotMap\n')
       put('src/client/chunks/list/host-types.ts', 'import type { SlotMap } from \'@deepseek-ai/dsh-client-ui-slots/client\'\nexport type Views = keyof SlotMap\n')
       put('src/client/chunks/list/primitives.ts', 'import { Button } from \'@deepseek-ai/dsh-client-ui-primitives/client\'\nexport const control = Button\n')
@@ -366,21 +365,21 @@ function selfTest() {
       violation('matrix catalog 非摘要 helper 引用 @napi-rs/blake-hash 应报错', 'src/catalog/bad-blake.ts', 'import { blake3 } from \'@napi-rs/blake-hash\'\nexport const b = blake3\n', 'bad-blake.ts:1 引用外部包 "@napi-rs/blake-hash"（仅 src/catalog/digest.ts 允许摘要依赖）')
       violation('matrix client chunk 引用 @napi-rs/blake-hash 应报错', 'src/client/chunks/list/bad-blake.ts', 'import { blake3 } from \'@napi-rs/blake-hash\'\nexport const b = blake3\n', 'bad-blake.ts:1 引用外部包 "@napi-rs/blake-hash"（仅 src/catalog/digest.ts 允许摘要依赖）')
       violation('matrix client 主壳引用 @napi-rs/blake-hash 应报错', 'src/client/bad-blake.ts', 'import { blake3 } from \'@napi-rs/blake-hash\'\nexport const b = blake3\n', 'bad-blake.ts:1 引用外部包 "@napi-rs/blake-hash"（仅 src/catalog/digest.ts 允许摘要依赖）')
-      // #212：浏览器窄入口闭包负例（直接 node 模块与传递链命中服务端禁止名单）。
-      put('src/control/http-client.ts', 'import { isAbsolute } from \'node:path\'\nexport const f = isAbsolute\n')
-      check('matrix 浏览器窄入口闭包：直接 node 模块应报错', checkImportMatrix(mtmp).some((p) => p.includes('浏览器窄入口闭包：') && p.includes('http-client.ts') && p.includes('node:path')))
-      put('src/control/internal-pure.ts', 'import { x } from \'./endpoint.ts\'\nexport const y = x\n')
+      // #299：共享 browserSafe 闭包守卫在迁移后的子层坐标上保留等价负例。
+      put('src/control/client-contract/http-client.ts', 'import { isAbsolute } from \'node:path\'\nexport const f = isAbsolute\n')
+      check('matrix 浏览器安全闭包：直接 node 模块应报错并带链', checkImportMatrix(mtmp).some((p) => p.includes('浏览器安全闭包：') && p.includes('src/control/client-contract/http-client.ts -> node:path')))
+      put('src/control/client-contract/internal-pure.ts', 'import { x } from \'../endpoint.ts\'\nexport const y = x\n')
       put('src/control/endpoint.ts', 'export const x = 1\n')
-      put('src/control/http-client.ts', 'import { y } from \'./internal-pure.ts\'\nexport const f = y\n')
-      check('matrix 浏览器窄入口闭包：传递链命中服务端禁止名单应报错', checkImportMatrix(mtmp).some((p) => p.includes('浏览器窄入口闭包：') && p.includes('http-client.ts') && p.includes('internal-pure.ts') && p.includes('endpoint.ts')))
-      put('src/control/internal-pure.ts', 'import { digest } from \'../catalog/digest.ts\'\nexport const y = digest\n')
-      check('matrix 浏览器窄入口闭包：传递链引入摘要依赖应报错', checkImportMatrix(mtmp).some((p) => p.includes('浏览器窄入口闭包：') && p.includes('http-client.ts') && p.includes('internal-pure.ts') && p.includes('digest.ts') && p.includes('@napi-rs/blake-hash')))
+      put('src/control/client-contract/http-client.ts', 'import { y } from \'./internal-pure.ts\'\nexport const f = y\n')
+      check('matrix 浏览器安全闭包：传递链进入非 browserSafe 层应报错并带链', checkImportMatrix(mtmp).some((p) => p.includes('浏览器安全闭包：src/control/client-contract/http-client.ts -> src/control/client-contract/internal-pure.ts -> src/control/endpoint.ts') && p.includes('非 browserSafe 层 control')))
+      put('src/control/client-contract/internal-pure.ts', 'import { digest } from \'../../catalog/digest.ts\'\nexport const y = digest\n')
+      check('matrix 浏览器安全闭包：传递链进入非 browserSafe 的摘要层应报错并带链', checkImportMatrix(mtmp).some((p) => p.includes('浏览器安全闭包：src/control/client-contract/http-client.ts -> src/control/client-contract/internal-pure.ts -> src/catalog/digest.ts') && p.includes('非 browserSafe 层 catalog')))
     } finally {
       rmSync(mtmp, { recursive: true, force: true })
     }
 
-    // W1-1（#282 / #284 / #298）：合成层表注入验证子层、typeEntries 与 browserSafe 机制。
-    // 真实仓库暂不启用 browserSafe 标记迁移，本段用独立合成树覆盖新规则与闭包。
+    // W1-1 / W1-2（#282 / #284 / #298 / #299）：合成层表注入验证子层、typeEntries 与
+    // browserSafe 机制；真实仓库已开启 browserSafe 层标记，本段继续以独立合成树覆盖规则。
     const ltmp = mkdtempSync(join(tmpdir(), 'check-matrix-layers-'))
     try {
       const lput = (file, content) => {
@@ -425,13 +424,15 @@ function selfTest() {
         && cleanReversed.byLayer['control/document'] === 2
         && cleanReversed.byLayer['control/browser'] === 4
         && cleanReversed.problems.length === 0)
-      check('matrix 入口视图由授权表派生（control 公共入口保留在客户端与 chunk 视图、contract 不授权 chunk）',
+      check('matrix 入口视图由授权表派生（control 公共入口保留在客户端与 chunk 视图、子层 barrel 不授权浏览器层、contract 不授权 chunk）',
         PUBLIC_ENTRIES.every((path) => typeof path === 'string')
         && PUBLIC_ENTRIES.includes('src/control/index.ts')
         && CLIENT_ENTRIES.includes('src/control/index.ts')
-        && CLIENT_ENTRIES.includes('src/control/query.ts')
+        && CLIENT_ENTRIES.includes('src/control/client-contract/query.ts')
         && CHUNK_ENTRIES.includes('src/control/index.ts')
         && CHUNK_ENTRIES.includes('src/dsh/client/chunk-contracts.ts')
+        && !CLIENT_ENTRIES.includes('src/control/client-contract/index.ts')
+        && !CHUNK_ENTRIES.includes('src/control/client-contract/index.ts')
         && !CHUNK_ENTRIES.includes('src/contract/index.ts'))
       const layersWithoutTypeEntries = controlLayers.map(({ typeEntries, ...rest }) => rest)
       check('matrix 合成层：typeEntries 缺省为 []（不授权跨层 type-only）',
@@ -447,6 +448,7 @@ function selfTest() {
       lput('src/control/document/bad-type-query.ts', "export type Leak = import('../server/internal.ts').ServerThing\n")
       lput('src/control/browser/bad-runtime-barrel.ts', "import { rootValue } from '../index.ts'\nexport const leaked = rootValue\n")
       lput('src/control/browser/bad-unsafe.ts', "import { serverInternal } from '../server/internal.ts'\nexport const leaked = serverInternal\n")
+      lput('src/control/browser/bad-parent-runtime.ts', "import { sharedPath } from '../shared-types.ts'\nexport const leaked = sharedPath\n")
       lput('src/control/server/deep/moved-core.ts', 'export const movedCore = 1\n')
       lput('src/control/browser/chain-mid.ts', "import { movedCore } from '../server/deep/moved-core.ts'\nexport const mid = movedCore\n")
       lput('src/control/browser/chain-entry.ts', "import { mid } from './chain-mid.ts'\nexport const entry = mid\n")
@@ -492,6 +494,9 @@ function selfTest() {
       check('matrix browserSafe：browserSafe 子层运行期引非 browserSafe 子层报错',
         layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/bad-unsafe.ts -> src/control/server/internal.ts'))
         && layerProblems.some((p) => p.includes('src/control/browser/bad-unsafe.ts:1') && p.includes('越层')))
+      check('matrix browserSafe：子层运行期引父 control 根文件报错（仅 typeEntries 授权不够）',
+        layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/bad-parent-runtime.ts -> src/control/shared-types.ts') && p.includes('非 browserSafe 层 control'))
+        && layerProblems.some((p) => p.includes('src/control/browser/bad-parent-runtime.ts:1') && p.includes('越层')))
       check('matrix browserSafe：伪 browserSafe index.ts 运行期 re-export 服务端模块报错',
         layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/pseudo/index.ts -> src/control/server/core.ts'))
         && layerProblems.some((p) => p.includes('src/control/pseudo/index.ts:1') && p.includes('越层')))

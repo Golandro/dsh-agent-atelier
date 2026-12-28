@@ -14,7 +14,7 @@ import {
   resolveGroupSelection,
   unlinkSelectionEntry,
 } from './group-selection.ts'
-import { InvalidWriteRequestError } from './client-errors.ts'
+import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
 import { writeBaseOf, type WriteBaseDigest } from './resource-writes.ts'
 
 import type {

@@ -84,7 +84,7 @@ export function ScopeTag(props: { readonly t: RegistryTranslator; readonly row: 
 ### `<T>` 只在 `features/` 与 `ui-react/` 可用
 
 三个发布 chunk（`src/client/chunks/{editor,list,registry}/`）在 import 矩阵里**源码层各自封口**，
-只准读 `src/control/index.ts`（纯类型）、`scripts/checklist/matrix.mjs` 入口授权表为 chunk 层列出的浏览器安全运行期目标
+只准读 `src/control/index.ts`（纯类型）、`scripts/checklist/matrix.mjs` 入口授权表为 chunk 层列出的浏览器安全运行期目标（control 侧集中在二级子包 `src/control/client-contract/`）
 与 `src/dsh/client/chunk-contracts.ts`；具体入口以矩阵授权表为唯一真相，本文不手抄。`trans-text.tsx`
 住在 `ui-react/`，chunk 引用它就是越层——实测过：加一行 import，矩阵立刻报
 「相对引用 \"../../ui-react/trans-text.tsx\" 越层」。

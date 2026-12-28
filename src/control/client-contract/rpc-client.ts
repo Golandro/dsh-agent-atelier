@@ -28,7 +28,7 @@ import {
   resourceWriteUnchanged,
 } from './resource-write-port.ts'
 
-import type { ControlClientOptions } from './client.ts'
+import type { ControlClientOptions } from '../client.ts'
 import type {
   EndpointChainPayload,
   EndpointComposePayload,
@@ -39,8 +39,8 @@ import type {
   EndpointStatePayload,
   GroupAvailabilityApplyPayload,
   GroupSelectionApplyPayload,
-} from './endpoint.ts'
-import type { PromptLineageView } from './prompt-lineage.ts'
+} from '../endpoint.ts'
+import type { PromptLineageView } from '../prompt-lineage.ts'
 import type {
   AgentCollectionPayload,
   AgentDetailPayload,
@@ -55,11 +55,11 @@ import type {
   ModelResource,
   RegistryLayersPayload,
 } from './read-resources.ts'
-import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
-import type { GroupAvailabilityCapableControlClient } from './group-availability-port.ts'
-import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
+import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from '../read-token-port.ts'
+import type { GroupAvailabilityCapableControlClient } from '../group-availability-port.ts'
+import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from '../group-selection-port.ts'
 import type { ResourceWriteOptions } from './resource-write-port.ts'
-import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
+import type { RegistryView, RegistryViewQuery } from '../registry-view.ts'
 import type {
   ControlSnapshot,
   ControlStatePayload,
@@ -75,8 +75,8 @@ import type {
   RegistryEdit,
   WriteRejection,
   WriteReport,
-} from './types.ts'
-import type { AliasDefinition, PromptPreviewResponse } from '../contract/index.ts'
+} from '../types.ts'
+import type { AliasDefinition, PromptPreviewResponse } from '../../contract/index.ts'
 
 /** npm package owning the agent-atelier Remote methods. */
 export const AGENT_ATELIER_RPC_PACKAGE = 'dsh-agent-atelier'

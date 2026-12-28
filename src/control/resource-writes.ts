@@ -18,7 +18,7 @@ import { aliasRegistryLayers, contentTokenOf } from '../catalog/index.ts'
 
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import type { AgentDefinition, AgentRegistry, AliasRegistry } from '../contract/index.ts'
-import { errorMessage, InvalidWriteRequestError } from './client-errors.ts'
+import { errorMessage, InvalidWriteRequestError } from './client-contract/client-errors.ts'
 import { composeAgentDocument } from './compose.ts'
 import { MAX_EDITS } from './limits.ts'
 import { planRegistryResource, type RegistryLayerReadState, type RegistryWriteReadSet } from './registry-edit.ts'

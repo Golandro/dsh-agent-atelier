@@ -7,7 +7,7 @@
  * 写成功只推进 `refreshKey`，不再调用聚合快照。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ControlClientError } from '../../control/client-errors.ts'
+import { ControlClientError } from '../../control/client-contract/client-errors.ts'
 import { agentChainReaderOf, agentIdentityOf } from '../ui-core/agent-identity.ts'
 import { agentListHandlerOf } from '../ui-core/agent-list-request.ts'
 import { advisorReadHandlerOf } from '../ui-core/diagnostic-read-request.ts'

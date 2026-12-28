@@ -21,7 +21,7 @@ import type {
   PromptDigests,
   WriteReportDigest,
 } from '../contract/index.ts'
-import { errorMessage } from './client-errors.ts'
+import { errorMessage } from './client-contract/client-errors.ts'
 import type { RegistryEdit, WriteResult } from './types.ts'
 
 /** Explicit failure of a post-write digest read or recompute. */

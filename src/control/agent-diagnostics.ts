@@ -16,7 +16,7 @@ import type {
   AliasDiagnostic,
   AliasRegistrySnapshot,
 } from '../contract/index.ts'
-import type { AgentDiagnosticsCounts } from './read-resources.ts'
+import type { AgentDiagnosticsCounts } from './client-contract/read-resources.ts'
 import type { ControlFinding } from './types.ts'
 
 /** Scan diagnostic codes that flag a still-usable agent; classified as hints. */

@@ -8,7 +8,7 @@
  * control public entry.
  */
 import type { ControlClient, ControlClientOptions } from './client.ts'
-import type { AgentCollectionPayload } from './read-resources.ts'
+import type { AgentCollectionPayload } from './client-contract/read-resources.ts'
 
 /** Optional agent-collection read capability on a `ControlClient`. */
 export interface AgentReadPort {

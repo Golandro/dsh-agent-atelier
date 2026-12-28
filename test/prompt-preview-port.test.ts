@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { createHttpControlClient } from '../src/control/http-client.ts'
+import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
 import { createMemoryControlClient, previewViewOf } from '../src/control/index.ts'
 import { PROMPT_SOURCE_ORDER, PROMPT_PREVIEW_SIDE_EFFECTS } from '../src/contract/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'

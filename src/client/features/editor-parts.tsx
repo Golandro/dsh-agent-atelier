@@ -6,7 +6,7 @@
  * 懒加载列表与来源层标签沿用原实现。
  */
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { diagnosticText } from '../../control/diagnostic-text.ts'
+import { diagnosticText } from '../../control/client-contract/diagnostic-text.ts'
 import { loadListChunk } from '../../dsh/client/chunk-loader.ts'
 import { useAbortableLoad } from '../ui-react/abortable-load.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'

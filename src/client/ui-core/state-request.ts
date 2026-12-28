@@ -7,7 +7,7 @@
  * ports, so a client without `readSnapshot` is reported as an error instead of
  * falling back to the removed aggregate snapshot.
  */
-import { ControlClientError } from '../../control/client-errors.ts'
+import { ControlClientError } from '../../control/client-contract/client-errors.ts'
 
 import type { ControlStatePayload, ReadTokenPort } from '../../control/index.ts'
 

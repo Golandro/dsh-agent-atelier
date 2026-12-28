@@ -6,7 +6,7 @@
  * 发请求，不读宿主服务。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ControlClientError, errorMessage, isAbortError } from '../../control/client-errors.ts'
+import { ControlClientError, errorMessage, isAbortError } from '../../control/client-contract/client-errors.ts'
 import { agentChunksReaderOf, agentDetailReaderOf, agentIdentityOf, agentWriterOf } from '../ui-core/agent-identity.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
 

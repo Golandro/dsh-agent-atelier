@@ -26,7 +26,7 @@ import {
 import { INITIAL_PREVIEW_PANEL_STATE } from '../src/client/chunks/registry/prompt-preview-model.ts'
 import zh from '../src/client/locales/zh.ts'
 import en from '../src/client/locales/en.ts'
-import { diagnosticText } from '../src/control/diagnostic-text.ts'
+import { diagnosticText } from '../src/control/client-contract/diagnostic-text.ts'
 import { testT, testTEn } from './support/i18n.ts'
 import { fullView } from './prompt-preview-ui/fixtures.ts'
 

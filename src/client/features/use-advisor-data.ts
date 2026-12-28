@@ -7,7 +7,7 @@
  * view: no refresh while hidden; reactivation refetches only when stale.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { errorMessage, isAbortError } from '../../control/client-errors.ts'
+import { errorMessage, isAbortError } from '../../control/client-contract/client-errors.ts'
 
 import type { AdvisorData, AdvisorReadHandler } from '../ui-core/diagnostic-read-request.ts'
 

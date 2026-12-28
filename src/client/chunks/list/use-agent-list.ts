@@ -15,7 +15,7 @@ import {
 } from '@tanstack/react-table'
 import type { ColumnDef, ColumnFiltersState, SortingState } from '@tanstack/react-table'
 import type { SegmentedControlOption } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { evaluateAgentQuery } from '../../../control/query.ts'
+import { evaluateAgentQuery } from '../../../control/client-contract/query.ts'
 import type { AgentListQuery, AgentResource, AgentRow, AgentDiagnosticsCounts } from '../../../control/index.ts'
 import type { AgentListViewProps, ChunkTranslator } from '../../../dsh/client/chunk-contracts.ts'
 import type { RefObject } from 'react'

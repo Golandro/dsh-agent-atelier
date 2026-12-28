@@ -48,7 +48,7 @@ import type {
 } from '../contract/index.ts'
 import { GENERIC_MANAGER_ID, POLICY_MANAGER_REQUIRED_CAPABILITIES } from '../contract/index.ts'
 import type { ControlFileSystem } from '../catalog/ports.ts'
-import { errorMessage, ResourceNotFoundError, throwIfAborted, UnknownAgentError } from './client-errors.ts'
+import { errorMessage, ResourceNotFoundError, throwIfAborted, UnknownAgentError } from './client-contract/client-errors.ts'
 import { composeAgentDocument } from './compose.ts'
 import { resolveExplicitObservation, resolveInjectedObservation } from './health-observation.ts'
 import {
@@ -57,8 +57,8 @@ import {
   manifestTokenOfState,
   promptEntryEtagMap,
 } from './read-manifest.ts'
-import { agentResourceOf, modelResourceOf, ZERO_AGENT_DIAGNOSTICS } from './read-resources.ts'
-import type { AgentDiagnosticsCounts } from './read-resources.ts'
+import { agentResourceOf, modelResourceOf, ZERO_AGENT_DIAGNOSTICS } from './client-contract/read-resources.ts'
+import type { AgentDiagnosticsCounts } from './client-contract/read-resources.ts'
 import { agentDiagnosticCountsOf, controlFindingsOf } from './agent-diagnostics.ts'
 import { projectRegistryView } from './registry-view.ts'
 import { projectPromptLineage } from './prompt-lineage.ts'
@@ -133,7 +133,7 @@ import type {
   ModelCollectionPayload,
   ModelDetailPayload,
   RegistryLayersPayload,
-} from './read-resources.ts'
+} from './client-contract/read-resources.ts'
 import type { ObservationResolver, ResolvedObservation } from './health-observation.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'

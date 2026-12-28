@@ -26,7 +26,7 @@ import { dim, red } from './ui.mjs'
  * dsh/client、dsh/host 的 entries 全部由它派生；新增或调整入口只改这里与 self-test。
  */
 const ENTRY_AUTHORIZATION = {
-  'src/contract/index.ts': { runtime: ['yaml', 'catalog', 'resolve', 'providers', 'assembly', 'control', 'client', 'dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/contract/index.ts': { runtime: ['yaml', 'catalog', 'resolve', 'providers', 'assembly', 'control', 'control/client-contract', 'client', 'dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
   'src/yaml/index.ts': { runtime: ['catalog', 'control', 'dsh/host', 'entry'], typeOnly: [] },
   'src/catalog/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
   'src/catalog/ports.ts': { runtime: ['providers', 'control', 'dsh/host', 'entry'], typeOnly: [] },
@@ -36,15 +36,30 @@ const ENTRY_AUTHORIZATION = {
   'src/assembly/index.ts': { runtime: ['dsh/host', 'entry'], typeOnly: [] },
   // 浏览器各层只准 type-only 引 control barrel（运行期值走授权表里的浏览器安全目标）。
   'src/control/index.ts': { runtime: ['dsh/host', 'entry'], typeOnly: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'dsh/client'] },
-  'src/control/client-errors.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
-  'src/control/endpoint-operations.ts': { runtime: ['dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
-  'src/control/query.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
-  'src/control/model-entry.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
-  'src/control/diagnostic-text.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
-  'src/control/http-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
-  'src/control/read-token-port.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
-  'src/control/rpc-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
-  'src/control/surface.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
+  // 父 control 层文件对浏览器安全子层只作纯类型引用（子层 typeEntries 精确授权）。
+  'src/control/types.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/client.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/endpoint.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/session.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/health-observation.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/registry-view.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/prompt-lineage.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/group-availability-port.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/group-selection-port.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/model-entry.ts': { runtime: ['entry'], typeOnly: [] },
+  'src/control/read-token-port.ts': { runtime: ['entry'], typeOnly: ['control/client-contract'] },
+  // control/client-contract 子层公共入口：父 control 聚合入口消费它，浏览器层不拿 barrel。
+  'src/control/client-contract/index.ts': { runtime: ['control'], typeOnly: [] },
+  'src/control/client-contract/client-errors.ts': { runtime: ['control', 'client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
+  'src/control/client-contract/diagnostic-text.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
+  'src/control/client-contract/endpoint-operations.ts': { runtime: ['dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/control/client-contract/http-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
+  'src/control/client-contract/preview.ts': { runtime: [], typeOnly: ['control'] },
+  'src/control/client-contract/query.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
+  'src/control/client-contract/read-resources.ts': { runtime: ['control'], typeOnly: [] },
+  'src/control/client-contract/resource-write-port.ts': { runtime: ['control'], typeOnly: [] },
+  'src/control/client-contract/rpc-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
+  'src/control/client-contract/surface.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
   'src/dsh/host/index.ts': { runtime: ['entry'], typeOnly: [] },
   'src/dsh/client/chunk-contracts.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry'], typeOnly: [] },
   'src/dsh/client/chunk-loader.ts': { runtime: ['client'], typeOnly: [] },
@@ -129,23 +144,26 @@ export const DIGEST_HELPER_FILE = 'src/catalog/digest.ts'
  * 运行期上再开 `DSH_HOST_RUNTIME` 的 protocol 例外（#197 / ADR-0004 修订）。
  */
 const IMPORT_MATRIX = [
-  { name: 'contract', dir: 'src/contract/', node: [], cordis: false },
+  { name: 'contract', dir: 'src/contract/', node: [], cordis: false, browserSafe: true },
   // Shared raw-YAML text surgery: browser-safe, no host, used by both wings.
-  { name: 'yaml', dir: 'src/yaml/', node: [], cordis: false },
+  { name: 'yaml', dir: 'src/yaml/', node: [], cordis: false, browserSafe: true },
   // Domain package: discovery, document/registry readers, roots, and the fs ports.
   { name: 'catalog', dir: 'src/catalog/', node: ['node:path', 'node:os'], cordis: false },
   // Pure model-chain resolution and failure-ledger projection; injected data only.
   { name: 'resolve', dir: 'src/resolve/', node: [], cordis: false },
   { name: 'providers', dir: 'src/providers/', node: true, cordis: false },
   { name: 'assembly', dir: 'src/assembly/', node: [], cordis: false },
+  // Browser-safe control subpackage: the browser runtime closure lands here; the
+  // parent control layer stays server-side and is referenced type-only.
+  { name: 'control/client-contract', dir: 'src/control/client-contract/', node: [], cordis: false, browserSafe: true },
   { name: 'control', dir: 'src/control/', node: ['node:path'], cordis: false },
   // 发布 chunk 是 client 包的子层而非独立包：源码层保留各自的封口，防止互相或向主壳回流；
   // 产物层允许 Vite 拆出共享 chunk。
-  { name: 'client/chunk-editor', dir: 'src/client/chunks/editor/', node: [], cordis: false, thirdParty: true, hostTypeOnly: true },
-  { name: 'client/chunk-list', dir: 'src/client/chunks/list/', node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
-  { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
-  { name: 'client', dir: 'src/client/', node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true, hostRuntime: HOST_RUNTIME },
-  { name: 'dsh/client', dir: 'src/dsh/client/', node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true },
+  { name: 'client/chunk-editor', dir: 'src/client/chunks/editor/', node: [], cordis: false, thirdParty: true, hostTypeOnly: true, browserSafe: true },
+  { name: 'client/chunk-list', dir: 'src/client/chunks/list/', node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME, browserSafe: true },
+  { name: 'client/chunk-registry', dir: 'src/client/chunks/registry/', node: [], cordis: false, thirdParty: true, hostTypeOnly: true, hostRuntime: HOST_RUNTIME, browserSafe: true },
+  { name: 'client', dir: 'src/client/', node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true, hostRuntime: HOST_RUNTIME, browserSafe: true },
+  { name: 'dsh/client', dir: 'src/dsh/client/', node: [], cordis: false, external: PLATFORM_RUNTIME, hostTypeOnly: true, browserSafe: true },
   { name: 'dsh/host', dir: 'src/dsh/host/', node: true, cordis: true, hostRuntime: DSH_HOST_RUNTIME },
   { name: 'entry', dir: null, node: [], cordis: false },
 ].map((layer) => ({
@@ -157,33 +175,6 @@ const IMPORT_MATRIX = [
 
 /** 矩阵扫描根：所有运行时代码（含发布 chunk 源码）都在 src/ 的领域包内。 */
 const MATRIX_ROOTS = ['src']
-
-/**
- * 浏览器窄入口清单（#212）：W1-2 完成 browserSafe 标记迁移前保留的旧闭包守卫起点。
- * 路径是相对 POSIX 路径；文件不存在时静默跳过，兼容 self-test 的合成残缺树。
- */
-const BROWSER_NARROW_ENTRIES = [
-  'src/control/http-client.ts',
-  'src/control/rpc-client.ts',
-  'src/control/client-errors.ts',
-  'src/control/surface.ts',
-  'src/control/read-token-port.ts',
-  'src/control/endpoint-operations.ts',
-  'src/control/preview.ts',
-  'src/control/resource-write-port.ts',
-  'src/control/query.ts',
-  'src/control/model-entry.ts',
-  'src/control/diagnostic-text.ts',
-]
-
-/** 浏览器窄入口运行期闭包不可到达的服务端模块。 */
-function isBrowserServerForbidden(file) {
-  return file === 'src/control/core.ts'
-    || file === 'src/control/endpoint.ts'
-    || file === 'src/control/client.ts'
-    || file.startsWith('src/dsh/')
-    || file.startsWith('src/providers/')
-}
 
 function readTextIfPresent(root, file) {
   try {
@@ -201,45 +192,6 @@ function resolveRelativeTarget(root, importer, source) {
 /** browserSafe 判定单一入口：矩阵、配置自检与闭包守卫共用。 */
 function isBrowserSafe(layer) {
   return layer?.browserSafe === true
-}
-
-/**
- * 浏览器窄入口的运行期传递闭包守卫（#212）：只沿 runtime 相对 import 边 DFS，
- * 拒绝 node:* 模块与命中服务端禁止名单的传递链；type-only 边自动跳过。
- */
-function browserClosureProblems(root) {
-  const problems = []
-  for (const entry of BROWSER_NARROW_ENTRIES) {
-    const entryText = readTextIfPresent(root, entry)
-    if (entryText === undefined) continue
-    const visited = new Set([entry])
-    const walk = (file, text, chain) => {
-      for (const imp of scanImports(file, text)) {
-        if (!imp.runtime) continue
-        if (imp.source.startsWith('node:')) {
-          problems.push(`浏览器窄入口闭包：${[...chain, imp.source].join(' -> ')}（浏览器窄入口运行期闭包引入 node 模块）`)
-          continue
-        }
-        if (imp.source === DIGEST_DEPENDENCY) {
-          problems.push(`浏览器窄入口闭包：${[...chain, imp.source].join(' -> ')}（浏览器窄入口运行期闭包引入摘要依赖）`)
-          continue
-        }
-        if (!imp.source.startsWith('.')) continue
-        const target = resolveRelativeTarget(root, file, imp.source)
-        const targetText = readTextIfPresent(root, target)
-        if (targetText === undefined) continue
-        if (isBrowserServerForbidden(target)) {
-          problems.push(`浏览器窄入口闭包：${[...chain, target].join(' -> ')}（命中服务端禁止名单）`)
-          continue
-        }
-        if (visited.has(target)) continue
-        visited.add(target)
-        walk(target, targetText, [...chain, target])
-      }
-    }
-    walk(entry, entryText, [entry])
-  }
-  return problems
 }
 
 /**
@@ -489,8 +441,6 @@ export function analyzeImportMatrix(root = ROOT, options = {}) {
     }
   }
   problems.push(...browserSafeClosureProblems(root, layers, sourceFiles))
-  // 旧闭包守卫只随默认真实层表运行（W1-2 完成 browserSafe 标记迁移后删除）。
-  if (!injected) problems.push(...browserClosureProblems(root))
   return { problems, files, imports, byLayer }
 }
 

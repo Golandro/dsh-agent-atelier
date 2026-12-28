@@ -21,7 +21,7 @@
 ### 3. 实现形态、依赖与失败关闭
 
 - 服务端（仅 Node ≥24）运行时依赖精确 pin `@napi-rs/blake-hash` `1.4.0`（MIT、原生 N-API、支持 14 个预编译目标），普通 BLAKE3 hash 模式一次输出 32 字节；无第二实现、无 WASM、无纯 JS 回退、无浏览器/客户端实现。
-- 依赖只在私有 helper `src/catalog/digest.ts` 静态导入一次；不预热、不后台任务、不逐请求动态导入。导入矩阵把该依赖收窄放行到该 helper 文件：其他 catalog 文件、所有客户端/浏览器文件与 browser 窄入口传递闭包一律拒绝；`package.json` 不放 peer/dev，客户端 bundle 不引入。
+- 依赖只在私有 helper `src/catalog/digest.ts` 静态导入一次；不预热、不后台任务、不逐请求动态导入。导入矩阵把该依赖收窄放行到该 helper 文件：其他 catalog 文件、所有客户端/浏览器文件与 `browserSafe` 层运行期闭包一律拒绝；`package.json` 不放 peer/dev，客户端 bundle 不引入。
 - 缺失平台二进制、不支持的平台/架构、原生加载失败或 hashing 失败必须显式失败并抛出错误；不得产出部分摘要、空 ETag、缺失 ETag 或静默降级。
 
 ### 4. 读面内容清单令牌与资源读取（实施 #255）
@@ -30,7 +30,7 @@
 - `/state` 瘦身为目标 `cwd` 的 `{cwd, scope}` 基本配置映射；原聚合字段由新的只读投影端点承接（本票落定路径）：`GET /agent-atelier/findings`（`cwd/scope/agentDiagnostics/aliasDiagnostics/findings`）、`/assemblies`（`cwd/scope/assemblies`）、`/registry-layers`（`cwd/scope/registryLayers`）；它们与集合资源都不设 HTTP ETag/304。`scanId` 只保留在旧 `/invalidate`、旧 `/prompt-preview` 与规范 `POST .../prompt-previews` 的预览响应中。
 - 资源读取拆回 REST 资源：集合 `GET /agents`、`/models`、`/aliases` 不设 HTTP ETag/304，确定性顺序并剔除 agent `body` / model `sysPrompt`；详情 `GET /agents/<providerId>/<origin>/<agentName>`（`origin` 为 `built-in` / `user`）与 `GET /models/<modelName>` 返回元数据 + `entryETag` + `chunks: [{slot, etag}]` 而不含正文（模型无提示词时 `entryETag: null`、`chunks: []`）；正文 `.../chunks/<slot>` 为 `text/plain; charset=utf-8`、强 `ETag: "b3s:<chunkDigest>"`、`Cache-Control: no-store`，精确 `If-None-Match` 命中 304（带 ETag、`Cache-Control: no-store`、无 body），槽位 / 条目不存在 404，旧 / 未知令牌按 200 新内容处理，`*` / 多值列表 / 无引号 / `W/` 都不匹配；chunk 每次从当前内容纯派生且无物化依赖。
 - 路由形态：三读面保持 exact；`/aliases`、`/findings`、`/assemblies`、`/registry-layers` 加入 exact；`/agents`、`/models` 作为 prefix 路由承接集合 / 详情 / chunk（`applyUiHost` 按 `CONTROL_PREFIX_ROUTE_PATHS` 注册 `kind: 'prefix'`）；所有只读资源 / 投影路由只接受 `cwd`（重复 / 未知 400），非法方法 405 带 `Allow: GET`。
-- 客户端兼容：`ControlSnapshot` 仍是冻结 `ControlClient.snapshot()` 的聚合值，HTTP/RPC 适配器并读 `/state` 与新读资源 / 投影 / `/prompt-lineage` 后用客户端纯组合（`src/control/read-resources.ts`）组装（不算摘要、不组装 entry；快照 agent 不带正文，模型 sysPrompt 取 lineage，digest 元数据取服务端 `entryETag`/`chunks`）；`ReadTokenPort` 保持三方法名与结果形状，`readSnapshot.value` 改为 `{cwd, scope}`，token 都是内容清单令牌。新增 RPC 方法与只读投影方法追加在旧 10 个之后，旧方法名保留；`src/control/endpoint-operations.ts` 是宿主 descriptor / 客户端 contribution 的单一来源。
+- 客户端兼容：`ControlSnapshot` 仍是冻结 `ControlClient.snapshot()` 的聚合值，HTTP/RPC 适配器并读 `/state` 与新读资源 / 投影 / `/prompt-lineage` 后用客户端纯组合（`src/control/client-contract/read-resources.ts`）组装（不算摘要、不组装 entry；快照 agent 不带正文，模型 sysPrompt 取 lineage，digest 元数据取服务端 `entryETag`/`chunks`）；`ReadTokenPort` 保持三方法名与结果形状，`readSnapshot.value` 改为 `{cwd, scope}`，token 都是内容清单令牌。新增 RPC 方法与只读投影方法追加在旧 10 个之后，旧方法名保留；`src/control/client-contract/endpoint-operations.ts` 是宿主 descriptor / 客户端 contribution 的单一来源。
 - revision / 读键 / `tokens.bump()` 退役（删除旧读面令牌源模块）；`/invalidate` 与规范 `DELETE /agent-atelier/cache` 只清扫描缓存并进入新加载代际，不推进任何令牌；同一内容 invalidate 后重算仍得同令牌。304 只省 body 的序列化与传输，不宣称跳过清单/摘要计算（服务端仍执行清单 / 投影，测试与基准记录该行为）。v1 不提供物化 chunk 删除；扫描缓存失效由 `DELETE /agent-atelier/cache` 承接（#258），未来物化 chunk 删除留给独立资源。
 
 ### 5. 写面摘要元数据与写后重算（实施 #256）

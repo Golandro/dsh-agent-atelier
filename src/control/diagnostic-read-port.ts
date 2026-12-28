@@ -15,7 +15,7 @@ import type {
   AssembliesPayload,
   FindingsPayload,
   ModelCollectionPayload,
-} from './read-resources.ts'
+} from './client-contract/read-resources.ts'
 
 /** Optional diagnostic read faces on a `ControlClient`. */
 export interface DiagnosticReadPort {

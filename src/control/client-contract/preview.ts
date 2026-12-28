@@ -16,8 +16,8 @@
  * `segments` 因此**总是存在**——本模块只搬字段，不需要、也不该在浏览器侧
  * 重造一份来源顺序（那份顺序是契约事实，重造就是第二份定义）。
  */
-import type { ControlClient, ControlClientOptions } from './client.ts'
-import type { PromptPreviewResponse, PromptPreviewView } from '../contract/index.ts'
+import type { ControlClient, ControlClientOptions } from '../client.ts'
+import type { PromptPreviewResponse, PromptPreviewView } from '../../contract/index.ts'
 
 /**
  * 预览读面在客户端上的形状：一次按需请求，回已投影好的信封。

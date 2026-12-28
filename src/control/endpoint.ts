@@ -13,7 +13,7 @@
  */
 import { isAbsolute } from 'node:path'
 
-import { errorMessage, isAbortError, throwIfAborted } from './client-errors.ts'
+import { errorMessage, isAbortError, throwIfAborted } from './client-contract/client-errors.ts'
 import { planDirtyEdits } from './core.ts'
 import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
 
@@ -30,7 +30,7 @@ import type {
   ModelCollectionPayload,
   ModelDetailPayload,
   RegistryLayersPayload,
-} from './read-resources.ts'
+} from './client-contract/read-resources.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { AgentChainReport } from './session.ts'
 import type {

@@ -32,7 +32,7 @@ import type {
   DiagnosticParams,
   DiagnosticWire,
   ScopeNoticeKey,
-} from '../contract/index.ts'
+} from '../../contract/index.ts'
 
 /**
  * 一个译者座位在给定键子树上必须覆盖的全部键。

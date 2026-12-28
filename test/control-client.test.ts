@@ -7,9 +7,9 @@ import {
   CLIENT_MARKER_VALUE,
   errorMessage,
   isAbortError,
-} from '../src/control/client-errors.ts'
-import { createHttpControlClient } from '../src/control/http-client.ts'
-import { createRpcControlClient } from '../src/control/rpc-client.ts'
+} from '../src/control/client-contract/client-errors.ts'
+import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
+import { createRpcControlClient } from '../src/control/client-contract/rpc-client.ts'
 import { ControlClientError, createControlHandler, createMemoryControlClient, isDiagnosticReadCapable } from '../src/control/index.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'

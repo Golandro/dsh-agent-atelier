@@ -6,7 +6,7 @@
  */
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { diagnosticText } from '../../control/diagnostic-text.ts'
+import { diagnosticText } from '../../control/client-contract/diagnostic-text.ts'
 import { useTranslator } from '../ui-react/translator-runtime.tsx'
 import {
   breakpointDimensions,

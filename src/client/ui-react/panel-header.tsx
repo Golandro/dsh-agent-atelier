@@ -17,7 +17,7 @@
  * 译者座位：主 bundle 组件经全局译者运行时取 `t` / `T`，头部不接收显式 `t` props。
  */
 import { Button, IconRefreshOutlineRegular, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { scopeNoticeText } from '../../control/diagnostic-text.ts'
+import { scopeNoticeText } from '../../control/client-contract/diagnostic-text.ts'
 import { nsClass } from '../ui-core/class-names.ts'
 import { panelViewId } from '../ui-core/panel-types.ts'
 import { useTranslator } from './translator-runtime.tsx'
