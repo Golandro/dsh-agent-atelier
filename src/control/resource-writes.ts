@@ -19,13 +19,12 @@ import { aliasRegistryLayers, contentTokenOf } from '../catalog/index.ts'
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import type { AgentDefinition, AgentRegistry, AliasRegistry } from '../contract/index.ts'
 import { errorMessage, InvalidWriteRequestError } from './client-contract/client-errors.ts'
-import { composeAgentDocument } from './compose.ts'
+import { composeAgentDocument } from './document/index.ts'
 import { MAX_EDITS } from './limits.ts'
 import { planRegistryResource, type RegistryLayerReadState, type RegistryWriteReadSet } from './registry-edit.ts'
 import { planDocumentEdits } from './writes.ts'
 import { registryEditDigestTargets, type WriteDigestTarget } from './write-digests.ts'
 import type {
-  ComposedAgentDocument,
   DocumentEdit,
   RegistryEdit,
   ResourceWriteEdit,
@@ -36,6 +35,7 @@ import type {
   WriteResourceKind,
   WriteResourceTarget,
 } from './types.ts'
+import type { ComposedAgentDocument } from './document/index.ts'
 
 /** Scope snapshot the read set was captured in (#227: part of the base). */
 export interface WriteScopeSnapshot {

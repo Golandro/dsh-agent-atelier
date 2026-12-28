@@ -22,7 +22,6 @@ import type { ControlCore } from './core.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
 import type {
   AgentCollectionPayload,
-  AgentDetailPayload,
   AliasCollectionPayload,
   AssembliesPayload,
   ChunkPayload,
@@ -34,7 +33,6 @@ import type {
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { AgentChainReport } from './session.ts'
 import type {
-  ComposedAgentDocument,
   DocumentEdit,
   GroupAvailabilityApplyResult,
   GroupAvailabilityRequest,
@@ -50,6 +48,7 @@ import type {
   WriteRejection,
   WriteReport,
 } from './types.ts'
+import type { AgentDetailPayload, ComposedAgentDocument } from './document/index.ts'
 
 /** Largest cwd accepted by the soft workspace scope boundary. */
 export const MAX_CWD_LENGTH = 4096

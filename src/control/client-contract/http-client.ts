@@ -17,7 +17,6 @@ import type { ControlClientOptions } from '../client.ts'
 import type { PromptLineageView } from '../prompt-lineage.ts'
 import type {
   AgentCollectionPayload,
-  AgentDetailPayload,
   AgentResource,
   AgentResourceIdentity,
   AliasCollectionPayload,
@@ -33,8 +32,8 @@ import type { ResourceWriteOptions } from './resource-write-port.ts'
 import type { AgentChainReport } from '../session.ts'
 import type { HealthObservation } from '../health-observation.ts'
 import type { RegistryView, RegistryViewQuery } from '../registry-view.ts'
+import type { AgentDetailPayload, ComposedAgentDocument } from '../document/index.ts'
 import type {
-  ComposedAgentDocument,
   ControlSnapshot,
   ControlStatePayload,
   DocumentEdit,

@@ -41,14 +41,12 @@ import type { ReadTokenCapableControlClient } from './read-token-port.ts'
 import type { GroupAvailabilityCapableControlClient } from './group-availability-port.ts'
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
 import type {
-  AgentDetailPayload,
   AgentResource,
   AgentResourceIdentity,
   ChunkPayload,
   ModelResource,
 } from './client-contract/read-resources.ts'
 import type {
-  ComposedAgentDocument,
   ControlSnapshot,
   DocumentEdit,
   GroupSelectionOperationKind,
@@ -60,6 +58,7 @@ import type {
   WritePlan,
   WriteReport,
 } from './types.ts'
+import type { AgentDetailPayload, ComposedAgentDocument } from './document/index.ts'
 
 /** Per-call options shared by both control client adapters. */
 export interface ControlClientOptions {

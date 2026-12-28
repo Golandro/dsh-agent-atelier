@@ -11,7 +11,8 @@
  */
 import type { PromptPreviewView } from '../contract/index.ts'
 import type { ControlClientOptions } from './client.ts'
-import type { AgentDetailPayload, AgentResourceIdentity, ChunkPayload } from './client-contract/read-resources.ts'
+import type { AgentDetailPayload } from './document/index.ts'
+import type { AgentResourceIdentity, ChunkPayload } from './client-contract/read-resources.ts'
 import type { AgentChainReport } from './session.ts'
 
 /** Optional identity-addressed agent resource reads on a `ControlClient`. */

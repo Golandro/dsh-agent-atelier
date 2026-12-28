@@ -12,8 +12,6 @@ import type {
   AgentDefinition,
   FrontmatterField,
   AgentDiagnostic,
-  AgentOrigin,
-  AgentSource,
   AliasDefinition,
   AliasDiagnostic,
   AliasFinding,
@@ -31,70 +29,11 @@ import type {
 } from '../contract/index.ts'
 
 import type { ModelLandingReadOnlyReason } from './model-entry.ts'
+import type { BlockId } from './document/index.ts'
 import type { AgentDiagnosticsCounts, AgentResource } from './client-contract/read-resources.ts'
 
 /** Re-export the contract-owned field union so the control public entry keeps its shape. */
 export type { FrontmatterField } from '../contract/index.ts'
-
-/** The two editable parts of a v1 document (single file, no clips — Q1 ruling). */
-export type BlockId = 'frontmatter' | 'prose'
-
-/** One editable part of a composed document. */
-export interface ComposedBlock {
-  readonly id: BlockId
-  /** Same vocabulary as `id` today; a wider kind arrives with clips (ticket 14). */
-  readonly kind: BlockId
-  /** The file this block is written back to; v1 composes single files, so it is the document path. */
-  readonly file: string
-  /**
-   * Raw text of the block. Byte-exact round-trip is the write path's source of
-   * truth (D14): the frontmatter block keeps the newline before the closing
-   * fence, and the prose block is the raw body — not the trimmed `body` the
-   * frozen `AgentDefinition` carries.
-   */
-  readonly text: string
-}
-
-/** How the frontmatter block is framed in the file's raw bytes. */
-export type DocumentFramingKind = 'plain' | 'fenced'
-
-/** Shared base of the two framings: the discriminant. */
-export interface DocumentFramingBase {
-  readonly kind: DocumentFramingKind
-}
-
-/** A plain document with no fences. */
-export interface PlainDocumentFraming extends DocumentFramingBase {
-  readonly kind: 'plain'
-}
-
-/** A fenced document; the raw fence bytes are kept so reassembly is byte-exact (CRLF included). */
-export interface FencedDocumentFraming extends DocumentFramingBase {
-  readonly kind: 'fenced'
-  readonly opening: string
-  readonly closing: string
-}
-
-/** How the frontmatter block is framed in the file's raw bytes. */
-export type DocumentFraming = PlainDocumentFraming | FencedDocumentFraming
-
-/** One agent document as the editor reads it. */
-export interface ComposedAgentDocument {
-  readonly agentName: string
-  /** Absolute path of the document file. */
-  readonly path: string
-  readonly source: AgentSource
-  readonly origin: AgentOrigin
-  readonly providerId: string
-  /** Raw text between the fences; `''` for a plain document or an empty block. */
-  readonly frontmatterText: string
-  /** Raw body after the closing fence (the whole text for a plain document). */
-  readonly bodyText: string
-  /** The file as it was when composed; commit refuses to overwrite a different disk state. */
-  readonly baseText: string
-  readonly framing: DocumentFraming
-  readonly blocks: readonly ComposedBlock[]
-}
 
 /** Value of one field edit: a scalar, a list, or a removal. */
 export type FrontmatterFieldValue = string | readonly string[] | undefined

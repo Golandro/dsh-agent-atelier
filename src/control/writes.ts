@@ -16,12 +16,10 @@ import { parseAgentDocument, readRegistryLayer } from '../catalog/index.ts'
 
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import { errorMessage } from './client-contract/client-errors.ts'
-import { assembleAgentDocument } from './compose.ts'
+import { assembleAgentDocument } from './document/index.ts'
 import { applyFrontmatterField } from './frontmatter-edit.ts'
 import type { DiagnosticParams, WriteDiagnosticKey } from '../contract/index.ts'
 import type {
-  BlockId,
-  ComposedAgentDocument,
   DocumentEdit,
   WritePlan,
   WritePlanEntry,
@@ -29,6 +27,7 @@ import type {
   WriteRejectionCode,
   WriteResult,
 } from './types.ts'
+import type { BlockId, ComposedAgentDocument } from './document/index.ts'
 
 /**
  * Plan the writes for one composed document's edits — sync and pure: no I/O,

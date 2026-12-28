@@ -195,7 +195,6 @@ export type {
 } from './read-token-port.ts'
 export type {
   AgentCollectionPayload,
-  AgentDetailPayload,
   AgentDiagnosticsCounts,
   AgentResource,
   AgentResourceIdentity,
@@ -239,9 +238,6 @@ export type {
   AgentRow,
   AgentScanFinding,
   AliasRegistryEditBase,
-  BlockId,
-  ComposedAgentDocument,
-  ComposedBlock,
   ControlFinding,
   ControlFindingBase,
   ControlFindingOrigin,
@@ -254,10 +250,6 @@ export type {
   DocumentEdit,
   DocumentEditBase,
   DocumentEditKind,
-  DocumentFraming,
-  DocumentFramingBase,
-  DocumentFramingKind,
-  FencedDocumentFraming,
   FrontmatterField,
   FrontmatterFieldValue,
   GroupSelectionAcceptedFrame,
@@ -277,7 +269,6 @@ export type {
   GroupSelectionTerminalResult,
   GroupSelectionWriteReport,
   ModelRegistryEditBase,
-  PlainDocumentFraming,
   RegistryEdit,
   RegistryEditBase,
   RegistryEditKind,
@@ -308,3 +299,14 @@ export type {
   WriteResultBase,
   WriteSuccess,
 } from './types.ts'
+export type {
+  AgentDetailPayload,
+  BlockId,
+  ComposedAgentDocument,
+  ComposedBlock,
+  DocumentFraming,
+  DocumentFramingBase,
+  DocumentFramingKind,
+  FencedDocumentFraming,
+  PlainDocumentFraming,
+} from './document/index.ts'

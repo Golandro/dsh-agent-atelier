@@ -22,10 +22,11 @@ import { createAgentRegistryService, createAliasRegistryService, findProjectRoot
 import { createAgentProviders } from '../../src/providers/index.ts'
 import type { AgentDirEntry, AgentFileSystem, ControlFileSystem } from '../../src/catalog/ports.ts'
 import { createFileSystemAgentProvider } from '../../src/providers/fs/index.ts'
-import { createControlCore, type ControlCore } from '../../src/control/core.ts'
 import {
+  createControlCore,
   createGenericPolicyManager,
   createPolicyManagers,
+  type ControlCore,
 } from '../../src/control/index.ts'
 import type {
   AgentDiagnostic,

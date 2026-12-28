@@ -43,7 +43,6 @@ import type {
 import type { PromptLineageView } from '../prompt-lineage.ts'
 import type {
   AgentCollectionPayload,
-  AgentDetailPayload,
   AgentResource,
   AgentResourceIdentity,
   AliasCollectionPayload,
@@ -60,6 +59,7 @@ import type { GroupAvailabilityCapableControlClient } from '../group-availabilit
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from '../group-selection-port.ts'
 import type { ResourceWriteOptions } from './resource-write-port.ts'
 import type { RegistryView, RegistryViewQuery } from '../registry-view.ts'
+import type { AgentDetailPayload } from '../document/index.ts'
 import type {
   ControlSnapshot,
   ControlStatePayload,

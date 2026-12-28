@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { parseAgentDocument, splitAgentFence } from '../src/catalog/index.ts'
-import { assembleAgentDocument, composeAgentDocument } from '../src/control/compose.ts'
+import { assembleAgentDocument, composeAgentDocument } from '../src/control/document/index.ts'
 
 import type { AgentDefinition } from '../src/contract/index.ts'
 
@@ -88,6 +88,27 @@ describe('composeAgentDocument', () => {
   it('synthesizes a standard fence when a plain document gains frontmatter', () => {
     const doc = composeAgentDocument(definition(), 'prose\n')
     expect(assembleAgentDocument(doc, 'name: a\n', 'prose\n')).toBe('---\nname: a\n---\nprose\n')
+  })
+
+  it('reassembles blocks to the original bytes and trims them to the definition body', () => {
+    const cases = [
+      { baseText: '---\nname: Alpha\n---\n  Alpha body  \n', body: 'Alpha body' },
+      { baseText: 'plain prose\n', body: 'plain prose' },
+      { baseText: '---\r\nname: Alpha\r\n---\r\nbody\r\n', body: 'body' },
+      { baseText: '---\nname: Empty\n---\n', body: '' },
+    ] as const
+    for (const { baseText, body } of cases) {
+      const def = definition({ body })
+      const doc = composeAgentDocument(def, baseText)
+      const frontmatter = doc.blocks.find((block) => block.id === 'frontmatter')
+      const prose = doc.blocks.find((block) => block.id === 'prose')
+      const reassembled = doc.framing.kind === 'fenced'
+        ? doc.framing.opening + (frontmatter?.text ?? '') + doc.framing.closing + (prose?.text ?? '')
+        : (prose?.text ?? '')
+      expect(reassembled).toBe(baseText)
+      expect(parseAgentDocument(reassembled).body).toBe(def.body)
+      expect(parseAgentDocument(reassembled).body).toBe(body)
+    }
   })
 })
 

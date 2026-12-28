@@ -16,6 +16,7 @@ import { createControlFixture } from './support/control-fixture.ts'
 
 import type {
   AgentAtelierRpcNamespace,
+  AgentResourceIdentity,
   DocumentEdit,
   ReadTokenCapableControlClient,
   RegistryEdit,
@@ -24,7 +25,6 @@ import type {
   WriteReport,
   WriteResult,
 } from '../src/control/index.ts'
-import type { AgentResourceIdentity } from '../src/control/client-contract/read-resources.ts'
 import type { InMemoryControlCore } from './support/memory.ts'
 
 const PROJECT = '/write-proj'

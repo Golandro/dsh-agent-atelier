@@ -24,7 +24,7 @@
 - **`message` 与 `messageKey` 会漂移**。这是接受的代价：两者服务于不同的消费者，漂移的表现是「日志读到的英文与界面读到的译文措辞不同」，不是错误。
 - **frontmatter 那 19 条暂不键化**：它们被 `problems.join('; ')` 拼进 `AgentDiagnostic.message` 与 `WriteRejection.message`，键化会迫使契约从「拼好的串」改成「数组」，代价最大。
 - **`ChainResolutionFailure.message` 与 `AssemblyLint.message` 不键化**：前者是整链报告，后者已有 `code` / `channel` / `section` 够 UI 自行组装。
-- **ADR-0005 的红线**：诊断从不进写面。写面的 `push()` 有 4 处在拼文档原文（`registry-edit.ts:236/238/279/280`）+ 1 处拼装配（`src/control/compose.ts:74`）。任何「扫全部 `push` 字面量」的批量替换会当场破坏逐字节往返。诊断里**引用**文档片段的地方必须作为参数原样透传。
+- **ADR-0005 的红线**：诊断从不进写面。写面的 `push()` 有 4 处在拼文档原文（`registry-edit.ts:236/238/279/280`）+ 1 处拼装配（`src/control/document/compose.ts:74`）。任何「扫全部 `push` 字面量」的批量替换会当场破坏逐字节往返。诊断里**引用**文档片段的地方必须作为参数原样透传。
 - **字典增量**：tier A 100 键，zh+en gzip **6 240 B**，相对 #93 已定的字典体量是 +31%，相对 `lib/client.js` 现 53 475 B gzip 是 +11.7%。
 
 ## Considered Options

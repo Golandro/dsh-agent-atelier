@@ -12,9 +12,9 @@
  * later needs frontmatter, {@link assembleAgentDocument} synthesizes the fence
  * around the compiled text.
  */
-import { splitAgentFence } from '../catalog/index.ts'
+import { splitAgentFence } from '../../catalog/index.ts'
 
-import type { AgentDefinition } from '../contract/index.ts'
+import type { AgentDefinition } from '../../contract/index.ts'
 import type { ComposedAgentDocument } from './types.ts'
 
 /** Identity fields every composed block inherits from the definition. */

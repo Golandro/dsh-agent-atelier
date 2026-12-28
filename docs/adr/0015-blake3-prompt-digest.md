@@ -2,6 +2,13 @@
 
 状态：**2026-12-27 落定**（来源：map [#241](https://github.com/Golandro/dsh-agent-atelier/issues/241) 决议票 [#244](https://github.com/Golandro/dsh-agent-atelier/issues/244) / [#245](https://github.com/Golandro/dsh-agent-atelier/issues/245) / [#246](https://github.com/Golandro/dsh-agent-atelier/issues/246) / [#247](https://github.com/Golandro/dsh-agent-atelier/issues/247) / [#248](https://github.com/Golandro/dsh-agent-atelier/issues/248) / [#249](https://github.com/Golandro/dsh-agent-atelier/issues/249) / [#250](https://github.com/Golandro/dsh-agent-atelier/issues/250) / [#251](https://github.com/Golandro/dsh-agent-atelier/issues/251)、交付决定 [#253](https://github.com/Golandro/dsh-agent-atelier/issues/253)，实施票 #254 / [#255](https://github.com/Golandro/dsh-agent-atelier/issues/255) / [#256](https://github.com/Golandro/dsh-agent-atelier/issues/256)）。本文是决议票的规范摘要与源码/验证指针，不复制接口签名；签名与字段形状以 `src/contract/digests.ts`、`src/contract/types.ts` 与 `src/catalog/digest.ts` 为准。
 
+**修订（#283 / W1-3）**：组合文档与提示词摘要的同源读取、v1 单槽锁死与外部改盘边界落地（实现落点 `src/control/document/`，不改本 ADR 原论证）：
+
+- **摘要原像同源**：父详情同一响应里的 `blocks`、`entryETag` / `chunks` 索引与 chunk 读取面的 `text` / `etag` 必须来自同一注册表加载代际的同一份文档快照。判定用 catalog 已导出的 `parseAgentDocument(raw).body`（trim 口径）与同代 `AgentDefinition.body` 逐字节相等；control 不重算 BLAKE3，也不保留原文副本。失配（payload 不等、解析 problems、未闭合 fence）按既有作用域失效语义失效一次（`projectRoot` 为 null 时用户全局 `''`），重跑整组同代 `readAgentResourceInputs`（agents + alias snapshot + diagnostics counts）并重读文件一次、按同一身份重定位；仍失配抛显式内部错误（500 `internal`），不混发、无第二次重试。
+- **边界**：同源核对证明「摘要原像同源」，不是「整份文件快照与定义元数据同代」；外部仅改 frontmatter（trim 后 payload 不变）且未失效时，元数据可落后于现读块。此边界写入契约测试与模块说明。
+- **单槽锁死 v1**：所有 chunk 读取路径（`chunksPayloadOf`、`agentChunk`、`modelChunk` 及 HTTP/RPC 路由）共用 `src/control/document/` 导出的同一单槽校验/映射 helper；摘要形状非单槽或非槽位 0 属内部契约违例（500 `internal`），合法槽位未知仍 404；agent 空正文为 0 字节槽 0（`text: ''` 且 entry 存在）；模型缺/空 `sysPrompt` 为 `chunks: []`、`entryETag: null`、chunk 404。
+- **外部改盘**：继续 §2 的「内容即真相、无 watcher」——不引入 watcher / mtime / 逐请求 contentToken；外部改盘未失效前 chunk-only 读仍返回上一代内部自洽载荷；仅父详情 / 组合文档读盘路径做一次同源核对；刷新仍靠显式 invalidate / `DELETE /cache`、写成功、provider 变更、详情核验触发或重启。legacy `/compose` 无摘要可混，保持同源实现与既有输出形状。
+
 ## 决策
 
 ### 1. 摘要输入、分块与双 ETag

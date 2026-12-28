@@ -27,7 +27,7 @@
 
 - **类型定义**：`src/contract/types.ts`（`AgentDefinition`、`AgentOrigin`）、`src/contract/layers.ts`（`AgentSource`、`AGENT_SOURCE_RANK`）；经 `src/contract/index.ts`（域公共入口）与 `src/index.ts`（bundle 兼容入口）导出。
 - **实现构造**：`src/catalog/discovery.ts` 的 `buildDefinition` / `discoverDirectory`；frontmatter 解析在 `src/catalog/frontmatter.ts` 的 `parseAgentDocument`；内部容器在 `src/catalog/registry.ts`。
-- **消费者**：`src/resolve/model-chain.ts`（经 `ChainResolutionInput`）、`src/control/compose.ts` / `src/control/session.ts` / `src/control/session-agent.ts`、`src/assembly/planner.ts`（经 `AssemblySession.agent`）、`src/client/chunks/list/rows.ts`。
+- **消费者**：`src/resolve/model-chain.ts`（经 `ChainResolutionInput`）、`src/control/document/compose.ts` / `src/control/session.ts` / `src/control/session-agent.ts`、`src/assembly/planner.ts`（经 `AssemblySession.agent`）、`src/client/chunks/list/rows.ts`。
 - **可编辑字段类型**：`FrontmatterField` 同文件导出，运行时字段表在 `src/yaml/frontmatter-fields.ts`。
 
 ### 3. 行为契约
@@ -77,7 +77,7 @@
 
 ### 7. 示例或测试指针
 
-- 实现与消费者：`src/catalog/discovery.ts`、`src/catalog/frontmatter.ts`、`src/catalog/registry.ts`、`src/control/compose.ts`、`src/control/session-agent.ts`、`src/client/chunks/list/rows.ts`。
+- 实现与消费者：`src/catalog/discovery.ts`、`src/catalog/frontmatter.ts`、`src/catalog/registry.ts`、`src/control/document/compose.ts`、`src/control/session-agent.ts`、`src/client/chunks/list/rows.ts`。
 - 测试：`test/discovery.test.ts`、`test/frontmatter.test.ts`、`test/registry.test.ts`、`test/agent-catalog.test.ts`、`test/agent-assembly.test.ts`、`test/control-session.test.ts`。
 
 ### 8. 相关链接
@@ -965,7 +965,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 6. 扩展点
 
-- 构造方：`src/control/session.ts` 的 `composeSession`（经 `src/control/compose.ts` / `src/control/core.ts`）。
+- 构造方：`src/control/session.ts` 的 `composeSession`（经 `src/control/document/compose.ts` / `src/control/core.ts`）。
 - 新增装配输入字段只需在 contract 加可选字段并由 control 投影；contract 不依赖 control 类型。
 
 ### 7. 示例或测试指针

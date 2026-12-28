@@ -19,11 +19,9 @@ import type {
   PromptChunkDigest,
 } from '../../contract/index.ts'
 import type {
-  ComposedBlock,
   ControlFinding,
   ControlScope,
   ControlSnapshot,
-  DocumentFraming,
   SnapshotAgent,
 } from '../types.ts'
 import type { PromptLineageView } from '../prompt-lineage.ts'
@@ -78,16 +76,6 @@ export interface AliasCollectionPayload {
   readonly cwd: string | null
   readonly scope: ControlScope
   readonly aliases: readonly AliasDefinition[]
-}
-
-/** `GET /agent-atelier/agents/<provider>/<origin>/<name>` answer. */
-export interface AgentDetailPayload extends AgentResource {
-  readonly cwd: string | null
-  readonly scope: ControlScope
-  /** Raw document framing (fence bytes or plain) for byte-exact editor reassembly. */
-  readonly framing: DocumentFraming
-  /** Raw editable blocks (frontmatter / prose) in file order, byte-exact. */
-  readonly blocks: readonly ComposedBlock[]
 }
 
 /** `GET /agent-atelier/models/<modelName>` answer. */

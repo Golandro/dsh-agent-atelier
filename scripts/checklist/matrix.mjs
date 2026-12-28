@@ -26,9 +26,9 @@ import { dim, red } from './ui.mjs'
  * dsh/client、dsh/host 的 entries 全部由它派生；新增或调整入口只改这里与 self-test。
  */
 const ENTRY_AUTHORIZATION = {
-  'src/contract/index.ts': { runtime: ['yaml', 'catalog', 'resolve', 'providers', 'assembly', 'control', 'control/client-contract', 'client', 'dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/contract/index.ts': { runtime: ['yaml', 'catalog', 'resolve', 'providers', 'assembly', 'control', 'control/client-contract', 'client', 'dsh/client', 'dsh/host', 'entry'], typeOnly: ['control/document'] },
   'src/yaml/index.ts': { runtime: ['catalog', 'control', 'dsh/host', 'entry'], typeOnly: [] },
-  'src/catalog/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/catalog/index.ts': { runtime: ['control', 'control/document', 'dsh/host', 'entry'], typeOnly: [] },
   'src/catalog/ports.ts': { runtime: ['providers', 'control', 'dsh/host', 'entry'], typeOnly: [] },
   'src/resolve/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
   'src/providers/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
@@ -50,13 +50,15 @@ const ENTRY_AUTHORIZATION = {
   'src/control/read-token-port.ts': { runtime: ['entry'], typeOnly: ['control/client-contract'] },
   // control/client-contract 子层公共入口：父 control 聚合入口消费它，浏览器层不拿 barrel。
   'src/control/client-contract/index.ts': { runtime: ['control'], typeOnly: [] },
+  // control/document 子层公共入口：父 control 运行期委托，浏览器安全子层仅纯类型消费（不进入运行期闭包）。
+  'src/control/document/index.ts': { runtime: ['control'], typeOnly: ['control/client-contract'] },
   'src/control/client-contract/client-errors.ts': { runtime: ['control', 'client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
   'src/control/client-contract/diagnostic-text.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
   'src/control/client-contract/endpoint-operations.ts': { runtime: ['dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
   'src/control/client-contract/http-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
   'src/control/client-contract/preview.ts': { runtime: [], typeOnly: ['control'] },
   'src/control/client-contract/query.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
-  'src/control/client-contract/read-resources.ts': { runtime: ['control'], typeOnly: [] },
+  'src/control/client-contract/read-resources.ts': { runtime: ['control'], typeOnly: ['control/document'] },
   'src/control/client-contract/resource-write-port.ts': { runtime: ['control'], typeOnly: [] },
   'src/control/client-contract/rpc-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
   'src/control/client-contract/surface.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
@@ -156,6 +158,9 @@ const IMPORT_MATRIX = [
   // Browser-safe control subpackage: the browser runtime closure lands here; the
   // parent control layer stays server-side and is referenced type-only.
   { name: 'control/client-contract', dir: 'src/control/client-contract/', node: [], cordis: false, browserSafe: true },
+  // Server-side document deep module: block composition, detail same-source checks
+  // and v1 single-slot chunk helpers; runtime dependency is catalog only.
+  { name: 'control/document', dir: 'src/control/document/', node: [], cordis: false },
   { name: 'control', dir: 'src/control/', node: ['node:path'], cordis: false },
   // 发布 chunk 是 client 包的子层而非独立包：源码层保留各自的封口，防止互相或向主壳回流；
   // 产物层允许 Vite 拆出共享 chunk。

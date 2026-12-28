@@ -2,8 +2,7 @@ import { join, resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { evaluateAgentQuery, isReadOnlyModelEntry } from '../src/control/index.ts'
-import { createAgentDocPort } from '../src/control/core.ts'
+import { createAgentDocPort, evaluateAgentQuery, isReadOnlyModelEntry } from '../src/control/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 import { TEST_DIGESTS } from './support/digests.ts'
 

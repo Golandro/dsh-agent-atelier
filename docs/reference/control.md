@@ -298,7 +298,7 @@
 
 - **类型定义**：`src/control/types.ts`（`DocumentEdit`、`DocumentEditBase`、`SetBlockTextEdit`、`SetFrontmatterFieldEdit`）；经 `src/control/index.ts` 导出，`DocumentEdit` 也经 `src/index.ts`（bundle 兼容入口）导出。
 - **消费路径**：`ControlCore.plan()` / `planDocumentEdits()`（`src/control/writes.ts`）、`planDirtyEdits()`（`src/control/core.ts`）、`ControlClient.plan()` / `commit()`、wire `POST /agent-atelier/plan` 与 `/commit`（`src/dsh/host/wire.ts` 的 `readEdit` 校验）。
-- **配套类型**：`BlockId`（`frontmatter` / `prose`）、`FrontmatterFieldValue`（字符串、字符串数组或 `undefined`）、`FrontmatterField` 来自 contract。
+- **配套类型**：`BlockId`（`src/control/document/types.ts`，`frontmatter` / `prose`）、`FrontmatterFieldValue`（字符串、字符串数组或 `undefined`）、`FrontmatterField` 来自 contract。
 
 ### 3. 行为契约
 
@@ -450,7 +450,7 @@
 - **接口与依赖**：`src/control/core.ts`（`ControlCore`、`ControlDependencies`）；实现由同文件 `createControlCore()` 返回。
 - **出口**：`src/control/index.ts` 与 `src/index.ts`（`ControlCore`、`createControlCore`、`ControlDependencies` 等）。
 - **消费者**：`createMemoryControlClient`（`src/control/client.ts`）、`src/dsh/host/wire.ts` 的 dispatcher、`src/dsh/host/ui-host.ts` 的宿主装配、`createAgentDocPort`（`src/control/core.ts`）。
- - **子实现**：`src/control/compose.ts`、`writes.ts`、`resource-writes.ts`、`registry-edit.ts`、`limits.ts`、`session-agent.ts`、`resolve.ts` 均为内部实现（不在公共入口导出；`MAX_EDITS` 经公共入口 re-export）。
+ - **子实现**：`src/control/document/`（块组合、文档类型与 `AgentDetailPayload`、同源详情读取、单槽 chunk helper；入口 `src/control/document/index.ts`）、`writes.ts`、`resource-writes.ts`、`registry-edit.ts`、`limits.ts`、`session-agent.ts`、`resolve.ts` 均为内部实现（不在公共入口导出；`MAX_EDITS` 经公共入口 re-export）。
 
 ### 3. 行为契约
 
@@ -475,9 +475,9 @@
 | `promptLineage` | 可选 `cwd`，经同一 `readControlInputs` 读取同代 agents / 合并快照 / 层投影 / 层诊断后委托 `projectPromptLineage`，返回全部生效模型条目、层继承栈、写落点、层状态 / 诊断与关联事实；不读取注入观测、不调用 assemblies / 预览、不缓存、不写盘。 |
 | `readState` / `readRegistryView` / `readPromptLineage` | 返回 `{ value, token }`：分别投影 `{cwd, scope}`、关系投影、提示词继承投影，并由同一响应内容构造 `b3s:` 内容清单令牌（清单分类和守恒守卫在 `src/control/read-manifest.ts`；提示词继承的 entry ETag 取同代模型 digest，不重新散列）。 |
 | `listAgents` / `listModels` / `listAliases` | 返回 `{ cwd, scope, agents / models / aliases }` 集合；确定性顺序，agent / model 项用 `agentResourceOf` / `modelResourceOf` 剔除正文并带 `entryETag` + `chunks`，agent 项另带轻量 `diagnostics: { errors, hints }` 计数（同代 `agents` + `aliasSnapshot` + `agentDiagnostics`，与 `/findings` 共用规则）；别名集合保持合并顺序。 |
-| `agentDetail` / `modelDetail` | 分别按 `providerId + origin + agentName` 与 `modelName` 解析当前范围资源，返回元数据 + `entryETag` + 有序 `chunks`（不含正文）；`agentDetail` 另带与集合同值的 `diagnostics` 计数与字节精确的 `framing` / `blocks` 供编辑器组合文档；未知身份抛 `ResourceNotFoundError`。 |
-| `agentChunks` / `modelChunks` | 按同一身份返回全部提示词载荷分块裸数组 `[{ slot, text, etag }]`，槽位升序；agent 空正文 = 单槽 0 字节块，model 缺 / 空 `sysPrompt` = `[]`；未知身份抛 `ResourceNotFoundError`。 |
-| `agentChunk` / `modelChunk` | 按同一身份与槽位从当前内容派生 `{ slot, etag, text }`（模型无 `sysPrompt` 或槽位不存在抛 `ResourceNotFoundError`）；不依赖先读详情或物化缓存。 |
+| `agentDetail` / `modelDetail` | 分别按 `providerId + origin + agentName` 与 `modelName` 解析当前范围资源，返回元数据 + `entryETag` + 有序 `chunks`（不含正文）；`agentDetail` 另带与集合同值的 `diagnostics` 计数与字节精确的 `framing` / `blocks` 供编辑器组合文档；`agentDetail` 单次读盘后以 `parseAgentDocument(raw).body`（trim 口径）与同代 `AgentDefinition.body` 逐字节核对摘要原像，失配（payload 不等 / 解析 problems / 未闭合 fence）按作用域失效一次（`projectRoot` null → 用户全局 `''`）重跑整组同代 `readAgentResourceInputs` 并重读文件一次、同身份重定位，仍失配抛 `DocumentContractError`（500 `internal`），不混发无第二次重试；未知身份抛 `ResourceNotFoundError`。 |
+| `agentChunks` / `modelChunks` | 按同一身份返回全部提示词载荷分块裸数组 `[{ slot, text, etag }]`，槽位升序；共用 `src/control/document` 单槽校验 / 映射 helper（v1 恰好 slot 0，非单槽 / 非 0 槽摘要形状抛 `DocumentContractError` 500 `internal`）；agent 空正文 = 单槽 0 字节块，model 缺 / 空 `sysPrompt` = `[]`；未知身份抛 `ResourceNotFoundError`。 |
+| `agentChunk` / `modelChunk` | 按同一身份与槽位从当前内容派生 `{ slot, etag, text }`，共用 `src/control/document` 同一单槽 helper（摘要形状违例 500 `internal`；合法单槽的未知槽位、模型无 `sysPrompt` 抛 `ResourceNotFoundError` 404）；不依赖先读详情或物化缓存。 |
 | `findings` / `assemblies` / `registryLayers` | 只读投影端点：复用 `readControlInputs` 返回 `{ cwd, scope, ... }` 的归一化 findings + 两类诊断、逐 agent 装配计划、原始层投影；承接原 `/state` 聚合字段且不恢复进 `/state`。 |
 
 范围解析（`resolveScope`）：`options.cwd === null` → `{ requestedCwd: null, projectRoot: null }`；`undefined` → 读 `resolveProjectRoot?.()`，仍无则 user-global；显式字符串 → `requestedCwd` 回显请求目录，`projectRoot` 由注入的 `resolveProjectRootFor` 向上走查并核对存在，缺席则把请求目录本身报告为项目根，返回 `undefined` 时报告 `null`。registry 读面（`snapshot` / `compose` / `chainReport` / `registryView` / `promptLineage`）与 `applyRegistryEdit` 一律以 `projectRoot` 作为 registry `cwd`（`null` 即不传、只走用户层），不再把原始请求 cwd 交给 registry。
@@ -530,9 +530,9 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（含 `ComposedBlock`、`DocumentFraming`、`PlainDocumentFraming`、`FencedDocumentFraming`、`BlockId`）；经 `src/control/index.ts` 导出，`ComposedAgentDocument` 也经 `src/index.ts`（bundle 兼容入口）导出。
-- **生产者**：`composeAgentDocument()`（`src/control/compose.ts`，内部实现）由 `ControlCore.compose()` 与 `ControlCore.agentDetail()` 调用；对应出口 `ControlClient.compose()` 与旧兼容 `POST /agent-atelier/compose`（`.../document` 资源已删除；编辑器改读父详情 `GET /agent-atelier/agents/<provider>/<origin>/<name>` 的 `framing` / `blocks`）。
-- **消费方**：`planDocumentEdits()` 与 `assembleAgentDocument()`（`src/control/writes.ts`、`src/control/compose.ts`）、`src/client` 编辑器。
+- **类型定义**：`src/control/document/types.ts`（含 `ComposedBlock`、`DocumentFraming`、`PlainDocumentFraming`、`FencedDocumentFraming`、`BlockId`；子层入口 `src/control/document/index.ts` 聚合）；经 `src/control/index.ts` 保持原导出名，`ComposedAgentDocument` 也经 `src/index.ts`（bundle 兼容入口）导出；`types.ts` 不保留重复定义或转发壳。
+- **生产者**：`composeAgentDocument()`（`src/control/document/compose.ts`，内部实现；经 `src/control/document/index.ts` 出口）是唯一块切分实现，由 `ControlCore.compose()`、`composeStoredAgentDocument()` 与 `ControlCore.agentDetail()` 共用；对应出口 `ControlClient.compose()` 与旧兼容 `POST /agent-atelier/compose`（`.../document` 资源已删除；编辑器改读父详情 `GET /agent-atelier/agents/<provider>/<origin>/<name>` 的 `framing` / `blocks`）。
+- **消费方**：`planDocumentEdits()` 与 `assembleAgentDocument()`（`src/control/writes.ts`、`src/control/document/compose.ts`）、`src/client` 编辑器。
 
 ### 3. 行为契约
 
@@ -550,7 +550,7 @@
 
 ### 4. 不变量与状态 / 生命周期
 
-- 对未修改文档，`compose` → `assemble` 必须字节精确往返，CRLF 与围栏原字节不变。
+- 对未修改文档，`compose` → `assemble` 必须字节精确往返，CRLF 与围栏原字节不变；`blocks` 重组装等于原文件字节，按 catalog 的 `parseAgentDocument(raw).body` trim 口径等于同代 `AgentDefinition.body`（父详情同一响应里的 `blocks` 与 `entryETag` / `chunks` 索引必须同源，见 ADR-0015 `修订（#283 / W1-3）`）。
 - 文档是 compose 时刻的冻结读：没有 watcher；外部变化由 `baseText` 冲突检测发现，或经 `invalidate` 后重新 compose 获取新代。
 - `blocks` 是派生投影，规划和拼装使用 `frontmatterText` / `bodyText` / `framing` / `baseText`；不要修改其中任何字段。
 - 不携带 character offsets、editor ranges、fold state。
@@ -564,7 +564,7 @@
 ### 6. 扩展点
 
 - 更宽的块种类预留给后续 clips：`BlockId` / `ComposedBlock.kind` 与 `composeAgentDocument` / `assembleAgentDocument` 是落点，当前 v1 只支持 `frontmatter` 与 `prose`。
-- 新增字段先在 `src/control/types.ts` 落类型，再同步 wire 序列化与两个客户端适配器；wire 只验信封，不重算块。
+- 新增字段先在 `src/control/document/types.ts` 落类型，再同步 wire 序列化与两个客户端适配器；wire 只验信封，不重算块；文档子层运行期只依赖 `catalog/index.ts`，不运行期引父 `control`。
 - 不要在 UI 侧重新 trim / 拼装文档字节。
 
 ### 7. 示例或测试指针
@@ -1108,7 +1108,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/client-contract/read-resources.ts`（`AgentDetailPayload`）；经 `src/control/index.ts` type-only 导出。
+- **类型定义**：`src/control/document/types.ts`（`AgentDetailPayload`；共享 `AgentResource` / `AgentDiagnosticsCounts` 等 DTO 仍在 `src/control/client-contract/read-resources.ts`，两模块单向 type-only 引用）；经 `src/control/index.ts` 以原导出名 type-only 导出；子层入口 `src/control/document/index.ts` 聚合。
 - **服务端入口**：`ControlCore.agentDetail`、`ControlHandler.agentDetail`；REST `GET /agent-atelier/agents/<provider>/<origin>/<name>` 与 RPC `agent-atelier/agentDetail(providerId, origin, agentName, cwd?, signal?)`。
 - **客户端消费**：三适配器经可选 `AgentResourceReadPort.readAgentDetail` 读取；编辑器 `use-agent-editor` 用 `framing` / `blocks` 组合文档、并行读 `readAgentChunks` 并原样回写；资源写响应仍只返回不含 `framing` / `blocks` 的 `AgentResource` 表示。
 
@@ -1122,10 +1122,11 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 4. 不变量与状态 / 生命周期
 
 - DTO 无缓存、无内部状态；值由一次读取产生并和同代 `entryETag` / `chunks` 一致；控制器读父详情后以 `blocks` 作为编辑器唯一原始真相源，不另建 frontmatter 数据模型。
+- **摘要原像同源**：同一响应里的 `blocks`、`entryETag` / `chunks` 索引与 chunk 读取面的 `text` / `etag` 必须来自同一注册表加载代际的同一文档快照；父详情单次读原文后以 `parseAgentDocument(raw).body`（trim 口径）与同代 `AgentDefinition.body` 逐字节比较（control 不重算 BLAKE3）。失配（payload 不等 / 解析 problems / 未闭合 fence）按 core 既有作用域失效语义失效一次（`projectRoot` null → 用户全局 `''`），重跑整组同代 `readAgentResourceInputs`（agents + alias snapshot + diagnostics counts）并重读文件一次、按同一身份重定位；仍失配抛 `DocumentContractError`（500 `internal`），不混发、无第二次重试。边界：仅外部改 frontmatter（payload 不变）且未失效时，元数据可落后于现读块；不引入 watcher / mtime / 逐请求 contentToken，刷新靠显式 invalidate / `DELETE /cache`、写成功、provider 变更、详情核验触发或重启。
 
 ### 5. 错误与失败语义
 
-- 未知身份经 `ResourceNotFoundError` 映射 404；文件读不到时 `agentDetail` 与 `compose` 一样显式失败；传输 / 协议失败由适配器映射 `ControlClientError`，取消为 `AbortError`。
+- 未知身份经 `ResourceNotFoundError` 映射 404；文件读不到时 `agentDetail` 与 `compose` 一样显式失败；同源核对仍失配或摘要形状违例（非单槽 / 非 0 槽）抛 `DocumentContractError`，经 wire / RPC / 内存适配器映射 500 `internal` / `agent-atelier/internal`；传输 / 协议失败由适配器映射 `ControlClientError`，取消为 `AbortError`。
 
 ### 6. 扩展点
 
@@ -1133,7 +1134,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 7. 示例或测试指针
 
-- 测试：`test/read-resources.test.ts`（父详情 `framing` / `blocks` 字节精确、计数与集合同值、集合不含块、删除 `/document` 404）、`test/agent-resource-read-port.test.ts`（三适配器同值）、`test/host-result-codec-runtime.test.ts`（畸形详情 `diagnostics` 被拒）、`test/agent-control-page.test.tsx`（编辑器并行请求父详情与 chunks，不请求 `/document`）、`test/rest-action-resources.test.ts`（REST 路由与严格身份）、`test/resource-write-face.test.ts`（写响应仍为旧资源表示）。
+- 测试：`test/read-resources.test.ts`（父详情 `framing` / `blocks` 字节精确、计数与集合同值、集合不含块、删除 `/document` 404）、`test/control-document.test.ts`（#283 同源核对失败重试成功 / 仍失配 500 `internal` / 用户全局 `''` / 并发、单槽负例与空正文 / 模型缺 `sysPrompt`、chunk text-etag 关系）、`test/agent-resource-read-port.test.ts`（三适配器同值）、`test/host-result-codec-runtime.test.ts`（畸形详情 `diagnostics` 被拒）、`test/agent-control-page.test.tsx`（编辑器并行请求父详情与 chunks，不请求 `/document`）、`test/rest-action-resources.test.ts`（REST 路由与严格身份）、`test/resource-write-face.test.ts`（写响应仍为旧资源表示）。
 
 ### 8. 相关链接
 
