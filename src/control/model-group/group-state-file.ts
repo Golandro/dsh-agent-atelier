@@ -14,7 +14,7 @@
  * group key rejects the layer as corrupt (never half-read), writes refuse to
  * rewrite it, and line-preserving upsert / delete touch only the one entry line.
  */
-import type { GroupSelectionRecord, ManagementDiagnostic } from '../contract/index.ts'
+import type { GroupSelectionRecord, ManagementDiagnostic } from '../../contract/index.ts'
 import { normalizeSelectionRecord } from './group-selection.ts'
 
 /** One parsed group entry and the raw line it occupies. */

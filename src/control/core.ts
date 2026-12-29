@@ -46,6 +46,7 @@ import type {
 import { GENERIC_MANAGER_ID, POLICY_MANAGER_REQUIRED_CAPABILITIES } from '../contract/index.ts'
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import { errorMessage, ResourceNotFoundError, throwIfAborted, UnknownAgentError } from './client-contract/client-errors.ts'
+import { groupKeyProblem } from '../catalog/index.ts'
 import { resolveExplicitObservation, resolveInjectedObservation } from './health-observation.ts'
 import {
   manifestTokenOfPromptLineage,
@@ -65,14 +66,14 @@ import type { AgentDiagnosticsCounts } from './client-contract/read-resources.ts
 import { agentDiagnosticCountsOf, controlFindingsOf } from './agent-diagnostics.ts'
 import { projectRegistryView } from './registry-view.ts'
 import { projectPromptLineage } from './prompt-lineage.ts'
-import { readGroupFacts } from './group-read.ts'
-import { buildGroups, createRegistryRelationContext } from './registry-relation.ts'
+import { buildGroups } from './model-group/read.ts'
+import { createPolicyManagement, readGroupFacts, type PolicyManagement } from './model-group/index.ts'
+import { createRegistryRelationContext, groupFactsInputOf } from './registry-relation.ts'
 import { sessionChainContext } from './resolve.ts'
 import type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, ComposedAgentSession } from './session.ts'
 import { ChainExhaustedError, chainInputOf, composeSessionOf } from './session-agent.ts'
 import {
   createWriteKernel,
-  groupKeyProblem,
   planDocumentEdits,
   type RegistryEdit,
   type ResourceApplyResult,
@@ -100,7 +101,6 @@ import {
   normalizeGroupAvailabilityRequest,
   planGroupAvailability,
 } from './group-availability-write.ts'
-import { createPolicyManagement, type PolicyManagement } from './policy-managers.ts'
 import type {
   ControlSnapshot,
   ControlStatePayload,
@@ -128,7 +128,7 @@ import type {
 import type { ObservationResolver, ResolvedObservation } from './health-observation.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
-import type { RegistryGroupReads } from './registry-relation.ts'
+import type { RegistryGroupReads } from './model-group/read.ts'
 import type { AgentDetailPayload, ComposedAgentDocument } from './document/index.ts'
 
 /** Host-side access injected into the control core. */
@@ -470,12 +470,13 @@ async function readGroupReadsFor(
   dependencies: ControlDependencies,
   inputs: ControlReadInputs,
 ): Promise<RegistryGroupReads> {
-  const groups = buildGroups(createRegistryRelationContext({
+  const relationContext = createRegistryRelationContext({
     agents: inputs.agents,
     aliasSnapshot: inputs.aliasSnapshot,
     registryLayers: inputs.aliasLayers,
     aliasDiagnostics: inputs.aliasDiagnostics,
-  }), undefined)
+  })
+  const groups = buildGroups(groupFactsInputOf(relationContext), undefined)
   const projectRoot = inputs.scope.projectRoot
   return await readGroupFacts({
     groups: Object.entries(groups).map(([groupKey, facts]) => ({

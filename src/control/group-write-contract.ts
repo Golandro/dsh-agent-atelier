@@ -15,7 +15,7 @@ import type {
   GroupSelectionOperation,
   GroupSelectionOperationKind,
 } from './group-operation.ts'
-import type { ModelLandingReadOnlyReason } from './write-kernel/model-entry.ts'
+import type { ModelLandingReadOnlyReason } from '../catalog/index.ts'
 import type { WriteRejection, WriteReport } from './write-kernel/write-contract.ts'
 
 /**

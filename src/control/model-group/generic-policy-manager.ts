@@ -13,12 +13,12 @@
  */
 import { dirname, join } from 'node:path'
 
-import { aliasRegistryLayers } from '../catalog/index.ts'
+import { aliasRegistryLayers } from '../../catalog/index.ts'
 import {
   GENERIC_MANAGER_ID,
   MANAGEMENT_API_VERSION,
   RESOURCE_KINDS,
-} from '../contract/index.ts'
+} from '../../contract/index.ts'
 import { normalizeSelectionRecord, resolveGroupSelection, unlinkSelectionEntry } from './group-selection.ts'
 import {
   deleteGroupStateFile,
@@ -26,9 +26,9 @@ import {
   upsertGroupStateFile,
   type GroupStateEntry,
 } from './group-state-file.ts'
-import { writePreparedFile } from './write-kernel/index.ts'
+import { writePreparedFile } from '../write-kernel/index.ts'
 
-import type { ControlFileSystem } from '../catalog/ports.ts'
+import type { ControlFileSystem } from '../../catalog/index.ts'
 import type {
   AliasRegistryLayerSource,
   GroupSelectionApplyInput,
@@ -45,7 +45,7 @@ import type {
   PolicyManagerContext,
   PolicyManagerLayer,
   PolicyManagerResult,
-} from '../contract/index.ts'
+} from '../../contract/index.ts'
 
 /** File name the generic manager gives its group state in every declared layer. */
 export const MODEL_GROUP_STATE_FILE_NAME = 'model-groups.yaml'

@@ -13,7 +13,7 @@ import type {
 import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../../contract/index.ts'
 import type { BlockId, DocumentEdit } from '../document/types.ts'
 import type { AgentDiagnosticsCounts, AgentResource, ModelResource } from '../client-contract/read-resources.ts'
-import type { ModelLandingReadOnlyReason } from './model-entry.ts'
+import type { ModelLandingReadOnlyReason } from '../../catalog/index.ts'
 import type { RegistryEdit } from './registry-edit-contract.ts'
 
 /** One per-file write: what to write, which blocks it covers, and what it was based on. */

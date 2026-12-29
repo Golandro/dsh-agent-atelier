@@ -10,7 +10,7 @@ import { projectRegistryView } from '../../src/control/registry-view.ts'
 
 import type { ChainObservations } from '../../src/contract/index.ts'
 import type { ControlSnapshot, RegistryView, RegistryViewQuery } from '../../src/control/index.ts'
-import type { RegistryGroupReads } from '../../src/control/registry-relation.ts'
+import type { RegistryGroupReads } from '../../src/control/model-group/read.ts'
 
 export interface RegistryViewFixtureOptions {
   readonly observations?: ChainObservations | undefined

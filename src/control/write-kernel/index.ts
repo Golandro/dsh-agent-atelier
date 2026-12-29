@@ -23,15 +23,6 @@ export type {
 export { writeBaseOf } from './resource-writes.ts'
 export type { UnchangedWriteFile, WriteBaseDigest, WriteScopeSnapshot } from './resource-writes.ts'
 export { planDocumentEdits, writePreparedFile } from './writes.ts'
-export { modelLandingOf, isReadOnlyModelEntry } from './model-entry.ts'
-export type {
-  ModelLanding,
-  ModelLandingBase,
-  ModelLandingReadOnlyReason,
-  ReadOnlyModelLanding,
-  WritableModelLanding,
-} from './model-entry.ts'
-export { groupKeyProblem, MAX_GROUP_KEY_LENGTH } from './group-key.ts'
 export type {
   AddAliasRegistryEdit,
   AddModelRegistryEdit,

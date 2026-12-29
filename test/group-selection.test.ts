@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { normalizeSelectionRecord, resolveGroupSelection, unlinkSelectionEntry } from '../src/control/index.ts'
+import { normalizeSelectionRecord, resolveGroupSelection, unlinkSelectionEntry } from '../src/control/model-group/read.ts'
 import type { GroupSelectionResolution, GroupSelectionState } from '../src/contract/index.ts'
 
 const MEMBERS = ['alpha', 'beta', 'dsh-default', 'synthetic', 'read-only'] as const

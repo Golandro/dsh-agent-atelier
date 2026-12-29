@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
 
-import { createGenericPolicyManager, createPolicyManagement, createPolicyManagers, resolveGroupSelection, resolveResourceOwnership, resolveResourceOwnerships } from '../src/control/index.ts'
+import { createGenericPolicyManager, createPolicyManagement, resolveGroupSelection } from '../src/control/model-group/index.ts'
+import { createPolicyManagers, resolveResourceOwnership, resolveResourceOwnerships } from '../src/control/policy-management/index.ts'
 import { applyCore } from '../src/dsh/host/core.ts'
 import { createMemoryFileSystem } from './support/memory.ts'
 import {

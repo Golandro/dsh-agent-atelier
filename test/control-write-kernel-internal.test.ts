@@ -12,8 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { InvalidWriteRequestError } from '../src/control/client-contract/client-errors.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 import { createMemoryFileSystem } from './support/memory.ts'
-import { groupKeyProblem, MAX_GROUP_KEY_LENGTH } from '../src/control/write-kernel/group-key.ts'
-import { modelLandingOf, isReadOnlyModelEntry } from '../src/control/write-kernel/model-entry.ts'
+import { groupKeyProblem, MAX_GROUP_KEY_LENGTH, modelLandingOf, isReadOnlyModelEntry } from '../src/catalog/index.ts'
 import {
   planResourceEdits,
   planResourceEditsInternal,

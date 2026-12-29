@@ -21,17 +21,18 @@ import type {
   ModelDefinition,
   ModelRoute,
 } from '../contract/index.ts'
-import { modelLandingOf } from './write-kernel/index.ts'
-import type { ModelLandingReadOnlyReason } from './write-kernel/index.ts'
+import { modelLandingOf } from '../catalog/index.ts'
+import type { ModelLandingReadOnlyReason } from '../catalog/index.ts'
+import { modelGroupStateOf } from './model-group/read.ts'
+import type { ModelEffectiveDisabledBy } from './model-group/read.ts'
 import {
   compareName,
   createRegistryRelationContext,
   layerFactsOf,
-  modelGroupStateOf,
   modelRelationOf,
+  winnerModelDeclarationOf,
 } from './registry-relation.ts'
 import type {
-  ModelEffectiveDisabledBy,
   ReachAgent,
   RegistryRelationContext,
   RegistryRelationInput,
@@ -181,7 +182,7 @@ function projectModels(context: RegistryRelationContext): readonly PromptLineage
 
 function projectModel(context: RegistryRelationContext, model: ModelDefinition): PromptLineageModel {
   const landing = modelLandingOf(model)
-  const groupState = modelGroupStateOf(context, model)
+  const groupState = modelGroupStateOf(model, winnerModelDeclarationOf(context, model.modelName))
   const relation = modelRelationOf(context, model)
   return {
     name: model.modelName,

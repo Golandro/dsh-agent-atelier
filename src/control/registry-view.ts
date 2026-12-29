@@ -32,23 +32,26 @@ import type {
 } from '../contract/index.ts'
 import type { ResolvedObservation } from './health-observation.ts'
 import type { HealthObservation } from './health-observation.ts'
-import { isReadOnlyModelEntry } from './write-kernel/index.ts'
+import { isReadOnlyModelEntry } from '../catalog/index.ts'
 import type { AgentResourceIdentity } from './client-contract/read-resources.ts'
+import { buildGroups, modelGroupStateOf } from './model-group/read.ts'
 import {
-  buildGroups,
   compareName,
   createRegistryRelationContext,
+  groupFactsInputOf,
   layerFactsOf,
-  modelGroupStateOf,
   modelRelationOf,
+  winnerModelDeclarationOf,
 } from './registry-relation.ts'
 import type {
   DeclaredEntry,
-  GroupFacts,
   ReachAgent,
-  RegistryGroupReads,
   RegistryRelationContext,
 } from './registry-relation.ts'
+import type {
+  GroupFacts,
+  RegistryGroupReads,
+} from './model-group/read.ts'
 import type { ControlScope } from './client-contract/read-contract.ts'
 import type { SnapshotAgent } from './client-contract/read-contract.ts'
 
@@ -61,9 +64,9 @@ export type {
   GroupReadFacts,
   GroupSelectionFacts,
   GroupTriggerFacts,
-  ReachAgent,
   RegistryGroupReads,
-} from './registry-relation.ts'
+} from './model-group/read.ts'
+export type { ReachAgent } from './registry-relation.ts'
 
 /** UI-facing registry spaces: merged effective face, workspace layer, global layer. */
 export type RegistrySpace = (typeof REGISTRY_SPACES)[number]
@@ -288,7 +291,7 @@ export function projectRegistryView(
   const allRows = echo.kind === 'alias' ? buildAliasRows(context) : buildModelRows(context)
   const rows = evaluateQuery(allRows, echo)
   const groups = echo.kind === 'model'
-    ? buildGroups(context, layerSourceOf(echo.space), input.groupReads)
+    ? buildGroups(groupFactsInputOf(context), layerSourceOf(echo.space), input.groupReads)
     : undefined
   const diagnostics = echo.kind === 'model' ? (input.groupReads?.diagnostics ?? []) : undefined
   const view: RegistryView = {
@@ -462,9 +465,10 @@ function buildModelRow(
   const name = effective.modelName
   const readOnly = isReadOnlyModelEntry(effective)
   const effectiveDeclaration = space === 'merged' || source === effective.source
+  const winner = winnerModelDeclarationOf(context, effective.modelName)
   const groupState = space === 'merged'
-    ? modelGroupStateOf(context, effective)
-    : modelGroupStateOf(context, effective, declaration)
+    ? modelGroupStateOf(effective, winner)
+    : modelGroupStateOf(effective, winner, declaration)
   const { declaredAvailable, declaredGroup, group, folded, effectiveDisabledBy } = groupState
   const route: ModelRoute = { provider: declaration.provider, model: declaration.model }
   const effectiveRoute: ModelRoute = { provider: effective.provider, model: effective.model }

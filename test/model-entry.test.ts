@@ -4,10 +4,14 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { isReadOnlyModelEntry } from '../src/control/index.ts'
-import { modelLandingOf } from '../src/control/write-kernel/index.ts'
+import { modelLandingOf, isReadOnlyModelEntry } from '../src/catalog/index.ts'
+import * as controlEntry from '../src/control/index.ts'
 
 describe('isReadOnlyModelEntry', () => {
+  it('stays re-exported from the control public entry under its existing name', () => {
+    expect(controlEntry.isReadOnlyModelEntry).toBe(isReadOnlyModelEntry)
+  })
+
   it('内置条目只读（没有层文件）', () => {
     expect(isReadOnlyModelEntry({ source: 'built-in', path: undefined })).toBe(true)
   })

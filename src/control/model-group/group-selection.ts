@@ -15,7 +15,7 @@ import type {
   GroupSelectionResolution,
   GroupSelectionState,
   ManagementDiagnostic,
-} from '../contract/index.ts'
+} from '../../contract/index.ts'
 
 /** Input of {@link resolveGroupSelection}; already-shaped facts from one read. */
 export interface GroupSelectionResolutionInput {

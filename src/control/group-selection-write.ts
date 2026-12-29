@@ -10,10 +10,11 @@
  */
 import { modelGroupOf } from '../catalog/index.ts'
 import {
+  compareCodepoint,
   normalizeSelectionRecord,
   resolveGroupSelection,
   unlinkSelectionEntry,
-} from './group-selection.ts'
+} from './model-group/read.ts'
 import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
 import { writeBaseOf, type WriteBaseDigest } from './write-kernel/index.ts'
 
@@ -149,10 +150,6 @@ export function groupEntryProblem(entry: string | undefined): 'missing' | 'empty
   return undefined
 }
 
-/** Codepoint comparator matching the shared registry relation grouping order. */
-export function compareCodepoint(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0
-}
 
 /** Effective members E of one group from the merged effective snapshot, sorted stably. */
 export function effectiveGroupMembersOf(models: readonly ModelDefinition[], group: string): readonly string[] {

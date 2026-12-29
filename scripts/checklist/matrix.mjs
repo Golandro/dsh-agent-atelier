@@ -26,9 +26,9 @@ import { dim, red } from './ui.mjs'
  * dsh/client、dsh/host 的 entries 全部由它派生；新增或调整入口只改这里与 self-test。
  */
 const ENTRY_AUTHORIZATION = {
-  'src/contract/index.ts': { runtime: ['yaml', 'catalog', 'resolve', 'providers', 'assembly', 'control', 'control/client-contract', 'control/document', 'control/write-kernel', 'client', 'dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/contract/index.ts': { runtime: ['yaml', 'catalog', 'resolve', 'providers', 'assembly', 'control', 'control/policy-management', 'control/model-group', 'control/client-contract', 'control/document', 'control/write-kernel', 'client', 'dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
   'src/yaml/index.ts': { runtime: ['catalog', 'control', 'control/document', 'control/write-kernel', 'dsh/host', 'entry'], typeOnly: [] },
-  'src/catalog/index.ts': { runtime: ['control', 'control/document', 'control/write-kernel', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/catalog/index.ts': { runtime: ['control', 'control/model-group', 'control/document', 'control/write-kernel', 'dsh/host', 'entry'], typeOnly: [] },
   'src/catalog/ports.ts': { runtime: ['providers', 'control', 'dsh/host', 'entry'], typeOnly: [] },
   'src/resolve/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
   'src/providers/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
@@ -43,8 +43,7 @@ const ENTRY_AUTHORIZATION = {
   'src/control/client-contract/read-contract.ts': { runtime: [], typeOnly: ['control'] },
   'src/control/write-kernel/write-contract.ts': { runtime: [], typeOnly: ['control', 'control/client-contract'] },
   'src/control/write-kernel/registry-edit-contract.ts': { runtime: [], typeOnly: ['control', 'control/client-contract'] },
-  'src/control/write-kernel/model-entry.ts': { runtime: [], typeOnly: ['control'] },
-  'src/control/write-kernel/index.ts': { runtime: ['control'], typeOnly: [] },
+  'src/control/write-kernel/index.ts': { runtime: ['control', 'control/model-group'], typeOnly: [] },
   'src/control/limits.ts': { runtime: ['control/write-kernel'], typeOnly: [] },
   'src/control/group-operation.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/group-write-contract.ts': { runtime: [], typeOnly: ['control/client-contract'] },
@@ -72,7 +71,7 @@ const ENTRY_AUTHORIZATION = {
   'src/control/client-contract/index.ts': { runtime: ['control'], typeOnly: [] },
   // control/document 子层公共入口：父 control 运行期委托，浏览器安全子层仅纯类型消费（不进入运行期闭包）。
   'src/control/document/index.ts': { runtime: ['control', 'control/write-kernel'], typeOnly: ['control/client-contract'] },
-  'src/control/client-contract/client-errors.ts': { runtime: ['control', 'control/document', 'control/write-kernel', 'client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
+  'src/control/client-contract/client-errors.ts': { runtime: ['control', 'control/policy-management', 'control/model-group', 'control/document', 'control/write-kernel', 'client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
   'src/control/client-contract/diagnostic-text.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
   'src/control/client-contract/endpoint-operations.ts': { runtime: ['dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
   'src/control/client-contract/http-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
@@ -84,6 +83,10 @@ const ENTRY_AUTHORIZATION = {
   'src/control/client-contract/result-validation.ts': { runtime: ['control', 'control/client-contract', 'dsh/host'], typeOnly: [] },
   'src/control/client-contract/rpc-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
   'src/control/client-contract/surface.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
+  // #308：策略管理 / 模型组子包公共入口与模型组纯读窄入口。
+  'src/control/policy-management/index.ts': { runtime: ['control', 'control/model-group'], typeOnly: [] },
+  'src/control/model-group/index.ts': { runtime: ['control'], typeOnly: [] },
+  'src/control/model-group/read.ts': { runtime: ['control'], typeOnly: ['control/client-contract'] },
   'src/dsh/host/index.ts': { runtime: ['entry'], typeOnly: [] },
   'src/dsh/client/chunk-contracts.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry'], typeOnly: [] },
   'src/dsh/client/chunk-loader.ts': { runtime: ['client'], typeOnly: [] },
@@ -114,6 +117,17 @@ const WRITE_KERNEL_ALLOWED_TARGETS = new Set([
   'src/control/limits.ts',
   'src/control/document/index.ts',
   'src/control/client-contract/client-errors.ts',
+])
+// #308：模型组 / 策略管理子包与纯读窄入口边界。
+const MODEL_GROUP_DIR = 'src/control/model-group/'
+const MODEL_GROUP_INDEX = 'src/control/model-group/index.ts'
+const MODEL_GROUP_READ_ENTRY = 'src/control/model-group/read.ts'
+const POLICY_MANAGEMENT_DIR = 'src/control/policy-management/'
+const POLICY_MANAGEMENT_ENTRY = 'src/control/policy-management/index.ts'
+const RELATION_PROJECTION_FILES = new Set([
+  'src/control/registry-relation.ts',
+  'src/control/registry-view.ts',
+  'src/control/prompt-lineage.ts',
 ])
 const WRITE_KERNEL_FORBIDDEN_NAMES = new Set([
   'src/control/core.ts',
@@ -271,6 +285,10 @@ const IMPORT_MATRIX = [
   // Server-side write kernel subpackage: per-core lock/invalidation, resource
   // apply and shared baseline/leaf helpers; parent control consumes only index.ts.
   { name: 'control/write-kernel', dir: 'src/control/write-kernel/', node: ['node:path'], cordis: false },
+  // #308: policy-manager registry / ownership / capability routing (contract-only).
+  { name: 'control/policy-management', dir: 'src/control/policy-management/', node: [], cordis: false },
+  // #308: model-group pure core, group reads, managed route and generic manager.
+  { name: 'control/model-group', dir: 'src/control/model-group/', node: ['node:path'], cordis: false },
   { name: 'control', dir: 'src/control/', node: ['node:path'], cordis: false },
   // 发布 chunk 是 client 包的子层而非独立包：源码层保留各自的封口，防止互相或向主壳回流；
   // 产物层允许 Vite 拆出共享 chunk。
@@ -664,6 +682,67 @@ function writeKernelProblems(root, layers, sourceFiles, scannedImports) {
   return problems
 }
 
+/**
+ * #308：model-group / policy-management 子包边界守卫。
+ * - 真实仓库必须存在两子包公共入口与模型组纯读窄入口；
+ * - 策略管理子包不得引模型组、不得反向引父层；
+ * - 模型组子包不得反向引父层；
+ * - 关系 / 投影层（registry-relation / registry-view / prompt-lineage）只可消费模型组纯读
+ *   窄入口，不得引用 write-kernel / policy-management 子层；
+ * - 写内核不得引用策略管理子层（模型组边界已有 writeKernelProblems 拒绝）。
+ */
+function modelGroupProblems(root, layers, sourceFiles, scannedImports) {
+  const problems = []
+  const fileSet = new Set(sourceFiles)
+  const realRepo = root === ROOT
+  if (realRepo) {
+    for (const entry of [POLICY_MANAGEMENT_ENTRY, MODEL_GROUP_INDEX, MODEL_GROUP_READ_ENTRY]) {
+      if (!fileSet.has(entry)) problems.push('模型组隔离：缺少 ' + entry + '（#308 子包公共入口必须存在）')
+    }
+  }
+  const isParentControl = (target) => target.startsWith(CONTROL_SOURCE_PREFIX)
+    && !target.startsWith(MODEL_GROUP_DIR)
+    && !target.startsWith(POLICY_MANAGEMENT_DIR)
+    && layerOf(target, layers)?.name === 'control'
+  for (const rel of sourceFiles) {
+    if (!rel.startsWith(CONTROL_SOURCE_PREFIX)) continue
+    const imports = scannedImports.get(rel) ?? []
+    for (const imp of imports) {
+      if (!imp.source.startsWith('.')) continue
+      const target = resolveRelativeTarget(root, rel, imp.source)
+      const where = rel + ':' + imp.line
+      if (RELATION_PROJECTION_FILES.has(rel)) {
+        if (target.startsWith(MODEL_GROUP_DIR) && target !== MODEL_GROUP_READ_ENTRY) {
+          problems.push('模型组隔离：' + where + ' 关系/投影层只可消费模型组纯读窄入口 "' + imp.source + '"')
+          continue
+        }
+        if (target.startsWith(WRITE_KERNEL_DIR) || target.startsWith(POLICY_MANAGEMENT_DIR)) {
+          problems.push('模型组隔离：' + where + ' 关系/投影层不得引用写内核/策略管理子层 "' + imp.source + '"')
+          continue
+        }
+      }
+      if (rel.startsWith(POLICY_MANAGEMENT_DIR)) {
+        if (target.startsWith(MODEL_GROUP_DIR)) {
+          problems.push('策略管理隔离：' + where + ' 不得引用模型组子层 "' + imp.source + '"')
+          continue
+        }
+        if (isParentControl(target)) {
+          problems.push('策略管理隔离：' + where + ' 不得反向引用父层 "' + imp.source + '"')
+          continue
+        }
+      }
+      if (rel.startsWith(MODEL_GROUP_DIR) && isParentControl(target)) {
+        problems.push('模型组隔离：' + where + ' 不得反向引用父层 "' + imp.source + '"')
+        continue
+      }
+      if (rel.startsWith(WRITE_KERNEL_DIR) && target.startsWith(POLICY_MANAGEMENT_DIR)) {
+        problems.push('写内核隔离：' + where + ' 不得引用策略管理子层 "' + imp.source + '"')
+      }
+    }
+  }
+  return problems
+}
+
 function legacySnapshotProblems(root, layers, sourceFiles, scannedImports) {
   const problems = []
   const fileSet = new Set(sourceFiles)
@@ -907,6 +986,7 @@ export function analyzeImportMatrix(root = ROOT, options = {}) {
   problems.push(...controlPortProblems(root, layers, sourceFiles, scannedImports))
   problems.push(...legacySnapshotProblems(root, layers, sourceFiles, scannedImports))
   problems.push(...writeKernelProblems(root, layers, sourceFiles, scannedImports))
+  problems.push(...modelGroupProblems(root, layers, sourceFiles, scannedImports))
   return { problems, files, imports, byLayer }
 }
 

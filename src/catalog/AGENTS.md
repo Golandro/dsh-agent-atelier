@@ -12,7 +12,7 @@
 - `src/providers` 与 `src/dsh/client` 的 catalog 读取面被矩阵限定为 `src/catalog/ports.ts`。当前 `src/providers/fs/` 的适配器确实只从 ports 取 `AgentFileSystem` / `ControlFileSystem`；`src/dsh/client/chunk-contracts.ts` 此刻只引用 contract，ports 是它日后需要文件端口时的唯一入口。
 - 反向依赖不存在：catalog 不 import resolve、providers、assembly、control、dsh。发现需要的 `AgentProviders` 是**接口注入**，不是 import 实现。
 
-深模块（`src/catalog/lazy-load.ts`、`AgentDocumentError` 等）不跨域暴露；`modelGroupOf` 是组键单源规则，随 `src/catalog/index.ts` 跨域导出；跨域只用 `src/catalog/index.ts` 与 `src/catalog/ports.ts` 两个面。
+深模块（`src/catalog/lazy-load.ts`、`AgentDocumentError` 等）不跨域暴露；`modelGroupOf`、`modelLandingOf` / `isReadOnlyModelEntry`、`groupKeyProblem` / `MAX_GROUP_KEY_LENGTH` 是组键、模型落点与组键校验的单源纯叶子（#308 后两者自 write-kernel 迁入），随 `src/catalog/index.ts` 跨域导出；跨域只用 `src/catalog/index.ts` 与 `src/catalog/ports.ts` 两个面。
 
 ## 常用命令
 
@@ -29,6 +29,8 @@
 | `src/catalog/frontmatter.ts` | agent 文档的 fence 切分与最小 YAML 子集读器 | 是（index） |
 | `src/catalog/registry-file.ts` | 单层 registry.yaml 的校验读器、`DEFAULT_ALIAS_NAME` | 是（index） |
 | `src/catalog/alias-registry.ts` | 两层加载与合并、built-in `dsh-default`、分层投影（含 additive `fileExists` 文件存在事实，同次 load 产出）、纯检查 | 是（index） |
+| `src/catalog/model-entry.ts` | 模型条目写落点 / 只读谓词纯叶子（#308 自 write-kernel 迁入）：`modelLandingOf` / `isReadOnlyModelEntry` / `ModelLandingReadOnlyReason`，只 type 引 contract，无 I/O | 是（index） |
+| `src/catalog/group-key.ts` | 组键校验依赖自由纯叶子（#308 自 write-kernel 迁入）：`MAX_GROUP_KEY_LENGTH` / `groupKeyProblem` | 是（index） |
 | `src/catalog/roots.ts` | 项目根走查与两个 home 的解析 | 是（index） |
 | `src/catalog/ports.ts` | 读 / 写文件系统端口与依赖注入形状 | 是（ports 子入口） |
 | `src/catalog/digest.ts` | BLAKE3 摘要 helper：`b3s:` 双 ETag 公式、多 chunk 组装、进程内摘要状态与损坏重建、失败显式抛错；并从 index 导出 `contentTokenOf`（配合 `canonicalManifestJson` 给 control 读面算规范 JSON 内容令牌），其余能力仍私有 | 仅 `contentTokenOf`（经 index） |
@@ -45,7 +47,9 @@
 | `createAliasRegistryService` | `src/catalog/alias-registry.ts` | 注册 `aliasRegistry`：`snapshot` / `layers`（每层带 `fileExists`）/ `getAlias` / `getModel` / `diagnostics` / `invalidate(key?)`；lazy load 与 digestStates 按作用域 key 持有，按 key 清理或全清 |
 | `aliasRegistryLayers` | `src/catalog/alias-registry.ts` | 每项目根的层路径表（workspace 优先、global 其次），写面按 source 找落点 |
 | `inspectAliasRegistry` | `src/catalog/alias-registry.ts` | 纯检查：unknown alias / unknown model target / raw escape / fan-in / pool 混合；只产出 finding，不 throw |
-| `modelGroupOf` | `src/catalog/alias-registry.ts` | 组键单源 helper：`modelGroup ?? modelName`；装载期折叠与 control 关系投影共用，不在调用方复制缺省规则 |
+| `modelGroupOf` | `src/catalog/alias-registry.ts` | 组键单源 helper：`modelGroup ?? modelName`；装载期折叠、control 模型组纯核心与写面 `effectiveGroupMembersOf` 共用，不在调用方复制缺省规则 |
+| `modelLandingOf` / `isReadOnlyModelEntry` | `src/catalog/model-entry.ts` | 模型条目写落点 / 只读原因（`built-in` / `missing-path`）纯叶子；写内核规划、组可用性、视图与提示词继承投影共用，`isReadOnlyModelEntry` 经 `src/control/index.ts` 保持既有导出名 |
+| `groupKeyProblem` / `MAX_GROUP_KEY_LENGTH` | `src/catalog/group-key.ts` | 组键校验单源（空 / 超 4096 / 含 NUL 拒绝）；write-kernel registry 规划、组写、组可用性与模型组子包共用 |
 | `findProjectRoot` | `src/catalog/roots.ts` | 从 cwd 向上找最近的 `.git`，找不到回退 cwd；起点 cwd 不存在返回 `undefined`（不因祖先 `.git` 误报，registry 只扫用户层） |
 | `resolveDshHome` / `resolveAgentsHome` | `src/catalog/roots.ts` | 显式路径 > 环境变量（`DSH_HOME` / `DSH_AGENTS_HOME`）> 默认 home；支持 `~` |
 

@@ -3,7 +3,7 @@
   "command": "node scripts/check.mjs --write-doc-urls-baseline",
   "values": {
     "pages": 75,
-    "urls": 2524,
+    "urls": 2527,
     "redirects": 0,
     "aliases": 39
   },
@@ -1340,6 +1340,7 @@
     "docs/reference/contract.md#groupselectionrecord",
     "docs/reference/contract.md#groupselectionresolution",
     "docs/reference/contract.md#groupselectionstate",
+    "docs/reference/contract.md#managementapiversion",
     "docs/reference/contract.md#managementdiagnostic",
     "docs/reference/contract.md#modeldeclaration",
     "docs/reference/contract.md#modeldefinition",
@@ -2061,8 +2062,10 @@
     "docs/reference/control.md#createcontrolcore",
     "docs/reference/control.md#createcontrolhandler",
     "docs/reference/control.md#createfailurerecorder",
+    "docs/reference/control.md#creategenericpolicymanager",
     "docs/reference/control.md#createhttpcontrolclient",
     "docs/reference/control.md#creatememorycontrolclient",
+    "docs/reference/control.md#createpolicymanagers",
     "docs/reference/control.md#createrpccontrolclient",
     "docs/reference/control.md#diagnosticreadport",
     "docs/reference/control.md#diagnostictext",

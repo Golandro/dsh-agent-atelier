@@ -14,5 +14,14 @@ export type { SplitAgentFence } from './frontmatter.ts'
 export { DEFAULT_ALIAS_NAME, readRegistryLayer } from './registry-file.ts'
 export { aliasRegistryLayers, createAliasRegistryService, inspectAliasRegistry, modelGroupOf } from './alias-registry.ts'
 export type { AliasLayer } from './alias-registry.ts'
+export { modelLandingOf, isReadOnlyModelEntry } from './model-entry.ts'
+export type {
+  ModelLanding,
+  ModelLandingBase,
+  ModelLandingReadOnlyReason,
+  ReadOnlyModelLanding,
+  WritableModelLanding,
+} from './model-entry.ts'
+export { groupKeyProblem, MAX_GROUP_KEY_LENGTH } from './group-key.ts'
 export { findProjectRoot, resolveAgentsHome, resolveDshHome } from './roots.ts'
 export { contentTokenOf } from './digest.ts'

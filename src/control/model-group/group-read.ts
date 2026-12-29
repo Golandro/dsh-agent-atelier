@@ -7,9 +7,10 @@
  * manager state, resolves effective selection / ownership and enumerates stored
  * records for orphan diagnostics; the relation projection itself stays pure.
  */
-import { GENERIC_MANAGER_ID } from '../contract/index.ts'
-import { resolveGroupSelection } from './group-selection.ts'
-import { createPolicyManagement, resolveResourceOwnership } from './policy-managers.ts'
+import { GENERIC_MANAGER_ID } from '../../contract/index.ts'
+import { callPolicyManager, resolveResourceOwnership } from '../policy-management/index.ts'
+import { createPolicyManagement } from './group-management.ts'
+import { resolveGroupSelection } from './read.ts'
 import type {
   GroupSelectionListEntry,
   GroupSelectionRecord,
@@ -20,14 +21,13 @@ import type {
   PolicyManagerContext,
   PolicyManagerOutcome,
   PolicyManagers,
-  PolicyManagerResult,
   ResourceIdentity,
   ResourceOwner,
   ResourceOwnershipResolution,
   ResourceScope,
   UnlinkedCause,
-} from '../contract/index.ts'
-import type { GroupManagementFacts, GroupReadFacts, RegistryGroupReads } from './registry-relation.ts'
+} from '../../contract/index.ts'
+import type { GroupManagementFacts, GroupReadFacts, RegistryGroupReads } from './read.ts'
 
 /** One model group key and its effective members E (in member order). */
 export interface GroupReadTarget {
@@ -186,17 +186,16 @@ async function listStoredGroupSelections(
   }
   const stored: StoredGroupSelection[] = []
   for (const manager of all) {
-    let result: PolicyManagerResult<readonly GroupSelectionListEntry[]>
-    try {
-      result = await manager.listGroupSelections({ context })
-    } catch {
+    const call = await callPolicyManager(manager, (item) => item.listGroupSelections({ context }))
+    if (call.kind === 'failure') {
       diagnostics.push({ code: 'manager-failure', managerId: manager.id, operation: 'read' })
       continue
     }
-    if (result === null || typeof result !== 'object' || typeof result.outcome !== 'string') {
+    if (call.kind === 'unknown') {
       diagnostics.push({ code: 'unknown-result', managerId: manager.id, operation: 'read' })
       continue
     }
+    const result = call.result
     if (result.outcome === 'ok') {
       for (const diagnostic of result.diagnostics ?? []) diagnostics.push(diagnostic)
       if (!Array.isArray(result.value)) {

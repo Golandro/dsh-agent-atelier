@@ -2,7 +2,8 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { createGenericPolicyManager, createPolicyManagers } from '../src/control/index.ts'
+import { createGenericPolicyManager } from '../src/control/model-group/index.ts'
+import { createPolicyManagers } from '../src/control/policy-management/index.ts'
 import { MANAGEMENT_API_VERSION } from '../src/contract/index.ts'
 import { createInMemoryControlCore } from './support/memory.ts'
 

@@ -507,7 +507,7 @@
 | `invalidate` | 无参：全清 `agentRegistry` 与 `aliasRegistry` 的 lazy memo 与 digestStates（provider 变更 / HMR / 旧 `/invalidate` / 测试夹具）；`invalidate({ cwd })`：用与读面同一 `resolveScope` / `findProjectRoot` 解析作用域，按解析后的 projectRoot 或用户全局 `''` 只清该 key（缺失 / 坏 / 不存在 cwd → 用户全局），下一次读重扫；不推进任何令牌。 |
 | `composeSession` | 按 `ComposeSessionOptions` 解析链；成功返回 `ComposedAgentSession`，链耗尽抛 `ChainExhaustedError`，未知 agent 抛 `UnknownAgentError`；可带 `identity`（严格 `providerId` + `origin` + name 三元身份，供资源路由 / 预览使用，未知身份抛 `ResourceNotFoundError`）。 |
 | `chainReport` | 与 `composeSession` 相同的读取与引擎调用，但链耗尽作为 `exhausted: true` 数据返回；未知 agent 仍抛；可带 `identity` 走严格三元身份解析（未知身份抛 `ResourceNotFoundError`）。 |
-| `registryView` | 接收 `RegistryViewQuery` 与可选 `cwd`，经与 `snapshot` 共用的同代输入 helper 读取 agents / 合并快照 / 层投影 / 层诊断；模型类别再在同代读取中经 `group-read.ts` 消费策略管理器解析与存储列举，把组选择 / 管理归属 / 来源指针 / 诊断与顶层孤儿诊断传入纯投影，委托 `projectRegistryView` 计算三空间 × 两类别行、层关系、池、fan-in / reach、组折叠与组选择事实、计数、可用性与查询结果，并读取一次注入观测得到顶层 `healthObservation`；不调用 assemblies、不缓存、不写回 `available`。 |
+| `registryView` | 接收 `RegistryViewQuery` 与可选 `cwd`，经与 `snapshot` 共用的同代输入 helper 读取 agents / 合并快照 / 层投影 / 层诊断；模型类别再在同代读取中经 `src/control/model-group/group-read.ts` 消费策略管理器解析与存储列举，把组选择 / 管理归属 / 来源指针 / 诊断与顶层孤儿诊断传入纯投影，委托 `projectRegistryView` 计算三空间 × 两类别行、层关系、池、fan-in / reach、组折叠与组选择事实、计数、可用性与查询结果，并读取一次注入观测得到顶层 `healthObservation`；不调用 assemblies、不缓存、不写回 `available`。 |
 | `promptLineage` | 可选 `cwd`，经同一 `readControlInputs` 读取同代 agents / 合并快照 / 层投影 / 层诊断后委托 `projectPromptLineage`，返回全部生效模型条目、层继承栈、写落点、层状态 / 诊断与关联事实；不读取注入观测、不调用 assemblies / 预览、不缓存、不写盘。 |
 | `readState` / `readRegistryView` / `readPromptLineage` | 返回 `{ value, token }`：分别投影 `{cwd, scope}`、关系投影、提示词继承投影，并由同一响应内容构造 `b3s:` 内容清单令牌（清单分类和守恒守卫在 `src/control/read-manifest.ts`；提示词继承的 entry ETag 取同代模型 digest，不重新散列）。模型详情令牌由 endpoint 读资源方法经 `manifestTokenOfModelDetail` 现算（显式字段分类含 `entryETag` / `chunks`），不改三读面令牌。 |
 | `listAgents` / `listModels` / `listAliases` | 返回 `{ cwd, scope, agents / models / aliases }` 集合；确定性顺序，agent / model 项用 `agentResourceOf` / `modelResourceOf` 剔除正文并带 `entryETag` + `chunks`，agent 项另带轻量 `diagnostics: { errors, hints }` 计数（同代 `agents` + `aliasSnapshot` + `agentDiagnostics`，与 `/findings` 共用规则）；别名集合保持合并顺序。 |
@@ -768,7 +768,7 @@
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/control/write-kernel/model-entry.ts`；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **定义**：`src/catalog/model-entry.ts`；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
 - **调用方**：`src/control/write-kernel/registry-edit.ts` 经 `modelLandingOf` 决定拒绝为 `read-only` 与落点、`src/control/registry-view.ts`、`src/control/prompt-lineage.ts`、`src/client/chunks/registry/registry-model.ts`、`model-detail.ts`、`prompt-model.ts` 等注册表视图（判定只读徽标）。
 - **输入**：只需 `ModelDefinition` 的 `source` 与 `path`（结构上 `Pick`）。
 
@@ -812,8 +812,8 @@
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/control/write-kernel/model-entry.ts`（经内核公共入口导出；非包公共导出，例外白名单在 `scripts/checklist/doc-coverage.mjs`）；与 `isReadOnlyModelEntry` 同模块；类型为 `ModelLanding`、`ModelLandingBase`、`WritableModelLanding`、`ReadOnlyModelLanding`、`ModelLandingReadOnlyReason`。
-- **调用方**：`src/control/write-kernel/registry-edit.ts` 的既有条目落点解析（只读 → 既有 `read-only` 拒绝；可写 → `landing.path`）、`src/control/prompt-lineage.ts`（模型的 `readOnly` / `writeTarget` 与声明的 `editable` / `readOnlyReason`）、`src/control/write-kernel/model-entry.ts` 自身的 `isReadOnlyModelEntry`。
+- **定义**：`src/catalog/model-entry.ts`（#308 起经 `src/catalog/index.ts` 公共入口导出，与 `modelGroupOf` 同域；与 `isReadOnlyModelEntry` 同模块；类型为 `ModelLanding`、`ModelLandingBase`、`WritableModelLanding`、`ReadOnlyModelLanding`、`ModelLandingReadOnlyReason`。
+- **调用方**：`src/control/write-kernel/registry-edit.ts` 的既有条目落点解析（只读 → 既有 `read-only` 拒绝；可写 → `landing.path`）、`src/control/prompt-lineage.ts`（模型的 `readOnly` / `writeTarget` 与声明的 `editable` / `readOnlyReason`）、`src/catalog/model-entry.ts` 自身的 `isReadOnlyModelEntry`。
 - **输入**：只需 `ModelDefinition` 的 `source` 与 `path`（结构上 `Pick`）。
 
 ### 3. 行为契约
@@ -902,10 +902,10 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/registry-view.ts`（`RegistryView`、`RegistryViewQuery`、`RegistryViewQueryEcho`、`RegistryRow`、`AliasRow`、`ModelRow`、`RegistryViewCounts`、`RegistryAvailability` 及关联行类型）；`GroupFacts` / `GroupMemberFacts` / `GroupTriggerFacts` / `GroupSelectionFacts` / `GroupManagementFacts` / `GroupManagementKind` / `GroupManagementStatus` / `ReachAgent` 由内部共享模块 `src/control/registry-relation.ts` 定义，经本模块与 `src/control/index.ts` re-export；`GroupReadFacts` / `RegistryGroupReads` 是同文件导出的内部投影输入，仅经本模块模块内引用，不进 `src/control/index.ts`；全部 DTO 经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出或镜像。
-- **计算入口**：`src/control/registry-view.ts` 的纯投影 `projectRegistryView`，消费同一代 `RegistryViewInput`（含可选 `groupReads`）、规范查询与解析后的观测；`ControlCore.registryView()` 返回 `RegistryView`，`ControlCore.readRegistryView()`（`src/control/core.ts`）返回同一投影值与其内容清单令牌；模型类别的组选择 / 管理归属由 core 在同代读取内经 `src/control/group-read.ts` 解析后传入，纯投影不读 I/O、不调用策略管理器。
+- **类型定义**：`src/control/registry-view.ts`（`RegistryView`、`RegistryViewQuery`、`RegistryViewQueryEcho`、`RegistryRow`、`AliasRow`、`ModelRow`、`RegistryViewCounts`、`RegistryAvailability` 及关联行类型）；`GroupFacts` / `GroupMemberFacts` / `GroupTriggerFacts` / `GroupSelectionFacts` / `GroupManagementFacts` / `GroupManagementKind` / `GroupManagementStatus` 由模型组纯核心 `src/control/model-group/group-facts.ts` 定义、经纯读窄入口 `src/control/model-group/read.ts` 导出，`ReachAgent` 由父层 `src/control/registry-relation.ts` 定义，均经本模块与 `src/control/index.ts` re-export；`GroupReadFacts` / `RegistryGroupReads` 由同一模型组纯核心定义并仅经本模块模块内引用，不进 `src/control/index.ts`；全部 DTO 经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出或镜像。
+- **计算入口**：`src/control/registry-view.ts` 的纯投影 `projectRegistryView`，消费同一代 `RegistryViewInput`（含可选 `groupReads`）、规范查询与解析后的观测；`ControlCore.registryView()` 返回 `RegistryView`，`ControlCore.readRegistryView()`（`src/control/core.ts`）返回同一投影值与其内容清单令牌；模型类别的组选择 / 管理归属由 core 在同代读取内经 `src/control/model-group/group-read.ts` 解析后传入（经 `policy-management` 公共入口调用路由，组键 / E 由模型组纯核心给出），纯投影不读 I/O、不调用策略管理器。
 - **wire 入口**：`GET /agent-atelier/registry-view`（`src/dsh/host/wire.ts` 的 `handleRegistryView`）是显式只读路由：不要求 mutation marker、`content-type` 或 body；严格校验查询参数后调用 `ControlHandler.registryView` 返回 `RegistryView` 与带引号强 `ETag`（清单令牌由 `src/control/read-manifest.ts` 从响应投影派生，精确 `If-None-Match` 命中回 304）。
-- **数据来源**：`AgentRegistry` 的 agents、`AliasRegistry` 的合并快照 / 层投影 / 层诊断；索引、模型组 / 停用事实（`modelGroupStateOf` 单一构建，模型行、组事实成员与提示词继承投影共用；声明字段在 `merged` / 组事实取生效赢家声明、`project` / `user` 行取本行声明，停用来源对照生效赢家声明与生效可用性）、层可用性与诊断、`aliases` / `fanIn` / `reach` 由 `src/control/registry-relation.ts` 提供并与提示词继承投影共用；组键由该共享构建经 catalog 公共 helper `modelGroupOf` 求值，健康用 resolve 公共 `withAvailability` 与 `routeKey`，只读谓词用 `isReadOnlyModelEntry`；组选择 / 管理归属读自同代 `PolicyManagers` 路由与 `listGroupSelections`（`group-read.ts`，经 `ControlDependencies.resolvePolicyManagers` 读时解析、`resolveGroupSelectionOwner` 注入可选 owner；缺 managers 按注册表不可用派生 `unlinked`）。
+- **数据来源**：`AgentRegistry` 的 agents、`AliasRegistry` 的合并快照 / 层投影 / 层诊断；索引、层可用性与诊断、`aliases` / `fanIn` / `reach` 由 `src/control/registry-relation.ts` 提供并与提示词继承投影共用，且单向消费 `src/control/model-group/read.ts` 的纯组核心；模型组 / 停用事实（`modelGroupStateOf` 入参收窄为模型条目 + 声明赢家 / 本行声明，单一构建供模型行、组事实成员与提示词继承投影共用；声明字段在 `merged` / 组事实取生效赢家声明、`project` / `user` 行取本行声明，停用来源对照生效赢家声明与生效可用性）与组事实 `buildGroups` 归模型组纯核心，组键由 catalog 公共 helper `modelGroupOf` 求值，健康用 resolve 公共 `withAvailability` 与 `routeKey`，只读谓词用 catalog 公共 `isReadOnlyModelEntry`；组选择 / 管理归属读自同代 `PolicyManagers` 路由与 `listGroupSelections`（`src/control/model-group/group-read.ts` 经 `policy-management` 公共入口调用，经 `ControlDependencies.resolvePolicyManagers` 读时解析、`resolveGroupSelectionOwner` 注入可选 owner；缺 managers 按注册表不可用派生 `unlinked`）。
 
 ### 3. 行为契约
 
@@ -940,7 +940,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 6. 扩展点
 
-- 新增行事实或组事实只在 `src/control/registry-relation.ts` / `registry-view.ts` 的 DTO 与纯投影中落地，复用 contract 既有类型（`ModelDefinition` / `AliasDefinition` / `ModelDeclaration` / `AliasDeclaration` / `RouteHealth` / `ModelRoute` / `GroupSelectionSource` / `ManagementDiagnostic` / `PolicyManagerRef` / `HostResourceState`），不另造镜像；需要共享静态关系（索引、组事实、层事实、`aliases` / `fanIn` / `reach`）时由 control 层内复用 `src/control/registry-relation.ts`；组选择 / 管理归属的 I/O 只在 `src/control/group-read.ts`，由 core 同代读取传入，纯投影不读管理器。
+- 新增行事实只在 `src/control/registry-relation.ts` / `registry-view.ts`、新增组事实只在 `src/control/model-group/group-facts.ts` / `src/control/model-group/read.ts` 的 DTO 与纯投影中落地，复用 contract 既有类型（`ModelDefinition` / `AliasDefinition` / `ModelDeclaration` / `AliasDeclaration` / `RouteHealth` / `ModelRoute` / `GroupSelectionSource` / `ManagementDiagnostic` / `PolicyManagerRef` / `HostResourceState`），不另造镜像；需要共享静态关系（索引、组事实、层事实、`aliases` / `fanIn` / `reach`）时由 control 层内复用 `src/control/registry-relation.ts`；组选择 / 管理归属的 I/O 只在 `src/control/model-group/group-read.ts`，由 core 同代读取传入，纯投影不读管理器。
 - 新增查询轴、空间或可写性规则时同步 `RegistryViewQuery`、wire 校验票、纯求值器与 Reference / Learn；不要在客户端复制求值或组折叠规则。
 - 观测来源只通过 `ControlDependencies.resolveObservations` 注入；策略管理器服务经 `ControlDependencies.resolvePolicyManagers` 读时解析（宿主 core 行提供 `policyManagers`），可选 owner 声明经 `resolveGroupSelectionOwner` 注入；宿主内部只读服务键在 `src/dsh/host/observation-reader.ts`，不进 `src/contract/service-keys.ts`。新增组选择 / 管理字段时同步 `src/control/read-manifest.ts` 分类与守卫测试、`docs/reference/control.md` 与 `docs/reference/client.md` 的边界说明，不在 `chunk-contracts` 重导出或镜像 DTO。
 
@@ -964,8 +964,8 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/control/group-selection.ts`（`resolveGroupSelection`、`GroupSelectionResolutionInput`）；经 `src/control/index.ts` 导出。
-- **消费**：`createPolicyManagement.readGroupSelection`、内置通用管理器 unlink 解析与 `src/control/group-read.ts` 的 `RegistryView` 组选择读面；写面（#265）复用同一函数，不在别处重写。
+- **定义**：`src/control/model-group/group-selection.ts`（`resolveGroupSelection`、`GroupSelectionResolutionInput`）；经模型组纯读窄入口 `src/control/model-group/read.ts` 与公共入口导出，`src/control/index.ts` 保持既有导出名。
+- **消费**：模型组 `createPolicyManagement.readGroupSelection`、内置通用管理器 unlink 解析与 `src/control/model-group/group-read.ts` 的 `RegistryView` 组选择读面；写面（#265）复用同一函数，不在别处重写。
 
 ### 3. 行为契约
 
@@ -1009,7 +1009,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 - **类型定义**：`src/control/prompt-lineage.ts`（`PromptLineageView`、`PromptLineageModel`、`PromptLineageLayer`、`PromptLineageLayerState`、`PromptLineageLayerCounts`、`PromptLineageDeclaration`、`PromptLineageDeclarationKey`、`PromptLineageDeclarationReadOnlyReason`、`PromptLineageWriteTarget`）；经 `src/control/index.ts` type-only 导出，不进 contract、不在 `chunk-contracts` 重导出或造镜像。
 - **计算入口**：同文件纯投影 `projectPromptLineage(input)`；`ControlCore.promptLineage(options?)` 返回视图，`ControlCore.readPromptLineage(options?)` 返回视图与其内容清单令牌（同代输入模型的 `digests.entryETag` 构成精确代位表）。
-- **共享核心**：同代索引、组折叠 / 可用性事实、层可用性与原始诊断、`aliases` / `fanIn` / `reach` 来自 `src/control/registry-relation.ts`（与 `RegistryView` 共用）；写能力来自 `src/control/write-kernel/model-entry.ts` 的 `modelLandingOf`。
+- **共享核心**：同代索引、层可用性与原始诊断、`aliases` / `fanIn` / `reach` 来自 `src/control/registry-relation.ts`（与 `RegistryView` 共用），模型组 / 停用事实来自模型组纯读窄入口 `src/control/model-group/read.ts`；写能力来自 catalog 公共入口的 `src/catalog/model-entry.ts` 的 `modelLandingOf`。
 - **接缝**：`ControlHandler.promptLineage(cwd, call?)` 返回 `EndpointRead<PromptLineageView>`（`{value, etag}`）；`src/dsh/host/endpoint.ts` 把它投影为 RPC strict descriptor / service，`src/dsh/host/wire.ts` 提供 GET `/agent-atelier/prompt-lineage`（只接受 `cwd`、带引号强 ETag / 精确 304）；客户端经 `PromptLineagePort` 与 `ReadTokenPort.readPromptLineage` 消费。DTO 仍只在 control 定义一次。
 
 ### 3. 行为契约
@@ -1038,7 +1038,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 6. 扩展点
 
-- 新增模型 / 层事实只在 `src/control/prompt-lineage.ts` 的 DTO 与纯投影落地，复用 contract 既有类型（`ModelDeclaration` / `AliasDefinition` / `AliasDiagnostic` / `ModelRoute` / `ReachAgent`）与 `src/control/registry-relation.ts`；不要另起别名回指、fan-in、触达或组折叠算法。
+- 新增模型 / 层事实只在 `src/control/prompt-lineage.ts` 的 DTO 与纯投影落地，复用 contract 既有类型（`ModelDeclaration` / `AliasDefinition` / `AliasDiagnostic` / `ModelRoute` / `ReachAgent`）与 `src/control/registry-relation.ts` 及模型组纯读窄入口 `src/control/model-group/read.ts`；不要另起别名回指、fan-in、触达或组折叠算法。
 - 写落点或只读语义变化先改 `modelLandingOf`，再由写面、`RegistryView` 与继承投影共用；不要在此 module 重写条件。
 - 若未来需要逐模型健康或渲染后的提示词，必须先处理读令牌输入域与读面归属（健康归 `/chain` / 关系投影，替换后的系统提示词归 `/prompt-preview` 或新增装配投影），不要悄悄塞进本 DTO。
 
@@ -2982,9 +2982,23 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 - 成功响应 `{ cwd, report }`；写阶段失败非 2xx 仍带完整 report（经 `foldWriteReport` 折叠），计划拒绝 400 `edit-rejected` + `rejections` 且零写无 report；`skipped` / `unchanged` 必须在报告顶层，不藏在 `results` 行或译文 note。
 - 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[WriteReport 参考](./control.md#writereport)、[GroupAvailabilityRequest 参考](./control.md#groupavailabilityrequest)、[control README](../control/README.md)
 
+## createPolicyManagers
+
+策略管理器注册与归属公共入口（#308，`src/control/policy-management/index.ts`，矩阵层 `control/policy-management`）：`createPolicyManagers(genericManager, { allIn })` 返回 plain-object `PolicyManagers`（`apiVersion`、`genericManager`、`allIn`、`registerPolicyManager` 的 effect disposer / 唯一 id / 保留 `generic`、`listPolicyManagers`、`onChange`），并导出 `resolveResourceOwnership` / `resolveResourceOwnerships`、`CreatePolicyManagersOptions`、`missingPolicyCapabilities` / `isPolicyManagerOutcome` / `callPolicyManager`。子包只依赖 contract，不 import 模型组、无存储 I/O；组选择路由与持久化管理器在 `src/control/model-group/`。
+
+- 测试：`test/policy-management.test.ts`、`test/policy-managers.test.ts`。
+- 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
+
+## createGenericPolicyManager
+
+内置通用策略管理器（#308，`src/control/model-group/generic-policy-manager.ts`，经 `src/control/model-group/index.ts` 与 `src/control/index.ts` 导出）：隐式默认模式 `all`，能力位 `manageConfig` / `atomicApply` / `unlink` 为真而 `revision` / `stream` 为假；动态层 v1 经 catalog `aliasRegistryLayers` 映射 `project-dsh` / `user-dsh`，每层组态存同目录 `model-groups.yaml`（严格解析与单行 upsert / delete 私有在 `group-state-file.ts`），写经内核公共入口 `writePreparedFile`、不触碰 `registry.yaml`；同步导出 `MODEL_GROUP_STATE_FILE_NAME` 与 `GenericPolicyManagerDependencies`。
+
+- 测试：`test/generic-policy-manager.test.ts`、`test/model-group-read.test.ts`。
+- 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)、[模型与别名 · 模型条目](../learn/models.md#模型条目)
+
 ## normalizeSelectionRecord
 
-组态逻辑记录规范化纯函数：非 `custom` 清空 `active`、重复名单去重保序、空 `custom` 归一 `none`、覆盖全部有效成员的 `custom` 仍保留 `custom`；定义在 `src/control/group-selection.ts`。
+组态逻辑记录规范化纯函数：非 `custom` 清空 `active`、重复名单去重保序、空 `custom` 归一 `none`、覆盖全部有效成员的 `custom` 仍保留 `custom`；定义在 `src/control/model-group/group-selection.ts`。
 
 - 纯函数、无 I/O、不校验组键或层；管理器与 `resolveGroupSelection` 共用唯一实现。测试：`test/group-selection.test.ts`。
 

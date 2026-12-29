@@ -7,20 +7,21 @@
  */
 export { createControlCore } from './core.ts'
 export { createAgentDocPort, planDirtyEdits } from './legacy-writes.ts'
-export { createGenericPolicyManager, MODEL_GROUP_STATE_FILE_NAME } from './generic-policy-manager.ts'
-export type { GenericPolicyManagerDependencies } from './generic-policy-manager.ts'
-export { normalizeSelectionRecord, resolveGroupSelection, unlinkSelectionEntry } from './group-selection.ts'
-export type { GroupSelectionResolutionInput, UnlinkSelectionOutcome } from './group-selection.ts'
-export { createPolicyManagement, createPolicyManagers, resolveResourceOwnership, resolveResourceOwnerships } from './policy-managers.ts'
+export { createGenericPolicyManager, MODEL_GROUP_STATE_FILE_NAME } from './model-group/index.ts'
+export type { GenericPolicyManagerDependencies } from './model-group/index.ts'
+export { normalizeSelectionRecord, resolveGroupSelection, unlinkSelectionEntry } from './model-group/index.ts'
+export type { GroupSelectionResolutionInput, UnlinkSelectionOutcome } from './model-group/index.ts'
+export { createPolicyManagement } from './model-group/index.ts'
 export type {
-  CreatePolicyManagersOptions,
   GroupSelectionRouteApplyInput,
   GroupSelectionRouteBase,
   GroupSelectionRouteDeleteInput,
   GroupSelectionRouteReadInput,
   GroupSelectionRouteUnlinkInput,
   PolicyManagement,
-} from './policy-managers.ts'
+} from './model-group/index.ts'
+export { createPolicyManagers, resolveResourceOwnership, resolveResourceOwnerships } from './policy-management/index.ts'
+export type { CreatePolicyManagersOptions } from './policy-management/index.ts'
 export { createControlHandler, EndpointUnavailableError, MAX_CWD_LENGTH, normalizeEndpointCwd } from './endpoint.ts'
 export { MAX_EDITS } from './limits.ts'
 export type {
@@ -51,7 +52,7 @@ export type { GroupSelectionApplyOptions, GroupSelectionPort } from './client-co
 export { isGroupSelectionCapable } from './client-contract/index.ts'
 export type { GroupAvailabilityPort } from './client-contract/index.ts'
 export { isGroupAvailabilityCapable } from './client-contract/index.ts'
-export { isReadOnlyModelEntry } from './write-kernel/index.ts'
+export { isReadOnlyModelEntry } from '../catalog/index.ts'
 export type { AgentDocPort } from './legacy-writes.ts'
 export type { ControlCore, ControlDependencies } from './core.ts'
 export { parseObservationRead } from './health-observation.ts'

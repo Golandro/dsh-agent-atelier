@@ -56,9 +56,9 @@ describe('group selection browser boundary', () => {
     }
     const contractManagement = sourceOf('src/contract/management.ts')
     expect(contractManagement).not.toMatch(/interface GroupSelectionFacts|interface GroupManagementFacts/)
-    const relation = sourceOf('src/control/registry-relation.ts')
-    expect(relation).toMatch(/export interface GroupSelectionFacts/)
-    expect(relation).toMatch(/export interface GroupManagementFacts/)
+    const groupFacts = sourceOf('src/control/model-group/group-facts.ts')
+    expect(groupFacts).toMatch(/export interface GroupSelectionFacts/)
+    expect(groupFacts).toMatch(/export interface GroupManagementFacts/)
   })
 
   it('does not add a new runtime narrow entry for the three-state helper', () => {
@@ -69,4 +69,3 @@ describe('group selection browser boundary', () => {
     expect(chunkEntry).not.toContain('groupSelectionCheckState')
   })
 })
-

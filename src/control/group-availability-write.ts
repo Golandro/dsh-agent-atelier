@@ -11,14 +11,14 @@
  * edits are generated; group selection state, management ownership and policy
  * managers are never consulted.
  */
-import { modelGroupOf } from '../catalog/index.ts'
+import { groupKeyProblem, modelGroupOf, modelLandingOf } from '../catalog/index.ts'
 import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
-import { groupKeyProblem, modelLandingOf } from './write-kernel/index.ts'
-import { compareCodepoint } from './group-selection-write.ts'
-import { createRegistryRelationContext, modelGroupStateOf } from './registry-relation.ts'
+import { compareCodepoint, modelGroupStateOf } from './model-group/read.ts'
+import { createRegistryRelationContext, winnerModelDeclarationOf } from './registry-relation.ts'
 
 import type { AliasRegistryLayerSnapshot, ModelDefinition } from '../contract/index.ts'
-import type { ModelLandingReadOnlyReason, RegistryEdit, WriteRejection, WriteRejectionCode } from './write-kernel/index.ts'
+import type { ModelLandingReadOnlyReason } from '../catalog/index.ts'
+import type { RegistryEdit, WriteRejection, WriteRejectionCode } from './write-kernel/index.ts'
 import type {
   GroupAvailabilityAction,
 } from './group-operation.ts'
@@ -82,7 +82,7 @@ export function groupAvailabilityMembersOf(
   const members: GroupAvailabilityMemberFact[] = []
   for (const model of models) {
     if (modelGroupOf(model) !== group) continue
-    const state = modelGroupStateOf(context, model)
+    const state = modelGroupStateOf(model, winnerModelDeclarationOf(context, model.modelName))
     const winner = context.modelRefsByName.get(model.modelName)?.[0]
     const landing = modelLandingOf(model)
     members.push({

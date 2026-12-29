@@ -96,7 +96,7 @@
 
 - **类型定义**：`src/contract/types.ts`（`ModelDeclaration`、`ModelDefinition`、`ModelRoute`、`AliasRegistrySourceRef`）、`src/contract/registry-layers.ts`（`AliasRegistrySource`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/registry-file.ts`（解析/校验）、`src/catalog/alias-registry.ts`（合并、分组折叠、内置合成）。
-- **消费者**：`src/resolve/model-chain.ts`、`src/control/write-kernel/model-entry.ts`、`src/control/resolve.ts`、`src/control/session.ts`、`src/control/session-agent.ts`、客户端模型/别名详情。
+- **消费者**：`src/resolve/model-chain.ts`、`src/catalog/model-entry.ts`、`src/control/resolve.ts`、`src/control/session.ts`、`src/control/session-agent.ts`、客户端模型/别名详情。
 
 ### 3. 行为契约
 
@@ -144,7 +144,7 @@
 
 ### 7. 示例或测试指针
 
-- 实现与消费者：`src/catalog/registry-file.ts`、`src/catalog/alias-registry.ts`、`src/resolve/model-chain.ts`、`src/control/write-kernel/model-entry.ts`。
+- 实现与消费者：`src/catalog/registry-file.ts`、`src/catalog/alias-registry.ts`、`src/resolve/model-chain.ts`、`src/catalog/model-entry.ts`。
 - 测试：`test/alias-registry.test.ts`、`test/registry-file.test.ts`、`test/resolve-model-chain.test.ts`、`test/model-entry.test.ts`。
 
 ### 8. 相关链接
@@ -1737,7 +1737,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 2. 定义 / 入口
 
 - **定义**：`src/contract/management.ts`（`ResourceIdentity`、`RESOURCE_KINDS`、`RESOURCE_SCOPES`）；经 `src/contract/index.ts` 导出。
-- **消费者**：`src/control/policy-managers.ts` 的归属解析与 `src/control/generic-policy-manager.ts` 的层/组键寻址。
+- **消费者**：`src/control/policy-management/index.ts` 的归属解析与 `src/control/model-group/generic-policy-manager.ts` 的层/组键寻址。
 
 ### 3. 行为契约
 
@@ -1777,7 +1777,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 2. 定义 / 入口
 
 - **定义**：`src/contract/management.ts`（`ResourceOwner`、`ProviderResourceOwner`、`HostResourceOwner`、`PolicyManagerRef`、`HostResourceState`）；经 `src/contract/index.ts` 导出。
-- **解析**：`resolveResourceOwnership`（`src/control/policy-managers.ts`）返回 `ResourceOwnershipResolution`。
+- **解析**：`resolveResourceOwnership`（`src/control/policy-management/index.ts`）返回 `ResourceOwnershipResolution`。
 
 ### 3. 行为契约
 
@@ -1816,7 +1816,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 2. 定义 / 入口
 
 - **定义**：`src/contract/management.ts`（`PolicyManager`、`PolicyManagerCapabilities`、`PolicyManagerContext`、`PolicyManagerLayer`、`PolicyManagerResult`、`PolicyManagerOutcome`、`POLICY_MANAGER_REQUIRED_CAPABILITIES`、`GroupSelectionListInput`、`GroupSelectionListEntry`）；经 `src/contract/index.ts` 导出。
-- **内置实现**：`createGenericPolicyManager`（`src/control/generic-policy-manager.ts`）；**注册服务**：`PolicyManagers` / `POLICY_MANAGERS_SERVICE`（`src/control/policy-managers.ts`）。
+- **内置实现**：`createGenericPolicyManager`（`src/control/model-group/generic-policy-manager.ts`）；**注册服务**：`PolicyManagers` / `POLICY_MANAGERS_SERVICE`（`src/control/policy-management/index.ts`）。
 
 ### 3. 行为契约
 
@@ -1838,7 +1838,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 6. 扩展点
 
 - 外部策略管理器经 `ctx.get(POLICY_MANAGERS_SERVICE)` 注册，并自行用 `ctx.effect` 回收 disposer；不可用管理器不影响其他管理器，其承接资源进入 `unlinked`。
-- 实现落点：`src/contract/management.ts`、`src/control/policy-managers.ts`、`src/control/generic-policy-manager.ts`、`src/control/group-state-file.ts`、`src/dsh/host/core.ts`；读面消费在 `src/control/group-read.ts` 与 `src/control/registry-view.ts`。
+- 实现落点：`src/contract/management.ts`、`src/control/policy-management/index.ts`、`src/control/model-group/index.ts`、`src/control/model-group/group-management.ts`、`src/control/model-group/generic-policy-manager.ts`、`src/control/model-group/group-state-file.ts`、`src/dsh/host/core.ts`；读面消费在 `src/control/model-group/group-read.ts` 与 `src/control/registry-view.ts`。
 
 ### 7. 示例或测试指针
 
@@ -1858,7 +1858,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 2. 定义 / 入口
 
 - **定义**：`src/contract/management.ts`（`PolicyManagers`、`POLICY_MANAGERS_SERVICE = 'policyManagers'`、`GENERIC_MANAGER_ID`、`MANAGEMENT_API_VERSION`）；经 `src/contract/index.ts` 导出。
-- **实现**：`createPolicyManagers`（`src/control/policy-managers.ts`）；宿主接线 `src/dsh/host/core.ts` 的 core 行 `ctx.provide(POLICY_MANAGERS_SERVICE, ...)`。
+- **实现**：`createPolicyManagers`（`src/control/policy-management/index.ts`）；宿主接线 `src/dsh/host/core.ts` 的 core 行 `ctx.provide(POLICY_MANAGERS_SERVICE, ...)`。
 
 ### 3. 行为契约
 
@@ -1888,6 +1888,13 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 - 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
 - [contract README](../contract/README.md)、[control README](../control/README.md)、[dsh README](../dsh/README.md)、[GLOSSARY](../../GLOSSARY.md)
 
+## MANAGEMENT_API_VERSION
+
+策略管理器协议版本常量（`src/contract/management.ts`，值 `1`）：`PolicyManagers.apiVersion` 与 `PolicyManager.apiVersion` 的契约版本；`PolicyManagerRef.apiVersion` 不匹配时归属解析数据化为 `unlinked` 的 `api-version-mismatch`，注册面与内置通用管理器都使用该常量。
+
+- 测试：`test/policy-managers.test.ts`、`test/generic-policy-manager.test.ts`、`test/policy-management.test.ts`。
+- 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
+
 ## GENERIC_MANAGER_ID
 
 保留给内置通用管理器的稳定 id（`generic`）；定义在 `src/contract/management.ts`，经 `src/contract/index.ts` 导出。
@@ -1905,7 +1912,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 2. 定义 / 入口
 
 - **定义**：`src/contract/management.ts`（`GroupSelectionState`、`GroupSelectionRecord`、`GroupSelectionSource`、`GroupSelectionMode`、`GroupSelectionDefaultMode`、`UnlinkedCause`、`ManagementDiagnostic`）；经 `src/contract/index.ts` 导出。
-- **消费**：`resolveGroupSelection`（`src/control/group-selection.ts`）把它与有效成员 E 合成为 `GroupSelectionResolution`；`src/control/generic-policy-manager.ts` 从层文件读出该状态。
+- **消费**：`resolveGroupSelection`（`src/control/model-group/group-selection.ts`）把它与有效成员 E 合成为 `GroupSelectionResolution`；`src/control/model-group/generic-policy-manager.ts` 从层文件读出该状态。
 
 ### 3. 行为契约
 
@@ -1927,7 +1934,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 6. 扩展点
 
 - 组态物理存储形状由各策略管理器决定；内置通用管理器把每层记录存为同目录 `model-groups.yaml`（`upsertGroupStateFile` / `deleteGroupStateFile` 只改单行、保留其余行）且不触碰 `registry.yaml`。
-- `resolveGroupSelection` 是唯一组态解析核心（`src/control/group-selection.ts`）；读面经 `src/control/group-read.ts` 接入 `RegistryView.groups`（#264），写面基线与 ALL 原语在 #265 接入。
+- `resolveGroupSelection` 是唯一组态解析核心（`src/control/model-group/group-selection.ts`）；读面经 `src/control/model-group/group-read.ts` 接入 `RegistryView.groups`（#264），写面基线与 ALL 原语在 #265 接入。
 
 ### 7. 示例或测试指针
 
@@ -1947,7 +1954,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 2. 定义 / 入口
 
 - **定义**：`src/contract/management.ts`（`ManagementDiagnostic`、`ManagementDiagnosticCode`）；经 `src/contract/index.ts` 导出。
-- **产出 / 消费**：`resolveGroupSelection`、`resolveResourceOwnership` / `resolveResourceOwnerships`、`policy-managers` 路由与内置通用管理器产出；`RegistryView.groups[].diagnostics` 与顶层 `RegistryView.diagnostics` 原样承载；`read-manifest.ts` 对全部字段分类。
+- **产出 / 消费**：`resolveGroupSelection`、`resolveResourceOwnership` / `resolveResourceOwnerships`、模型组 `createPolicyManagement` 路由与内置通用管理器产出；`RegistryView.groups[].diagnostics` 与顶层 `RegistryView.diagnostics` 原样承载；`read-manifest.ts` 对全部字段分类。
 
 ### 3. 行为契约
 
@@ -1987,7 +1994,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 2. 定义 / 入口
 
 - **定义**：`src/contract/management.ts`（`GroupSelectionRecord`、`GroupSelectionMode`、`GROUP_SELECTION_MODES`）；经 `src/contract/index.ts` 导出。
-- **规范化与消费**：`normalizeSelectionRecord`（`src/control/group-selection.ts`）把非 `custom` 的 `active` 丢弃、重复项保序去重、空 `custom` 归一 `none`；内置通用管理器以同目录 `model-groups.yaml` 的一行 JSON 记录持久化。
+- **规范化与消费**：`normalizeSelectionRecord`（`src/control/model-group/group-selection.ts`）把非 `custom` 的 `active` 丢弃、重复项保序去重、空 `custom` 归一 `none`；内置通用管理器以同目录 `model-groups.yaml` 的一行 JSON 记录持久化。
 
 ### 3. 行为契约
 
@@ -2028,7 +2035,7 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 ### 2. 定义 / 入口
 
 - **定义**：`src/contract/management.ts`（`GroupSelectionResolution`、`GroupSelectionResolutionStatus`、`GroupSelectionResolutionInput`）；经 `src/contract/index.ts` 导出。
-- **核心**：`resolveGroupSelection` / `normalizeSelectionRecord`（`src/control/group-selection.ts`）；经 `src/control/index.ts` 导出，作为读面（#264）与写面（#265）共用实现。
+- **核心**：`resolveGroupSelection` / `normalizeSelectionRecord`（`src/control/model-group/group-selection.ts`）；经 `src/control/index.ts` 导出，作为读面（#264）与写面（#265）共用实现。
 
 ### 3. 行为契约
 
