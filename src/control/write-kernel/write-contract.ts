@@ -10,7 +10,9 @@ import type {
   WriteDiagnosticKey,
   WriteReportDigest,
 } from '../../contract/index.ts'
+import type { AgentDefinition, AliasDefinition, ModelDefinition } from '../../contract/index.ts'
 import type { BlockId, DocumentEdit } from '../document/types.ts'
+import type { AgentDiagnosticsCounts, AgentResource, ModelResource } from '../client-contract/read-resources.ts'
 import type { ModelLandingReadOnlyReason } from './model-entry.ts'
 import type { RegistryEdit } from './registry-edit-contract.ts'
 
@@ -164,7 +166,30 @@ export interface ResourceWriteRequest {
 export type ResourceApplyResult =
   | { readonly kind: 'stale-plan' }
   | { readonly kind: 'plan-rejected'; readonly rejections: readonly WriteRejection[] }
-  | { readonly kind: 'report'; readonly report: WriteReport }
+  | {
+      readonly kind: 'report'
+      readonly report: WriteReport
+      /**
+       * Thin post-write resource representation (#293 / W3-2): present on every
+       * successful non-DELETE resource apply (including net-zero `unchanged`),
+       * absent on DELETE and on write-stage failure reports. It is projected
+       * from the same authoritative post-write read as `report.digests`.
+       */
+      readonly resource?: ResourceWriteRepresentation | undefined
+    }
+
+/** The thin server-side write representation union (#293 / #307). */
+export type ResourceWriteRepresentation = AgentResource | ModelResource | AliasDefinition
+
+/**
+ * One authoritative post-write read of the written resource target (#307).
+ * Raw definitions + same-generation diagnostics counts; the server projection
+ * turns this into the thin resource representation without composing blocks.
+ */
+export type ResourceWriteAuthority =
+  | { readonly kind: 'agent'; readonly agent: AgentDefinition; readonly counts: AgentDiagnosticsCounts }
+  | { readonly kind: 'model'; readonly model: ModelDefinition }
+  | { readonly kind: 'alias'; readonly alias: AliasDefinition }
 
 /**
  * Commit reports write failures as data; only a post-write digest read or

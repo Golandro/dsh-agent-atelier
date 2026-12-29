@@ -85,6 +85,7 @@ import {
   type WriteResult,
 } from './write-kernel/index.ts'
 import { projectLegacyPlan, projectLegacyReport } from './legacy-writes.ts'
+import { projectResourceWriteRepresentation, readResourceWriteAuthority } from './resource-projection.ts'
 import {
   currentSelectionOf,
   effectiveGroupMembersOf,
@@ -552,6 +553,11 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     resolveDshHome: dependencies.resolveDshHome,
     ...(dependencies.resolveAgentsHome === undefined ? {} : { resolveAgentsHome: dependencies.resolveAgentsHome }),
     ...(dependencies.writeBaseDigest === undefined ? {} : { writeBaseDigest: dependencies.writeBaseDigest }),
+    readResourceAuthority: (target, scope, identity) => readResourceWriteAuthority({
+      agentRegistry: dependencies.agentRegistry,
+      aliasRegistry: dependencies.aliasRegistry,
+    }, target, scope, identity),
+    projectResourceRepresentation: projectResourceWriteRepresentation,
   })
 
   /** Scope clear with the same walk as the read/write face; missing scope is user-global. */

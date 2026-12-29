@@ -319,12 +319,12 @@ _Owner_: control
 _Avoid_: 首失败行定状态、两套并行状态映射
 
 **写报告摘要（WriteReport.digests）**:
-RPC / 旧兼容写方法 `WriteReport` 的必填摘要元数据：只为成功写目标给一条 `{ resourceId, entryETag, chunks }`，`resourceId` 为 `agent:<name>` 或 `model:<name>`；`entryETag` 为 `b3s:…` 或 `null`（为 `null` 时 `chunks: []`，模型缺 `sysPrompt` 或空串即此边界），`chunks` 按 slot 升序、条目按 `resourceId` 升序；Agent 空正文仍是 0 字节单 chunk 的 entry。写成功后按实际受影响作用域级联失效，再经一次权威写后 registry 读取/重算（读取仍用写请求作用域），不自行散列落盘字节；`/commit` 计划保留 `agentName` 映射，`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑有条目，`deleteModel` 无墓碑，`setAvailable` 与别名编辑无条目；部分失败只列成功者、失败/拒绝写为 `[]`；读取/重算失败显式内部错误，绝不返回 200 + 残缺摘要。`/plan` 无摘要元数据；RPC `apply*Write` 返回必填 digests 的 `{ cwd, report }`；REST 资源写按 #228/#261 返回更新后的资源表示/状态，不套 `WriteReport`；客户端经 `ResourceWritePort` 只透传服务端摘要元数据，不计算摘要、不组装 entry。
+RPC / 旧兼容写方法 `WriteReport` 的必填摘要元数据：只为成功写目标给一条 `{ resourceId, entryETag, chunks }`，`resourceId` 为 `agent:<name>` 或 `model:<name>`；`entryETag` 为 `b3s:…` 或 `null`（为 `null` 时 `chunks: []`，模型缺 `sysPrompt` 或空串即此边界），`chunks` 按 slot 升序、条目按 `resourceId` 升序；Agent 空正文仍是 0 字节单 chunk 的 entry。写成功后按实际受影响作用域级联失效，再经一次权威写后 registry 读取/重算（读取仍用写请求作用域），不自行散列落盘字节；`/commit` 计划保留 `agentName` 映射，`/registry` 仅 `setSysPrompt` / `addModel` 等影响提示词的编辑有条目，`deleteModel` 无墓碑，`setAvailable` 与别名编辑无条目；部分失败只列成功者、失败/拒绝写为 `[]`；读取/重算失败显式内部错误，绝不返回 200 + 残缺摘要。`/plan` 无摘要元数据；RPC `apply*Write` 返回必填 digests 的 `{ cwd, report }` 并在同结果平铺写后薄 `resource`（#293 / #307：agent 恒有；model / alias 非 DELETE 成功必有、DELETE 缺席），digests 与 `resource.entryETag` / `chunks` 来自写后同一次权威读取、不重复 BLAKE3；非提示词 model / alias 编辑与净零 `unchanged` 也返回当前权威表示，DELETE 不读表示；写后读取 / 摘要 / 投影失败显式 500 `internal` / `agent-atelier/internal` 且无 report / resource。REST 资源写按 #228/#261 返回同一 handler 结果中的更新后资源表示/状态（顶层可带 `unchanged: true`），不套 `WriteReport`，不再经 detail / list 补读；客户端经 `ResourceWritePort` 只透传服务端摘要元数据与资源表示，不计算摘要、不组装 entry。
 _Owner_: control
 _Avoid_: 读面清单令牌（读面内容令牌，不是写报告）、chunk ETag 充当 entry ETag、墓碑条目、客户端自算摘要
 
 **REST 资源写面（resource write face）**:
-#261 的单实体 REST 写面：`PATCH /agent-atelier/agents/<provider>/<origin>/<name>`、`PATCH/POST/DELETE /agent-atelier/models/<modelName>`、`PATCH/POST/DELETE /agent-atelier/aliases/<alias>`；mutation 信封（marker + JSON content-type + body `{ edits[], base? }`），`cwd` 走严格查询（缺省兼容 body `cwd`、软边界），路径段严格百分号编码 / 解码。成功 PATCH 200 / POST 201 / DELETE 204，成功体只返回更新后的资源表示（或删除无 body），顶层可带 `unchanged: true`，不套 `WriteReport`、不附读面令牌或读面体、不设 ETag；资源 reader 的非法 kind / 身份 / 未知资源 / MAX_EDITS → 400 `invalid-request`；计划拒绝 400 `edit-rejected` + `rejections` 零写无 report；base 不符 409 `stale-plan` 优先且零写无 report；写阶段失败按 `foldWriteReport` 且带完整 `WriteReport`；写后摘要失败 500 `internal` 无 report；不使用 `If-Match` / 条件写。RPC 侧对应 `planAgentWrite` / `applyAgentWrite` 等 6 个方法（plan 返回 `{cwd, plan}` 带 base，apply 返回 `{cwd, report}` 必填 digests），错误码对齐 REST；旧写路由与旧客户端成员保留。
+#261 的单实体 REST 写面：`PATCH /agent-atelier/agents/<provider>/<origin>/<name>`、`PATCH/POST/DELETE /agent-atelier/models/<modelName>`、`PATCH/POST/DELETE /agent-atelier/aliases/<alias>`；mutation 信封（marker + JSON content-type + body `{ edits[], base? }`），`cwd` 走严格查询（缺省兼容 body `cwd`、软边界），路径段严格百分号编码 / 解码。成功 PATCH 200 / POST 201 / DELETE 204，成功体只返回更新后的资源表示（或删除无 body），顶层可带 `unchanged: true`，不套 `WriteReport`、不附读面令牌或读面体、不设 ETag；表示与写报告摘要来自写后同一次权威读取且由服务端唯一薄投影（`src/control/resource-projection.ts`）产出，不读正文 / 不 compose / 不补读详情或列表；资源 reader 的非法 kind / 身份 / 未知资源 / MAX_EDITS → 400 `invalid-request`；计划拒绝 400 `edit-rejected` + `rejections` 零写无 report；base 不符 409 `stale-plan` 优先且零写无 report；写阶段失败按 `foldWriteReport` 且带完整 `WriteReport`；写后读取 / 摘要 / 投影失败 500 `internal` 无 report / resource；DELETE 不读表示且无 resource；不使用 `If-Match` / 条件写。RPC 侧对应 `planAgentWrite` / `applyAgentWrite` 等 6 个方法（plan 返回 `{cwd, plan}` 带 base，apply 返回 `{cwd, report, resource?}`，report 必填 digests；agent 恒有 resource，model / alias 非 DELETE 必有、DELETE 缺席），错误码对齐 REST；旧写路由与旧客户端成员保留。
 _Owner_: control
 _Avoid_: 资源写成功套 `WriteReport` / 读面令牌 / 读面体、把信封错误做成 `WriteRejection`、在写阶段非 2xx 丢 report、动作式新 `/plan` 路由或 `/change-set-*`、`If-Match` 条件写
 
@@ -334,7 +334,7 @@ _Owner_: control
 _Avoid_: 新动作式 `plan` REST 路由、通用 `/change-set-*`、把 `{cwd, plan}` 塞回 REST、plan 接收 base、计划资源写盘
 
 **资源写端口（ResourceWritePort）**:
-控制客户端可选能力端口，承载单实体资源（Agent 文档、模型条目、别名）的计划预览与原子应用，不扩冻结**客户端控制端口**；计划先预览并返回不透明读集基线，应用按编辑语义创建 / 修改 / 删除并归一为面中立结果，服务端独占摘要与表示组装，客户端只透传；失败沿用统一客户端错误与中止语义，三适配器职责等价。
+控制客户端可选能力端口，承载单实体资源（Agent 文档、模型条目、别名）的计划预览与原子应用，不扩冻结**客户端控制端口**；计划先预览并返回不透明读集基线，应用按编辑语义创建 / 修改 / 删除并归一为判别联合结果 `ResourceWriteOutcome`（200/201 必带 `resource`，含 `unchanged`；204 无 `resource` 且 `unchanged: false`），服务端独占同源摘要与薄表示，客户端只透传并校验形状（缺 / 畸形 / DELETE 带表示按 500 `internal`），三适配器不再经 detail / list 补读；失败沿用统一客户端错误与中止语义，三适配器职责等价。
 _Owner_: control
 _Avoid_: 扩冻结 `ControlClient` 成员、客户端自算摘要 / 组装 entry、把全能力聚合当结构守卫、用单能力名命名多能力交叉、消费者复制端口接口或守卫、条件写
 

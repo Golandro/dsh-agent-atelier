@@ -23,7 +23,7 @@ import type {
 } from '../../contract/index.ts'
 import { errorMessage } from '../client-contract/client-errors.ts'
 import type { RegistryEdit } from './registry-edit-contract.ts'
-import type { WriteResult } from './write-contract.ts'
+import type { ResourceWriteAuthority, WriteResult } from './write-contract.ts'
 
 /** Explicit failure of a post-write digest read or recompute. */
 export class WriteDigestError extends Error {
@@ -103,6 +103,31 @@ function chunkListOf(resourceId: string, digests: PromptDigests): readonly Promp
 function digestEntryOf(resourceId: WriteReportDigest['resourceId'], digests: PromptDigests | undefined): WriteReportDigest {
   if (digests === undefined) throw new WriteDigestError(`post-write prompt digest is missing for ${resourceId}`)
   return { resourceId, entryETag: digests.entryETag, chunks: chunkListOf(resourceId, digests) }
+}
+
+/**
+ * Digest row of one authoritative post-write read (#293 / #307): agent and
+ * prompt-affecting model targets derive both digests and the thin resource
+ * representation from the same definition, so they cannot disagree.
+ */
+export function digestEntryOfAuthority(
+  target: WriteDigestTarget,
+  authority: ResourceWriteAuthority,
+): WriteReportDigest {
+  if (target.kind === 'agent') {
+    if (authority.kind !== 'agent') {
+      throw new WriteDigestError(`post-write prompt digest source mismatch for agent:${target.name}`)
+    }
+    return digestEntryOf(`agent:${target.name}` as const, authority.agent.digests)
+  }
+  if (authority.kind !== 'model') {
+    throw new WriteDigestError(`post-write prompt digest source mismatch for model:${target.name}`)
+  }
+  const resourceId = `model:${target.name}` as const
+  if (authority.model.sysPrompt === undefined || authority.model.sysPrompt === '') {
+    return { resourceId, entryETag: null, chunks: [] }
+  }
+  return digestEntryOf(resourceId, authority.model.digests)
 }
 
 async function agentDigestOf(source: WriteDigestSource, name: string): Promise<WriteReportDigest> {

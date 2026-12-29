@@ -26,11 +26,14 @@ import {
   ResultValidationError,
   validateAgentCollectionPayload,
   validateAgentDetailPayload,
+  validateAgentResource,
   validateAliasCollectionPayload,
+  validateAliasResource,
   validateChunkPayload,
   validateChunkPayloadList,
   validateModelCollectionPayload,
   validateModelDetailPayload,
+  validateModelResource,
 } from '../../control/client-contract/result-validation.ts'
 import {
   REGISTRY_KINDS,
@@ -61,6 +64,7 @@ import type {
 } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   AgentAtelierRpcNamespace,
+  AgentResource,
   ControlHandler,
   EndpointGroupAvailabilityApplyPayload,
   EndpointGroupSelectionPlanPayload,
@@ -72,8 +76,10 @@ import type {
   GroupSelectionRequest,
   GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
+  ModelResource,
   RegistryViewQuery,
 } from '../../control/index.ts'
+import type { AliasDefinition } from '../../contract/index.ts'
 import type {
   EndpointOperationParameter,
   EndpointParameterKind,
@@ -373,11 +379,47 @@ const writeResultCodec = (symbol: string, subject: string): TypertCodec => stric
 const commitResultCodec = writeResultCodec('dsh-agent-atelier#commit-result', 'commit')
 const registryResultCodec = writeResultCodec('dsh-agent-atelier#registry-result', 'registry')
 const planAgentWriteResultCodec = planWriteResultCodec('planAgentWrite')
-const applyAgentWriteResultCodec = writeResultCodec('dsh-agent-atelier#applyAgentWrite-result', 'applyAgentWrite')
 const planModelWriteResultCodec = planWriteResultCodec('planModelWrite')
-const applyModelWriteResultCodec = writeResultCodec('dsh-agent-atelier#applyModelWrite-result', 'applyModelWrite')
 const planAliasWriteResultCodec = planWriteResultCodec('planAliasWrite')
-const applyAliasWriteResultCodec = writeResultCodec('dsh-agent-atelier#applyAliasWrite-result', 'applyAliasWrite')
+
+/** apply*Write result codec: report + optional/required thin resource representation (#293 / #307). */
+function applyWriteResultCodec(
+  symbol: string,
+  subject: string,
+  validateResource: (value: unknown, subject?: string) => unknown,
+  required: boolean,
+): TypertCodec {
+  return strictResultCodec(symbol, (value) => {
+    const result = expectRecord(value, subject)
+    expectCwd(result, subject)
+    expectReport(result, subject)
+    if (result.resource === undefined) {
+      if (required) throw new TypeError(`${subject}.resource must be an object`)
+    } else {
+      sharedValidated(() => validateResource(result.resource, `${subject}.resource`))
+    }
+    return value
+  })
+}
+
+const applyAgentWriteResultCodec = applyWriteResultCodec(
+  'dsh-agent-atelier#applyAgentWrite-result',
+  'applyAgentWrite',
+  validateAgentResource,
+  true,
+)
+const applyModelWriteResultCodec = applyWriteResultCodec(
+  'dsh-agent-atelier#applyModelWrite-result',
+  'applyModelWrite',
+  validateModelResource,
+  false,
+)
+const applyAliasWriteResultCodec = applyWriteResultCodec(
+  'dsh-agent-atelier#applyAliasWrite-result',
+  'applyAliasWrite',
+  validateAliasResource,
+  false,
+)
 
 const invalidateResultCodec = strictResultCodec('dsh-agent-atelier#invalidate-result', (value) => {
   const result = expectRecord(value, 'invalidate')
@@ -791,14 +833,14 @@ export interface HostEndpointService {
   assemblies(...args: Parameters<AgentAtelierRpcNamespace['assemblies']>): ReturnType<ControlHandler['assemblies']>
   registryLayers(...args: Parameters<AgentAtelierRpcNamespace['registryLayers']>): ReturnType<ControlHandler['registryLayers']>
   planAgentWrite(...args: Parameters<AgentAtelierRpcNamespace['planAgentWrite']>): ReturnType<ControlHandler['planAgentWrite']>
-  applyAgentWrite(...args: Parameters<AgentAtelierRpcNamespace['applyAgentWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
+  applyAgentWrite(...args: Parameters<AgentAtelierRpcNamespace['applyAgentWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport; readonly resource: AgentResource }>
   planGroupSelection(...args: Parameters<AgentAtelierRpcNamespace['planGroupSelection']>): Promise<EndpointGroupSelectionPlanPayload>
   applyGroupSelection(...args: Parameters<AgentAtelierRpcNamespace['applyGroupSelection']>): HostGroupSelectionApplyStream
   applyGroupAvailability(...args: Parameters<AgentAtelierRpcNamespace['applyGroupAvailability']>): Promise<GroupAvailabilityApplyPayload>
   planModelWrite(...args: Parameters<AgentAtelierRpcNamespace['planModelWrite']>): ReturnType<ControlHandler['planModelWrite']>
-  applyModelWrite(...args: Parameters<AgentAtelierRpcNamespace['applyModelWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
+  applyModelWrite(...args: Parameters<AgentAtelierRpcNamespace['applyModelWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport; readonly resource?: ModelResource }>
   planAliasWrite(...args: Parameters<AgentAtelierRpcNamespace['planAliasWrite']>): ReturnType<ControlHandler['planAliasWrite']>
-  applyAliasWrite(...args: Parameters<AgentAtelierRpcNamespace['applyAliasWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
+  applyAliasWrite(...args: Parameters<AgentAtelierRpcNamespace['applyAliasWrite']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport; readonly resource?: AliasDefinition }>
 }
 
 /** Structural mirror of the host `typert` service contribution contract. */
@@ -873,10 +915,26 @@ function assertGroupSelectionReport(cwd: string | null, report: GroupSelectionWr
   throw new RemoteError('agent-atelier/internal', message, { cwd, report })
 }
 
+/** Enforce the per-request DELETE vs non-DELETE resource presence rule at the RPC service boundary. */
+function isDeleteWriteEdits(kind: 'model' | 'alias', edits: readonly RegistryEdit[]): boolean {
+  return kind === 'model'
+    ? edits.some((edit) => edit.kind === 'deleteModel')
+    : edits.some((edit) => edit.kind === 'deleteAlias')
+}
+
 /** Map one resource write endpoint answer onto the RPC result / RemoteError vocabulary. */
-function resourceWriteRpcResult(
+function resourceWriteRpcResult<Resource>(
   outcome: Awaited<ReturnType<ControlHandler['applyAgentWrite']>>,
-): { readonly cwd: string | null; readonly report: WriteReport } {
+  expectation: 'required',
+): { readonly cwd: string | null; readonly report: WriteReport; readonly resource: Resource }
+function resourceWriteRpcResult<Resource>(
+  outcome: Awaited<ReturnType<ControlHandler['applyAgentWrite']>>,
+  expectation: 'forbidden',
+): { readonly cwd: string | null; readonly report: WriteReport }
+function resourceWriteRpcResult<Resource>(
+  outcome: Awaited<ReturnType<ControlHandler['applyAgentWrite']>>,
+  expectation: 'required' | 'forbidden',
+): { readonly cwd: string | null; readonly report: WriteReport; readonly resource?: Resource } {
   if (outcome.kind === 'stale-plan') {
     throw new RemoteError('agent-atelier/stale-plan', STALE_PLAN_MESSAGE, { cwd: outcome.cwd })
   }
@@ -885,7 +943,16 @@ function resourceWriteRpcResult(
     throw new RemoteError('agent-atelier/edit-rejected', message, { cwd: outcome.cwd, rejections: outcome.rejections })
   }
   assertWriteReport(outcome.cwd, outcome.report)
-  return { cwd: outcome.cwd, report: outcome.report }
+  if (expectation === 'forbidden') {
+    if (outcome.resource !== undefined) {
+      throw new RemoteError('agent-atelier/internal', 'DELETE resource write must not carry a resource representation', { cwd: outcome.cwd })
+    }
+    return { cwd: outcome.cwd, report: outcome.report }
+  }
+  if (outcome.resource === undefined) {
+    throw new RemoteError('agent-atelier/internal', 'resource write is missing its resource representation', { cwd: outcome.cwd })
+  }
+  return { cwd: outcome.cwd, report: outcome.report, resource: outcome.resource as Resource }
 }
 
 /** Build the service binding, strict descriptors and contribution over one handler. */
@@ -1138,10 +1205,10 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
       base?: string,
       cwd?: string | null,
       signal?: AbortSignal,
-    ): Promise<{ readonly cwd: string | null; readonly report: WriteReport }> {
+    ): Promise<{ readonly cwd: string | null; readonly report: WriteReport; readonly resource: AgentResource }> {
       return await capture(cwd ?? null, async () => {
         const outcome = await handler.applyAgentWrite(providerId, origin, agentName, edits, base, cwd, { signal })
-        return resourceWriteRpcResult(outcome)
+        return resourceWriteRpcResult<AgentResource>(outcome, 'required')
       })
     },
 
@@ -1160,10 +1227,13 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
       base?: string,
       cwd?: string | null,
       signal?: AbortSignal,
-    ): Promise<{ readonly cwd: string | null; readonly report: WriteReport }> {
+    ): Promise<{ readonly cwd: string | null; readonly report: WriteReport; readonly resource?: ModelResource }> {
       return await capture(cwd ?? null, async () => {
         const outcome = await handler.applyModelWrite(modelName, edits, base, cwd, { signal })
-        return resourceWriteRpcResult(outcome)
+        if (isDeleteWriteEdits('model', edits)) {
+          return resourceWriteRpcResult<ModelResource>(outcome, 'forbidden')
+        }
+        return resourceWriteRpcResult<ModelResource>(outcome, 'required')
       })
     },
 
@@ -1182,10 +1252,13 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
       base?: string,
       cwd?: string | null,
       signal?: AbortSignal,
-    ): Promise<{ readonly cwd: string | null; readonly report: WriteReport }> {
+    ): Promise<{ readonly cwd: string | null; readonly report: WriteReport; readonly resource?: AliasDefinition }> {
       return await capture(cwd ?? null, async () => {
         const outcome = await handler.applyAliasWrite(alias, edits, base, cwd, { signal })
-        return resourceWriteRpcResult(outcome)
+        if (isDeleteWriteEdits('alias', edits)) {
+          return resourceWriteRpcResult<AliasDefinition>(outcome, 'forbidden')
+        }
+        return resourceWriteRpcResult<AliasDefinition>(outcome, 'required')
       })
     },
 

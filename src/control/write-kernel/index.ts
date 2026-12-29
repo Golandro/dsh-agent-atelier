@@ -50,7 +50,9 @@ export type {
 } from './registry-edit-contract.ts'
 export type {
   ResourceApplyResult,
+  ResourceWriteAuthority,
   ResourceWriteEdit,
+  ResourceWriteRepresentation,
   ResourceWriteRequest,
   WriteFailure,
   WriteFailureCode,

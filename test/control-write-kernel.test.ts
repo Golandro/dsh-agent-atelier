@@ -15,6 +15,7 @@ import {
   planDocumentEdits,
   writeBaseOf,
   writePreparedFile,
+  type ResourceWriteRepresentation,
   type ResourceWriteRequest,
   type WriteKernelDependencies,
   type WritePlan,
@@ -114,7 +115,7 @@ function modelDefinition(name: string, overrides: Partial<ModelDefinition> = {})
   return { modelName: name, provider: 'openai', model: name, available: false, modelGroup: 'g', source: 'project-dsh', path: REGISTRY, ...overrides }
 }
 
-function createKernelFixture(options: { readonly docText?: string; readonly registryText?: string } = {}) {
+function createKernelFixture(options: { readonly docText?: string; readonly registryText?: string; readonly projectionFailure?: boolean } = {}) {
   const fs = createFakeFs({
     [join(PROJECT, '.git')]: '',
     [DOC]: options.docText ?? DOC_TEXT,
@@ -124,6 +125,8 @@ function createKernelFixture(options: { readonly docText?: string; readonly regi
   let agentGetCalls = 0
   let postInvalidationAgentGets = 0
   let modelGetCalls = 0
+  let authorityReads = 0
+  let postInvalidationAuthorityReads = 0
   const agentRegistry: AgentRegistry = {
     get: async (name) => {
       agentGetCalls += 1
@@ -156,6 +159,44 @@ function createKernelFixture(options: { readonly docText?: string; readonly regi
       return { cwd: cwd ?? null, projectRoot: cwd === null ? null : resolve(cwd) }
     },
     resolveDshHome: () => DSH_HOME,
+    readResourceAuthority: async (target) => {
+      authorityReads += 1
+      if (invalidations.agents.length > 0 || invalidations.aliases.length > 0) postInvalidationAuthorityReads += 1
+      if (target.kind === 'agent') {
+        return { kind: 'agent', agent: agentDefinition(DOC), counts: { errors: 0, hints: 0 } }
+      }
+      if (target.kind === 'model') {
+        const model = modelDefinition(target.name, {
+          available: true,
+          sysPrompt: 'Talk.',
+          digests: { entryETag: 'model-etag', chunks: [{ slot: 0, etag: 'model-chunk' }] },
+        })
+        return { kind: 'model', model }
+      }
+      return {
+        kind: 'alias',
+        alias: { alias: target.name, targets: ['alpha'], source: 'project-dsh', path: REGISTRY },
+      }
+    },
+    projectResourceRepresentation: (authority): ResourceWriteRepresentation => {
+      if (options.projectionFailure === true) throw new Error('projection exploded')
+      if (authority.kind === 'agent') {
+        return {
+          agentName: authority.agent.agentName,
+          entryETag: authority.agent.digests.entryETag,
+          chunks: authority.agent.digests.chunks,
+          diagnostics: authority.counts,
+        } as unknown as ResourceWriteRepresentation
+      }
+      if (authority.kind === 'model') {
+        return {
+          modelName: authority.model.modelName,
+          entryETag: authority.model.digests?.entryETag ?? null,
+          chunks: authority.model.digests?.chunks ?? [],
+        } as unknown as ResourceWriteRepresentation
+      }
+      return authority.alias
+    },
   })
   return {
     fs,
@@ -164,6 +205,8 @@ function createKernelFixture(options: { readonly docText?: string; readonly regi
     get agentGetCalls() { return agentGetCalls },
     get postInvalidationAgentGets() { return postInvalidationAgentGets },
     get modelGetCalls() { return modelGetCalls },
+    get authorityReads() { return authorityReads },
+    get postInvalidationAuthorityReads() { return postInvalidationAuthorityReads },
     clearInvalidations() { invalidations.agents.length = 0; invalidations.aliases.length = 0 },
   }
 }
@@ -193,8 +236,17 @@ describe('write kernel public facade: resource plans and apply', () => {
     if (applied.kind !== 'report') return
     expect(applied.report.results).toEqual([{ ok: true, file: DOC, editIndices: [0] }])
     expect(applied.report.digests.map((digest) => digest.resourceId)).toEqual(['agent:alpha'])
-    expect(fixture.agentGetCalls).toBe(3)
-    expect(fixture.postInvalidationAgentGets).toBe(1)
+    expect(applied.resource).toMatchObject({
+      agentName: 'alpha',
+      entryETag: 'agent-etag',
+      chunks: [{ slot: 0, etag: 'agent-chunk' }],
+      diagnostics: { errors: 0, hints: 0 },
+    })
+    expect(applied.report.digests[0]?.entryETag).toBe('agent-etag')
+    expect(fixture.agentGetCalls).toBe(2)
+    expect(fixture.postInvalidationAgentGets).toBe(0)
+    expect(fixture.authorityReads).toBe(1)
+    expect(fixture.postInvalidationAuthorityReads).toBe(1)
     expect(fixture.invalidations.agents).toEqual([PROJECT])
     expect(fixture.invalidations.aliases).toEqual([PROJECT])
     expect(fixture.fs.files.get(DOC)).toContain('description: second')
@@ -272,6 +324,43 @@ describe('write kernel public facade: resource plans and apply', () => {
     expect(applied.report.results).toEqual([expect.objectContaining({ ok: false, file: DOC, code: 'io-error' })])
     expect(applied.report.digests).toEqual([])
     expect(fixture.invalidations.agents).toEqual([])
+  })
+
+  it('rejects a representation projection failure without a partial report or resource', async () => {
+    const fixture = createKernelFixture({ projectionFailure: true })
+    const error = await fixture.kernel.applyResource({
+      resource: { kind: 'agent', name: 'alpha' },
+      edits: [DESCRIPTION_EDIT],
+    }, { cwd: PROJECT }).then(() => undefined, (caught: unknown) => caught as Error)
+    expect(error?.message).toContain('post-write resource projection failed: projection exploded')
+    expect(fixture.authorityReads).toBe(1)
+    expect(fixture.fs.files.get(resolve(DOC))).toContain('description: second')
+  })
+
+  it('reads model representations for non-prompt edits and skips the read for DELETE', async () => {
+    const fixture = createKernelFixture()
+    const grouped = await fixture.kernel.applyResource({
+      resource: { kind: 'model', name: 'alpha' },
+      edits: [{ kind: 'setModelGroup', modelName: 'alpha', modelGroup: 'team' }],
+    }, { cwd: PROJECT })
+    expect(grouped.kind).toBe('report')
+    if (grouped.kind === 'report') {
+      expect(grouped.report.digests).toEqual([])
+      expect(grouped.resource).toMatchObject({ modelName: 'alpha' })
+    }
+    expect(fixture.authorityReads).toBe(1)
+
+    const deletedFixture = createKernelFixture()
+    const deleted = await deletedFixture.kernel.applyResource({
+      resource: { kind: 'model', name: 'alpha' },
+      edits: [{ kind: 'deleteModel', modelName: 'alpha' }],
+    }, { cwd: PROJECT })
+    expect(deleted.kind).toBe('report')
+    if (deleted.kind === 'report') {
+      expect(deleted.report.digests).toEqual([])
+      expect(deleted.resource).toBeUndefined()
+    }
+    expect(deletedFixture.authorityReads).toBe(0)
   })
 })
 

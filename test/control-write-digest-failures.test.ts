@@ -38,6 +38,7 @@ const JSON_HEADERS = { 'content-type': 'application/json', [CLIENT_MARKER_HEADER
 interface AgentHooks {
   readonly get: (name: string) => Promise<AgentDefinition | undefined>
   readonly list?: () => Promise<readonly AgentDefinition[]>
+  readonly diagnostics?: () => Promise<readonly AgentDiagnostic[]>
   readonly invalidate?: () => void
 }
 
@@ -45,7 +46,7 @@ function agentRegistryOf(hooks: AgentHooks): AgentRegistry {
   return {
     get: (name) => hooks.get(name),
     list: hooks.list ?? (async () => []),
-    diagnostics: async (): Promise<readonly AgentDiagnostic[]> => [],
+    diagnostics: hooks.diagnostics ?? (async (): Promise<readonly AgentDiagnostic[]> => []),
     invalidate: hooks.invalidate ?? (() => {}),
   }
 }
@@ -429,5 +430,98 @@ describe('post-write recompute reads once per successful target in the new gener
     expect(events).toEqual([])
     expect(getCalls.ghost).toBe(0)
     expect(invalidations).toBe(0)
+  })
+})
+
+function resourceFailureHarness(mode: 'read-throw' | 'missing' | 'malformed') {
+  const { files, fileSystem } = createMemoryFileSystem({ [ALPHA_DOC]: ALPHA_TEXT })
+  let invalidations = 0
+  const agentRegistry = agentRegistryOf({
+    async get(name) {
+      return name === 'alpha' ? agentDefinition('alpha', 'Alpha body', digestsOf('old')) : undefined
+    },
+    async list() {
+      if (invalidations === 0) return [agentDefinition('alpha', 'Alpha body', digestsOf('old'))]
+      if (mode === 'read-throw') throw new Error('authority read blew up')
+      if (mode === 'missing') return []
+      return [{ ...agentDefinition('alpha', 'New body', digestsOf('new')), digests: { entryETag: '', chunks: [] } }]
+    },
+    async diagnostics() { return [] },
+    invalidate: () => { invalidations += 1 },
+  })
+  const aliasRegistry = aliasRegistryOf({
+    getModel: async () => undefined,
+    snapshot: async () => ({ models: [], aliases: [] }),
+    invalidate: () => {},
+  })
+  const core = createControlCore({
+    agentRegistry,
+    aliasRegistry,
+    fileSystem,
+    resolveProjectRoot: () => PROJECT,
+    resolveDshHome: () => DSH_HOME,
+  })
+  return { core, files, invalidations: () => invalidations }
+}
+
+describe('post-write resource read and projection failures', () => {
+  it.each([
+    ['read-throw', /authority read blew up/u],
+    ['missing', /target is missing|unknown agent resource/u],
+    ['malformed', /post-write prompt digest is missing an entry ETag for agent:alpha/u],
+  ] as const)('surfaces %s as explicit internal with no partial report or resource', async (mode, message) => {
+    const harness = resourceFailureHarness(mode)
+    await expect(harness.core.applyResourcePlan({
+      resource: { kind: 'agent', name: 'alpha' },
+      edits: [ALPHA_EDIT],
+    }, { cwd: PROJECT })).rejects.toThrow(message)
+    expect(harness.files.get(ALPHA_DOC)).toContain('New body')
+    expect(harness.invalidations()).toBe(1)
+
+    const wire = await dispatchControlRequest({
+      control: resourceFailureHarness(mode).core,
+      method: 'PATCH',
+      pathname: '/agent-atelier/agents/test/user/alpha',
+      search: new URLSearchParams({ cwd: PROJECT }),
+      headers: JSON_HEADERS,
+      bodyText: JSON.stringify({ edits: [ALPHA_EDIT] }),
+      scanId: 1,
+    })
+    expect(wire.status).toBe(500)
+    expect(wire.headers).toBeUndefined()
+    const body = wire.body as { error?: { code?: string; message?: string }; report?: unknown; resource?: unknown }
+    expect(Object.keys(body)).toEqual(['error'])
+    expect(body.error).toMatchObject({ code: 'internal' })
+    expect(body.error?.message).toMatch(mode === 'missing' ? /post-write resource read failed for agent:alpha/u : message)
+    expect(body.report).toBeUndefined()
+    expect(body.resource).toBeUndefined()
+
+    const rpc = createHostEndpoint(createControlHandler({ core: resourceFailureHarness(mode).core })).service
+    const rpcError = await rpc.applyAgentWrite('test', 'user', 'alpha', [ALPHA_EDIT], undefined, PROJECT)
+      .then(() => undefined, (error: unknown) => error) as { code?: string; details?: { cwd?: string; report?: unknown; resource?: unknown } }
+    expect(rpcError).toMatchObject({ code: 'agent-atelier/internal', details: { cwd: PROJECT } })
+    expect(rpcError.details?.report).toBeUndefined()
+    expect(rpcError.details?.resource).toBeUndefined()
+
+    const memory = createMemoryControlClient(resourceFailureHarness(mode).core, { cwd: PROJECT })
+    const memoryError = await memory.applyAgentWrite(
+      { providerId: 'test', origin: 'user', agentName: 'alpha' },
+      [ALPHA_EDIT],
+    ).then(() => undefined, (error: unknown) => error) as ControlClientError
+    expect(memoryError).toBeInstanceOf(ControlClientError)
+    expect(memoryError).toMatchObject({ status: 500, code: 'internal' })
+    expect(memoryError.report).toBeUndefined()
+    expect(memoryError.rejections).toBeUndefined()
+  })
+
+  it('applies the same failure rule to net-zero unchanged writes without touching the file', async () => {
+    const harness = resourceFailureHarness('read-throw')
+    const unchanged = { kind: 'setBlockText', agentName: 'alpha', blockId: 'prose', text: 'Alpha body\n' } as const
+    await expect(harness.core.applyResourcePlan({
+      resource: { kind: 'agent', name: 'alpha' },
+      edits: [unchanged],
+    }, { cwd: PROJECT })).rejects.toThrow(/authority read blew up/u)
+    expect(harness.files.get(ALPHA_DOC)).toBe(ALPHA_TEXT)
+    expect(harness.invalidations()).toBe(1)
   })
 })

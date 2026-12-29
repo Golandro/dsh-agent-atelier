@@ -54,6 +54,13 @@
 - `WriteReport.digests` 仅用于 RPC（含 #261 的 `apply*Write`）/ 旧兼容写方法；REST 资源写按 #228/#261 的形状返回资源表示，不套 `WriteReport`。客户端经 `ResourceWritePort` 也不计算摘要、不组装 entry，只把 ETag / digests 当不透明字符串。
 - 本仓实现（#256）：共享条目类型 `WriteReportDigest` / `PromptResourceId` 在 `src/contract/digests.ts`，写后目标映射/权威读取/排序与 `WriteDigestError` 在 `src/control/write-kernel/write-digests.ts`（内部 seam）；`/commit` 计划条目携带 `agentName` 身份映射；摘要/写后读取失败在 wire / RPC / 客户端显式内部错误（不返回 200 + 残缺摘要）。统一写内核与旧路由兼容 adapter 由 #259 落定（保留本票摘要 / 写后重读规则）；新 REST 资源写路由与资源表示接线由 #261 落定（REST 表示不套 `WriteReport`；RPC `plan*Write` 只返回带 base 的计划、不返回摘要，`apply*Write` 返回必填 digests 的 `{cwd, report}`；写计划资源响应为 `WritePlan` 本体）。
 
+**修订（#293 / W3-2）**：按 #293 方案 B，写后资源表示与写报告摘要同源：
+
+- RPC `applyAgentWrite` / `applyModelWrite` / `applyAliasWrite` 在既有 `{ cwd, report }` 上平铺附加 `resource`：agent 恒有；model / alias 非 DELETE 成功必有，DELETE 缺席。旧 20 方法、方法数（33）、方法名与参数表不变；REST 仍只序列化同一 handler 结果，成功体直接是薄资源表示（顶层可带 `unchanged`），wire 删除 `representationOf` 二次补读，不再读取正文或组装块。
+- 表示由服务端唯一薄投影 `src/control/resource-projection.ts` 从写后权威读取的 `AgentDefinition`（`agentDiagnosticCountsOf` 计数与 `/agents` 同源）/ `ModelDefinition` / alias 定义产出，复用 browser-safe `agentResourceOf` / `modelResourceOf`；投影不进写内核，不读正文、不 compose blocks、不借道 `agentDetail` / `modelDetail` / `listAliases`。
+- 写内核在同一写临界区失效后的同一授权读取中同时派生 `WriteReport.digests` 与资源表示（同代、无重复 BLAKE3、不散列落盘字节）；非提示词 model / alias 编辑与净零 `unchanged` 也读一次权威表示；DELETE 不读表示、摘要行为不变；写后读取 / 摘要 / 投影任一失败显式 500 `internal` / `agent-atelier/internal`（仅 `cwd` details），不返回 report 或残缺 resource；写阶段失败仍按 `foldWriteReport` 带完整 report。
+- `ResourceWriteOutcome` 收紧为判别联合：200/201 必带 `resource`（`unchanged` 可为 true），204 无 `resource` 且 `unchanged: false`；HTTP / RPC 客户端按方法执行存在 / 禁止规则并校验表示形状（缺 / 畸形 / DELETE 带表示按 500 `internal`），内存适配器同用 core 的薄投影结果且不补读；宿主 strict result codec 校验 apply*Write 结果的 `resource` 形状与存在规则。
+
 ### 6. REST / RPC 分面与迁移
 
 **修订（#265）**：组选择写面是独立于统一变更集 v1 的单组资源写面——`planGroupSelection` / `applyGroupSelection` 与 REST `PATCH /agent-atelier/model-groups/selection` / `POST .../plan` 共用新的独立 `wbase:v1:` 读集 base（只覆盖作用域、层声明、E、组态解析与策略管理器结果 / 诊断，不复用读面清单令牌、entry / chunk ETag、revision 或 scanId，也不存 plan token）；apply 入口保守失效（零写拒绝 / `stale-plan` 也失效），仅真实成功写后做一次权威写后读取 / 重算，不推进任何读令牌；报告为 `GroupSelectionWriteReport`（继承 `WriteReport`，无提示词摘要载荷，`digests: []`），状态折叠 `foldGroupSelectionReport` 与 `foldWriteReport` 共用优先级；RPC 方法数增至 22（#265 两方法），stream 仅作帧视图，一元终态结果仍是权威。

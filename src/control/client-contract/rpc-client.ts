@@ -32,10 +32,16 @@ import {
 } from './group-selection-client.ts'
 import { previewViewOf } from './preview.ts'
 import {
+  ResultValidationError,
+  validateAgentResource,
+  validateAliasResource,
+  validateModelResource,
+} from './result-validation.ts'
+import {
   resourceWriteMethodOf,
   resourceWriteOutcomeOf,
-  resourceWriteStatusOf,
   resourceWriteUnchanged,
+  type ResourceWriteMethod,
 } from './resource-write-port.ts'
 import { createRpcLegacySurface } from './rpc-legacy.ts'
 
@@ -68,7 +74,7 @@ import type {
 } from './read-resources.ts'
 import type { ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
 import type { GroupSelectionApplyOptions } from './group-selection-port.ts'
-import type { ResourceWriteOptions } from './resource-write-port.ts'
+import type { ResourceWriteOptions, ResourceWriteOutcome } from './resource-write-port.ts'
 import type { RegistryView, RegistryViewQuery } from '../registry-view.ts'
 import type { AgentDetailPayload } from '../document/index.ts'
 import type { DocumentEdit } from '../document/types.ts'
@@ -247,7 +253,7 @@ export interface AgentAtelierRpcNamespace {
     base?: string,
     cwd?: string | null,
     signal?: AbortSignal,
-  ): Promise<RpcControlResult<EndpointRegistryPayload>>
+  ): Promise<RpcControlResult<EndpointRegistryPayload & { readonly resource: AgentResource }>>
   planGroupSelection(
     request: GroupSelectionRequest,
     cwd?: string | null,
@@ -279,7 +285,7 @@ export interface AgentAtelierRpcNamespace {
     base?: string,
     cwd?: string | null,
     signal?: AbortSignal,
-  ): Promise<RpcControlResult<EndpointRegistryPayload>>
+  ): Promise<RpcControlResult<EndpointRegistryPayload & { readonly resource?: ModelResource }>>
   planAliasWrite(
     alias: string,
     edits: readonly RegistryEdit[],
@@ -292,7 +298,7 @@ export interface AgentAtelierRpcNamespace {
     base?: string,
     cwd?: string | null,
     signal?: AbortSignal,
-  ): Promise<RpcControlResult<EndpointRegistryPayload>>
+  ): Promise<RpcControlResult<EndpointRegistryPayload & { readonly resource?: AliasDefinition }>>
 }
 
 /** Structural slice of the Client Remote service the connector passes in. */
@@ -566,50 +572,48 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     }
   }
 
-  async function agentRepresentation(
-    target: AgentResourceIdentity,
-    call: ControlClientOptions | undefined,
-  ): Promise<AgentResource | undefined> {
+  function parseRpcResource<Resource>(
+    raw: unknown,
+    validate: (value: unknown, subject?: string) => Resource,
+    subject: string,
+  ): Resource {
     try {
-      const detail = await invoke(
-        (namespace, cwd, signal) => namespace.agentDetail(target.providerId, target.origin, target.agentName, cwd, signal),
-        call,
-      )
-      const { cwd: _cwd, scope: _scope, framing: _framing, blocks: _blocks, ...resource } = detail
-      return resource
+      return validate(raw, `${subject}.resource`)
     } catch (error) {
-      if (error instanceof ControlClientError && error.status === 404 && error.code === 'not-found') return undefined
+      if (error instanceof ResultValidationError) {
+        throw new ControlClientError(500, 'internal', error.message)
+      }
       throw error
     }
   }
 
-  async function modelRepresentation(
-    modelName: string,
-    call: ControlClientOptions | undefined,
-  ): Promise<ModelResource | undefined> {
-    try {
-      const read = await invoke((namespace, cwd, signal) => namespace.modelDetail(modelName, cwd, signal), call)
-      const { cwd: _cwd, scope: _scope, ...resource } = read.value
-      return resource
-    } catch (error) {
-      if (error instanceof ControlClientError && error.status === 404 && error.code === 'not-found') return undefined
-      throw error
+  async function resourceWriteOutcomeOfRpc<Resource>(
+    method: ResourceWriteMethod,
+    result: { readonly report: WriteReport; readonly resource?: unknown },
+    validate: (value: unknown, subject?: string) => Resource,
+    subject: string,
+  ): Promise<ResourceWriteOutcome<Resource>> {
+    const report = reportOrThrow(result.report)
+    const unchanged = resourceWriteUnchanged(report)
+    if (method === 'DELETE') {
+      if (result.resource !== undefined) {
+        throw new ControlClientError(500, 'internal', `${subject} DELETE must not carry a resource representation`)
+      }
+      return resourceWriteOutcomeOf<Resource>(204, undefined, false)
     }
-  }
-
-  async function aliasRepresentation(
-    alias: string,
-    call: ControlClientOptions | undefined,
-  ): Promise<AliasDefinition | undefined> {
-    const list = await invoke((namespace, cwd, signal) => namespace.listAliases(cwd, signal), call)
-    return list.aliases.find((candidate) => candidate.alias === alias)
+    if (result.resource === undefined) {
+      throw new ControlClientError(500, 'internal', `${subject} is missing its resource representation`)
+    }
+    const resource = parseRpcResource(result.resource, validate, subject)
+    const status: 200 | 201 = method === 'POST' ? 201 : 200
+    return resourceWriteOutcomeOf<Resource>(status, resource, unchanged)
   }
 
   async function applyAgentOutcome(
     target: AgentResourceIdentity,
     edits: readonly DocumentEdit[],
     call: ResourceWriteOptions | undefined,
-  ): Promise<{ readonly status: 200 | 201 | 204; readonly resource?: AgentResource | undefined; readonly unchanged: boolean }> {
+  ): Promise<ResourceWriteOutcome<AgentResource>> {
     const method = resourceWriteMethodOf('agent', edits)
     const result = await invoke(
       (namespace, cwd, signal) => namespace.applyAgentWrite(
@@ -623,45 +627,33 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
       ),
       call,
     )
-    const report = reportOrThrow(result.report)
-    const unchanged = resourceWriteUnchanged(report)
-    if (method === 'DELETE') return resourceWriteOutcomeOf<AgentResource>(204, undefined, unchanged)
-    const resource = await agentRepresentation(target, call)
-    return resourceWriteOutcomeOf(resourceWriteStatusOf(method), resource, unchanged)
+    return await resourceWriteOutcomeOfRpc(method, result, validateAgentResource, 'applyAgentWrite')
   }
 
   async function applyModelOutcome(
     modelName: string,
     edits: readonly RegistryEdit[],
     call: ResourceWriteOptions | undefined,
-  ): Promise<{ readonly status: 200 | 201 | 204; readonly resource?: ModelResource | undefined; readonly unchanged: boolean }> {
+  ): Promise<ResourceWriteOutcome<ModelResource>> {
     const method = resourceWriteMethodOf('model', edits)
     const result = await invoke(
       (namespace, cwd, signal) => namespace.applyModelWrite(modelName, edits, call?.base, cwd, signal),
       call,
     )
-    const report = reportOrThrow(result.report)
-    const unchanged = resourceWriteUnchanged(report)
-    if (method === 'DELETE') return resourceWriteOutcomeOf<ModelResource>(204, undefined, unchanged)
-    const resource = await modelRepresentation(modelName, call)
-    return resourceWriteOutcomeOf(resourceWriteStatusOf(method), resource, unchanged)
+    return await resourceWriteOutcomeOfRpc(method, result, validateModelResource, 'applyModelWrite')
   }
 
   async function applyAliasOutcome(
     alias: string,
     edits: readonly RegistryEdit[],
     call: ResourceWriteOptions | undefined,
-  ): Promise<{ readonly status: 200 | 201 | 204; readonly resource?: AliasDefinition | undefined; readonly unchanged: boolean }> {
+  ): Promise<ResourceWriteOutcome<AliasDefinition>> {
     const method = resourceWriteMethodOf('alias', edits)
     const result = await invoke(
       (namespace, cwd, signal) => namespace.applyAliasWrite(alias, edits, call?.base, cwd, signal),
       call,
     )
-    const report = reportOrThrow(result.report)
-    const unchanged = resourceWriteUnchanged(report)
-    if (method === 'DELETE') return resourceWriteOutcomeOf<AliasDefinition>(204, undefined, unchanged)
-    const resource = await aliasRepresentation(alias, call)
-    return resourceWriteOutcomeOf(resourceWriteStatusOf(method), resource, unchanged)
+    return await resourceWriteOutcomeOfRpc(method, result, validateAliasResource, 'applyAliasWrite')
   }
 
   async function applyGroupAvailability(

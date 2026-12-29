@@ -44,15 +44,27 @@ export interface ResourceWriteOptions extends ControlClientOptions {
 /** HTTP verb a resource write maps onto, derived from the resource and edit kinds. */
 export type ResourceWriteMethod = 'PATCH' | 'POST' | 'DELETE'
 
-/** Face-neutral answer of one applied resource write. */
-export interface ResourceWriteOutcome<Resource> {
-  /** 200 modified, 201 created, 204 deleted. */
-  readonly status: 200 | 201 | 204
-  /** Updated resource representation; absent for a 204 deletion. */
-  readonly resource?: Resource | undefined
-  /** True for a net-zero / zero-write success (REST top-level `unchanged: true`). */
-  readonly unchanged: boolean
-}
+/**
+ * Face-neutral answer of one applied resource write (#293 / #307). A
+ * discriminated union: 200/201 always carries the thin resource representation
+ * (including net-zero `unchanged: true` writes), while 204 is a real deletion
+ * with no representation and `unchanged: false`.
+ */
+export type ResourceWriteOutcome<Resource> =
+  | {
+      /** 200 modified or 201 created. */
+      readonly status: 200 | 201
+      /** Updated thin resource representation from the server's post-write read. */
+      readonly resource: Resource
+      /** True for a net-zero / zero-write success (`unchanged: true`). */
+      readonly unchanged: boolean
+    }
+  | {
+      /** 204 deleted; never carries a representation. */
+      readonly status: 204
+      readonly resource?: undefined
+      readonly unchanged: false
+    }
 
 /**
  * Derive the REST verb and resulting status from the resource kind and edits:
@@ -83,13 +95,27 @@ export function resourceWriteUnchanged(report: WriteReport): boolean {
   return report.results.every((row) => row.ok && row.unchanged === true)
 }
 
-/** Assemble one face-neutral resource write outcome, omitting an absent resource. */
+/** Assemble one face-neutral resource write outcome under the #293 union rules. */
+export function resourceWriteOutcomeOf<Resource>(
+  status: 200 | 201,
+  resource: Resource,
+  unchanged: boolean,
+): Extract<ResourceWriteOutcome<Resource>, { readonly status: 200 | 201 }>
+export function resourceWriteOutcomeOf<Resource>(
+  status: 204,
+  resource?: undefined,
+  unchanged?: false,
+): Extract<ResourceWriteOutcome<Resource>, { readonly status: 204 }>
 export function resourceWriteOutcomeOf<Resource>(
   status: 200 | 201 | 204,
-  resource: Resource | undefined,
-  unchanged: boolean,
+  resource?: Resource | undefined,
+  unchanged?: boolean,
 ): ResourceWriteOutcome<Resource> {
-  return { status, ...(resource === undefined ? {} : { resource }), unchanged }
+  if (status === 204) return { status, unchanged: false }
+  if (resource === undefined) {
+    throw new Error('resource write outcome 200/201 requires a resource representation')
+  }
+  return { status, resource, unchanged: unchanged === true }
 }
 
 /** Optional single-entity resource write capability on a `ControlClient`. */

@@ -276,9 +276,41 @@ describe('resource write port contract across memory / HTTP / RPC', () => {
     const unchangedOutcomes = await Promise.all(clients(pair).map((client) => client.applyAgentWrite(ALPHA, netZero)))
     allEqual(unchangedOutcomes)
     expect(unchangedOutcomes[0]).toMatchObject({ status: 200, unchanged: true })
+    expect(unchangedOutcomes[0]?.resource).toEqual(outcomes[0]?.resource)
     for (const core of cores(pair)) {
       expect(core.files.get(DOC)).toContain('description: second')
     }
+  })
+
+  it('does not follow up with agentDetail, modelDetail or listAliases after resource apply', async () => {
+    let representationReads = 0
+    const pair = adapters(() => {
+      const core = createCore()
+      const withSpy = {
+        ...core,
+        agentDetail: async (...args: Parameters<InMemoryControlCore['agentDetail']>) => {
+          representationReads += 1
+          return await core.agentDetail(...args)
+        },
+        modelDetail: async (...args: Parameters<InMemoryControlCore['modelDetail']>) => {
+          representationReads += 1
+          return await core.modelDetail(...args)
+        },
+        listAliases: async (...args: Parameters<InMemoryControlCore['listAliases']>) => {
+          representationReads += 1
+          return await core.listAliases(...args)
+        },
+      }
+      return withSpy
+    })
+    await Promise.all(clients(pair).map((client) => client.applyAgentWrite(ALPHA, [DESCRIPTION_EDIT])))
+    await Promise.all(clients(pair).map((client) => client.applyModelWrite('gpt5', [{
+      kind: 'setAvailable', modelName: 'gpt5', available: false,
+    }])))
+    await Promise.all(clients(pair).map((client) => client.applyAliasWrite('smart', [{
+      kind: 'remapAlias', alias: 'smart', target: 'kimi',
+    }])))
+    expect(representationReads).toBe(0)
   })
 
   it('creates, updates and deletes model resources with 201 / 200 / 204 and post-write digests', async () => {
@@ -312,6 +344,14 @@ describe('resource write port contract across memory / HTTP / RPC', () => {
     for (const core of cores(updatePair)) {
       expect(core.files.get(REGISTRY)).toContain('available: false')
     }
+    const unchangedModel = await Promise.all(clients(updatePair).map((client) => client.applyModelWrite('gpt5', [{
+      kind: 'setAvailable',
+      modelName: 'gpt5',
+      available: false,
+    }])))
+    allEqual(unchangedModel)
+    expect(unchangedModel[0]).toMatchObject({ status: 200, unchanged: true })
+    expect(unchangedModel[0]?.resource).toMatchObject({ modelName: 'gpt5', available: false })
 
     const deletePair = adapters()
     const deleted = await Promise.all(clients(deletePair).map((client) => client.applyModelWrite('kimi', [{
@@ -353,6 +393,14 @@ describe('resource write port contract across memory / HTTP / RPC', () => {
     for (const core of cores(updatePair)) {
       expect(core.files.get(REGISTRY)).toContain('smart: [kimi]')
     }
+    const unchangedAlias = await Promise.all(clients(updatePair).map((client) => client.applyAliasWrite('smart', [{
+      kind: 'remapAlias',
+      alias: 'smart',
+      target: 'kimi',
+    }])))
+    allEqual(unchangedAlias)
+    expect(unchangedAlias[0]).toMatchObject({ status: 200, unchanged: true })
+    expect(unchangedAlias[0]?.resource).toMatchObject({ alias: 'smart', targets: ['kimi'] })
 
     const deletePair = adapters()
     const deleted = await Promise.all(clients(deletePair).map((client) => client.applyAliasWrite('smart', [{
@@ -444,6 +492,44 @@ describe('resource write port contract across memory / HTTP / RPC', () => {
     }
   })
 
+  it('rejects missing/malformed non-DELETE representations and a DELETE carrying one', async () => {
+    const successReport: WriteReport = { results: [{ ok: true, file: DOC }], digests: [] }
+    const missingPair = adapters(() => coreWithApplyOutcome(createCore(), { kind: 'report', report: successReport }))
+    const missing = await Promise.all(clients(missingPair).map(async (client) => errorShape(await rejectionOf(client.applyAgentWrite(ALPHA, [DESCRIPTION_EDIT])))))
+    for (const error of missing) {
+      expect(error).toMatchObject({ status: 500, code: 'internal' })
+      expect(error).not.toHaveProperty('report')
+      expect(error).not.toHaveProperty('rejections')
+    }
+
+    const malformedPair = adapters(() => coreWithApplyOutcome(createCore(), {
+      kind: 'report',
+      report: successReport,
+      resource: { agentName: 'alpha', framing: { kind: 'plain' } },
+    }))
+    const malformed = await Promise.all(clients(malformedPair).map(async (client) => errorShape(await rejectionOf(client.applyAgentWrite(ALPHA, [DESCRIPTION_EDIT])))))
+    for (const error of malformed) {
+      expect(error).toMatchObject({ status: 500, code: 'internal' })
+      expect(error).not.toHaveProperty('report')
+      expect(error).not.toHaveProperty('rejections')
+    }
+
+    const deleteReport: WriteReport = { results: [{ ok: true, file: REGISTRY }], digests: [] }
+    const deletePair = adapters(() => coreWithApplyOutcome(createCore(), {
+      kind: 'report',
+      report: deleteReport,
+      resource: { modelName: 'kimi', provider: 'moonshot', model: 'kimi-2', available: false, source: 'project-dsh', entryETag: null, chunks: [] },
+    }))
+    const deletes = await Promise.all(clients(deletePair).map(async (client) => errorShape(await rejectionOf(client.applyModelWrite('kimi', [{
+      kind: 'deleteModel', modelName: 'kimi',
+    }])))))
+    for (const error of deletes) {
+      expect(error).toMatchObject({ status: 500, code: 'internal' })
+      expect(error).not.toHaveProperty('report')
+      expect(error).not.toHaveProperty('rejections')
+    }
+  })
+
   it('rejects pre-aborted plan and apply calls with the shared AbortError', async () => {
     const pair = adapters()
     const controller = new AbortController()
@@ -479,11 +565,33 @@ describe('resource write port contract across memory / HTTP / RPC', () => {
         return new Response(JSON.stringify(plan), { status: 200, headers: { 'content-type': 'application/json' } })
       }
       if (path.includes('/agents/')) {
-        const representation = { agentName: 'alpha', entryETag: 'b3s:opaque', chunks: [{ slot: 0, etag: 'b3s:opaque' }], unchanged: true }
+        const representation = {
+          agentName: 'alpha',
+          name: 'Alpha',
+          description: 'first',
+          source: 'project-dsh',
+          origin: 'user',
+          providerId: 'project-dsh',
+          path: DOC,
+          extra: {},
+          entryETag: 'b3s:opaque',
+          chunks: [{ slot: 0, etag: 'b3s:opaque' }],
+          diagnostics: { errors: 0, hints: 0 },
+          unchanged: true,
+        }
         return new Response(JSON.stringify(representation), { status: 200, headers: { 'content-type': 'application/json' } })
       }
       if (init?.method === 'DELETE') return new Response(null, { status: 204 })
-      return new Response(JSON.stringify({ modelName: 'fresh', entryETag: 'b3s:model', chunks: [{ slot: 0, etag: 'b3s:model' }] }), { status: 201, headers: { 'content-type': 'application/json' } })
+      return new Response(JSON.stringify({
+        modelName: 'fresh',
+        provider: 'vendor',
+        model: 'm',
+        available: true,
+        source: 'project-dsh',
+        path: REGISTRY,
+        entryETag: 'b3s:model',
+        chunks: [{ slot: 0, etag: 'b3s:model' }],
+      }), { status: 201, headers: { 'content-type': 'application/json' } })
     }
     const http = createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: fakeFetch, cwd: PROJECT })
 
@@ -499,7 +607,19 @@ describe('resource write port contract across memory / HTTP / RPC', () => {
     const applied = await http.applyAgentWrite(ALPHA, [DESCRIPTION_EDIT])
     expect(applied).toEqual({
       status: 200,
-      resource: { agentName: 'alpha', entryETag: 'b3s:opaque', chunks: [{ slot: 0, etag: 'b3s:opaque' }] },
+      resource: {
+        agentName: 'alpha',
+        name: 'Alpha',
+        description: 'first',
+        source: 'project-dsh',
+        origin: 'user',
+        providerId: 'project-dsh',
+        path: DOC,
+        extra: {},
+        entryETag: 'b3s:opaque',
+        chunks: [{ slot: 0, etag: 'b3s:opaque' }],
+        diagnostics: { errors: 0, hints: 0 },
+      },
       unchanged: true,
     })
     expect(requests[1]?.method).toBe('PATCH')

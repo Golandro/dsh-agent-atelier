@@ -78,9 +78,9 @@ const ENTRY_AUTHORIZATION = {
   'src/control/client-contract/http-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
   'src/control/client-contract/preview.ts': { runtime: [], typeOnly: ['control'] },
   'src/control/client-contract/query.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
-  'src/control/client-contract/read-resources.ts': { runtime: ['control'], typeOnly: ['control/document'] },
+  'src/control/client-contract/read-resources.ts': { runtime: ['control'], typeOnly: ['control/document', 'control/write-kernel'] },
   'src/control/client-contract/resource-write-port.ts': { runtime: ['control'], typeOnly: [] },
-  'src/control/client-contract/result-validation.ts': { runtime: ['control/client-contract', 'dsh/host'], typeOnly: [] },
+  'src/control/client-contract/result-validation.ts': { runtime: ['control', 'control/client-contract', 'dsh/host'], typeOnly: [] },
   'src/control/client-contract/rpc-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
   'src/control/client-contract/surface.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
   'src/dsh/host/index.ts': { runtime: ['entry'], typeOnly: [] },
@@ -632,6 +632,7 @@ function writeKernelProblems(root, layers, sourceFiles, scannedImports) {
           continue
         }
         if (!imp.runtime && target === 'src/control/document/types.ts') continue
+        if (!imp.runtime && target === 'src/control/client-contract/read-resources.ts') continue
         if (WRITE_KERNEL_ALLOWED_TARGETS.has(target) || relEntries.has(target) || (!imp.runtime && relTypeEntries.has(target))) continue
         if (WRITE_KERNEL_FORBIDDEN_NAMES.has(target) || target.startsWith('src/control/group-')) {
           problems.push('写内核隔离：' + where + ' 不得引用父层业务/组/策略管理器模块 "' + imp.source + '"')

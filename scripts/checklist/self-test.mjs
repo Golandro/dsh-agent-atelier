@@ -682,7 +682,7 @@ function selfTest() {
         { name: 'catalog', dir: 'src/catalog/', entries: ['src/contract/index.ts', 'src/yaml/index.ts'], typeEntries: [], node: [], cordis: false },
         { name: 'control/client-contract', dir: 'src/control/client-contract/', entries: ['src/contract/index.ts'], typeEntries: ['src/control/write-kernel/write-contract.ts', 'src/control/write-kernel/registry-edit-contract.ts'], node: [], cordis: false, browserSafe: true },
         { name: 'control/document', dir: 'src/control/document/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts'], typeEntries: ['src/control/client-contract/client-errors.ts', 'src/control/document/types.ts'], node: [], cordis: false },
-        { name: 'control/write-kernel', dir: 'src/control/write-kernel/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/control/document/index.ts', 'src/control/client-contract/client-errors.ts', 'src/control/limits.ts'], typeEntries: ['src/control/document/types.ts'], node: ['node:path'], cordis: false },
+        { name: 'control/write-kernel', dir: 'src/control/write-kernel/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/control/document/index.ts', 'src/control/client-contract/client-errors.ts', 'src/control/limits.ts'], typeEntries: ['src/control/document/types.ts', 'src/control/client-contract/read-resources.ts'], node: ['node:path'], cordis: false },
         { name: 'control/model-group', dir: 'src/control/model-group/', entries: ['src/control/write-kernel/index.ts'], typeEntries: [], node: [], cordis: false },
         { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts', 'src/control/write-kernel/index.ts', 'src/control/document/index.ts', 'src/control/client-contract/client-errors.ts', 'src/control/limits.ts'], typeEntries: ['src/control/write-kernel/write-contract.ts', 'src/control/write-kernel/model-entry.ts'], node: ['node:path'], cordis: false },
         { name: 'entry', dir: null, entries: ['src/control/index.ts'], typeEntries: [], node: [], cordis: false },
@@ -696,7 +696,8 @@ function selfTest() {
       kput('src/control/document/index.ts', "import { yamlValue } from '../../yaml/index.ts'\nexport const documentValue = yamlValue\n")
       kput('src/control/document/internal.ts', 'export const docInternal = 1\n')
       kput('src/control/limits.ts', 'export const MAX_EDITS = 200\n')
-      kput('src/control/write-kernel/write-contract.ts', 'export interface WriteType { readonly w: string }\n')
+      kput('src/control/client-contract/read-resources.ts', 'export interface ReadType { readonly r: string }\nexport const readValue = 1\n')
+      kput('src/control/write-kernel/write-contract.ts', "import type { ReadType } from '../client-contract/read-resources.ts'\nexport interface WriteType { readonly w: string; readonly r?: ReadType }\n")
       kput('src/control/write-kernel/registry-edit-contract.ts', 'export interface EditType { readonly e: string }\n')
       kput('src/control/write-kernel/model-entry.ts', 'export interface EntryType { readonly m: string }\n')
       kput('src/control/write-kernel/private.ts', 'export const privateValue = 1\n')
@@ -720,6 +721,8 @@ function selfTest() {
       check('matrix 写内核：引 policy-managers 报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-policy.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
       kput('src/control/write-kernel/bad-document.ts', "import { docInternal } from '../document/internal.ts'\nexport const leaked = docInternal\n")
       check('matrix 写内核：深引 document 子层内部报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-document.ts') && p.includes('不得深引')))
+      kput('src/control/write-kernel/bad-resources-runtime.ts', "import { readValue } from '../client-contract/read-resources.ts'\nexport const leaked = readValue\n")
+      check('matrix 写内核：运行期引资源 DTO 子层报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-resources-runtime.ts') && p.includes('不得深引')))
       kput('src/control/group-selection-write.ts', "import { privateValue } from './write-kernel/private.ts'\nexport const groupWriteValue = privateValue\n")
       check('matrix 写内核：组写引内核私有文件报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('group-selection-write.ts') && p.includes('组写只准经内核公共入口')))
     } finally {

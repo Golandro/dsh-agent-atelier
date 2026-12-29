@@ -12,6 +12,8 @@
 
 **修订（#306 / W3-1）**：统一写内核抽入 `src/control/write-kernel/` 子包（每 core 一个 `WriteKernel`），legacy / 资源 / 组选择 / 组可用性写共享同一 Promise 链写锁与写域失效原语；legacy 响应投影隔离到父层 `legacy-writes.ts`。RPC 主面、`ControlHandler` 方法集、旧 `/plan` `/commit` `/registry` 与旧 RPC 写方法名称 / 信封 / 响应形状不变；不新增 package export。
 
+**修订（#293 / W3-2）**：按 #293 方案 B，RPC `applyAgentWrite` / `applyModelWrite` / `applyAliasWrite` 在既有 `{ cwd, report }` 上平铺附加薄 `resource`（agent 恒有；model / alias 非 DELETE 成功必有、DELETE 缺席）；`agent-atelier` 命名空间仍为 33 方法，方法名与参数表不变，旧 20 方法结果与 REST 路由不变。REST 与 RPC 只序列化同一 handler 结果，wire 删除 `representationOf` 二次补读；表示与 `WriteReport.digests` 来自写后同一次权威读取（`src/control/resource-projection.ts` 薄投影，不读正文、不 compose、不走详情 / 列表），写后读取 / 摘要 / 投影失败为 500 `internal` / `agent-atelier/internal` 且无 report / resource。宿主 strict result codec 校验 `resource` 形状与方法级存在规则；`ResourceWriteOutcome` 收紧为 200/201 必带 resource、204 无 resource 且 `unchanged=false` 的判别联合。维护者前提不变：当前 Typert 通道，下一主要版本方向 RPC 优先 + remote.mux 优先，本票不迁移通道，不新增 package export。
+
 **修订（#285 / W1-4）**：读面同构定义、chunk 两面分工与模型详情内容清单令牌落地，并关闭 map #271 遗留 Fog「RPC 与 REST 读面同构」。
 
 - **读面同构**：同一领域读模型经共享 handler / 领域投影在 REST 与 RPC 两面提供时，资源身份、字段名、字段语义、排序、空值 / 缺席规则、错误码与 `cwd` 软边界保持一致；RPC 以单一 `agent-atelier` 命名空间的具名方法与结构化结果承载，REST 以资源路径、HTTP 方法 / 状态码与传输适配承载（如 `text/plain`、带引号强 ETag、条件请求 304，以及用 REST header 表达 RPC `{ value, etag }` 的等价值）。两面不互相派生路由或方法名、不建 endpoint ↔ path 映射表；结构化读结果（集合 / 详情 / chunks 数组）在 REST JSON body 与 RPC result 中字段级同构；RPC 的 `compose` 返回 `{ cwd, document }`，REST `POST /compose` 同语义，旧动作 alias 保留既有兼容窗口。

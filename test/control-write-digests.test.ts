@@ -121,6 +121,55 @@ describe('WriteReport.digests on the write face', () => {
     expect(report.digests[2]?.chunks[0]?.etag).not.toBe(report.digests[2]?.entryETag)
   })
 
+  it('derives resource representations and digests from one same-source post-write read', async () => {
+    const core = fixture.createCore()
+    const agentApplied = await core.applyResourcePlan({
+      resource: { kind: 'agent', name: 'alpha' },
+      edits: [{ kind: 'setBlockText', agentName: 'alpha', blockId: 'prose', text: 'Alpha changed\n' }],
+    }, { cwd: PROJECT })
+    expect(agentApplied.kind).toBe('report')
+    if (agentApplied.kind !== 'report') return
+    const agents = await core.listAgents({ cwd: PROJECT })
+    expect(agentApplied.resource).toEqual(agents.agents.find((agent) => agent.agentName === 'alpha'))
+    expect(agentApplied.resource).toMatchObject({ diagnostics: { errors: 0, hints: expect.any(Number) } })
+    if (agentApplied.resource === undefined || !('agentName' in agentApplied.resource)) throw new Error('expected an agent representation')
+    expect(agentApplied.resource.entryETag).toBe(agentApplied.report.digests[0]?.entryETag)
+    expect(agentApplied.resource.chunks).toEqual(agentApplied.report.digests[0]?.chunks)
+    expect(agentApplied.resource).not.toHaveProperty('body')
+    expect(agentApplied.resource).not.toHaveProperty('framing')
+    expect(agentApplied.resource).not.toHaveProperty('blocks')
+
+    const modelApplied = await core.applyResourcePlan({
+      resource: { kind: 'model', name: 'gpt5' },
+      edits: [{ kind: 'setSysPrompt', modelName: 'gpt5', sysPrompt: 'Fresh prompt.' }],
+    }, { cwd: PROJECT })
+    expect(modelApplied.kind).toBe('report')
+    if (modelApplied.kind !== 'report') return
+    const models = await core.listModels({ cwd: PROJECT })
+    expect(modelApplied.resource).toEqual(models.models.find((model) => model.modelName === 'gpt5'))
+    if (modelApplied.resource === undefined || !('modelName' in modelApplied.resource)) throw new Error('expected a model representation')
+    expect(modelApplied.resource.entryETag).toBe(modelApplied.report.digests[0]?.entryETag)
+    expect(modelApplied.resource.chunks).toEqual(modelApplied.report.digests[0]?.chunks)
+    expect(modelApplied.resource).not.toHaveProperty('sysPrompt')
+
+    const groupApplied = await core.applyResourcePlan({
+      resource: { kind: 'model', name: 'gpt5' },
+      edits: [{ kind: 'setModelGroup', modelName: 'gpt5', modelGroup: 'fast' }],
+    }, { cwd: PROJECT })
+    expect(groupApplied.kind).toBe('report')
+    if (groupApplied.kind !== 'report') return
+    expect(groupApplied.report.digests).toEqual([])
+    expect(groupApplied.resource).toMatchObject({ modelName: 'gpt5', modelGroup: 'fast' })
+
+    const aliasApplied = await core.applyResourcePlan({
+      resource: { kind: 'alias', name: 'smart' },
+      edits: [{ kind: 'remapAlias', alias: 'smart', target: 'bare' }],
+    }, { cwd: PROJECT })
+    expect(aliasApplied.kind).toBe('report')
+    if (aliasApplied.kind !== 'report') return
+    expect(aliasApplied.report.digests).toEqual([])
+    expect(aliasApplied.resource).toMatchObject({ alias: 'smart', targets: ['bare'] })
+  })
   it('lists only successful agents on a partial failure and no digests when every write fails', async () => {
     const core = fixture.createCore()
     const alphaDoc = await core.compose('alpha', { cwd: PROJECT })

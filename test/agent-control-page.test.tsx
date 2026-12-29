@@ -98,9 +98,10 @@ const SEAT_PLAN: WritePlan = {
 }
 
 const SEAT_REPORT: WriteReport = { results: [{ ok: true, file: '/work/alpha/alpha.agent.md' }], digests: [] }
+const SEAT_RESOURCE = agentResourceFrom(AGENT)
 const SEAT_OUTCOME = {
   status: 200 as const,
-  resource: { path: '/work/alpha/alpha.agent.md' },
+  resource: SEAT_RESOURCE,
   unchanged: false,
 }
 const MODEL_PLAN: WritePlan = {
@@ -110,7 +111,16 @@ const MODEL_PLAN: WritePlan = {
 }
 const MODEL_OUTCOME = {
   status: 200 as const,
-  resource: { path: '/work/alpha/.dsh/agents/registry.yaml' },
+  resource: {
+    modelName: 'gpt5',
+    provider: 'openai',
+    model: 'gpt-5',
+    available: true,
+    source: 'user-dsh' as const,
+    path: '/work/alpha/.dsh/agents/registry.yaml',
+    entryETag: 'b3s:entry',
+    chunks: [{ slot: 0, etag: 'b3s:chunk' }],
+  },
   unchanged: false,
 }
 

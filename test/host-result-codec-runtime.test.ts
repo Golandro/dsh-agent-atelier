@@ -227,7 +227,25 @@ function malformedHandler(): ControlHandler {
       return { kind: 'report', cwd: null, report: { results: [] } }
     },
     async applyAgentWrite() {
-      return { kind: 'report', cwd: null, report: { results: [] } }
+      return { kind: 'report', cwd: null, report: { results: [] }, resource: {} }
+    },
+    async applyModelWrite() {
+      return {
+        kind: 'report',
+        cwd: null,
+        report: { results: [], digests: [] },
+        resource: {
+          modelName: 'chat',
+          provider: 'openai',
+          model: 'gpt-5',
+          available: true,
+          source: 'project-dsh',
+          path: '/project/.dsh/agents/registry.yaml',
+          entryETag: null,
+          chunks: [],
+          cwd: null,
+        },
+      }
     },
     async planAgentWrite() {
       return { cwd: null, plan: { entries: [], rejections: [] } }
@@ -322,6 +340,7 @@ describe('strict result codec runtime validation (#213)', () => {
         ['modelChunks', ns.modelChunks!('chat', null), /modelChunks must be an array/u],
         ['commit', ns.commit!([], null), /commit\.report\.digests must be an array/u],
         ['applyAgentWrite', ns.applyAgentWrite!('project-dsh', 'user', 'alpha', [], undefined, null), /applyAgentWrite\.report\.digests must be an array/u],
+        ['applyModelWrite', ns.applyModelWrite!('chat', [{ kind: 'setAvailable', modelName: 'chat', available: false }], undefined, null), /applyModelWrite\.resource\.cwd must be absent from a thin resource representation/u],
         ['planAgentWrite', ns.planAgentWrite!('project-dsh', 'user', 'alpha', [], null), /planAgentWrite\.plan\.base must be a nonempty string/u],
         ['planGroupSelection', ns.planGroupSelection!({ group: 'g', layer: 'project-dsh', operation: 'selectAll' }, null), /planGroupSelection\.plan\.base must be a nonempty string/u],
       ]

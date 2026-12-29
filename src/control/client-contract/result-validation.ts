@@ -9,11 +9,14 @@
 import type { AgentDetailPayload } from '../document/types.ts'
 import type {
   AgentCollectionPayload,
+  AgentResource,
   AliasCollectionPayload,
   ChunkPayload,
   ModelCollectionPayload,
   ModelDetailPayload,
+  ModelResource,
 } from './read-resources.ts'
+import type { AliasDefinition } from '../../contract/index.ts'
 
 /** A shape failure at one concrete field path. */
 export class ResultValidationError extends Error {
@@ -64,6 +67,76 @@ function readDiagnosticsCounts(value: unknown, path: string): void {
       throw new ResultValidationError(`${path}.${field}`, 'must be a nonnegative integer')
     }
   }
+}
+
+function readStringFields(result: JsonRecord, subject: string, fields: readonly string[]): void {
+  for (const field of fields) {
+    if (typeof result[field] !== 'string') {
+      throw new ResultValidationError(`${subject}.${field}`, 'must be a string')
+    }
+  }
+}
+
+function rejectRepresentationFields(result: JsonRecord, subject: string, fields: readonly string[]): void {
+  for (const field of fields) {
+    if (result[field] !== undefined) {
+      throw new ResultValidationError(`${subject}.${field}`, 'must be absent from a thin resource representation')
+    }
+  }
+}
+
+/** Validate one thin agent resource representation (#293 / #307). */
+export function validateAgentResource(value: unknown, subject = 'agentResource'): AgentResource {
+  const result = recordOf(value, subject)
+  readStringFields(result, subject, ['agentName', 'name', 'description', 'source', 'origin', 'providerId', 'path'])
+  if (typeof result.entryETag !== 'string') {
+    throw new ResultValidationError(`${subject}.entryETag`, 'must be a string')
+  }
+  readChunkSummaries(result.chunks, `${subject}.chunks`)
+  readDiagnosticsCounts(result.diagnostics, `${subject}.diagnostics`)
+  recordOf(result.extra, `${subject}.extra`)
+  rejectRepresentationFields(result, subject, ['body', 'digests', 'cwd', 'scope', 'framing', 'blocks'])
+  return value as AgentResource
+}
+
+/** Validate one thin model resource representation (#293 / #307). */
+export function validateModelResource(value: unknown, subject = 'modelResource'): ModelResource {
+  const result = recordOf(value, subject)
+  readStringFields(result, subject, ['modelName', 'provider', 'model', 'source'])
+  if (typeof result.available !== 'boolean') {
+    throw new ResultValidationError(`${subject}.available`, 'must be a boolean')
+  }
+  if (result.entryETag !== null && typeof result.entryETag !== 'string') {
+    throw new ResultValidationError(`${subject}.entryETag`, 'must be a string or null')
+  }
+  readChunkSummaries(result.chunks, `${subject}.chunks`)
+  for (const field of ['path', 'modelGroup', 'effort']) {
+    if (result[field] !== undefined && typeof result[field] !== 'string') {
+      throw new ResultValidationError(`${subject}.${field}`, 'must be a string')
+    }
+  }
+  if (result.synthesized !== undefined && typeof result.synthesized !== 'boolean') {
+    throw new ResultValidationError(`${subject}.synthesized`, 'must be a boolean')
+  }
+  rejectRepresentationFields(result, subject, ['sysPrompt', 'digests', 'cwd', 'scope'])
+  return value as ModelResource
+}
+
+/** Validate one alias resource representation (#293 / #307). */
+export function validateAliasResource(value: unknown, subject = 'aliasResource'): AliasDefinition {
+  const result = recordOf(value, subject)
+  readStringFields(result, subject, ['alias', 'source'])
+  if (!Array.isArray(result.targets)) throw new ResultValidationError(`${subject}.targets`, 'must be an array')
+  for (const [index, target] of result.targets.entries()) {
+    if (typeof target !== 'string') {
+      throw new ResultValidationError(`${subject}.targets[${index}]`, 'must be a string')
+    }
+  }
+  if (result.path !== undefined && typeof result.path !== 'string') {
+    throw new ResultValidationError(`${subject}.path`, 'must be a string')
+  }
+  rejectRepresentationFields(result, subject, ['cwd', 'scope'])
+  return value as AliasDefinition
 }
 
 /** Validate one agent parent detail payload. */

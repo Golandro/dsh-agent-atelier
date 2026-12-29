@@ -8,7 +8,8 @@
 import { join, resolve, sep } from 'node:path'
 
 import type { ControlFileSystem } from '../../catalog/index.ts'
-import type { AgentRegistry, AliasRegistry } from '../../contract/index.ts'
+import type { AgentRegistry, AliasRegistry, WriteReportDigest } from '../../contract/index.ts'
+import { errorMessage } from '../client-contract/client-errors.ts'
 
 import {
   planRegistryMemberEdits,
@@ -27,16 +28,21 @@ import { commitPlan } from './writes.ts'
 import {
   commitDigestTargets,
   computeWriteDigests,
+  digestEntryOfAuthority,
+  WriteDigestError,
   type WriteDigestTarget,
 } from './write-digests.ts'
 import type { RegistryEdit } from './registry-edit-contract.ts'
 import type {
   ResourceApplyResult,
+  ResourceWriteAuthority,
   ResourceWriteRequest,
+  ResourceWriteRepresentation,
   WriteFailureCode,
   WritePlan,
   WriteRejection,
   WriteReport,
+  WriteResourceTarget,
   WriteResult,
 } from './write-contract.ts'
 
@@ -56,6 +62,17 @@ export interface WriteKernelDependencies {
   readonly resolveAgentsHome?: (() => string) | undefined
   /** Injectable plan-base digest; defaults to the catalog canonical-JSON BLAKE3 token. */
   readonly writeBaseDigest?: WriteBaseDigest | undefined
+  /**
+   * Authoritative post-write read seam (#293 / #307): returns raw definitions
+   * (with same-generation diagnostics counts for agents) after invalidation.
+   */
+  readonly readResourceAuthority: (
+    target: WriteResourceTarget,
+    scope: WriteScopeSnapshot,
+    identity?: { readonly providerId: string; readonly origin: string } | undefined,
+  ) => Promise<ResourceWriteAuthority>
+  /** Thin representation projection seam; the projection module stays outside the kernel. */
+  readonly projectResourceRepresentation: (authority: ResourceWriteAuthority) => ResourceWriteRepresentation
 }
 
 /** Registry member planning request (multi-member group expansion, #266). */
@@ -136,6 +153,17 @@ function pathInsideRoot(root: string, file: string): boolean {
   return target.startsWith(rootPath.endsWith(sep) ? rootPath : `${rootPath}${sep}`)
 }
 
+/** Whether a resource request is a real deletion (model/alias DELETE semantics). */
+function resourceRequestIsDelete(request: ResourceWriteRequest): boolean {
+  if (request.resource.kind === 'model') {
+    return (request.edits as readonly RegistryEdit[]).some((edit) => edit.kind === 'deleteModel')
+  }
+  if (request.resource.kind === 'alias') {
+    return (request.edits as readonly RegistryEdit[]).some((edit) => edit.kind === 'deleteAlias')
+  }
+  return false
+}
+
 /** The single scope key affected by a write, or `undefined` when it may cascade. */
 function writtenScopeKeyOf(
   scope: WriteScopeSnapshot,
@@ -205,11 +233,11 @@ export function createWriteKernel(dependencies: WriteKernelDependencies): WriteK
   }
 
   /**
-   * Authoritative post-write digest orchestration (#249 / #256). Only a
-   * successful write enters a new generation: invalidate the affected scopes,
-   * then read back each successful target once from the catalog. Failures stay
-   * data rows; a read/digest failure throws `WriteDigestError`. W3-2 can attach
-   * resource representation projection to this same authoritative read seam.
+   * Authoritative post-write digest orchestration (#249 / #256) for the legacy
+   * prepared-document and registry-edit paths. Only a successful write enters
+   * a new generation: invalidate the affected scopes, then read back each
+   * successful target once from the catalog. Failures stay data rows; a
+   * read/digest failure throws `WriteDigestError`.
    */
   const attachWriteDigests = async (
     rows: readonly WriteResult[],
@@ -227,6 +255,65 @@ export function createWriteKernel(dependencies: WriteKernelDependencies): WriteK
       projectRoot: scope.projectRoot ?? undefined,
     }, targets)
     return { results: rows, digests }
+  }
+
+  /**
+   * Same-source post-write read for resource writes (#293 / #307): invalidation,
+   * one authoritative read, then digests and thin representation derived from
+   * that read. Write-stage failures still fold through the full report; any
+   * post-write read/digest/projection failure throws `WriteDigestError` (mapped
+   * to 500 internal) and never returns a partial report or resource.
+   */
+  const attachResourceRead = async (
+    rows: readonly WriteResult[],
+    request: ResourceWriteRequest,
+    digestTargetsOf: () => readonly WriteDigestTarget[],
+    options: WriteCallOptions | undefined,
+  ): Promise<{ readonly report: WriteReport; readonly resource?: ResourceWriteRepresentation }> => {
+    if (rows.some((row) => !row.ok)) {
+      return { report: await attachWriteDigests(rows, digestTargetsOf, options) }
+    }
+    const scope = await resolveScope(options)
+    if (rows.length > 0) {
+      invalidateWriteScope(scope, rows.map((row) => row.file).filter((file): file is string => file !== undefined))
+    }
+    if (resourceRequestIsDelete(request)) {
+      if (rows.length === 0) return { report: { results: rows, digests: [] } }
+      const targets = digestTargetsOf()
+      if (targets.length === 0) return { report: { results: rows, digests: [] } }
+      const digests = await computeWriteDigests({
+        agentRegistry: dependencies.agentRegistry,
+        aliasRegistry: dependencies.aliasRegistry,
+        projectRoot: scope.projectRoot ?? undefined,
+      }, targets)
+      return { report: { results: rows, digests } }
+    }
+    let authority: ResourceWriteAuthority
+    try {
+      authority = await dependencies.readResourceAuthority(request.resource, scope, request.identity)
+    } catch (error) {
+      throw error instanceof WriteDigestError
+        ? error
+        : new WriteDigestError(errorMessage(error), { cause: error })
+    }
+    const targets = rows.length === 0 ? [] : digestTargetsOf()
+    let digests: readonly WriteReportDigest[] = []
+    if (targets.length > 0) {
+      try {
+        digests = targets.map((target) => digestEntryOfAuthority(target, authority))
+      } catch (error) {
+        throw error instanceof WriteDigestError
+          ? error
+          : new WriteDigestError(errorMessage(error), { cause: error })
+      }
+    }
+    let resource: ResourceWriteRepresentation
+    try {
+      resource = dependencies.projectResourceRepresentation(authority)
+    } catch (error) {
+      throw new WriteDigestError(`post-write resource projection failed: ${errorMessage(error)}`, { cause: error })
+    }
+    return { report: { results: rows, digests }, resource }
   }
 
   /** Execute one planned resource write: changed entries + net-zero unchanged rows. */
@@ -264,8 +351,17 @@ export function createWriteKernel(dependencies: WriteKernelDependencies): WriteK
         if (request.base !== undefined && request.base !== plan.base) return { kind: 'stale-plan' }
         if (plan.rejections.length > 0) return { kind: 'plan-rejected', rejections: plan.rejections }
         const rows = await commitResourceRows(plan, unchanged)
-        const report = await attachWriteDigests(rows, () => resourceDigestTargets(readSet, request.edits), options)
-        return { kind: 'report', report }
+        const outcome = await attachResourceRead(
+          rows,
+          request,
+          () => resourceDigestTargets(readSet, request.edits),
+          options,
+        )
+        return {
+          kind: 'report',
+          report: outcome.report,
+          ...(outcome.resource === undefined ? {} : { resource: outcome.resource }),
+        }
       })
     },
 

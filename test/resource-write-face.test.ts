@@ -472,7 +472,16 @@ describe('REST resource write face (#261)', () => {
     const fakeFetch: typeof fetch = async (input) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
       seen.push(url.pathname)
-      return new Response(JSON.stringify({ modelName: 'a b' }), { status: 200, headers: { 'content-type': 'application/json' } })
+      return new Response(JSON.stringify({
+        modelName: 'a b',
+        provider: 'openai',
+        model: 'm',
+        available: false,
+        source: 'project-dsh',
+        path: '/project/.dsh/agents/registry.yaml',
+        entryETag: null,
+        chunks: [],
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
     const http = createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: fakeFetch, cwd: PROJECT })
     await http.applyModelWrite('a b', [{ kind: 'setAvailable', modelName: 'a b', available: false }])
@@ -519,6 +528,51 @@ describe('REST resource write face (#261)', () => {
     expect(applied.cwd).toBe(PROJECT)
     expect(applied.report.results).toEqual([{ ok: true, file: DOC, editIndices: [0] }])
     expect(applied.report.digests.map((digest) => digest.resourceId)).toEqual(['agent:alpha'])
+    expect(applied.resource).toMatchObject({
+      agentName: 'alpha',
+      name: 'Alpha',
+      description: 'second',
+      providerId: 'project-dsh',
+      origin: 'user',
+      source: 'project-dsh',
+      diagnostics: { errors: 0, hints: expect.any(Number) },
+    })
+    expect(applied.resource.diagnostics).toEqual(
+      (await core.listAgents({ cwd: PROJECT })).agents.find((agent) => agent.agentName === 'alpha')?.diagnostics,
+    )
+    expect('body' in applied.resource).toBe(false)
+    expect('framing' in applied.resource).toBe(false)
+    expect('blocks' in applied.resource).toBe(false)
+    expect('cwd' in applied.resource).toBe(false)
+    expect('scope' in applied.resource).toBe(false)
+    expect(applied.resource.entryETag).toBe(applied.report.digests[0]?.entryETag)
+    expect(applied.resource.chunks).toEqual(applied.report.digests[0]?.chunks)
+
+    const modelApplied = await service.applyModelWrite('gpt5', [{ kind: 'setModelGroup', modelName: 'gpt5', modelGroup: 'team' }], undefined, PROJECT)
+    expect(modelApplied.report.digests).toEqual([])
+    expect(modelApplied.resource).toMatchObject({ modelName: 'gpt5', modelGroup: 'team', available: true })
+    expect('sysPrompt' in (modelApplied.resource ?? {})).toBe(false)
+    expect(modelApplied.resource?.entryETag).toBeNull()
+    expect(modelApplied.resource?.chunks).toEqual([])
+
+    const deleted = await service.applyModelWrite('kimi', [{ kind: 'deleteModel', modelName: 'kimi' }], undefined, PROJECT)
+    expect(deleted.report.digests).toEqual([])
+    expect(deleted.resource).toBeUndefined()
+
+    const aliasApplied = await service.applyAliasWrite('smart', [{ kind: 'remapAlias', alias: 'smart', target: 'gpt5' }], undefined, PROJECT)
+    expect(aliasApplied.report.digests).toEqual([])
+    expect(aliasApplied.resource).toMatchObject({ alias: 'smart', targets: ['gpt5'] })
+
+    const missingCore = {
+      ...createCore(),
+      applyResourcePlan: async () => ({ kind: 'report', report: { results: [{ ok: true, file: DOC }], digests: [] } }),
+    } as InMemoryControlCore
+    const missingService = createHostEndpoint(createControlHandler({ core: missingCore })).service
+    const missingError = await missingService.applyAgentWrite('project-dsh', 'user', 'alpha', [DESCRIPTION_EDIT], undefined, PROJECT)
+      .catch((error: unknown) => error) as { code?: string; details?: { cwd?: string; report?: unknown; resource?: unknown } }
+    expect(missingError).toMatchObject({ code: 'agent-atelier/internal', details: { cwd: PROJECT } })
+    expect(missingError.details?.report).toBeUndefined()
+    expect(missingError.details?.resource).toBeUndefined()
 
     await expect(service.applyAgentWrite('project-dsh', 'user', 'alpha', [DESCRIPTION_EDIT], 'stale', PROJECT))
       .rejects.toMatchObject({ code: 'agent-atelier/stale-plan', message: 'the write plan base does not match the current read set', details: { cwd: PROJECT } })

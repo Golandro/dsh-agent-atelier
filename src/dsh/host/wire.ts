@@ -563,11 +563,6 @@ function parseChunkSlotSegment(segment: string): number | undefined {
 
 const STALE_PLAN_MESSAGE = 'the write plan base does not match the current read set'
 
-type ResourceWriteTargetForRepresentation =
-  | { readonly kind: 'agent'; readonly identity: { readonly providerId: string; readonly origin: string; readonly agentName: string } }
-  | { readonly kind: 'model'; readonly modelName: string }
-  | { readonly kind: 'alias'; readonly alias: string }
-
 /** Strict `cwd` query for a resource write; a body cwd is accepted only when the query omits it. */
 function readWriteCwd(search: URLSearchParams, body: Record<string, unknown>): ReadResult<string | null> {
   const keys = readKnownQueryKeys(search, READ_QUERY_KEYS)
@@ -587,53 +582,30 @@ function resourceWriteUnchangedOf(report: WriteReport): boolean {
   return report.results.every((row) => row.ok && row.unchanged === true)
 }
 
-/** Read the updated resource representation after a successful PATCH/POST write. */
-async function representationOf(
-  input: ControlDispatchInput,
-  target: ResourceWriteTargetForRepresentation,
-  cwd: string | null,
-): Promise<Record<string, unknown> | undefined> {
-  const handler = handlerOf(input)
-  try {
-    if (target.kind === 'agent') {
-      const { providerId, origin, agentName } = target.identity
-      const detail = await handler.agentDetail(providerId, origin, agentName, cwd, callOf(input))
-      const { cwd: _cwd, scope: _scope, framing: _framing, blocks: _blocks, ...resource } = detail
-      return resource as unknown as Record<string, unknown>
-    }
-    if (target.kind === 'model') {
-      const read = await handler.modelDetail(target.modelName, cwd, callOf(input))
-      const detail = read.value
-      const { cwd: _cwd, scope: _scope, ...resource } = detail
-      return resource as unknown as Record<string, unknown>
-    }
-    const list = await handler.listAliases(cwd, callOf(input))
-    const alias = list.aliases.find((candidate) => candidate.alias === target.alias)
-    return alias as unknown as Record<string, unknown> | undefined
-  } catch (error) {
-    if (error instanceof ResourceNotFoundError) return undefined
-    throw error
-  }
-}
-
-/** Map a new REST resource write answer onto resource semantics (#228/#261). */
-async function resourceWriteResult(
+/** Map a new REST resource write answer onto resource semantics (#228/#261/#293). */
+function resourceWriteResult(
   input: ControlDispatchInput,
   outcome: ResourceWriteEndpointResult,
-  target: ResourceWriteTargetForRepresentation,
-  cwd: string | null,
-): Promise<ControlDispatchResult> {
+): ControlDispatchResult {
   if (outcome.kind === 'stale-plan') return fail(409, 'stale-plan', STALE_PLAN_MESSAGE)
   if (outcome.kind === 'plan-rejected') return editRejectedResult(outcome.cwd, outcome.rejections)
   const failure = foldedReportFailure(outcome.cwd, outcome.report)
   if (failure !== undefined) return failure
   const method = input.method
-  if (method === 'DELETE') return { status: 204, body: undefined }
+  if (method === 'DELETE') {
+    if (outcome.resource !== undefined) {
+      return fail(500, 'internal', 'DELETE resource write must not carry a resource representation')
+    }
+    return { status: 204, body: undefined }
+  }
+  if (outcome.resource === undefined) {
+    return fail(500, 'internal', 'resource write is missing its resource representation')
+  }
   const unchanged = resourceWriteUnchangedOf(outcome.report)
-  const representation = await representationOf(input, target, cwd)
-  const body = representation === undefined
-    ? (unchanged ? { unchanged: true } : {})
-    : { ...representation, ...(unchanged ? { unchanged: true } : {}) }
+  const body = {
+    ...(outcome.resource as unknown as Record<string, unknown>),
+    ...(unchanged ? { unchanged: true } : {}),
+  }
   return { status: method === 'POST' ? 201 : 200, body }
 }
 
@@ -658,7 +630,7 @@ async function handleAgentWrite(
     cwd.value,
     callOf(input),
   )
-  return await resourceWriteResult(input, outcome, { kind: 'agent', identity }, cwd.value)
+  return resourceWriteResult(input, outcome)
 }
 
 async function handleModelWrite(input: ControlDispatchInput, modelName: string): Promise<ControlDispatchResult> {
@@ -671,7 +643,7 @@ async function handleModelWrite(input: ControlDispatchInput, modelName: string):
   const cwd = readWriteCwd(input.search, body.value)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
   const outcome = await handlerOf(input).applyModelWrite(modelName, edits.value, base.value, cwd.value, callOf(input))
-  return await resourceWriteResult(input, outcome, { kind: 'model', modelName }, cwd.value)
+  return resourceWriteResult(input, outcome)
 }
 
 async function handleAliasWrite(input: ControlDispatchInput, alias: string): Promise<ControlDispatchResult> {
@@ -684,7 +656,7 @@ async function handleAliasWrite(input: ControlDispatchInput, alias: string): Pro
   const cwd = readWriteCwd(input.search, body.value)
   if (!cwd.ok) return fail(400, 'invalid-request', cwd.message)
   const outcome = await handlerOf(input).applyAliasWrite(alias, edits.value, base.value, cwd.value, callOf(input))
-  return await resourceWriteResult(input, outcome, { kind: 'alias', alias }, cwd.value)
+  return resourceWriteResult(input, outcome)
 }
 
 async function handleAgentWritePlan(

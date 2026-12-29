@@ -50,7 +50,7 @@ import type {
 } from './group-write-contract.ts'
 import type { RegistryEdit } from './write-kernel/index.ts'
 import type { ControlStatePayload } from './client-contract/read-contract.ts'
-import type { WritePlan, WriteRejection, WriteReport } from './write-kernel/index.ts'
+import type { ResourceWriteRepresentation, WritePlan, WriteRejection, WriteReport } from './write-kernel/index.ts'
 import type { AgentDetailPayload, ComposedAgentDocument } from './document/index.ts'
 
 /** Largest cwd accepted by the soft workspace scope boundary. */
@@ -111,6 +111,11 @@ export interface PlanRejectedEndpointResult extends CommitEndpointResultBase {
 export interface ReportEndpointResult extends CommitEndpointResultBase {
   readonly kind: 'report'
   readonly report: WriteReport
+  /**
+   * Post-write thin resource representation for non-DELETE resource applies
+   * (#293 / #307); absent for legacy commit, DELETE and write-stage failures.
+   */
+  readonly resource?: ResourceWriteRepresentation | undefined
 }
 
 /** Commit's domain answer: planning rejections stay data; only planned commits return a report. */
@@ -709,5 +714,10 @@ export function createControlHandler(deps: ControlHandlerDependencies): ControlH
 function resourceWriteResultOf(scope: string | null, outcome: Awaited<ReturnType<ControlCore['applyResourcePlan']>>): ResourceWriteEndpointResult {
   if (outcome.kind === 'stale-plan') return { kind: 'stale-plan', cwd: scope }
   if (outcome.kind === 'plan-rejected') return { kind: 'plan-rejected', cwd: scope, rejections: outcome.rejections }
-  return { kind: 'report', cwd: scope, report: outcome.report }
+  return {
+    kind: 'report',
+    cwd: scope,
+    report: outcome.report,
+    ...(outcome.resource === undefined ? {} : { resource: outcome.resource }),
+  }
 }
