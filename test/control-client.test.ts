@@ -15,7 +15,7 @@ import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 
-import type { AgentAtelierRpcNamespace, ControlCore, ReadTokenCapableControlClient, RpcControlResult } from '../src/control/index.ts'
+import type { AgentAtelierRpcNamespace, ControlClientWithCapabilities, ControlCore, RpcControlResult } from '../src/control/index.ts'
 import type { PromptPreviewView } from '../src/contract/index.ts'
 import type { InMemoryControlCore } from './support/memory.ts'
 
@@ -69,9 +69,9 @@ function bridge(core: InMemoryControlCore): typeof fetch {
 }
 
 interface AdapterPair {
-  readonly memory: ReadTokenCapableControlClient
-  readonly http: ReadTokenCapableControlClient
-  readonly rpc: ReadTokenCapableControlClient
+  readonly memory: ControlClientWithCapabilities
+  readonly http: ControlClientWithCapabilities
+  readonly rpc: ControlClientWithCapabilities
   readonly memoryCore: InMemoryControlCore
   readonly httpCore: InMemoryControlCore
   readonly rpcCore: InMemoryControlCore

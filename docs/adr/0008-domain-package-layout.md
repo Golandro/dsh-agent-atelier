@@ -2,6 +2,14 @@
 
 状态：**2026-11-12 落定，2026-11-15 完成包抽象 3**（地图 #21 / 票 #71、#73；维护者裁定「清理期间按领域拆 `src/` 子包，`docs/` 以能力域为二级目录同步维护」）。本 ADR 记录 client 翼与 control / assembly / providers 收口的裁决依据。
 
+**修订（#303 / #289）**：按 W2-端口收敛裁决清理 `src/control/index.ts` 的内部导出名并收口端口归属，`src/index.ts` 与 `package.json` exports 保持不变：
+
+- 删除全部八个 `*CapableControlClient` 纯转发交叉别名（`AgentReadCapableControlClient` / `DiagnosticReadCapableControlClient` / `RegistryViewCapableControlClient` / `PreviewCapableControlClient` / `GroupSelectionCapableControlClient` / `GroupAvailabilityCapableControlClient` / `ResourceWriteCapableControlClient` / `ReadTokenCapableControlClient`），不保留兼容别名或转发壳；`PromptPreviewPort` 与 `promptPreview` 方法保留。
+- 在浏览器安全 `client-contract` 子层新增唯一全能力聚合 `ControlClientWithCapabilities`（冻结 `ControlClient` + 全部十个可选能力端口，含此前遗漏的 `GroupSelectionPort`，`client-contract/capabilities.ts`，纯类型），作为内存 / HTTP / RPC 三适配器、连接器解析结果与契约夹具的返回类型；`AtelierMainInjected.controlClient` 仍保持冻结的 `ControlClient`。
+- 其余八个能力端口文件（`agent-read-port` / `agent-resource-read-port` / `diagnostic-read-port` / `group-availability-port` / `group-selection-port` / `prompt-lineage-port` / `read-token-port` / `registry-view-port`）迁入 `src/control/client-contract/`，与 `preview.ts` / `resource-write-port.ts` 同址；十个端口各导出唯一全方法结构守卫，共享浏览器安全结构切片 helper `structural-slice.ts`（`methodSliceOf`）；页面 binder 经矩阵授权的精确窄入口消费守卫与 `Pick` 切片，删除本地重复接口与守卫。
+- 矩阵入口授权表按消费层登记精确窄入口，不新增父 `control` 层运行期 blanket 权限；矩阵与 self-test 新增端口 browser-safe 归属、运行期 / 纯类型方向、共享切片零依赖、全能力聚合完整性与反向依赖守卫；端口只 type-import 领域类型模块，领域模块与后续 W3/W4 子包不得反向导入端口或调用合同叶子。
+- `src/control/index.ts` 保留兼容名字全部继续解析，仅删除 #289 点名的别名；文档、GLOSSARY、Reference 与基线同步，测试新增十端口守卫与聚合覆盖。
+
 **修订（#282 / #284 / W1-1）**：矩阵层模型扩展为子层与运行期 / 纯类型入口分离：
 
 - 领域包可登记 `control/<domain>/` 形式的子层；`layerOf` 取最长前缀匹配，与层表声明顺序无关；`dir === null` 的入口层只精确匹配 `src/index.ts`；所有非 null `dir` 必须以 `/` 结尾，`name` 与 `dir` 全表唯一，坏配置作为矩阵问题上报。

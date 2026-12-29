@@ -334,24 +334,24 @@ _Owner_: control
 _Avoid_: 新动作式 `plan` REST 路由、通用 `/change-set-*`、把 `{cwd, plan}` 塞回 REST、plan 接收 base、计划资源写盘
 
 **资源写端口（ResourceWritePort）**:
-#261 的控制客户端可选能力交叉类型（不扩冻结 `ControlClient`）：`planAgentWrite` / `applyAgentWrite`、`planModelWrite` / `applyModelWrite`、`planAliasWrite` / `applyAliasWrite`；内存、HTTP、RPC 三适配器实现并跑同一契约套件。`plan*` 返回带 base 的 `WritePlan`；`apply*` 把 REST 资源表示与 RPC `WriteReport` 归一为面中立结果 `ResourceWriteOutcome<Resource>`（`{ status: 200 | 201 | 204, resource?, unchanged }`），HTTP 适配器按编辑种类派生 PATCH/POST/DELETE、对路径段百分号编码、全部非 GET 请求带 marker + JSON content-type；失败折为 `ControlClientError`（400 `invalid-request` / `edit-rejected`、409 `stale-plan` / `conflict`、写阶段 report 等），abort 为 `AbortError`；客户端不计算摘要、不组装 entry。
+控制客户端可选能力端口，承载单实体资源（Agent 文档、模型条目、别名）的计划预览与原子应用，不扩冻结**客户端控制端口**；计划先预览并返回不透明读集基线，应用按编辑语义创建 / 修改 / 删除并归一为面中立结果，服务端独占摘要与表示组装，客户端只透传；失败沿用统一客户端错误与中止语义，三适配器职责等价。
 _Owner_: control
-_Avoid_: 扩冻结 `ControlClient` 成员、客户端自算摘要 / 组装 entry、HTTP plan 不支持 / 跳过、条件写
+_Avoid_: 扩冻结 `ControlClient` 成员、客户端自算摘要 / 组装 entry、把全能力聚合当结构守卫、用单能力名命名多能力交叉、消费者复制端口接口或守卫、条件写
 
 **agent 集合读取端口（AgentReadPort）**:
-#268 的控制客户端可选能力交叉类型（不扩冻结 `ControlClient`）：`listAgents(options?)` 读 `GET /agent-atelier/agents` 集合（`AgentCollectionPayload`），内存、HTTP、RPC 三适配器实现并跑同一契约；HTTP 只发软 `cwd` 查询、无 mutation 头；主壳经 `agentListHandlerOf` 绑定为 `RegistryViewProps.onAgentList` 供系统提示词页预览名单，智能体页也经该能力读 `/agents` 作为列表唯一数据源并由此派生行（`diagnostics` 计数，客户端不再扫描 findings），不从 `ControlSnapshot` 推导。
+控制客户端可选读能力端口，以工作空间为软边界读取 Agent 集合的只读**读资源**（不含正文，摘要与轻量诊断由服务端提供），不扩冻结**客户端控制端口**；三适配器语义一致，界面只消费该集合作为名单与行事实，不从聚合快照推导，能力缺席时如实不提供。
 _Owner_: control
-_Avoid_: 扩冻结 `ControlClient` 成员、客户端从快照推导预览名单、把集合读当写面
+_Avoid_: 扩冻结 `ControlClient` 成员、客户端从快照推导预览名单、把集合读当写面、把全能力聚合当结构守卫、用单能力名命名多能力交叉、消费者复制端口接口或守卫
 
 **agent 资源读端口（AgentResourceReadPort）**:
-客户端按 `providerId` / `origin` / `agentName` 三元身份严格读取单个 Agent **读资源**的可选能力端口，不扩冻结的**客户端控制端口**；身份未知时以未找到失败，不回落按名匹配或改走旧动作路由。端口只声明读取能力与身份不变量，具体方法构成由端口契约定义，不规定界面一次要并行发哪些请求。
+客户端按 `providerId` / `origin` / `agentName` 三元身份严格读取单个 Agent **读资源**的可选能力端口，不扩冻结的**客户端控制端口**；身份未知时以未找到失败，不回落按名匹配；端口只声明读取能力与身份不变量，具体方法构成由端口契约定义，不规定界面一次要并行发哪些请求。
 _Owner_: control
-_Avoid_: 扩冻结 ControlClient 成员、按名回落旧动作路由、把并行双读父详情与 chunk 当领域不变量、在页面拼 REST 路径
+_Avoid_: 扩冻结 ControlClient 成员、按名回落旧动作路由、把并行双读父详情与 chunk 当领域不变量、把全能力聚合当结构守卫、用单能力名命名多能力交叉、消费者复制端口接口或守卫
 
 **诊断读面能力端口（DiagnosticReadPort）**:
-#279 的控制客户端可选能力交叉类型（不扩冻结 `ControlClient`）：`readFindings` / `readAssemblies` / `readModels` / `readAliases`；HTTP 走既有 `GET /findings` / `/assemblies` / `/models` / `/aliases`，RPC 走既有 `findings` / `assemblies` / `listModels` / `listAliases`，内存委托 core；`isDiagnosticReadCapable` 结构判定。客户端只有顾问面板在展开时经 `advisorReadHandlerOf` 并行消费四项（关闭清状态、再开再取），`/registry-layers` 不在端口内、客户端零请求。
+控制客户端可选读能力端口，面向诊断与装配投影的只读读面（发现、装配计划、模型与别名集合），不扩冻结**客户端控制端口**；服务端拥有投影规则，客户端只在需要时按需消费，不首屏预取、不自行重建诊断，原始层投影不属该端口；三适配器语义一致。
 _Owner_: control
-_Avoid_: 把四项塞进冻结 `ControlClient` 或 `/state`、首屏预取、客户端扫描 findings 重建诊断
+_Avoid_: 把诊断读面塞进冻结 `ControlClient` 或 `/state`、首屏预取、客户端扫描 findings 重建诊断、把全能力聚合当结构守卫、用单能力名命名多能力交叉、消费者复制端口接口或守卫
 
 **刷新信号（refreshKey）**:
 提示各视图其**读资源**或投影读面可能已陈旧的单调信号：状态校验或手动刷新成功、以及写通道正常返回结果（含净零未落盘与部分成功批次）时递增；抛错拒绝、中止或整体失败不递增。激活视图据此重读自己的读面清单，隐藏视图冻结到下次激活且信号已陈旧时再读。
@@ -572,9 +572,9 @@ _Owner_: dsh
 _Avoid_: RPC 主面 / REST 薄包装（旧称，已由 #249 修订）、统一通道（会误读成单一传输）、seam 层（已裁决零抽象）
 
 **客户端控制端口**:
-浏览器控制客户端的端口面：冻结的 `ControlClient` 加可选能力端口（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `AgentReadPort` / `AgentResourceReadPort` / `DiagnosticReadPort` / `ReadTokenPort` / `GroupSelectionPort` / `GroupAvailabilityPort` / `ResourceWritePort`），内存、HTTP 与 RPC 三个适配器实现同一端口（含 `promptLineage` 与 `readPromptLineage`）；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回 `ControlClientError` / `AbortError`。壳只消费 `ReadTokenPort.readSnapshot`（`/state` 的 `{ cwd, scope }`）用于启动 / 切空间校验 / 手动刷新，各页签读自己的清单；UI 运行时零 `ControlSnapshot` 使用，`ControlClient.snapshot()` 与三适配器组合只保留为冻结端口 / 测试兼容。读面令牌为内容清单令牌，不要求跨面同值，客户端不计算摘要或组装 entry。
+浏览器控制客户端的端口面：冻结的 `ControlClient` 与十个可选能力端口各自独立（预览、关系投影、提示词继承投影、agent 集合读、agent 资源读、诊断读、读面令牌、组选择写、组可用性写与单实体资源写），唯一全能力聚合为 `ControlClientWithCapabilities`，仅用于适配器 / 连接器 / 契约夹具的类型汇合，不是结构守卫；各端口由规范结构守卫在运行期按全部方法存在性确认，消费者只取需要的端口或切片，不复制接口与守卫。内存、HTTP 与 RPC 三个适配器实现同一端口；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回统一客户端错误与中止语义。壳只消费读面令牌端口的状态读来启动 / 切空间校验 / 手动刷新，各页签读自己的清单；UI 运行时零 `ControlSnapshot` 使用，冻结端口的兼容快照成员与三适配器组合只保留为冻结端口 / 测试兼容。读面令牌为内容清单令牌，不要求跨面同值，客户端不计算摘要或组装 entry。
 _Owner_: control
-_Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）、UI 调用聚合快照
+_Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）、UI 调用聚合快照、把全能力聚合当结构守卫、用单能力名命名多能力交叉、消费者复制端口接口或守卫
 
 **客户端选面**:
 客户端连接器按能力探测（`ctx.get('remote')`）、调试口（URL 参数 / 连接器 config）与成本权重输入接缝在 RPC 主面与 REST 回退面之间选择；没有用户可见的「切到 REST」设置，调试口可强制一面，无 `remote` 或本地 `$mount` 失败落 REST；本地 `$mount` 只证明浏览器本地 namespace 就绪，不承诺宿主跨进程 RPC 可用性必落 REST，当前不读取浏览器网络信息 API。

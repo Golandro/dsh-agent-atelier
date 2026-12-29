@@ -20,7 +20,7 @@ import type {
   AgentResourceIdentity,
   AgentAtelierRpcNamespace,
   AgentAtelierRpcRemote,
-  ReadTokenCapableControlClient,
+  ControlClientWithCapabilities,
   RegistryViewQuery,
   RpcControlResult,
 } from '../src/control/index.ts'
@@ -101,8 +101,8 @@ function rpcRemoteOf(service: HostEndpointService): AgentAtelierRpcRemote {
 }
 
 interface SharedPair {
-  readonly rpc: ReadTokenCapableControlClient
-  readonly http: ReadTokenCapableControlClient
+  readonly rpc: ControlClientWithCapabilities
+  readonly http: ControlClientWithCapabilities
   readonly core: InMemoryControlCore
   readonly headers: Record<string, string>[]
 }

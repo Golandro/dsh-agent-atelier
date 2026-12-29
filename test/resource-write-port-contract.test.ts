@@ -17,8 +17,8 @@ import { createControlFixture } from './support/control-fixture.ts'
 import type {
   AgentAtelierRpcNamespace,
   AgentResourceIdentity,
+  ControlClientWithCapabilities,
   DocumentEdit,
-  ReadTokenCapableControlClient,
   RegistryEdit,
   RpcControlResult,
   WritePlan,
@@ -132,9 +132,9 @@ function rpcRemoteOf(core: InMemoryControlCore): { readonly 'agent-atelier': Age
 }
 
 interface AdapterPair {
-  readonly memory: ReadTokenCapableControlClient
-  readonly http: ReadTokenCapableControlClient
-  readonly rpc: ReadTokenCapableControlClient
+  readonly memory: ControlClientWithCapabilities
+  readonly http: ControlClientWithCapabilities
+  readonly rpc: ControlClientWithCapabilities
   readonly memoryCore: InMemoryControlCore
   readonly httpCore: InMemoryControlCore
   readonly rpcCore: InMemoryControlCore
@@ -154,7 +154,7 @@ function adapters(createCoreFn: () => InMemoryControlCore = createCore): Adapter
   }
 }
 
-function clients(pair: AdapterPair): readonly ReadTokenCapableControlClient[] {
+function clients(pair: AdapterPair): readonly ControlClientWithCapabilities[] {
   return [pair.memory, pair.http, pair.rpc]
 }
 
@@ -195,7 +195,7 @@ function allEqual<Value>(values: readonly Value[]): void {
   expect(values[2]).toEqual(values[0])
 }
 
-async function allPlans(pair: AdapterPair, calls: (client: ReadTokenCapableControlClient) => Promise<WritePlan>): Promise<readonly WritePlan[]> {
+async function allPlans(pair: AdapterPair, calls: (client: ControlClientWithCapabilities) => Promise<WritePlan>): Promise<readonly WritePlan[]> {
   return await Promise.all(clients(pair).map(calls))
 }
 
@@ -238,7 +238,7 @@ describe('resource write port contract across memory / HTTP / RPC', () => {
     }
 
     const wrongIdentity: AgentResourceIdentity = { providerId: 'project-dsh', origin: 'built-in', agentName: 'alpha' }
-    const invalidCases: readonly (readonly [(client: ReadTokenCapableControlClient) => Promise<unknown>, string])[] = [
+    const invalidCases: readonly (readonly [(client: ControlClientWithCapabilities) => Promise<unknown>, string])[] = [
       [(client) => client.planAgentWrite(wrongIdentity, [DESCRIPTION_EDIT]), 'wrong agent identity'],
       [(client) => client.planModelWrite('ghost', [{ kind: 'setAvailable', modelName: 'ghost', available: false }]), 'unknown model'],
       [(client) => client.planAliasWrite('ghost', [{ kind: 'remapAlias', alias: 'ghost', target: 'gpt5' }]), 'unknown alias'],

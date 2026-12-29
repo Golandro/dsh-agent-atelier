@@ -2,7 +2,7 @@
  * Optional read-token capability of the browser control client (#200 / #249 / #255).
  *
  * `ControlClient` is the frozen adapter port; read-face tokens are added as an
- * optional capability, matching `PromptPreviewPort` and `RegistryViewPort`.
+ * optional capability in the browser-safe `client-contract` sublayer (#303).
  * Tokens are opaque content manifest tokens (`b3s:` + base64url(BLAKE3(canonical
  * JSON manifest))), compared by exact string; there is no weak comparison and
  * no cross-face token equality requirement. The RPC face passes the server
@@ -10,18 +10,12 @@
  * quoted `If-None-Match` header and folds a matching 304 into `not-modified`
  * without a body; the in-memory adapter returns the core's fresh manifest token.
  */
-import type { AgentReadPort } from './agent-read-port.ts'
-import type { AgentResourceReadPort } from './agent-resource-read-port.ts'
-import type { ControlClientOptions } from './client-contract/call-contract.ts'
-import type { DiagnosticReadPort } from './diagnostic-read-port.ts'
-import type { GroupAvailabilityPort } from './group-availability-port.ts'
-import type { PreviewCapableControlClient } from './client-contract/preview.ts'
-import type { PromptLineagePort } from './prompt-lineage-port.ts'
-import type { PromptLineageView } from './prompt-lineage.ts'
-import type { RegistryViewPort } from './registry-view-port.ts'
-import type { ResourceWritePort } from './client-contract/resource-write-port.ts'
-import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
-import type { ControlStatePayload } from './client-contract/read-contract.ts'
+import { methodSliceOf } from './structural-slice.ts'
+
+import type { ControlClientOptions } from './call-contract.ts'
+import type { PromptLineageView } from '../prompt-lineage.ts'
+import type { RegistryView, RegistryViewQuery } from '../registry-view.ts'
+import type { ControlStatePayload } from './read-contract.ts'
 
 /** Per-call options of a token-aware read. */
 export interface ReadTokenOptions extends ControlClientOptions {
@@ -80,25 +74,18 @@ export interface ReadTokenPort {
 }
 
 /**
- * A control client carrying every optional browser-safe capability: the full
- * capability intersection (`ControlClient` plus preview, registry view, prompt
- * lineage, agent reads, read tokens, group availability and resource writes). This is not the
- * structural guard; use `isReadTokenCapable` to test only the `ReadTokenPort`
- * capability.
- */
-export type ReadTokenCapableControlClient = PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & AgentReadPort & AgentResourceReadPort & DiagnosticReadPort & ReadTokenPort & GroupAvailabilityPort & ResourceWritePort
-
-/**
  * Structural guard for the `ReadTokenPort` capability: true only when the three
  * token-aware read methods are functions. It says nothing about the other
- * optional capabilities or the frozen `ControlClient` member table.
+ * optional capabilities or the frozen `ControlClient` member table. For the
+ * full-capability aggregate use `ControlClientWithCapabilities` from
+ * `capabilities.ts`; never treat that aggregate as a structural guard.
  * @param client - any value to inspect.
  * @returns whether `client` structurally satisfies `ReadTokenPort`.
  */
 export function isReadTokenCapable(client: unknown): client is ReadTokenPort {
-  if (typeof client !== 'object' || client === null) return false
-  const candidate = client as Partial<ReadTokenPort>
-  return typeof candidate.readSnapshot === 'function'
-    && typeof candidate.readRegistryView === 'function'
-    && typeof candidate.readPromptLineage === 'function'
+  return methodSliceOf<ReadTokenPort>(client, [
+    'readSnapshot',
+    'readRegistryView',
+    'readPromptLineage',
+  ]) !== undefined
 }

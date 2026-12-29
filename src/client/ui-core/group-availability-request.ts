@@ -8,19 +8,16 @@
  * of member edits.
  */
 import type { GroupAvailabilityHandler } from '../../dsh/client/chunk-contracts.ts'
-import type { GroupAvailabilityPort } from '../../control/index.ts'
+import { isGroupAvailabilityCapable } from '../../control/client-contract/group-availability-port.ts'
 
 /** Whether the control client carries the optional group-availability port. */
-export function hasGroupAvailability(client: unknown): client is GroupAvailabilityPort {
-  if (client === null || typeof client !== 'object') return false
-  return typeof (client as { applyGroupAvailability?: unknown }).applyGroupAvailability === 'function'
-}
+export { isGroupAvailabilityCapable as hasGroupAvailability }
 
 /** Build the handler prop; cwd follows the page's current workspace. */
 export function groupAvailabilityHandlerOf(
   client: unknown,
   cwd: string | undefined,
 ): GroupAvailabilityHandler | undefined {
-  if (!hasGroupAvailability(client)) return undefined
+  if (!isGroupAvailabilityCapable(client)) return undefined
   return async (request, signal) => await client.applyGroupAvailability(request, { cwd, signal })
 }

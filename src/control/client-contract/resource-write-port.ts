@@ -16,8 +16,10 @@
  * The HTTP adapter chooses PATCH / POST / DELETE from the resource kind and
  * edit kinds so all three adapters expose the same write semantics.
  */
+import { methodSliceOf } from './structural-slice.ts'
+
 import type { AliasDefinition } from '../../contract/index.ts'
-import type { ControlClient, ControlClientOptions } from './call-contract.ts'
+import type { ControlClientOptions } from './call-contract.ts'
 import type { AgentResource, AgentResourceIdentity, ModelResource } from './read-resources.ts'
 import type { DocumentEdit } from '../document/types.ts'
 import type { RegistryEdit } from '../registry-edit-contract.ts'
@@ -97,5 +99,19 @@ export interface ResourceWritePort {
   applyAliasWrite(alias: string, edits: readonly RegistryEdit[], options?: ResourceWriteOptions): Promise<ResourceWriteOutcome<AliasDefinition>>
 }
 
-/** A control client that can also write single-entity resources. */
-export type ResourceWriteCapableControlClient = ControlClient & ResourceWritePort
+/**
+ * Structural guard for the `ResourceWritePort` capability: true only when all
+ * six single-entity resource write methods are functions. It says nothing
+ * about the frozen `ControlClient` member table or the other optional
+ * capabilities.
+ */
+export function isResourceWriteCapable(client: unknown): client is ResourceWritePort {
+  return methodSliceOf<ResourceWritePort>(client, [
+    'planAgentWrite',
+    'applyAgentWrite',
+    'planModelWrite',
+    'applyModelWrite',
+    'planAliasWrite',
+    'applyAliasWrite',
+  ]) !== undefined
+}

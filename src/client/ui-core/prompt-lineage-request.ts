@@ -8,20 +8,16 @@
  * client-side fallback to snapshot derivation.
  */
 import type { PromptLineageHandler } from '../../dsh/client/chunk-contracts.ts'
-import type { PromptLineagePort } from '../../control/index.ts'
+import { isPromptLineageCapable } from '../../control/client-contract/prompt-lineage-port.ts'
 
 /** Whether the control client carries the optional prompt-lineage port. */
-export function hasPromptLineage(client: unknown): client is PromptLineagePort {
-  if (client === null || typeof client !== 'object') return false
-  const candidate = (client as { promptLineage?: unknown }).promptLineage
-  return typeof candidate === 'function'
-}
+export { isPromptLineageCapable as hasPromptLineage }
 
 /** Build the handler prop; cwd follows the page's current workspace. */
 export function promptLineageHandlerOf(
   client: unknown,
   cwd: string | undefined,
 ): PromptLineageHandler | undefined {
-  if (!hasPromptLineage(client)) return undefined
+  if (!isPromptLineageCapable(client)) return undefined
   return async (signal) => await client.promptLineage({ cwd, signal })
 }

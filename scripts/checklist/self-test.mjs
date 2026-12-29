@@ -558,8 +558,34 @@ function selfTest() {
       cput('src/control/session.ts', "import type { ContractValue } from '../contract/index.ts'\nexport interface SessionType { readonly session: ContractValue }\n")
       cput('src/control/client-contract/call-contract.ts', leafSource)
       cput('src/control/client-contract/client-errors.ts', 'export interface ErrorShape { readonly message: string }\n')
-      cput('src/control/agent-read-port.ts', "import type { PortLeaf } from './client-contract/call-contract.ts'\nexport interface AgentReadPort { readonly leaf?: PortLeaf }\n")
-      cput('src/control/group-availability-port.ts', "import type { PortLeaf } from './client-contract/call-contract.ts'\nexport interface GroupAvailabilityPort { readonly leaf?: PortLeaf }\n")
+      cput('src/control/client-contract/structural-slice.ts', 'export function methodSliceOf(): undefined { return undefined }\n')
+      const syntheticPortFiles = [
+        'src/control/client-contract/agent-read-port.ts',
+        'src/control/client-contract/agent-resource-read-port.ts',
+        'src/control/client-contract/diagnostic-read-port.ts',
+        'src/control/client-contract/group-availability-port.ts',
+        'src/control/client-contract/group-selection-port.ts',
+        'src/control/client-contract/prompt-lineage-port.ts',
+        'src/control/client-contract/read-token-port.ts',
+        'src/control/client-contract/registry-view-port.ts',
+        'src/control/client-contract/preview.ts',
+        'src/control/client-contract/resource-write-port.ts',
+      ]
+      const syntheticPortSource = "import type { PortLeaf } from './call-contract.ts'\nexport interface PortShape { readonly leaf?: PortLeaf }\n"
+      cput(syntheticPortFiles[0], "import { methodSliceOf } from './structural-slice.ts'\nimport type { PortLeaf } from './call-contract.ts'\nexport interface PortShape { readonly leaf?: PortLeaf }\nexport function isAgentReadCapable(client: unknown): client is PortShape { return methodSliceOf(client) !== undefined }\n")
+      for (const file of syntheticPortFiles.slice(1)) cput(file, syntheticPortSource)
+      const capabilitiesSource = (omitted = '') => {
+        const lines = ["import type { PortLeaf } from './call-contract.ts'"]
+        const names = []
+        syntheticPortFiles.forEach((file, index) => {
+          if (omitted !== '' && file.endsWith(omitted)) return
+          lines.push('import type { PortShape as Port' + index + " } from './" + file.split('/').pop() + "'")
+          names.push('Port' + index)
+        })
+        lines.push('export type ControlClientWithCapabilities = PortLeaf & ' + names.join(' & '))
+        return lines.join('\n') + '\n'
+      }
+      cput('src/control/client-contract/capabilities.ts', capabilitiesSource())
       cput('src/control/client.ts', "import type { PortLeaf } from './client-contract/call-contract.ts'\nexport function createMemory(leaf?: PortLeaf): PortLeaf | undefined { return leaf }\n")
       cput('src/control/client-contract/http-client.ts', "import type { PortLeaf } from './call-contract.ts'\nexport function createHttp(leaf?: PortLeaf): PortLeaf | undefined { return leaf }\n")
       cput('src/control/client-contract/rpc-client.ts', "import type { PortLeaf } from './call-contract.ts'\nexport function createRpc(leaf?: PortLeaf): PortLeaf | undefined { return leaf }\n")
@@ -587,8 +613,8 @@ function selfTest() {
       cput('src/control/write-contract.ts', writeSource)
 
       // 合成负例 3：领域类型模块反向导入端口定义文件。
-      cput('src/control/write-contract.ts', "import type { DocType } from './document/types.ts'\nimport type { AgentReadPort } from './agent-read-port.ts'\nexport interface WriteType { readonly write: DocType; readonly port?: AgentReadPort }\n")
-      check('matrix 合同守卫：领域类型模块导入端口定义文件报反向依赖', analyzeImportMatrix(ctmp, { layers: contractLayers }).problems.some((p) => p.includes('控制合同反向依赖') && p.includes('src/control/write-contract.ts') && p.includes('./agent-read-port.ts')))
+      cput('src/control/write-contract.ts', "import type { DocType } from './document/types.ts'\nimport type { AgentReadPort } from './client-contract/agent-read-port.ts'\nexport interface WriteType { readonly write: DocType; readonly port?: AgentReadPort }\n")
+      check('matrix 合同守卫：领域类型模块导入端口定义文件报反向依赖', analyzeImportMatrix(ctmp, { layers: contractLayers }).problems.some((p) => p.includes('控制合同反向依赖') && p.includes('src/control/write-contract.ts') && p.includes('./client-contract/agent-read-port.ts')))
       cput('src/control/write-contract.ts', writeSource)
 
       // 合成负例 4：与调用合同无关的纯类型双向环也由零 SCC 守卫报出。
@@ -596,6 +622,30 @@ function selfTest() {
       cput('src/control/cycle-b.ts', "import type { CycleA } from './cycle-a.ts'\nexport interface CycleB { readonly a?: CycleA }\n")
       const cycleProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
       check('matrix 零类型环：类型含边双向环报错并点出链', cycleProblems.some((p) => p.includes('控制类型环') && p.includes('src/control/cycle-a.ts') && p.includes('src/control/cycle-b.ts')))
+      rmSync(join(ctmp, 'src/control/cycle-a.ts'), { force: true })
+      rmSync(join(ctmp, 'src/control/cycle-b.ts'), { force: true })
+
+      // #303：端口 browser-safe 归属、运行期/类型出边、共享切片与全能力聚合守卫。
+      const portPath = syntheticPortFiles[0]
+      cput(portPath, "import type { PortLeaf } from './call-contract.ts'\nimport type { ErrorShape } from './client-errors.ts'\nexport interface PortShape { readonly leaf?: PortLeaf; readonly error?: ErrorShape }\n")
+      const portTypeProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix 端口守卫：端口 type-import 非领域模块报错', portTypeProblems.some((p) => p.includes('控制端口：src/control/client-contract/agent-read-port.ts:2') && p.includes('不是领域类型模块')))
+      cput(portPath, "import { writeSource } from '../write-contract.ts'\nexport const leaked = writeSource\n")
+      const portRuntimeProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix 端口守卫：端口运行期导入父 control 报错', portRuntimeProblems.some((p) => p.includes('控制端口：src/control/client-contract/agent-read-port.ts:1') && p.includes('运行期出边') && p.includes('../write-contract.ts')))
+      cput(portPath, "import { methodSliceOf } from './structural-slice.ts'\nimport type { PortLeaf } from './call-contract.ts'\nexport interface PortShape { readonly leaf?: PortLeaf }\nexport function isAgentReadCapable(client: unknown): client is PortShape { return methodSliceOf(client) !== undefined }\n")
+      const unsafePortLayers = contractLayers.map((layer) => layer.name === 'control/client-contract' ? { ...layer, browserSafe: false } : layer)
+      check('matrix 端口守卫：端口所在层非 browserSafe 报错', analyzeImportMatrix(ctmp, { layers: unsafePortLayers }).problems.some((p) => p.includes('控制端口：src/control/client-contract/agent-read-port.ts 必须在 browserSafe 层')))
+      cput('src/control/client-contract/capabilities.ts', capabilitiesSource('/agent-read-port.ts'))
+      check('matrix 能力聚合：漏掉任一能力端口报错', analyzeImportMatrix(ctmp, { layers: contractLayers }).problems.some((p) => p.includes('控制能力聚合：未包含能力端口 src/control/client-contract/agent-read-port.ts')))
+      cput('src/control/client-contract/capabilities.ts', capabilitiesSource() + 'export const leaked = 1\n')
+      const capabilityExportProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix 能力聚合：运行期导出报错', capabilityExportProblems.some((p) => p.includes('控制能力聚合') && p.includes('必须零运行期导出')))
+      cput('src/control/client-contract/capabilities.ts', capabilitiesSource().replace("import type { PortLeaf }", "import { PortLeaf }"))
+      check('matrix 能力聚合：运行期导入报错', analyzeImportMatrix(ctmp, { layers: contractLayers }).problems.some((p) => p.includes('控制能力聚合') && p.includes('运行期出边')))
+      cput('src/control/client-contract/capabilities.ts', capabilitiesSource())
+      const restoredProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix 端口守卫：恢复后合成合同树零违规', restoredProblems.length === 0)
     } finally {
       rmSync(ctmp, { recursive: true, force: true })
     }

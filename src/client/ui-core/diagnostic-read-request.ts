@@ -11,11 +11,11 @@
 import type {
   AgentResource,
   AssembliesPayload,
-  ControlClientOptions,
   ControlFinding,
   ModelResource,
 } from '../../control/index.ts'
 import type { AliasDefinition } from '../../contract/index.ts'
+import { isDiagnosticReadCapable } from '../../control/client-contract/diagnostic-read-port.ts'
 
 /** The pure data slices consumed by the advisor panel. */
 export interface AdvisorData {
@@ -28,27 +28,12 @@ export interface AdvisorData {
 /** On-demand advisor data read; rejects on transport / shape failures. */
 export type AdvisorReadHandler = (signal: AbortSignal) => Promise<AdvisorData>
 
-/** Structural slice of the optional diagnostic read port. */
-interface DiagnosticReader {
-  readFindings(options?: ControlClientOptions): Promise<{ readonly findings: readonly ControlFinding[] }>
-  readAssemblies(options?: ControlClientOptions): Promise<{ readonly assemblies: AssembliesPayload['assemblies'] }>
-  readModels(options?: ControlClientOptions): Promise<{ readonly models: readonly ModelResource[] }>
-  readAliases(options?: ControlClientOptions): Promise<{ readonly aliases: readonly AliasDefinition[] }>
-}
-
 /** Whether the client exposes all four diagnostic read methods. */
-export function hasDiagnosticRead(client: unknown): client is DiagnosticReader {
-  if (client === null || typeof client !== 'object') return false
-  const candidate = client as Record<string, unknown>
-  return typeof candidate.readFindings === 'function'
-    && typeof candidate.readAssemblies === 'function'
-    && typeof candidate.readModels === 'function'
-    && typeof candidate.readAliases === 'function'
-}
+export { isDiagnosticReadCapable as hasDiagnosticRead }
 
 /** Build the parallel advisor read handler bound to the current cwd. */
 export function advisorReadHandlerOf(client: unknown, cwd: string | undefined): AdvisorReadHandler | undefined {
-  if (!hasDiagnosticRead(client)) return undefined
+  if (!isDiagnosticReadCapable(client)) return undefined
   const reader = client
   return async (signal) => {
     const call = { cwd, signal }

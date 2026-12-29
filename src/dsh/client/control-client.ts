@@ -11,7 +11,7 @@ import { createRpcControlClient } from '../../control/client-contract/rpc-client
 import { resolveControlSurfaceDebug, selectControlSurface } from '../../control/client-contract/surface.ts'
 import { hasEndpointRemoteNamespace, isEndpointRemoteService, mountEndpointRemote } from './endpoint-remote.ts'
 
-import type { AgentAtelierRpcRemote, ControlSurface, ReadTokenCapableControlClient } from '../../control/index.ts'
+import type { AgentAtelierRpcRemote, ControlClientWithCapabilities, ControlSurface } from '../../control/index.ts'
 import type { ControlSurfaceDebugConfig } from '../../control/index.ts'
 
 /** Connector debug config; no user-visible surface setting exists. */
@@ -34,7 +34,7 @@ export interface ClientControlResolution {
   /** The selected face. */
   readonly surface: ControlSurface
   /** The selected adapter. */
-  readonly client: ReadTokenCapableControlClient
+  readonly client: ControlClientWithCapabilities
   /** Remote mount disposer, when this resolution mounted the contribution. */
   readonly mountDispose?: (() => Promise<void>) | undefined
 }

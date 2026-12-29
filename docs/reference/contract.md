@@ -1215,7 +1215,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/contract/prompt-preview-route.ts`（`PromptPreviewView`、`PromptPreviewHandler`）；经 `src/contract/index.ts`（域公共入口）与 `src/dsh/client/chunk-contracts.ts`（窄子入口）导出。
-- **接线与搬移**：`src/client/ui-core/preview-request.ts`（`hasPromptPreview`、`previewHandlerOf`）、`src/control/client-contract/preview.ts`（`PromptPreviewPort`、`PreviewCapableControlClient`、`previewViewOf`）、`src/control/client-contract/http-client.ts`。
+- **接线与搬移**：`src/client/ui-core/preview-request.ts`（`previewHandlerOf`）、`src/client/ui-core/agent-identity.ts`（`agentPromptPreviewReaderOf` 切片）、`src/control/client-contract/preview.ts`（`PromptPreviewPort`、`isPromptPreviewCapable`、`previewViewOf`）、`src/control/client-contract/http-client.ts`。
 - **宿主投影**：`src/dsh/host/prompt-preview.ts`。
 
 ### 3. 行为契约
@@ -1233,7 +1233,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
   - `notes`：装配来源/降级说明。
   - **不携带** `assembly` 与 `ledger`（原始产物与账本留在宿主侧）。
 - `PromptPreviewHandler = (agentName, signal?) => Promise<PromptPreviewView>`；`signal` 透传以取消请求。
-- `PromptPreviewPort` 是可选能力（`promptPreview(agentName, options?)`），不加入冻结的 `ControlClient` 成员表；`previewHandlerOf(client, cwd)` 用 `hasPromptPreview(client)` 做结构判定（`promptPreview` 为函数即通过），无读面返回 `undefined`（面板据此禁用按钮并说明没有接入预览读面），有则返回 `client.promptPreview(agentName, {cwd, signal})`。
+- `PromptPreviewPort` 是可选能力（`promptPreview(agentName, options?)`），不加入冻结的 `ControlClient` 成员表；规范结构守卫 `isPromptPreviewCapable` 判定该方法存在（只检查本端口）。当前页面预览 binder `previewHandlerOf` 经 `agentPromptPreviewReaderOf` 的 `Pick` 切片走 `AgentResourceReadPort` 规范资源路由（无读面返回 `undefined`，面板据此禁用按钮并说明未接入预览读面）。
 
 ### 4. 不变量与状态 / 生命周期
 

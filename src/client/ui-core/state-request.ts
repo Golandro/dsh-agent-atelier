@@ -8,6 +8,7 @@
  * falling back to the removed aggregate snapshot.
  */
 import { ControlClientError } from '../../control/client-contract/client-errors.ts'
+import { methodSliceOf } from '../../control/client-contract/structural-slice.ts'
 
 import type { ControlStatePayload, ReadTokenPort } from '../../control/index.ts'
 
@@ -16,9 +17,7 @@ export type StateReader = Pick<ReadTokenPort, 'readSnapshot'>
 
 /** Structural slice of the optional `/state` token read. */
 export function stateReaderOf(client: unknown): StateReader | undefined {
-  if (client === null || typeof client !== 'object') return undefined
-  const candidate = client as { readSnapshot?: unknown }
-  return typeof candidate.readSnapshot === 'function' ? client as StateReader : undefined
+  return methodSliceOf<Pick<ReadTokenPort, 'readSnapshot'>>(client, ['readSnapshot'])
 }
 
 /** Read the `{ cwd, scope }` state value, requiring a fresh answer. */

@@ -46,13 +46,10 @@ export type {
   ReportEndpointResult,
   ResourceWriteEndpointResult,
 } from './endpoint.ts'
-export type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient, GroupSelectionPort } from './group-selection-port.ts'
-export { isGroupSelectionCapable } from './group-selection-port.ts'
-export type {
-  GroupAvailabilityCapableControlClient,
-  GroupAvailabilityPort,
-} from './group-availability-port.ts'
-export { isGroupAvailabilityCapable } from './group-availability-port.ts'
+export type { GroupSelectionApplyOptions, GroupSelectionPort } from './client-contract/index.ts'
+export { isGroupSelectionCapable } from './client-contract/index.ts'
+export type { GroupAvailabilityPort } from './client-contract/index.ts'
+export { isGroupAvailabilityCapable } from './client-contract/index.ts'
 export { isReadOnlyModelEntry } from './model-entry.ts'
 export type { AgentDocPort, ControlCore, ControlDependencies } from './core.ts'
 export { parseObservationRead } from './health-observation.ts'
@@ -140,6 +137,7 @@ export type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, Compo
 export { createMemoryControlClient } from './client.ts'
 export type { MemoryControlClientOptions } from './client.ts'
 export type { ControlClient, ControlClientOptions } from './client-contract/call-contract.ts'
+export type { ControlClientWithCapabilities } from './client-contract/index.ts'
 export { createHttpControlClient } from './client-contract/index.ts'
 export {
   AGENT_ATELIER_RPC_NAMESPACE,
@@ -154,17 +152,20 @@ export {
   resolveControlSurfaceDebug,
   selectControlSurface,
 } from './client-contract/index.ts'
-export { isReadTokenCapable } from './read-token-port.ts'
+export { isReadTokenCapable } from './client-contract/index.ts'
 export { previewViewOf } from './client-contract/index.ts'
-export type { PreviewCapableControlClient, PromptPreviewPort } from './client-contract/index.ts'
-export type { RegistryViewCapableControlClient, RegistryViewPort } from './registry-view-port.ts'
-export type { PromptLineagePort } from './prompt-lineage-port.ts'
+export type { PromptPreviewPort } from './client-contract/index.ts'
+export { isPromptPreviewCapable } from './client-contract/index.ts'
+export type { RegistryViewPort } from './client-contract/index.ts'
+export { isRegistryViewCapable } from './client-contract/index.ts'
+export type { PromptLineagePort } from './client-contract/index.ts'
+export { isPromptLineageCapable } from './client-contract/index.ts'
 export type {
-  ResourceWriteCapableControlClient,
   ResourceWriteOptions,
   ResourceWriteOutcome,
   ResourceWritePort,
 } from './client-contract/index.ts'
+export { isResourceWriteCapable } from './client-contract/index.ts'
 export type { HttpControlClientOptions } from './client-contract/index.ts'
 export type {
   AgentAtelierRpcNamespace,
@@ -188,12 +189,11 @@ export type {
 export type {
   FreshReadTokenResult,
   NotModifiedReadTokenResult,
-  ReadTokenCapableControlClient,
   ReadTokenOptions,
   ReadTokenPort,
   ReadTokenResult,
   ReadTokenResultBase,
-} from './read-token-port.ts'
+} from './client-contract/index.ts'
 export type {
   AgentListQuery,
   AgentRow,
@@ -222,10 +222,12 @@ export type {
   RegistryLayerFinding,
   SnapshotAgent,
 } from './client-contract/read-contract.ts'
-export type { AgentReadCapableControlClient, AgentReadPort } from './agent-read-port.ts'
-export type { AgentResourceReadPort } from './agent-resource-read-port.ts'
-export { isDiagnosticReadCapable } from './diagnostic-read-port.ts'
-export type { DiagnosticReadCapableControlClient, DiagnosticReadPort } from './diagnostic-read-port.ts'
+export type { AgentReadPort } from './client-contract/index.ts'
+export { isAgentReadCapable } from './client-contract/index.ts'
+export type { AgentResourceReadPort } from './client-contract/index.ts'
+export { isAgentResourceReadCapable } from './client-contract/index.ts'
+export { isDiagnosticReadCapable } from './client-contract/index.ts'
+export type { DiagnosticReadPort } from './client-contract/index.ts'
 export {
   abortError,
   CLIENT_MARKER_HEADER,

@@ -39,6 +39,7 @@ const ENTRY_AUTHORIZATION = {
   // 浏览器安全子层对下列父 control 文件只作纯类型引用（子层 typeEntries 精确授权）。
   // #302：调用合同 / 读契约 / 写契约 / registry 编辑契约 / 组操作与组写契约的纯类型模块。
   'src/control/client-contract/call-contract.ts': { runtime: [], typeOnly: ['control'] },
+  'src/control/client-contract/capabilities.ts': { runtime: [], typeOnly: ['control'] },
   'src/control/client-contract/read-contract.ts': { runtime: [], typeOnly: ['control'] },
   'src/control/write-contract.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/registry-edit-contract.ts': { runtime: [], typeOnly: ['control/client-contract'] },
@@ -50,10 +51,17 @@ const ENTRY_AUTHORIZATION = {
   'src/control/health-observation.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/registry-view.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/prompt-lineage.ts': { runtime: [], typeOnly: ['control/client-contract'] },
-  'src/control/group-availability-port.ts': { runtime: [], typeOnly: ['control/client-contract'] },
-  'src/control/group-selection-port.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/model-entry.ts': { runtime: ['entry'], typeOnly: [] },
-  'src/control/read-token-port.ts': { runtime: ['entry'], typeOnly: ['control/client-contract'] },
+  // #303：可选能力端口迁入 browser-safe client-contract 子层；浏览器层经精确窄入口消费守卫。
+  'src/control/client-contract/agent-read-port.ts': { runtime: ['client'], typeOnly: [] },
+  'src/control/client-contract/agent-resource-read-port.ts': { runtime: [], typeOnly: [] },
+  'src/control/client-contract/diagnostic-read-port.ts': { runtime: ['client'], typeOnly: [] },
+  'src/control/client-contract/group-availability-port.ts': { runtime: ['client'], typeOnly: [] },
+  'src/control/client-contract/group-selection-port.ts': { runtime: [], typeOnly: [] },
+  'src/control/client-contract/prompt-lineage-port.ts': { runtime: ['client'], typeOnly: [] },
+  'src/control/client-contract/read-token-port.ts': { runtime: [], typeOnly: [] },
+  'src/control/client-contract/registry-view-port.ts': { runtime: ['client'], typeOnly: [] },
+  'src/control/client-contract/structural-slice.ts': { runtime: ['client'], typeOnly: [] },
   // control/client-contract 子层公共入口：父 control 聚合入口消费它，浏览器层不拿 barrel。
   'src/control/client-contract/index.ts': { runtime: ['control'], typeOnly: [] },
   // control/document 子层公共入口：父 control 运行期委托，浏览器安全子层仅纯类型消费（不进入运行期闭包）。
@@ -81,6 +89,8 @@ const CHUNK_LAYER_NAMES = ['client/chunk-editor', 'client/chunk-list', 'client/c
 // 调用合同叶子只准 type-import 下列领域类型模块，反向禁止领域模块导入叶子与端口定义。
 const CONTROL_SOURCE_PREFIX = 'src/control/'
 const CALL_CONTRACT_FILE = 'src/control/client-contract/call-contract.ts'
+const CAPABILITIES_FILE = 'src/control/client-contract/capabilities.ts'
+const STRUCTURAL_SLICE_FILE = 'src/control/client-contract/structural-slice.ts'
 const CALL_CONTRACT_ALLOWED_TARGETS = new Set([
   'src/control/document/types.ts',
   'src/control/write-contract.ts',
@@ -89,20 +99,36 @@ const CALL_CONTRACT_ALLOWED_TARGETS = new Set([
   'src/control/session.ts',
 ])
 const CONTROL_PORT_FILES = new Set([
-  'src/control/agent-read-port.ts',
-  'src/control/agent-resource-read-port.ts',
-  'src/control/diagnostic-read-port.ts',
-  'src/control/group-availability-port.ts',
-  'src/control/group-selection-port.ts',
-  'src/control/prompt-lineage-port.ts',
-  'src/control/read-token-port.ts',
-  'src/control/registry-view-port.ts',
+  'src/control/client-contract/agent-read-port.ts',
+  'src/control/client-contract/agent-resource-read-port.ts',
+  'src/control/client-contract/diagnostic-read-port.ts',
+  'src/control/client-contract/group-availability-port.ts',
+  'src/control/client-contract/group-selection-port.ts',
+  'src/control/client-contract/prompt-lineage-port.ts',
+  'src/control/client-contract/read-token-port.ts',
+  'src/control/client-contract/registry-view-port.ts',
   'src/control/client-contract/preview.ts',
   'src/control/client-contract/resource-write-port.ts',
 ])
-// 只有端口定义自身、三适配器与聚合入口可以导入调用合同叶子或端口定义文件。
+// 端口运行期只可导入共享切片 helper；其余出边必须是对领域类型模块的 pure type import。
+const PORT_ALLOWED_RUNTIME_TARGETS = new Set([STRUCTURAL_SLICE_FILE])
+const PORT_ALLOWED_TYPE_TARGETS = new Set([
+  'src/contract/index.ts',
+  'src/control/client-contract/call-contract.ts',
+  'src/control/client-contract/read-contract.ts',
+  'src/control/client-contract/read-resources.ts',
+  'src/control/document/types.ts',
+  'src/control/write-contract.ts',
+  'src/control/registry-edit-contract.ts',
+  'src/control/group-write-contract.ts',
+  'src/control/session.ts',
+  'src/control/prompt-lineage.ts',
+  'src/control/registry-view.ts',
+])
+// 只有端口定义自身、能力聚合、共享切片、三适配器与聚合入口可以导入调用合同叶子、端口定义或聚合/切片。
 const CONTRACT_IMPORTERS = new Set([
   ...CONTROL_PORT_FILES,
+  CAPABILITIES_FILE,
   'src/control/client.ts',
   'src/control/client-contract/http-client.ts',
   'src/control/client-contract/rpc-client.ts',
@@ -405,9 +431,117 @@ function callContractProblems(root, sourceFiles, scannedImports) {
     for (const imp of scannedImports.get(rel) ?? []) {
       if (!imp.source.startsWith('.')) continue
       const target = resolveRelativeTarget(root, rel, imp.source)
-      if (target !== CALL_CONTRACT_FILE && !CONTROL_PORT_FILES.has(target)) continue
+      if (
+        target !== CALL_CONTRACT_FILE
+        && target !== CAPABILITIES_FILE
+        && target !== STRUCTURAL_SLICE_FILE
+        && !CONTROL_PORT_FILES.has(target)
+      ) continue
       if (CONTRACT_IMPORTERS.has(rel)) continue
-      problems.push('控制合同反向依赖：' + rel + ':' + imp.line + ' 导入 "' + imp.source + '"（只有端口定义、三适配器与聚合入口可导入调用合同叶子或端口定义文件）')
+      problems.push('控制合同反向依赖：' + rel + ':' + imp.line + ' 导入 "' + imp.source + '"（只有端口定义、能力聚合、共享切片、三适配器与聚合入口可导入合同/端口/聚合/切片文件）')
+    }
+  }
+  return problems
+}
+
+/**
+ * #303 / #289：端口归属与方向守卫。
+ * - 10 个能力端口全部位于 browser-safe client-contract 子层并登记窄入口；
+ * - 端口零运行期父层/适配器出边（运行期只可导入共享切片 helper），
+ *   纯类型出边只能是领域类型模块；
+ * - 共享切片 helper 位于 browser-safe 层且无外部依赖；
+ * - ControlClientWithCapabilities 是唯一全能力聚合：纯类型、包含冻结
+ *   ControlClient 与全部 10 个端口。
+ */
+function controlPortProblems(root, layers, sourceFiles, scannedImports) {
+  const problems = []
+  const fileSet = new Set(sourceFiles)
+  const realRepo = root === ROOT
+  for (const portFile of CONTROL_PORT_FILES) {
+    if (!fileSet.has(portFile)) {
+      if (realRepo) problems.push('控制端口：缺少 ' + portFile + '（端口必须在 browser-safe client-contract 子层）')
+      continue
+    }
+    const portLayer = layerOf(portFile, layers)
+    if (!isBrowserSafe(portLayer)) {
+      problems.push('控制端口：' + portFile + ' 必须在 browserSafe 层（当前为 ' + (portLayer?.name ?? '不在任何层') + '）')
+    }
+    if (realRepo && ENTRY_AUTHORIZATION[portFile] === undefined) {
+      problems.push('控制端口：' + portFile + ' 缺少 ENTRY_AUTHORIZATION 窄入口登记')
+    }
+    const text = readFileSync(join(root, portFile), 'utf8')
+    const imports = scannedImports.get(portFile) ?? scanImports(portFile, text)
+    for (const imp of imports) {
+      const where = portFile + ':' + imp.line
+      const target = imp.source.startsWith('.')
+        ? resolveRelativeTarget(root, portFile, imp.source)
+        : imp.source
+      if (imp.runtime) {
+        if (!PORT_ALLOWED_RUNTIME_TARGETS.has(target)) {
+          problems.push('控制端口：' + where + ' 运行期出边 "' + imp.source + '"（端口运行期只可导入共享切片 helper，禁止父 control / 适配器 / 其他运行期模块）')
+        }
+      } else if (!PORT_ALLOWED_TYPE_TARGETS.has(target)) {
+        problems.push('控制端口：' + where + ' 纯类型出边 "' + imp.source + '" 不是领域类型模块')
+      }
+    }
+  }
+
+  if (realRepo && !fileSet.has(STRUCTURAL_SLICE_FILE)) {
+    problems.push('控制切片：缺少 ' + STRUCTURAL_SLICE_FILE + '（共享结构切片 helper 必须存在）')
+  }
+  if (fileSet.has(STRUCTURAL_SLICE_FILE)) {
+    const sliceLayer = layerOf(STRUCTURAL_SLICE_FILE, layers)
+    if (!isBrowserSafe(sliceLayer)) {
+      problems.push('控制切片：' + STRUCTURAL_SLICE_FILE + ' 必须在 browserSafe 层（当前为 ' + (sliceLayer?.name ?? '不在任何层') + '）')
+    }
+    if (realRepo && ENTRY_AUTHORIZATION[STRUCTURAL_SLICE_FILE] === undefined) {
+      problems.push('控制切片：' + STRUCTURAL_SLICE_FILE + ' 缺少 ENTRY_AUTHORIZATION 窄入口登记')
+    }
+    const text = readFileSync(join(root, STRUCTURAL_SLICE_FILE), 'utf8')
+    const imports = scannedImports.get(STRUCTURAL_SLICE_FILE) ?? scanImports(STRUCTURAL_SLICE_FILE, text)
+    for (const imp of imports) {
+      problems.push('控制切片：' + STRUCTURAL_SLICE_FILE + ':' + imp.line + ' 不得有外部导入（共享切片 helper 必须零依赖）')
+    }
+  }
+
+  if (realRepo && !fileSet.has(CAPABILITIES_FILE)) {
+    problems.push('控制能力聚合：缺少 ' + CAPABILITIES_FILE + '（唯一全能力聚合必须存在）')
+  }
+  if (fileSet.has(CAPABILITIES_FILE)) {
+    const aggregateLayer = layerOf(CAPABILITIES_FILE, layers)
+    if (!isBrowserSafe(aggregateLayer)) {
+      problems.push('控制能力聚合：' + CAPABILITIES_FILE + ' 必须在 browserSafe 层（当前为 ' + (aggregateLayer?.name ?? '不在任何层') + '）')
+    }
+    if (realRepo && ENTRY_AUTHORIZATION[CAPABILITIES_FILE] === undefined) {
+      problems.push('控制能力聚合：' + CAPABILITIES_FILE + ' 缺少 ENTRY_AUTHORIZATION 窄入口登记')
+    }
+    const text = readFileSync(join(root, CAPABILITIES_FILE), 'utf8')
+    const imports = scannedImports.get(CAPABILITIES_FILE) ?? scanImports(CAPABILITIES_FILE, text)
+    const targets = new Set()
+    for (const imp of imports) {
+      const where = CAPABILITIES_FILE + ':' + imp.line
+      const target = imp.source.startsWith('.')
+        ? resolveRelativeTarget(root, CAPABILITIES_FILE, imp.source)
+        : imp.source
+      if (imp.runtime) {
+        problems.push('控制能力聚合：' + where + ' 运行期出边 "' + imp.source + '"（全能力聚合只准 import type）')
+      }
+      if (target !== CALL_CONTRACT_FILE && !CONTROL_PORT_FILES.has(target)) {
+        problems.push('控制能力聚合：' + where + ' 出边 "' + imp.source + '" 不是调用合同叶子或能力端口')
+      }
+      targets.add(target)
+    }
+    for (const line of runtimeExportLines(CAPABILITIES_FILE, text)) {
+      problems.push('控制能力聚合：' + CAPABILITIES_FILE + ':' + line + ' 必须零运行期导出（聚合只放 type）')
+    }
+    if (!targets.has(CALL_CONTRACT_FILE)) {
+      problems.push('控制能力聚合：未包含冻结的 ControlClient 调用合同叶子')
+    }
+    for (const port of CONTROL_PORT_FILES) {
+      if (!targets.has(port)) problems.push('控制能力聚合：未包含能力端口 ' + port)
+    }
+    if (!text.includes('ControlClientWithCapabilities')) {
+      problems.push('控制能力聚合：缺少 ControlClientWithCapabilities')
     }
   }
   return problems
@@ -621,6 +755,7 @@ export function analyzeImportMatrix(root = ROOT, options = {}) {
   problems.push(...browserSafeClosureProblems(root, layers, sourceFiles))
   problems.push(...controlImportCycleProblems(relativeEdges, sourceFiles))
   problems.push(...callContractProblems(root, sourceFiles, scannedImports))
+  problems.push(...controlPortProblems(root, layers, sourceFiles, scannedImports))
   return { problems, files, imports, byLayer }
 }
 

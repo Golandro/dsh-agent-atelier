@@ -16,7 +16,9 @@
  * `segments` 因此**总是存在**——本模块只搬字段，不需要、也不该在浏览器侧
  * 重造一份来源顺序（那份顺序是契约事实，重造就是第二份定义）。
  */
-import type { ControlClient, ControlClientOptions } from './call-contract.ts'
+import { methodSliceOf } from './structural-slice.ts'
+
+import type { ControlClientOptions } from './call-contract.ts'
 import type { PromptPreviewResponse, PromptPreviewView } from '../../contract/index.ts'
 
 /**
@@ -28,8 +30,14 @@ export interface PromptPreviewPort {
   promptPreview(agentName: string, options?: ControlClientOptions): Promise<PromptPreviewView>
 }
 
-/** 带预览读面的控制端口：冻结的 `ControlClient` 加一项可选能力。 */
-export type PreviewCapableControlClient = ControlClient & PromptPreviewPort
+/**
+ * Structural guard for the `PromptPreviewPort` capability: true only when
+ * `promptPreview` is a function. It says nothing about the frozen
+ * `ControlClient` member table or the other optional capabilities.
+ */
+export function isPromptPreviewCapable(client: unknown): client is PromptPreviewPort {
+  return methodSliceOf<PromptPreviewPort>(client, ['promptPreview']) !== undefined
+}
 
 /**
  * 线上回答 → 渲染信封。

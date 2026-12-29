@@ -15,6 +15,7 @@ import { composeControlSnapshot } from './read-resources.ts'
 import { AGENT_SOURCE_RANK } from '../../contract/index.ts'
 
 import type { ControlClientOptions } from './call-contract.ts'
+import type { ControlClientWithCapabilities } from './capabilities.ts'
 import type { PromptLineageView } from '../prompt-lineage.ts'
 import type {
   AgentCollectionPayload,
@@ -27,7 +28,7 @@ import type {
   ModelResource,
   RegistryLayersPayload,
 } from './read-resources.ts'
-import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from '../read-token-port.ts'
+import type { ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
 import type { ResourceWriteOptions } from './resource-write-port.ts'
 import type { AgentChainReport } from '../session.ts'
 import type { HealthObservation } from '../health-observation.ts'
@@ -47,9 +48,7 @@ import type {
 import type { GroupSelectionOperationKind } from '../group-operation.ts'
 import type { RegistryEdit } from '../registry-edit-contract.ts'
 import type { WritePlan, WriteRejection, WriteReport } from '../write-contract.ts'
-import type { GroupAvailabilityCapableControlClient } from '../group-availability-port.ts'
-import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from '../group-selection-port.ts'
-import type { ResourceWriteCapableControlClient } from './resource-write-port.ts'
+import type { GroupSelectionApplyOptions } from './group-selection-port.ts'
 import type { AliasDefinition, ChainResolutionReport, PromptPreviewResponse } from '../../contract/index.ts'
 import { previewViewOf } from './preview.ts'
 
@@ -74,7 +73,7 @@ type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 type CwdPlacement = 'query' | 'body'
 
 /** The HTTP adapter: one `ControlClient` over the control routes (manifest reads, read resources, projections and mutation actions). */
-export function createHttpControlClient(options: HttpControlClientOptions = {}): ReadTokenCapableControlClient & GroupSelectionCapableControlClient & ResourceWriteCapableControlClient & GroupAvailabilityCapableControlClient {
+export function createHttpControlClient(options: HttpControlClientOptions = {}): ControlClientWithCapabilities {
   const baseUrl = trimTrailingSlash(options.baseUrl ?? DEFAULT_BASE_URL)
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
 

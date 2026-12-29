@@ -29,6 +29,7 @@ import {
 } from './resource-write-port.ts'
 
 import type { ControlClientOptions } from './call-contract.ts'
+import type { ControlClientWithCapabilities } from './capabilities.ts'
 import type {
   EndpointChainPayload,
   EndpointComposePayload,
@@ -54,9 +55,8 @@ import type {
   ModelResource,
   RegistryLayersPayload,
 } from './read-resources.ts'
-import type { ReadTokenCapableControlClient, ReadTokenOptions, ReadTokenResult } from '../read-token-port.ts'
-import type { GroupAvailabilityCapableControlClient } from '../group-availability-port.ts'
-import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from '../group-selection-port.ts'
+import type { ReadTokenOptions, ReadTokenResult } from './read-token-port.ts'
+import type { GroupSelectionApplyOptions } from './group-selection-port.ts'
 import type { ResourceWriteOptions } from './resource-write-port.ts'
 import type { RegistryView, RegistryViewQuery } from '../registry-view.ts'
 import type { AgentDetailPayload } from '../document/index.ts'
@@ -288,7 +288,7 @@ export interface RpcControlClientOptions {
 type JsonRecord = Record<string, unknown>
 
 /** The RPC adapter: one `ControlClient` over the shared endpoint handler. */
-export function createRpcControlClient(options: RpcControlClientOptions): ReadTokenCapableControlClient & GroupSelectionCapableControlClient & GroupAvailabilityCapableControlClient {
+export function createRpcControlClient(options: RpcControlClientOptions): ControlClientWithCapabilities {
   const scopeOf = (call: ControlClientOptions | undefined): string | undefined => call?.cwd ?? options.cwd
 
   async function invoke<Value>(

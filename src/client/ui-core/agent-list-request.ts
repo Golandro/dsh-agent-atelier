@@ -8,20 +8,16 @@
  * client-side fallback to a snapshot.
  */
 import type { AgentListHandler } from '../../dsh/client/chunk-contracts.ts'
-import type { AgentReadPort } from '../../control/index.ts'
+import { isAgentReadCapable } from '../../control/client-contract/agent-read-port.ts'
 
 /** Whether the control client carries the optional agent-collection port. */
-export function hasAgentRead(client: unknown): client is AgentReadPort {
-  if (client === null || typeof client !== 'object') return false
-  const candidate = (client as { listAgents?: unknown }).listAgents
-  return typeof candidate === 'function'
-}
+export { isAgentReadCapable as hasAgentRead }
 
 /** Build the handler prop; cwd follows the page's current workspace. */
 export function agentListHandlerOf(
   client: unknown,
   cwd: string | undefined,
 ): AgentListHandler | undefined {
-  if (!hasAgentRead(client)) return undefined
+  if (!isAgentReadCapable(client)) return undefined
   return async (signal) => await client.listAgents({ cwd, signal })
 }

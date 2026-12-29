@@ -40,9 +40,7 @@ import {
 
 import type { AliasDefinition, PromptPreviewView } from '../contract/index.ts'
 import type { PromptPreviewPort } from './client-contract/preview.ts'
-import type { ReadTokenCapableControlClient } from './read-token-port.ts'
-import type { GroupAvailabilityCapableControlClient } from './group-availability-port.ts'
-import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from './group-selection-port.ts'
+import type { ControlClientWithCapabilities, GroupSelectionApplyOptions } from './client-contract/index.ts'
 import type {
   AgentResource,
   AgentResourceIdentity,
@@ -93,7 +91,7 @@ function resourceWriteError(error: unknown): ControlClientError {
 }
 
 /** The in-memory adapter: the control core behind the client port. */
-export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): ReadTokenCapableControlClient & GroupSelectionCapableControlClient & GroupAvailabilityCapableControlClient {
+export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): ControlClientWithCapabilities {
   // The port's absent `cwd` means user-global (ticket 37) — the same thing the
   // HTTP adapter gets by omitting the field, so both adapters agree.
   const scopeOf = (call: ControlClientOptions | undefined) => ({ cwd: normalizeEndpointCwd(call?.cwd ?? options.cwd ?? null) })

@@ -1026,8 +1026,8 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/prompt-lineage-port.ts`；经 `src/control/index.ts` type-only 导出。
-- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`ReadTokenCapableControlClient` 也包含它。
+- **类型定义**：`src/control/client-contract/prompt-lineage-port.ts`（`PromptLineagePort`）；经 `src/control/index.ts` type-only 导出；规范结构守卫 `isPromptLineageCapable` 为值导出。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`ControlClientWithCapabilities` 也包含它。
 - **对端**：`ControlHandler.promptLineage`；REST `GET /agent-atelier/prompt-lineage`（只接受 `cwd`）与 RPC `agent-atelier/promptLineage(cwd?, signal?)`。
 - **UI 消费**：主壳经 `src/client/ui-core/prompt-lineage-request.ts` 的 `promptLineageHandlerOf` 把该能力绑定 `cwd` / `signal` 成 `RegistryViewProps.onPromptLineage`；系统提示词页卡片与模型详情提示词 / 新增校验 / 重映射候选消费 `PromptLineageView`，不复从 `ControlSnapshot` 推导。
 
@@ -1189,8 +1189,8 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/agent-read-port.ts`（`AgentReadPort` / `AgentReadCapableControlClient`）；经 `src/control/index.ts` type-only 导出。
-- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`ReadTokenCapableControlClient` 也包含它。
+- **类型定义**：`src/control/client-contract/agent-read-port.ts`（`AgentReadPort`）；经 `src/control/index.ts` type-only 导出；规范结构守卫 `isAgentReadCapable` 为值导出。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`ControlClientWithCapabilities` 也包含它。
 - **对端**：`ControlHandler.listAgents`；REST `GET /agent-atelier/agents` 与 RPC `agent-atelier/listAgents(cwd?, signal?)`。
 - **UI 消费**：主壳 `src/client/ui-core/agent-list-request.ts` 的 `agentListHandlerOf` 把当前 `cwd` 与调用 `signal` 绑定到 `ControlClient` 的可选端口，生成 `RegistryViewProps.onAgentList`。
 
@@ -1229,8 +1229,8 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/group-availability-port.ts`（`GroupAvailabilityPort` / `GroupAvailabilityCapableControlClient`）；经 `src/control/index.ts` type-only 导出；结构守卫 `isGroupAvailabilityCapable`（入参 `unknown`，谓词 `GroupAvailabilityPort`）与结果折叠 helper `groupAvailabilityResultOrThrow` 为值导出。
-- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果，`ReadTokenCapableControlClient` 也包含它；三适配器跑同一契约测试。
+- **类型定义**：`src/control/client-contract/group-availability-port.ts`（`GroupAvailabilityPort`）；经 `src/control/index.ts` type-only 导出；规范结构守卫 `isGroupAvailabilityCapable`（入参 `unknown`，谓词 `GroupAvailabilityPort`）与结果折叠 helper `groupAvailabilityResultOrThrow` 为值导出。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果，`ControlClientWithCapabilities` 也包含它；三适配器跑同一契约测试。
 - **对端**：`ControlHandler.applyGroupAvailability`；REST `PATCH /agent-atelier/model-groups/availability`（body `{ group, action }`、软 `cwd` 入 body，响应 `{ cwd, report }`）与 RPC 一元 `agent-atelier/applyGroupAvailability(request, cwd?, signal?)`。
 - **UI 消费**：主壳 `src/client/ui-core/group-availability-request.ts` 的 `groupAvailabilityHandlerOf` 把当前 `cwd` 与调用 `signal` 绑定到可选端口，生成 `RegistryViewProps.onGroupAvailability`（只注入 models slice）。
 
@@ -1260,7 +1260,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 8. 相关链接
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
-- [GroupAvailabilityWriteReport 参考](./control.md#groupavailabilitywritereport)、[ControlClient 参考](./control.md#controlclient)、[ReadTokenCapableControlClient 参考](./control.md#readtokencapablecontrolclient)、[control README](../control/README.md)、[client README](../client/README.md)、[dsh README](../dsh/README.md)
+- [GroupAvailabilityWriteReport 参考](./control.md#groupavailabilitywritereport)、[ControlClient 参考](./control.md#controlclient)、[ControlClientWithCapabilities 参考](./control.md#controlclientwithcapabilities)、[control README](../control/README.md)、[client README](../client/README.md)、[dsh README](../dsh/README.md)
 
 ## ObservationResolver
 
@@ -1405,13 +1405,14 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 - **接口定义**：`src/control/client-contract/call-contract.ts`（含 `ControlClientOptions`；`MemoryControlClientOptions` 仍在 `src/control/client.ts`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
 - **实现**：内存适配器 `createMemoryControlClient()`（`src/control/client.ts`）；HTTP 适配器 `createHttpControlClient()`（`src/control/client-contract/http-client.ts`）；RPC 适配器 `createRpcControlClient()`（`src/control/client-contract/rpc-client.ts`，浏览器安全、运行期零宿主包，消费连接器传入的 Remote 实例）。
-- **可选预览能力**：`PreviewCapableControlClient = ControlClient & PromptPreviewPort`（`src/control/client-contract/preview.ts`），以交叉类型补充，不改冻结的 `ControlClient` 成员表。
-- **可选关系投影能力**：`RegistryViewPort`（`registryView(query, options?)`）与交叉类型 `RegistryViewCapableControlClient = ControlClient & RegistryViewPort`（`src/control/registry-view-port.ts`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
-- **可选提示词继承能力**：`PromptLineagePort`（`promptLineage(options?)`，`src/control/prompt-lineage-port.ts`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
-- **可选读面令牌能力**：`ReadTokenPort`（`src/control/read-token-port.ts`）提供 `readSnapshot` / `readRegistryView` / `readPromptLineage`；值为不透明内容清单令牌，HTTP 按 `ifNoneMatch` 发带引号条件请求，RPC 透传服务端 `etag` 数据字段，内存直接委托 core 返回 fresh + token，跨面同内容同值。
-- **可选组选择写能力**：`GroupSelectionPort`（`src/control/group-selection-port.ts`）提供 `planGroupSelection(request, options?)` 与 `applyGroupSelection(request, options?)`（成功返回 `GroupSelectionWriteReport`、非成功按共享映射抛 `ControlClientError`）；三个适配器都实现，`isGroupSelectionCapable` 结构判定；不扩冻结 `ControlClient` 成员表。HTTP 走 `PATCH model-groups/selection` 与 `POST model-groups/selection/plan`，`mode: 'stream'` 一元降级；内存 / RPC 支持 `onFrame` 帧回调，RPC 走 strict stream descriptor（`accepted → committed → state`）。
-- **可选组可用性写能力（#269）**：`GroupAvailabilityPort`（`src/control/group-availability-port.ts`）提供 `applyGroupAvailability(request, options?)`（成功 / 未变返回 `GroupAvailabilityWriteReport`；计划拒绝 400 `edit-rejected` + `rejections`、写阶段失败带 `report` 的 `ControlClientError`）；三个适配器都实现，`isGroupAvailabilityCapable` 结构判定；不扩冻结 `ControlClient` 成员表。HTTP 走 `PATCH model-groups/availability`，RPC 调一元 `applyGroupAvailability`，内存委托 core。
-- **可选资源写能力（#261）**：`ResourceWritePort`（`src/control/client-contract/resource-write-port.ts`）提供 `planAgentWrite` / `applyAgentWrite`、`planModelWrite` / `applyModelWrite`、`planAliasWrite` / `applyAliasWrite` 六个显式方法；`ResourceWriteOutcome<Resource>` 把 REST 资源表示与 RPC `WriteReport` 归一为 `{ status, resource?, unchanged }`（status 为 200 / 201 / 204；204 无 resource），不扩冻结的 `ControlClient` 成员表。
+- **可选预览能力**：`PromptPreviewPort`（`src/control/client-contract/preview.ts`，规范守卫 `isPromptPreviewCapable`），不改冻结的 `ControlClient` 成员表。
+- **可选关系投影能力**：`RegistryViewPort`（`registryView(query, options?)`）与规范守卫 `isRegistryViewCapable`（`src/control/client-contract/registry-view-port.ts`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
+- **可选提示词继承能力**：`PromptLineagePort`（`promptLineage(options?)`，`src/control/client-contract/prompt-lineage-port.ts`，规范守卫 `isPromptLineageCapable`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
+- **可选读面令牌能力**：`ReadTokenPort`（`src/control/client-contract/read-token-port.ts`，规范守卫 `isReadTokenCapable`）提供 `readSnapshot` / `readRegistryView` / `readPromptLineage`；值为不透明内容清单令牌，HTTP 按 `ifNoneMatch` 发带引号条件请求，RPC 透传服务端 `etag` 数据字段，内存直接委托 core 返回 fresh + token，跨面同内容同值。
+- **可选组选择写能力**：`GroupSelectionPort`（`src/control/client-contract/group-selection-port.ts`）提供 `planGroupSelection(request, options?)` 与 `applyGroupSelection(request, options?)`（成功返回 `GroupSelectionWriteReport`、非成功按共享映射抛 `ControlClientError`）；三个适配器都实现，`isGroupSelectionCapable` 结构判定；不扩冻结 `ControlClient` 成员表。HTTP 走 `PATCH model-groups/selection` 与 `POST model-groups/selection/plan`，`mode: 'stream'` 一元降级；内存 / RPC 支持 `onFrame` 帧回调，RPC 走 strict stream descriptor（`accepted → committed → state`）。
+- **可选组可用性写能力（#269）**：`GroupAvailabilityPort`（`src/control/client-contract/group-availability-port.ts`）提供 `applyGroupAvailability(request, options?)`（成功 / 未变返回 `GroupAvailabilityWriteReport`；计划拒绝 400 `edit-rejected` + `rejections`、写阶段失败带 `report` 的 `ControlClientError`）；三个适配器都实现，`isGroupAvailabilityCapable` 结构判定；不扩冻结 `ControlClient` 成员表。HTTP 走 `PATCH model-groups/availability`，RPC 调一元 `applyGroupAvailability`，内存委托 core。
+- **可选资源写能力（#261）**：`ResourceWritePort`（`src/control/client-contract/resource-write-port.ts`，规范守卫 `isResourceWriteCapable`）提供 `planAgentWrite` / `applyAgentWrite`、`planModelWrite` / `applyModelWrite`、`planAliasWrite` / `applyAliasWrite` 六个显式方法；`ResourceWriteOutcome<Resource>` 把 REST 资源表示与 RPC `WriteReport` 归一为 `{ status, resource?, unchanged }`（status 为 200 / 201 / 204；204 无 resource），不扩冻结的 `ControlClient` 成员表。
+- **全能力聚合**：`ControlClientWithCapabilities`（`src/control/client-contract/capabilities.ts`）是唯一全能力聚合（冻结 `ControlClient` + 全部 10 个可选端口，含 `GroupSelectionPort`），三适配器、连接器与契约夹具返回此类型；它不是结构守卫，运行期仍用各端口规范守卫。
 - **wire 对端**：`src/dsh/host/wire.ts` 的精确路由；路径清单以 `CONTROL_ROUTE_PATHS` 为准。
 
 ### 3. 行为契约
@@ -1446,7 +1447,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 - 三个适配器是同一个契约的三实现：同一输入应在状态码、错误码、报告与拒绝列表上给出相同结果（契约套件 `test/control-client.test.ts` 同时跑内存 / HTTP / RPC）。
 - 客户端不计算 BLAKE3、不组装 entry ETag、不补造摘要；`WriteReport.digests` 只原样透传服务端值。
-- `ControlClient` 成员表冻结为七个；新增能力（如预览、关系投影、提示词继承投影、`GroupSelectionPort`、`GroupAvailabilityPort` 与 #261 的 `ResourceWritePort`）通过交叉类型 / 可选方法扩展，不往接口里加成员；#265 新增可选 `GroupSelectionPort`，#269 新增可选 `GroupAvailabilityPort`，`ResourceWritePort` 与 `GroupAvailabilityPort` 由三个适配器实现并纳入 `ReadTokenCapableControlClient` 全能力交集。客户端不计算摘要、不组装 entry，也不使用 `If-Match` 或条件写。
+- `ControlClient` 成员表冻结为七个；新增能力通过独立可选能力端口扩展，不往接口里加成员；每个端口导出规范 `is<Capability>Capable` 结构守卫，浏览器 binder 经精确窄入口消费守卫与 `Pick` 切片（共享 `methodSliceOf`），不复制本地接口或守卫；唯一全能力聚合 `ControlClientWithCapabilities` 仅用于三适配器 / 连接器 / 契约夹具类型汇合，不是结构守卫。客户端不计算摘要、不组装 entry，也不使用 `If-Match` 或条件写。
 - 读操作不写盘；`plan` 不写盘；`commit` 遇拒绝整体不写。
 - 适配器均 Node-free（`src/control/client-contract/client-errors.ts`、`src/control/client-contract/http-client.ts` 与 `src/control/client-contract/read-resources.ts` 不 import `node:*`），浏览器 bundle 与 `test/` 可共用；作用域 `invalidate` 只清对应 key，下一次读才重扫，其他作用域缓存保持。
 
@@ -1460,7 +1461,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 6. 扩展点
 
-- 新增操作是对冻结接口的破坏性变更：优先作为交叉类型的可选能力（模式同 `PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort`）；同时需新增 wire 路由（`CONTROL_ROUTE_PATHS` + dispatcher + 信封校验）与适配器实现（HTTP 与 RPC 两个面共享同一 handler）。
+- 新增操作是对冻结接口的破坏性变更：优先作为独立可选能力端口扩展（模式同 `PromptPreviewPort` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort` 等，配规范结构守卫与三适配器），再更新全能力聚合 `ControlClientWithCapabilities`；同时需新增 wire 路由（`CONTROL_ROUTE_PATHS` + dispatcher + 信封校验）与适配器实现（HTTP 与 RPC 两个面共享同一 handler）。
 - 构造注入：内存适配器注入 `ControlCore` 与可选 `preview` 回调；HTTP 适配器 `HttpControlClientOptions` 支持 `baseUrl`、`cwd`、`fetchImpl`、`headers`。
 - 不要在浏览器适配器引入宿主服务或 `node:*` 模块；不要在适配器里重写领域规则。
 
@@ -1959,7 +1960,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 ### 2. 定义 / 入口
 
 - **定义**：`src/control/client-contract/http-client.ts`（窄子入口，含 `HttpControlClientOptions`）；经 `src/control/index.ts` 导出。
-- **返回类型**：`PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort & ResourceWritePort`（`ControlClient` 加上可选的预览、关系投影、提示词继承投影、读面令牌与 #261 资源写能力）；默认 `baseUrl` 为文档相对的 `agent-atelier`（去尾斜杠）。
+- **返回类型**：`ControlClientWithCapabilities`（冻结 `ControlClient` 加全部十个可选能力端口，含 `GroupSelectionPort`）；默认 `baseUrl` 为文档相对的 `agent-atelier`（去尾斜杠）。
 - **wire 对端**：`src/dsh/host/wire.ts` 的 exact + prefix 路由，路径清单以 `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` 为准（`state`、`registry-view`、`prompt-lineage`、`compose`、`chain`、`plan`、`commit`、`registry`、`invalidate`、`cache`、`prompt-preview`、`findings`、`assemblies`、`registry-layers` 与前缀资源 `agents` / `models` / `aliases`）；冻结成员继续调用旧 `compose` / `chain` / `prompt-preview` 兼容路由，`invalidate` 走规范作用域 `DELETE /cache?cwd=…`；读资源端口调用规范父详情 `GET .../agents/<p>/<o>/<n>`、`.../chain-report`、`.../prompt-previews`，并按 #261 新增调用 REST 资源写 PATCH / POST / DELETE 与 `POST .../write-plans`；REST 集合式 `GET .../chunks` 数组不再调用。
 - **构造选项**：`baseUrl?`、`cwd?`、`fetchImpl?`、`headers?`。
 
@@ -1991,7 +1992,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - 新增 wire 路由需同步：`src/dsh/host/wire.ts` 的 `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` / `ROUTES` / dispatcher、本适配器的方法分支、HTTP 默认码表与契约测试；字段信封校验同步更新。
 - 测试注入 `fetchImpl` / `headers` / `baseUrl`；`cwd` 默认值可经构造选项统一配置；保持 Node-free 边界，不引入 `node:*` 或宿主服务。
-- 预览、关系投影、提示词继承投影、读面令牌与资源写等可选能力通过交叉类型（`PreviewCapableControlClient` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort` / `ResourceWritePort`）扩展，不修改冻结的 `ControlClient`。
+- 预览、关系投影、提示词继承投影、读面令牌与资源写等可选能力通过独立端口扩展（`PromptPreviewPort` / `RegistryViewPort` / `PromptLineagePort` / `ReadTokenPort` / `ResourceWritePort` 等），不修改冻结的 `ControlClient`；适配器返回唯一全能力聚合 `ControlClientWithCapabilities`。
 
 ### 7. 示例或测试指针
 
@@ -2198,8 +2199,8 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/client.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
-- **消费方**：`ControlClient`、`PreviewCapableControlClient`、`RegistryViewPort`、`PromptLineagePort`、`ReadTokenPort` 与各适配器的每次调用。
+- **类型定义**：`src/control/client-contract/call-contract.ts`（`MemoryControlClientOptions` 仍在 `src/control/client.ts`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **消费方**：`ControlClient`、`ControlClientWithCapabilities`、各可选能力端口与各适配器的每次调用。
 
 ### 3. 行为契约
 
@@ -2235,9 +2236,9 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/registry-view-port.ts`；经 `src/control/index.ts` type-only 导出。
-- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`RegistryViewCapableControlClient = ControlClient & RegistryViewPort`。
-- **页面接线**：`src/client/ui-core/registry-view-request.ts` 用结构判定读取该能力，绑定当前 `cwd` 与 `signal` 后作为 `RegistryViewHandler` 传给 registry chunk。
+- **类型定义**：`src/control/client-contract/registry-view-port.ts`（`RegistryViewPort`）；经 `src/control/index.ts` type-only 导出；规范守卫 `isRegistryViewCapable` 为值导出。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；规范守卫 `isRegistryViewCapable` 只判定 `registryView` 为函数，聚合类型见 `ControlClientWithCapabilities`。
+- **页面接线**：`src/client/ui-core/registry-view-request.ts` 经规范守卫 `isRegistryViewCapable` 判定本端口，并用 `Pick<ReadTokenPort, 'readRegistryView'>` + 共享 `methodSliceOf` 优先绑定令牌读，再绑定当前 `cwd` 与 `signal` 后作为 `RegistryViewHandler` 传给 registry chunk。
 
 ### 3. 行为契约
 
@@ -2317,7 +2318,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 - **定义**：`src/control/client.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
 - **参数**：`ControlCore` 与 `MemoryControlClientOptions`（`cwd?`、`preview?`）。
-- **返回**：`PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort & ResourceWritePort`（`ControlClient` 的可选预览、关系投影、提示词继承投影、读面令牌与资源写能力）。
+- **返回**：`ControlClientWithCapabilities`（冻结 `ControlClient` 加全部十个可选能力端口，含 `GroupSelectionPort`）。
 
 ### 3. 行为契约
 
@@ -2349,29 +2350,30 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [control README](../control/README.md)、[ControlClient 参考](./control.md#controlclient)
 
-## PreviewCapableControlClient
+## PromptPreviewPort
 
 ### 1. 一句话职责
 
-`PreviewCapableControlClient` 是冻结 `ControlClient` 与可选提示词预览能力 `PromptPreviewPort` 的交叉类型，表示客户端可调用一次按需系统提示词装配。
+`PromptPreviewPort` 是控制客户端上的可选提示词预览能力：一次按需请求经 `promptPreview(agentName, options?)` 返回已投影的 `PromptPreviewView`，不扩冻结的 `ControlClient`，也不重造宿主装配。
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/control/client-contract/preview.ts`；经 `src/control/index.ts` type-only 导出。
-- **组成**：`ControlClient & PromptPreviewPort`（`promptPreview(agentName, options?)` 返回 `PromptPreviewView`）。
+- **定义**：`src/control/client-contract/preview.ts`；经 `src/control/index.ts` type-only 导出；规范结构守卫 `isPromptPreviewCapable` 为值导出（只判定 `promptPreview` 为函数，不验证冻结 `ControlClient` 或其他能力）。
+- **实现**：内存、HTTP 与 RPC 适配器都实现 `promptPreview`；结果经 `previewViewOf` 从 `PromptPreviewResponse` 转渲染信封。
+- **UI 消费**：`src/client/ui-core/preview-request.ts` 的 `previewHandlerOf` 经 `agent-identity.ts` 的严格身份解析与 `AgentResourceReadPort` 切片绑定规范资源路由；不再调用旧动作路由。
 
 ### 3. 行为契约
 
-- 不修改冻结的 `ControlClient` 成员表；内存与 HTTP 适配器返回该能力，RPC 适配器同样实现它；结果经 `previewViewOf` 从 `PromptPreviewResponse` 转渲染信封。
-- 缺读面时调用以 `ControlClientError(503, 'unavailable', …)` 拒绝；`signal` 预中止抛 `AbortError`。
+- 不修改冻结的 `ControlClient` 成员表；调用语义与 `ControlClientOptions` 一致；缺读面时调用以 `ControlClientError(503, 'unavailable', …)` 拒绝；`signal` 预中止抛 `AbortError`。
+- 已知 agent 的渲染错误由宿主读面以 `degraded` 数据返回；未知 agent 映射 404 `not-found`。
 
 ### 4. 不变量与状态 / 生命周期
 
-- 预览是一次按需请求，不缓存、不改变文档与 registry；可选能力缺席时调用方按端口结构判定并禁用入口。
+- 预览是一次按需请求，不缓存、不改变文档与 registry；可选能力缺席时调用方按规范结构守卫判定并禁用入口。
 
 ### 5. 错误与失败语义
 
-- 已知 agent 的渲染错误由宿主读面以 `degraded` 数据返回；未知 agent 映射 404 `not-found`；缺功能 503 `unavailable`。
+- 错误沿用共享 `ControlClientError` / `AbortError` 词汇；已知 agent 的降级由宿主读面以 `degraded` 数据返回。
 
 ### 6. 扩展点
 
@@ -2379,7 +2381,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 7. 示例或测试指针
 
-- 测试：`test/prompt-preview-port.test.ts`、`test/prompt-preview-route/wire.test.ts`、`test/control-rpc-surface.test.ts`。
+- 测试：`test/prompt-preview-port.test.ts`、`test/prompt-preview-route/wire.test.ts`、`test/control-rpc-surface.test.ts`、`test/control-port-guards.test.ts`。
 
 ### 8. 相关链接
 
@@ -2404,7 +2406,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 - **定义**：`src/control/client-contract/rpc-client.ts`（窄子入口）；经 `src/control/index.ts` 导出；运行期零宿主包。
 - **参数**：`RpcControlClientOptions`（`remote`、`cwd?`）；`remote` 的结构切片是 `AgentAtelierRpcRemote` / `AgentAtelierRpcNamespace`。
-- **返回**：`PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & ReadTokenPort & ResourceWritePort`。
+- **返回**：`ControlClientWithCapabilities`。
 
 ### 3. 行为契约
 
@@ -2441,8 +2443,8 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/control/read-token-port.ts`；`ReadTokenPort` / `ReadTokenOptions` / `ReadTokenResult` / `ReadTokenCapableControlClient` 经 `src/control/index.ts` type-only 导出，`isReadTokenCapable` 为值导出。
-- **实现**：HTTP、RPC 与内存适配器；结构守卫 `isReadTokenCapable` 只判定 `ReadTokenPort` 能力：入参放宽为 `unknown`、谓词收窄为 `ReadTokenPort`，仅在 `readSnapshot` / `readRegistryView` / `readPromptLineage` 三个方法均为函数时返回真（非对象 / `null` / `undefined` 为假）；它不表示全可选能力交集，也不接入页面壳。
+- **定义**：`src/control/client-contract/read-token-port.ts`；`ReadTokenPort` / `ReadTokenOptions` / `ReadTokenResult` 经 `src/control/index.ts` type-only 导出，规范结构守卫 `isReadTokenCapable` 为值导出；全能力聚合见 `ControlClientWithCapabilities`。
+- **实现**：HTTP、RPC 与内存适配器；结构守卫 `isReadTokenCapable` 只判定 `ReadTokenPort` 能力：入参放宽为 `unknown`、谓词收窄为 `ReadTokenPort`，仅在 `readSnapshot` / `readRegistryView` / `readPromptLineage` 三个方法均为函数时返回真（非对象 / `null` / `undefined` 为假）；它不表示全能力聚合，浏览器 binder 对只需要的读方法经 `Pick<ReadTokenPort, ...>` + 共享 `methodSliceOf` 消费。
 
 ### 3. 行为契约
 
@@ -2470,22 +2472,22 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [control README](../control/README.md)、[ADR-0015 提示词摘要与读面内容令牌](../adr/0015-blake3-prompt-digest.md)
 
-## ReadTokenCapableControlClient
+## ControlClientWithCapabilities
 
 ### 1. 一句话职责
 
-`ReadTokenCapableControlClient` 是控制客户端全部可选能力的组合类型（全可选能力交集）：冻结的 `ControlClient` 加上预览、关系投影、提示词继承投影、agent 读取、读面令牌、组可用性与 #261 资源写能力；它不新增运行时行为，也不是结构守卫（不要与 `ReadTokenPort` 守卫混淆）。
+`ControlClientWithCapabilities` 是控制客户端唯一全能力聚合（#303 / #289）：冻结的 `ControlClient` 加上全部十个可选能力端口（预览、关系投影、提示词继承投影、agent 集合读、agent 资源读、诊断读、读面令牌、组选择写、组可用性写与单实体资源写，含 `GroupSelectionPort`）；它不新增运行时行为，也不是结构守卫。
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/control/read-token-port.ts`；经 `src/control/index.ts` type-only 导出。
-- **组成**：`PreviewCapableControlClient & RegistryViewPort & PromptLineagePort & AgentReadPort & ReadTokenPort & GroupAvailabilityPort & ResourceWritePort`。
-- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回该类型。
+- **定义**：`src/control/client-contract/capabilities.ts`（纯类型模块，零运行期导出 / 导入）；经 `src/control/index.ts` type-only 导出。
+- **组成**：`ControlClient & PromptPreviewPort & RegistryViewPort & PromptLineagePort & AgentReadPort & AgentResourceReadPort & DiagnosticReadPort & ReadTokenPort & GroupSelectionPort & GroupAvailabilityPort & ResourceWritePort`。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回该类型；连接器解析结果 `client` 与三适配器契约夹具也使用它，`AtelierMainInjected.controlClient` 仍保持冻结 `ControlClient`。
 
 ### 3. 行为契约
 
 - 不修改冻结的 `ControlClient` 成员表；组合成员各自保持对应端口的调用语义、错误映射与取消语义。
-- 结构守卫 `isReadTokenCapable` 只检查三个令牌读方法并收窄为 `ReadTokenPort`；调用方仍需按结构判定确认可选能力，而不是仅凭静态类型假定运行期一定提供。
+- 各端口各有唯一规范 `is<Capability>Capable` 结构守卫检查本端口全部方法；聚合类型不是结构守卫，调用方只消费需要的端口或 `Pick<Port, ...>` 切片（共享 `methodSliceOf`），不复制接口与守卫。
 
 ### 4. 不变量与状态 / 生命周期
 
@@ -2497,11 +2499,11 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ### 6. 扩展点
 
-- 新增可选能力时先扩展对应端口与各适配器，再更新此组合别名；不要直接扩冻结的 `ControlClient`。
+- 新增可选能力时先扩展对应端口、规范守卫、三适配器与全能力聚合；不要直接扩冻结的 `ControlClient`，也不要恢复旧的能力转发别名或兼容壳。
 
 ### 7. 示例或测试指针
 
-- 测试：`test/control-client.test.ts`（三适配器契约与 abort）、`test/control-rpc-surface.test.ts`（令牌能力判定与跨面令牌）、`test/registry-view-port.test.ts`、`test/prompt-lineage-route.test.ts`。
+- 测试：`test/control-port-guards.test.ts`（十端口守卫与聚合类型覆盖）、`test/control-client.test.ts`（三适配器契约与 abort）、`test/control-rpc-surface.test.ts`（令牌能力判定与跨面令牌）、`test/registry-view-port.test.ts`、`test/prompt-lineage-route.test.ts`。
 
 ### 8. 相关链接
 
@@ -2960,7 +2962,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/client-contract/resource-write-port.ts`（`ResourceWritePort`、`ResourceWriteOptions`、`ResourceWriteOutcome`、`ResourceWriteCapableControlClient`）；经 `src/control/index.ts` type-only 导出。
+- **类型定义**：`src/control/client-contract/resource-write-port.ts`（`ResourceWritePort`、`ResourceWriteOptions`、`ResourceWriteOutcome`，规范守卫 `isResourceWriteCapable`）；经 `src/control/index.ts` type-only / 值导出。
 - **实现**：`createMemoryControlClient`（直接委托 `ControlCore.planResource` / `applyResourcePlan`）、`createHttpControlClient`（走新 REST 写路由与 `POST .../write-plans`）、`createRpcControlClient`（调 RPC `plan*/apply*Write` 并按需读回服务端表示）。
 - **方法**：`planAgentWrite(target, edits, options?)` / `applyAgentWrite(...)`、`planModelWrite(modelName, edits, options?)` / `applyModelWrite(...)`、`planAliasWrite(alias, edits, options?)` / `applyAliasWrite(...)`；`target` 为 `AgentResourceIdentity`（`providerId` / `origin` / `agentName`）。
 
@@ -2973,7 +2975,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 4. 不变量与状态 / 生命周期
 
-- 可选能力交叉类型，不改 `ControlClient` 冻结成员表；三适配器都返回实现该能力的结果，并纳入 `ReadTokenCapableControlClient` 全能力交集。
+- 独立可选能力端口，不改 `ControlClient` 冻结成员表；三适配器都返回实现该能力的结果，并纳入 `ControlClientWithCapabilities` 聚合；`isResourceWriteCapable` 检查全部六个方法，浏览器 binder 用 `Pick<ResourceWritePort, ...>` + `methodSliceOf` 消费所需子集。
 - 无客户端缓存或本地摘要状态；每次 plan / apply 独立请求。写后表示与摘要来自服务端同代读取。
 - 计划基线是不透明字符串，不解释、不复用读面令牌或 ETag；客户端不把 base 当作条件写头。
 
@@ -2989,50 +2991,13 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 7. 示例或测试指针
 
-- 测试：`test/resource-write-port-contract.test.ts`（三适配器同一契约：plan / apply / unchanged / stale-plan / 冲突 / 部分失败 / 摘要失败 / abort / 非 GET 围栏 / 摘要透传）、`test/resource-write-face.test.ts`（REST 写路由、写计划资源、RPC 方法、错误与围栏）、`test/control-resource-writes.test.ts`（内核）。
+- 测试：`test/resource-write-port-contract.test.ts`（三适配器同一契约：plan / apply / unchanged / stale-plan / 冲突 / 部分失败 / 摘要失败 / abort / 非 GET 围栏 / 摘要透传）、`test/control-port-guards.test.ts`（六方法守卫完整 / 缺失 / 非函数 / 部分对象负例）、`test/resource-write-face.test.ts`（REST 写路由、写计划资源、RPC 方法、错误与围栏）、`test/control-resource-writes.test.ts`（内核）。
 
 ### 8. 相关链接
 
 - 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [ControlClient 参考](./control.md#controlclient)、[WritePlan 参考](./control.md#writeplan)、[WriteReport 参考](./control.md#writereport)、[ResourceWriteRequest 参考](./control.md#resourcewriterequest)、[ResourceWriteOutcome 参考](./control.md#resourcewriteoutcome)、[ResourceWriteEndpointResult 参考](./control.md#resourcewriteendpointresult)
 - [control README](../control/README.md)、[dsh README](../dsh/README.md)、[ADR-0013](../adr/0013-rpc-primary-face-zero-abstraction.md)、[ADR-0015](../adr/0015-blake3-prompt-digest.md)、[GLOSSARY](../../GLOSSARY.md)
-
-## ResourceWriteCapableControlClient
-
-### 1. 一句话职责
-
-`ResourceWriteCapableControlClient` 是 `ControlClient` 与 `ResourceWritePort` 的交叉类型，供需要显式资源写能力的调用方标注；它不改变冻结的 `ControlClient` 成员表。
-
-### 2. 定义 / 入口
-
-- **定义**：`src/control/client-contract/resource-write-port.ts`；经 `src/control/index.ts` type-only 导出。
-- **等式的全能力面**：`ReadTokenCapableControlClient` 已包含 `ResourceWritePort`（连同预览、关系投影、提示词继承与读面令牌），三适配器返回值都是该交集。
-
-### 3. 行为契约
-
-- 等价于 `ControlClient & ResourceWritePort`；只声明能力，不增加额外方法或运行期行为。
-- 与方法返回的 `ResourceWriteOutcome`、`WritePlan` 类型绑定；不替代 `isReadTokenCapable` 等结构守卫。
-
-### 4. 不变量与状态 / 生命周期
-
-- 纯类型交集，无运行期状态；新增可选能力仍按交叉类型模式扩展，不并入 `ControlClient`。
-
-### 5. 错误与失败语义
-
-- 不携带错误语义；方法错误由 `ResourceWritePort` 契约给出（`ControlClientError` / `AbortError`）。
-
-### 6. 扩展点
-
-- 新能力继续追加可选端口交叉，不扩冻结端口；需要结构判定时另写独立谓词，不向本类型添加谓词函数。
-
-### 7. 示例或测试指针
-
-- 测试：`test/resource-write-port-contract.test.ts`（三适配器实现返回值满足 `ReadTokenCapableControlClient` 与 `ResourceWritePort`）。
-
-### 8. 相关链接
-
-- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
-- [ControlClient 参考](./control.md#controlclient)、[ResourceWritePort 参考](./control.md#resourcewriteport)、[ReadTokenCapableControlClient 参考](./control.md#readtokencapablecontrolclient)、[control README](../control/README.md)
 
 ## ResourceWriteOptions
 
@@ -3228,10 +3193,10 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/agent-resource-read-port.ts`（`AgentResourceReadPort`）；经 `src/control/index.ts` type-only 导出。
-- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`ReadTokenCapableControlClient` 包含它。
+- **类型定义**：`src/control/client-contract/agent-resource-read-port.ts`（`AgentResourceReadPort`）；经 `src/control/index.ts` type-only 导出；规范守卫 `isAgentResourceReadCapable` 为值导出（检查全部三个方法）。
+- **实现**：`createMemoryControlClient`、`createHttpControlClient` 与 `createRpcControlClient` 都返回带此能力的结果；`ControlClientWithCapabilities` 包含它。
 - **对端**：REST 走规范资源路由 `GET /agent-atelier/agents/<provider>/<origin>/<name>`、`GET .../chain-report` 与 `POST .../prompt-previews`（`cwd` 走严格查询）；RPC 走 `agentDetail`、`chain`、`promptPreview`（不请求任何 chunks）。
-- **UI 消费**：`src/client/ui-core/agent-identity.ts` 从当前 agent 行解析严格身份并提供 `agentDetailReaderOf` / `agentChainReaderOf` / `agentPromptPreviewReaderOf` 能力切片；编辑器激活后只发一次 `readAgentDetail`（`framing` / `blocks`），提示词预览与链报告经该文件切片绑定到 `AgentResourceReadPort`，不再经已删除的 `.../document`，规范路由也不再由旧 `/compose` / `/chain` / `/prompt-preview` 承载。
+- **UI 消费**：`src/client/ui-core/agent-identity.ts` 从当前 agent 行解析严格身份，并用 `Pick<AgentResourceReadPort, ...>` + 共享 `methodSliceOf` 提供 `agentDetailReaderOf` / `agentChainReaderOf` / `agentPromptPreviewReaderOf` 能力切片；编辑器激活后只发一次 `readAgentDetail`（`framing` / `blocks`），提示词预览与链报告经该文件切片绑定到 `AgentResourceReadPort`，不再经已删除的 `.../document`，规范路由也不再由旧 `/compose` / `/chain` / `/prompt-preview` 承载。
 
 ### 3. 行为契约
 
@@ -3345,7 +3310,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 ### 8. 相关链接
 
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
-- [AgentAtelierRpcNamespace 参考](./control.md#agentatelierrpcnamespace)、[createRpcControlClient 参考](./control.md#createrpccontrolclient)、[ReadTokenCapableControlClient 参考](./control.md#readtokencapablecontrolclient)、[control README](../control/README.md)
+- [AgentAtelierRpcNamespace 参考](./control.md#agentatelierrpcnamespace)、[createRpcControlClient 参考](./control.md#createrpccontrolclient)、[ControlClientWithCapabilities 参考](./control.md#controlclientwithcapabilities)、[control README](../control/README.md)
 
 ## createControlCore
 
@@ -3552,8 +3517,8 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/diagnostic-read-port.ts`（`DiagnosticReadPort` / `DiagnosticReadCapableControlClient` / `isDiagnosticReadCapable`）；经 `src/control/index.ts` 导出。
-- **实现**：内存适配器委托 core 的 `findings` / `assemblies` / `listModels` / `listAliases`；HTTP 适配器走既有 `GET /findings` / `/assemblies` / `/models` / `/aliases`；RPC 适配器走既有 `findings` / `assemblies` / `listModels` / `listAliases`；三适配器均纳入 `ReadTokenCapableControlClient`。
+- **类型定义**：`src/control/client-contract/diagnostic-read-port.ts`（`DiagnosticReadPort` / 规范守卫 `isDiagnosticReadCapable`）；经 `src/control/index.ts` type-only / 值导出。
+- **实现**：内存适配器委托 core 的 `findings` / `assemblies` / `listModels` / `listAliases`；HTTP 适配器走既有 `GET /findings` / `/assemblies` / `/models` / `/aliases`；RPC 适配器走既有 `findings` / `assemblies` / `listModels` / `listAliases`；三适配器均纳入 `ControlClientWithCapabilities`。
 - **客户端接线**：`src/client/ui-core/diagnostic-read-request.ts` 的 `advisorReadHandlerOf` 并行绑定四项读（`src/client/features/use-advisor-data.ts` 管加载 / 失败重试 / 隐藏不取 / 关闭清状态）。
 
 ### 3. 行为契约
@@ -3575,9 +3540,9 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ### 7. 示例或测试指针
 
-- 测试：`test/control-client.test.ts`（三适配器同值 + abort）、`test/rest-action-resources.test.ts`、`test/agents-workspace.test.tsx`、`test/host-client-views.test.tsx`（顾问展开四项并行、关闭再取）。
+- 测试：`test/control-client.test.ts`（三适配器同值 + abort）、`test/control-port-guards.test.ts`（四方法守卫完整 / 缺失 / 非函数 / 部分对象负例）、`test/rest-action-resources.test.ts`、`test/agents-workspace.test.tsx`、`test/host-client-views.test.tsx`（顾问展开四项并行、关闭再取）。
 
 ### 8. 相关链接
 
 - 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)、[宿主接线与面板 · 界面翼](../learn/host-and-panel.md#界面翼)
-- [ControlClient 参考](./control.md#controlclient)、[ReadTokenCapableControlClient 参考](./control.md#readtokencapablecontrolclient)、[AgentResource 参考](./control.md#agentresource)、[control README](../control/README.md)、[client README](../client/README.md)
+- [ControlClient 参考](./control.md#controlclient)、[ControlClientWithCapabilities 参考](./control.md#controlclientwithcapabilities)、[AgentResource 参考](./control.md#agentresource)、[control README](../control/README.md)、[client README](../client/README.md)
