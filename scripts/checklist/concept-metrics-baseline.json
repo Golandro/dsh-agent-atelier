@@ -38,11 +38,11 @@
         "s": 8
       },
       "control": {
-        "c": 25,
-        "k": 11,
-        "largestCluster": 5,
-        "h": 0.2,
-        "s": 125
+        "c": 29,
+        "k": 8,
+        "largestCluster": 6,
+        "h": 0.2069,
+        "s": 140.1667
       },
       "assembly": {
         "c": 12,

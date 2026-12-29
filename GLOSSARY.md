@@ -179,7 +179,6 @@ _Avoid_: 独立组对象（组本身不是独立持久化实体，成员由模�
 **模型组**的身份键：取模型声明的 `modelGroup` 字段，缺省回退该条目的模型名（单源规则 `modelGroupOf`），允许任意字符串；同名跨层声明以**生效声明**的 `modelGroup` 决定其归属。
 _Owner_: 专题
 _Avoid_: 模型名（仅在缺省 modelGroup 时等于组键）、别名（别名指向模型条目，不参与模型分组）
-_写面（#267）_：成员关系经单实体模型资源写面 `setModelGroup`（`modelGroup` 字段行，`''` / `undefined` 清除）与 `addModel.modelGroup` 写入；只写 `registry.yaml` 生效声明层，不碰组态 / `available` / 管理归属，非清空值复用 `groupKeyProblem`（无效 `invalid-group-key`），不产生提示词摘要条目。
 
 **有效条目**:
 一个**模型组**当前的成员全集（记作 E）：合并生效快照中**组键**等于该组键的全部模型条目，包含 `available: false`、被**组折叠**、只读或内置 / 合成的成员；E 是组态选择的作用域上界，**激活条目**（A）是 E 的子集。
@@ -189,20 +188,17 @@ _Avoid_: 可用条目（E 不按 available / 健康 / 只读过滤）、激活�
 **组态（selection state）**:
 一个**模型组**自身的持久选择记录（`selection`），含选择模式（`all` / `none` / `custom`）与显式名单：模式决定**有效条目**中哪些进入**激活条目**以及新成员是否默认进入激活条目，与成员的 `available`、**健康度**或只读无关。
 _Owner_: 专题
-_「新 entry 应用」_：指新出现的组内成员是否按选择模式默认纳入激活（`all` 纳入，`none` / `custom` 不纳入），与变更集写面的 apply（提交落盘）无关；客户端复选三态只由有效条目与激活条目的数量关系派生，不能反推 `mode`。
-_缺失与持久化_：缺失组态按当前**策略管理器**声明的默认模式解析（内置通用管理器默认 `all`），读结果区分「缺失按默认」与「显式记录」；物理持久化形状由管理器拥有（内置通用管理器写同层配置目录的 `model-groups.yaml`，不触碰模型条目文件）；损坏组态不得静默按默认回退。
-_读面与客户端_：`RegistryView.groups`（仅 `kind=model`、仅 E 非空的组）给 `members`（E）、`activeMembers`（A，按 E 顺序、不含失效 / 孤儿名）、`selection`（`{ mode?, active?, configured }`；resolved 时 `mode` 为按当前管理器默认解析后的有效 mode，`configured` 区分缺失按默认与显式记录，`active` 仅 `custom` 且原样保留失效名）、`management`、来源指针（缺失按默认时为管理器指针）与组级机器诊断；损坏 / 读取失败 / 无旧记录的 `unlinked` / 宿主无有效 mode，`unlinked` 的旧 `selection` 可作历史展示但 `activeMembers` 为空、不参与激活 / 计数、不回落默认或内置通用管理器（ALL IN 开启时非宿主可被强制 A=E）；孤儿记录不作 `members: []` 伪组而以顶层诊断暴露；查询过滤 / 排序不截断组事实、不改计数，`space` 只收窄成员 `editable`。客户端三态派生纯函数只按 E / A 计数（checked：`E > 0 && A === E`；indeterminate：`0 < A < E`；unchecked：`A === 0`；`E === 0` 视为无 / 禁用且不得 checked），放在 registry chunk 私有模块，客户端不重写 `modelGroupOf` / 层合并 / 折叠 / 选择求值。
+_「新 entry 应用」_：指新出现的组内成员是否按选择模式默认纳入激活（`all` 纳入，`none` / `custom` 不纳入），与变更集写面的 apply（提交落盘）无关。
+_缺失与损坏_：缺失组态按当前**策略管理器**声明的默认模式解析，读结果区分「缺失按默认」与「显式记录」；损坏组态不得静默按默认回退；`unlinked` 的旧选择保留为历史展示但不生效、不回落默认或内置通用管理器。
 _Avoid_: 组设置（泛指）、复选框状态（客户端派生展示，不是服务端字段）、整组开关 / 组级意图（歧义裸词，须指明组可用性开关还是组态）
 
 **激活条目（active entry）**:
-**组态**判定为选中的**有效条目**子集（A，A ⊆ E）：由组态从当前有效条目中求值得出（不在 E 内的失效名单项不计入），与条目 `available`、**健康度**或只读无关。
-_读面_：`RegistryView.groups` 的 `activeMembers` 是 A 的名字序列（与 `members` 同序，不含失效 / 孤儿名）；每个组成员事实的 `active` 标记该成员是否在 A 中；`unlinked` / 宿主无有效激活。
+**组态**判定为选中的**有效条目**子集（A，A ⊆ E）：由组态从当前有效条目中求值得出（不在 E 内的失效名单项不计入），与条目 `available`、**健康度**或只读无关；`unlinked` 资源与宿主资源无有效激活。
 _Owner_: 专题
 _Avoid_: 有效条目（E 是全部成员，不按选中过滤）、生效条目 / 生效声明（跨层合并赢家，与组态无关）、健康度 active（health 的 active 枚举值，不是组态选中）
 
 **组可用性开关（group availability toggle）**:
-对同一**组键**下模型条目的 `available` 声明做整组开启或停用的批量操作意图：开启需把声明 `available: false` 的触发者改回可用，停用则写入 `available: false` 并借助**组折叠**生效；只写**可用性**配置轴，不改**组态**。
-_写面（#266）_：独立组资源单写面，REST `PATCH /agent-atelier/model-groups/availability` 与一元 RPC `applyGroupAvailability`（`group + action: open | close`，无 plan / base / stream）；服务端在单写锁内按 `modelGroupOf` 求 E 并展开既有 `setAvailable` 编辑，`skipped` / `unchanged` 在报告顶层，`digests: []`，不碰组态与管理归属。
+对同一**组键**下模型条目的 `available` 声明做整组开启或停用的批量操作意图：开启需把声明 `available: false` 的触发者改回可用，停用则写入 `available: false` 并借助**组折叠**生效；只写**可用性**配置轴，不改**组态**，也不改管理归属或策略管理器。
 _Owner_: 专题
 _Avoid_: 整组开关 / 组级意图（歧义裸词，可能误指组态选择）、组态（持久策略选择记录，不写 available）
 
@@ -212,28 +208,31 @@ _Owner_: 专题
 _Avoid_: 组态（组态是持久的组选择记录，不是随条目提交的输入通道）
 
 **组选择写面（group selection write face）**:
-独立于统一变更集 v1 的单组选择写面（#234 / #265）：只收单组 scope（软 `cwd` 边界 + 任意组键 + 目标层）与 ALL 原语 / 显式操作（`selectAll` / `clear` / `invert` / `unlink` / `deleteGroupState`），服务端按 `modelGroupOf` 从合并生效快照求 E；客户端不枚举成员、不持有复选框状态。返回规范选择 / 数据拒绝 / 独立构造的 `wbase:v1:` 读集 base（不存 plan token、无 `If-Match` / 通用幂等键），`invert` 强制 base 不符回 409 `stale-plan`；幂等操作与重复 `unlink` 收敛 `unchanged` 且不写盘；报告区分真实本地逐文件行与策略管理器结果词汇（不伪造本地 `file` 行）。REST `PATCH /agent-atelier/model-groups/selection` 接受一元终态降级，RPC 两方法可选 `mode: 'stream'` 发送 `accepted → committed → state` 帧（仅原子写成功且写后回读成功才发 `committed`）。
+独立于统一变更集 v1 的单组选择写面：只收单组 scope（软 `cwd` 边界 + 任意组键 + 目标层）与 ALL 原语 / 显式操作（`selectAll` / `clear` / `invert` / `unlink` / `deleteGroupState`），服务端按 `modelGroupOf` 从合并生效快照求有效条目 E；客户端不枚举成员、不持有复选框状态。写面返回规范选择、数据拒绝与独立构造的读集基线（不复用读面令牌 / 摘要索引 / scanId，不存 plan token，不用 `If-Match` / 通用幂等键），`invert` 要求基线匹配，缺失或不符时先于计划拒绝以 `stale-plan` 零写拒绝；幂等操作与重复 `unlink` 收敛 `unchanged` 且不写盘；报告区分真实本地逐文件行与策略管理器结果词汇（不伪造本地 `file` 行）。
 _Owner_: control
 _Avoid_: 跨组 / 全局 / 当前配置 ALL 补丁、客户端枚举成员、服务端复选框字段、组可用性开关（写 `available` 是另一能力轴）、统一变更集新编辑种类
+
+**策略管理（policy management）**:
+对非宿主资源的策略配置与策略状态作统一治理的领域能力：由**策略管理器**承接**管理归属**所指资源，以显式能力声明约束可管理的资源种类、作用域与操作，并把无管理归属引用的非宿主资源交给**内置通用管理器**承接；它管理组态等策略状态，不管理宿主资源，不放宽**可用性**配置轴，也不替代统一写内核的原子写与唯一写锁。策略管理对外只暴露资源归属解析、能力校验与数据化调用结果；其协议成员、存储边界与实现分层见 `docs/reference/control.md` 与 `docs/control/README.md`。
+_Owner_: 专题
+_Avoid_: 策略管理器（单个实现，不是整个能力域）、配置写面（写面是变更集 / 资源写接口，不是治理域本身）、组态（策略管理的一类状态记录）、管理归属（资源上的引用关系，不是能力域）
 
 **策略管理器（policy manager）**:
 管理非宿主资源配置与策略状态的逻辑实现：凭资源上的**管理归属**引用独占其承接的资源，通过显式能力声明界定可承接的管理范围；它不是与宿主交互的**连接器**，也不是模型调用提供方。无管理归属引用的非宿主资源由**内置通用管理器**承接。
 _Owner_: 专题
-_声明与断联_：**Provider** 在运行时声明所使用的策略管理器，若该策略管理器不可用，声明使用它的对应 Provider 即废置（不可用）。
-_协议_：以 atelier 侧 plain-object 服务（`policyManagers`）注册，effect-scoped、稳定 `id` 唯一，声明 `apiVersion` 与显式能力位（`manageConfig` 硬门禁、`atomicApply`、`revision`、`unlink`、可选 `stream`）以及 `resources` / `scopes`；不靠方法探测，缺能力 / 失败 / 未知结果数据化拒绝或如实回传，不静默降级、不回落本地副本或内置通用管理器。
-_只读列举_：`listGroupSelections` 按声明层序列出管理器存储的组态键与记录（首个声明组键的层整条胜出），供读面发现无有效成员组的孤儿记录；它是只读协议操作，不改变写面能力表。
+_声明与断联_：**Provider** 在运行时声明所使用的策略管理器，若该策略管理器不可用，声明使用它的对应 Provider 即废置（不可用），不自动回落其他管理器。
+_失败语义_：不靠方法探测判断能力；缺能力 / 失败 / 未知结果一律数据化拒绝或如实回传，不静默降级、不回落本地副本或内置通用管理器。注册协议、能力位与只读列举细节见 `docs/reference/control.md` 与 `docs/control/README.md`。
 _Avoid_: 管理提供方（同义旧称，统一用策略管理器）、管理器（单用简称易歧义）、连接器（宿主资源出口，不做策略管理）、LLM provider（模型调用提供方）
 
 **管理归属（management ownership）**:
 资源实例上对**策略管理器**的引用（不是 ID 字符串），只能由 **Provider** 指定；单实例单归属，无引用即未注册、归**内置通用管理器**。绑定随资源存储，不设第二份绑定表。
-_冲突与拒绝_：同一实例的 owner 标签冲突或同 `kind` / `scope` 下资源键重复作为错误诊断拒绝，不按优先级或后写者择一；宿主资源标 `ownerKind: 'host'`（可带 `host-owned` / `host-readonly` / `host-limited-write` 状态），永不归内置通用管理器、不进策略写路由。
-_读面_：`RegistryView.groups[group].management` 给 `{ kind: 'generic' | 'provider' | 'host', status: 'linked' | 'unlinked' | 'host-owned' | 'host-readonly' | 'host-limited-write', reference?: { id, apiVersion }, unlinkedCause? }`；provider 归属以引用对象暴露（不是裸 ID 字符串），`generic` 与 `host` 区分，`linked` / `unlinked` 与宿主状态读时派生；宿主资源不受 ALL IN 强制。
+_冲突与宿主_：同一实例的 owner 标签冲突或同 `kind` / `scope` 下资源键重复是错误诊断拒绝，不按优先级或后写者择一；宿主资源永不归内置通用管理器、不进策略写路由，也不受 ALL IN 强制。
+_读时派生_：`linked` / `unlinked` 与宿主只读状态在读取时派生，不在存储中固化；`provider` 归属以不透明引用对象暴露（不是裸 ID 字符串），`generic` 与 `host` 区分。
 _Owner_: 专题
 _Avoid_: 生效声明（层合并赢家）、unlinked（有引用但实现方不可用时的读时状态）
 
 **内置通用管理器（generic manager）**:
 atelier 自带的、资源无关的隐式默认**策略管理器**实现，遵守同一管理协议，承接无**管理归属**引用（未注册）的非宿主资源（组态默认选择模式为 `all`）；不需要外部注册，也不是必须存在的来源 **Provider**。仅从未有过引用的资源归它承接；带引用但实现方失效的资源进入 **unlinked**，绝不回落到这里。
-_实现约束_：默认选择模式 `all`，显式能力位与统一结果面；动态层 v1 映射现有 `project-dsh` / `user-dsh` 两个层来源，按声明层序首个声明组键的层整条胜出；组态记录存放在同层配置目录的 `model-groups.yaml`，写不触碰模型条目文件，支持读、只读列举（供孤儿诊断）、写、显式清理（孤儿记录）与单条 unlink。
 _Owner_: 专题
 _Avoid_: 内置通用管理方（旧称，统一用内置通用管理器）、代管（旧口语，指同一默认承接实现）、外部 Provider、连接器
 
@@ -254,13 +253,12 @@ _Avoid_: 未注册（无管理归属引用，归**内置通用管理器**）、h
 _与相邻状态区分_：损坏组态不得静默按默认回退；宿主只读 / 宿主状态由 `ownerKind: 'host'` 表达，不派生 `unlinked`；`unlinked` 的旧状态保留但不生效，写拒绝且不自动清理 / 迁移 / 重绑。
 
 **ALL IN（registry 级逃生口）**:
-registry 级内部强制有效开关：开启时跳过策略管理、把全部有效成员强制激活（`activeMembers` 取 E），但既不是组态 `mode`、也不进写面、读面不伪造持久组态，仅作为服务构造配置 / 测试入口；常规损坏 / 只读语义与状态诊断不因此改变。
+registry 级内部强制有效开关：开启时跳过策略管理、把全部有效成员强制激活（`activeMembers` 取 E），但既不是组态 `mode`、也不进写面、读面不伪造持久组态，仅作为服务构造配置 / 测试入口；常规损坏 / 只读语义与状态诊断不因此改变，宿主资源不受强制。
 _Owner_: 专题
 _Avoid_: 组态模式、强制写操作、客户端开关、损坏静默回退
 
 **管理诊断（management diagnostic）**:
-管理归属与组态解析产出的机器可读诊断：无 CJK 的稳定 `code` 加结构化字段（无展示文案），覆盖 owner 冲突 / 重复资源键、`unlinked` 原因、能力缺失、损坏组态 / 重复组键 / 空组 / 孤儿记录 / 失效名单项、只读 / 不可用层与管理器失败 / 未知结果。
-_读面落点_：组级诊断在 `RegistryView.groups[group].diagnostics`（失效名单项、损坏 / 读取失败 / unlinked / host 等），顶层 `RegistryView.diagnostics`（仅模型类别）暴露孤儿记录与管理器列举失败；损坏（如 `corrupt-group-state`）、读取失败（`manager-failure` / `unknown-result` 等）与 `unlinked`（`unlinked-owner`）使用不同码。
+管理归属与组态解析产出的机器可读诊断：无 CJK 的稳定 `code` 加结构化字段（无展示文案），覆盖 owner 冲突 / 重复资源键、`unlinked` 原因、能力缺失、损坏组态 / 重复组键 / 空组 / 孤儿记录 / 失效名单项、只读 / 不可用层与管理器失败 / 未知结果；损坏、读取失败与 `unlinked` 使用不同码，不把不同原因合并成一个扁平错误。
 _Owner_: 专题
 _Avoid_: 诊断文案键（那是面向 UI 翻译的 `diagnostic.*` 键族）、错误异常
 
@@ -299,7 +297,8 @@ _Owner_: control
 _Avoid_: 把失败写成异常、客户端自算摘要、legacy 路由暴露新字段
 
 **写入拒绝（WriteRejection）**:
-计划阶段逐编辑 / 组选择操作的数据化拒绝：`code`（文档规划码、registry 计划码 `not-found` / `read-only` / `invalid-content` / `io-error`，以及组选择写面拒绝码 `invalid-group-key` / `invalid-group-entry` / `unknown-group` / `orphan-group-record` / `unknown-layer` / `unlinked` / `host-owned` / `capability-missing` / `manager-failure` / `manager-unknown` / `corrupt-group-state` / `unavailable-layer` / `invalid-selection`；`conflict` 仅属提交失败）、`message`、原始输入下标 `editIndex`（组选择为 0）、可选 `messageKey` / `params`、已解析目标 `file` 与组选择元数据 `groupKey` / `layer` / `operation` / `outcome` / `diagnostics`；绝不 throw。信封层错误（不允许的 kind、身份失配、未知资源、超 `MAX_EDITS`、跨组 / 全局组选择形状）由 reader 抛 `InvalidWriteRequestError`（400 `invalid-request`），不是拒绝。
+计划阶段逐编辑 / 组选择操作的数据化拒绝：带拒绝码、可读文案、原始输入下标 `editIndex`（组选择为 0），以及可选的诊断键 / 参数、已解析目标与组选择元数据；绝不 throw。文档规划、registry 计划与组选择 / 组可用性各族的完整拒绝码、字段形状与诊断键清单见 `docs/reference/control.md` 与 `src/control/AGENTS.md`。
+_信封错误_：不允许的编辑 kind、资源身份失配、未知资源、超 `MAX_EDITS`、跨组 / 全局组选择形状属于信封层错误，由资源 reader 抛 `InvalidWriteRequestError`（400 `invalid-request`），不是拒绝；`conflict` 仅属提交失败，不进入拒绝码联合。
 _Owner_: control
 _Avoid_: 把拒绝当异常、把信封错误伪装成拒绝、丢失原始 `editIndex`
 

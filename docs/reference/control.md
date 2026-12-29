@@ -2,7 +2,9 @@
 
 状态：**现行专题（2026-12-17）**。本页是「核心 API reference」的首篇样板：以 `ControlSnapshot` 为第一条例题示范写法，条目模板见 [docs/README.md](../README.md) 的「reference 条目模板」。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
 
-> 权威顺序：类型与字段形状以 control 各领域类型模块（`src/control/document/types.ts`、`src/control/client-contract/read-contract.ts`、`src/control/client-contract/call-contract.ts`、`src/control/client-contract/query.ts`、`src/control/write-kernel/write-contract.ts`、`src/control/write-kernel/registry-edit-contract.ts`、`src/control/model-group/group-operation.ts`、`src/control/model-group/group-write-contract.ts`、`src/control/client-contract/group-selection-frames.ts`）与 [src/contract/types.ts](../../src/contract/types.ts) 为准；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
+> 权威顺序：类型与字段形状以 control 各领域类型模块（`src/control/document/types.ts`、`src/control/client-contract/read-contract.ts`、`src/control/client-contract/call-contract.ts`、`src/control/client-contract/query.ts`、`src/control/write-kernel/write-contract.ts`、`src/control/write-kernel/registry-edit-contract.ts`、`src/control/model-group/group-operation.ts`、`src/control/model-group/group-write-contract.ts`、`src/control/client-contract/group-selection-frames.ts`）与 [src/contract/types.ts](../../src/contract/types.ts) 为准；模型落点 / 只读谓词与组键校验纯叶子以 `src/catalog/model-entry.ts` / `src/catalog/group-key.ts` 为准；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
+>
+> W4 终态（#308 / #309 / #310）：control 根目录只保留 18 个白名单责任文件，组态 / 组读取 / 组写 / 策略管理、文档内容、统一写内核与浏览器安全客户端模块分别收进 `src/control/model-group/`、`src/control/policy-management/`、`src/control/document/`、`src/control/write-kernel/`、`src/control/client-contract/` 五个二级子包；旧平铺组 / 策略文件与转发壳全部删除，模型组另设纯读窄入口 `src/control/model-group/read.ts`，传输流帧与定序常量在 `src/control/client-contract/group-selection-frames.ts`。
 
 ## ControlSnapshot
 
@@ -486,7 +488,7 @@
 - **接口与依赖**：`src/control/core.ts`（`ControlCore`、`ControlDependencies`）；实现由同文件 `createControlCore()` 返回。
 - **出口**：`src/control/index.ts` 与 `src/index.ts`（`ControlCore`、`createControlCore`、`ControlDependencies` 等）。
 - **消费者**：`createMemoryControlClient`（`src/control/client.ts`）、`src/dsh/host/wire.ts` 的 dispatcher、`src/dsh/host/ui-host.ts` 的宿主装配、`createAgentDocPort`（`src/control/legacy-writes.ts`）。
- - **子实现**：`src/control/document/`（块组合、文档类型与 `AgentDetailPayload`、同源详情读取、严格三元身份 helper、单槽 chunk helper；入口 `src/control/document/index.ts`）、`writes.ts`、`resource-writes.ts`、`registry-edit.ts`、`limits.ts`、`session-agent.ts`、`resolve.ts` 均为内部实现（不在公共入口导出；`MAX_EDITS` 经公共入口 re-export）。
+ - **子实现**：五个二级子包公共入口 `src/control/client-contract/index.ts`、`src/control/document/index.ts`、`src/control/write-kernel/index.ts`、`src/control/policy-management/index.ts`、`src/control/model-group/index.ts`（模型组另有纯读窄入口 `src/control/model-group/read.ts`）；`legacy-writes.ts`、`resource-projection.ts`、`limits.ts`、`read-manifest.ts`、`agent-diagnostics.ts`、`health-observation.ts`、`registry-relation.ts`、`resolve.ts`、`session.ts` / `session-agent.ts`、`summon.ts`、`failures.ts` 为父层内部实现（不在公共入口导出；`MAX_EDITS` 经公共入口 re-export）。
 
 ### 3. 行为契约
 
@@ -501,9 +503,9 @@
 | `applyRegistryEdit` | 旧兼容单笔 adapter：在单一写临界区内按 `(target.kind, target.name)` 读取 registry 写读集，调用统一内核 `planResourceEditsInternal(..., { allowUnknownResource: true, includeBase: false })` 规划，拒绝/成功都投影回既有单行 `WriteReport`（不新增可见字段、不暴露 400 `edit-rejected`）；成功后按实际受影响作用域级联失效，再按 `setSysPrompt` / `addModel` 等提示词目标读回摘要（读取仍用写请求作用域）；未知目标保持 `not-found` 拒绝行。 |
 | `planResource` | 单实体资源纯计划入口（agent / model / alias）：先经资源 reader 校验信封（非法 kind / 身份失配 / 超 `MAX_EDITS` / 未知资源抛 `InvalidWriteRequestError`），再读取读集并调用纯 `planResourceEdits`；请求可带 agent 严格 `identity: { providerId, origin }`（#261，按三元身份解析而非仅按名）；返回带 `base` 的 `WritePlan`，可注入 `ControlDependencies.writeBaseDigest`；不写盘、不入写锁。 |
 | `applyResourcePlan` | 单实体资源写入口：在进程内单一写临界区内重读读集并重新计划；带 `base` 不符时在计划拒绝判定前返回 `{ kind: 'stale-plan' }`（零写、无 report）；否则计划有拒绝返回 `{ kind: 'plan-rejected', rejections }`（零写），否则逐文件原子提交（净零目标报 `unchanged: true`）并在任一成功后按实际受影响作用域级联失效 + 一次权威摘要读取/重算（读取仍用写请求作用域），返回 `{ kind: 'report', report }`；写后摘要失败显式抛错。请求可带 agent 严格 `identity`（#261），在写临界区内按三元身份重读目标。 |
-| `planGroupSelection` | 组选择纯计划（#265）：按 `modelGroupOf` 从合并生效快照求 E，经策略管理器协议解析归属 / 层 / 能力 / 当前组态，返回规范 `selection?`、`effectiveMembers`、`rejections`、独立 `wbase:v1:` 读集 `base` 与 `unchanged`；不写盘、不入写锁、不存 plan token。 |
-| `applyGroupSelection` | 组选择 apply（#265）：共享单一写锁内入口先保守失效请求作用域、重读重计划；`invert` 强制 base，缺失 / 不符先于计划拒绝返回 `{ kind: 'stale-plan' }`（零写无 report）；计划拒绝返回 `{ kind: 'plan-rejected', rejections }`；幂等目标或管理器未变返回 `unchanged` 报告不写盘；否则经策略管理器协议执行写调用，调用后按目标层路径级联失效受影响作用域，仅真实成功写后做一次权威读取 / 重算（读取仍用请求作用域），失败显式内部错误；报告区分真实本地逐文件行与策略管理器结果词汇。 |
-| `applyGroupAvailability` | 组可用性开关 apply（#240/#266）：共享单一写锁内入口先保守失效请求作用域，从当前磁盘 / 合并生效快照按 `modelGroupOf` 重读该组 E 并展开既有 `setAvailable` 编辑；`open` 只写声明 false 的触发者（任一触发者只读 → 整单 `plan-rejected` `read-only`），`close` 写全部可写且声明 true 的成员并把只读成员放入报告顶层 `skipped`；无目标幂等 → `unchanged: true` 零写；E 空 → `not-found`、无效组键 → `invalid-group-key`；无 plan / base / stream，`digests: []`；逐文件原子写（多文件失败继续不回滚），commit 后按实际落盘文件级联失效。 |
+| `planGroupSelection` | 组选择纯计划（#265）：core 解析 scope / 同代快照求 E / 适配策略管理器依赖后，把领域计划委托模型组公共入口 `buildGroupSelectionWriteContext`（组键 / 归属 / 层 / 能力校验、按 `modelGroupOf` 求 E、策略管理器当前组态读、规范 `selection?`、`effectiveMembers`、`rejections`、独立 `wbase:v1:` 读集 `base` 与 `unchanged`）；不写盘、不入写锁、不存 plan token。 |
+| `applyGroupSelection` | 组选择 apply（#265）：共享单一写锁内入口先保守失效请求作用域、重读重计划（模型组公共入口负责领域校验 / 计划 / base）；`invert` 强制 base，缺失 / 不符先于计划拒绝返回 `{ kind: 'stale-plan' }`（零写无 report）；计划拒绝返回 `{ kind: 'plan-rejected', rejections }`；幂等目标返回模型组 `groupSelectionPlanUnchangedReportOf` 报告不写盘；否则经模型组管理路由调用策略管理器，调用后按目标层路径级联失效受影响作用域；管理器结果由 `interpretGroupSelectionManagerResult` 解释（失败 / 未知 / 未变数据化报告），仅真实成功变更后做一次权威读取并校验（`requireAuthoritativeGroupSelectionResolution`，读取仍用请求作用域），报告由 `groupSelectionWrittenReportOf` 组装；读取 / 校验失败显式内部错误，无 report。 |
+| `applyGroupAvailability` | 组可用性开关 apply（#240/#266）：共享单一写锁内入口先保守失效请求作用域，从当前磁盘 / 合并生效快照经模型组 `groupAvailabilityMembersOf` 按 `modelGroupOf` 求 E 并展开既有 `setAvailable` 编辑；`planGroupAvailability` 决定 `open` 只写声明 false 的触发者（任一触发者只读 → 整单 `plan-rejected` `read-only`）、`close` 写全部可写且声明 true 的成员并把只读成员放入报告顶层 `skipped`；无目标幂等 → `groupAvailabilityUnchangedReportOf` 的 `unchanged: true` 零写；E 空 → `not-found`、无效组键 → `invalid-group-key`；无 plan / base / stream，`digests: []`；逐文件原子写（多文件失败继续不回滚），commit 后按实际落盘文件级联失效，最终报告由 `groupAvailabilityReportOf` 组装。 |
 | `invalidate` | 无参：全清 `agentRegistry` 与 `aliasRegistry` 的 lazy memo 与 digestStates（provider 变更 / HMR / 旧 `/invalidate` / 测试夹具）；`invalidate({ cwd })`：用与读面同一 `resolveScope` / `findProjectRoot` 解析作用域，按解析后的 projectRoot 或用户全局 `''` 只清该 key（缺失 / 坏 / 不存在 cwd → 用户全局），下一次读重扫；不推进任何令牌。 |
 | `composeSession` | 按 `ComposeSessionOptions` 解析链；成功返回 `ComposedAgentSession`，链耗尽抛 `ChainExhaustedError`，未知 agent 抛 `UnknownAgentError`；可带 `identity`（严格 `providerId` + `origin` + name 三元身份，供资源路由 / 预览使用，未知身份抛 `ResourceNotFoundError`）。 |
 | `chainReport` | 与 `composeSession` 相同的读取与引擎调用，但链耗尽作为 `exhausted: true` 数据返回；未知 agent 仍抛；可带 `identity` 走严格三元身份解析（未知身份抛 `ResourceNotFoundError`）。 |
@@ -542,7 +544,7 @@
 
 ### 6. 扩展点
 
-- `ControlDependencies` 可注入：两个 registry、`fileSystem`、`resolveProjectRoot` / `resolveProjectRootFor`、`resolveDshHome`、`warn`、`resolveSelectionPolicy`、`resolveAssembly`、`resolveObservations`、`policyManagers` / `resolvePolicyManagers`（组选择读/写面；读面缺席按注册表不可用派生 `unlinked`，写面缺席为数据化拒绝，不回落本地副本或内部通用管理器）、`resolveGroupSelectionOwner`（可选 provider / host owner 声明钩子）与资源 / 组选择计划 base 的 `writeBaseDigest`（默认 catalog 规范 JSON BLAKE3 token；`wbase:v1:` 前缀不随注入变化）；宿主装配入口是 `src/dsh/host/core.ts` 与 `src/dsh/host/ui-host.ts`，观测闭包由 `src/dsh/host/observation-reader.ts` 构造并读时解析 summon 行的内部只读服务。
+- `ControlDependencies` 可注入：两个 registry、`fileSystem`、`resolveProjectRoot` / `resolveProjectRootFor`、`resolveDshHome`、`warn`、`resolveSelectionPolicy`、`resolveAssembly`、`resolveObservations`、`policyManagers` / `resolvePolicyManagers`（组选择读/写面；读面缺席按注册表不可用派生 `unlinked`，写面缺席为数据化拒绝，不回落本地副本或内部通用管理器）、`resolveGroupSelectionOwner`（可选 provider / host owner 声明钩子）与资源 / 组选择计划 base 的 `writeBaseDigest`（默认 catalog 规范 JSON BLAKE3 token；`wbase:v1:` 前缀不随注入变化）；宿主装配入口是 `src/dsh/host/core.ts` 与 `src/dsh/host/ui-host.ts`（`policyManagers` 由 core 行经 policy-management / model-group 公共入口构造并读时注入），观测闭包由 `src/dsh/host/observation-reader.ts` 构造并读时解析 summon 行的内部只读服务。组写领域校验 / 拒绝 / 计划 / 报告只经 `src/control/model-group/index.ts` 公共入口提供，core 不做第二份领域实现；新增能力进二级子包目录，根层只保留 18 个白名单责任文件。
 - 新控制能力应加在 `ControlCore` 接口并由实现内部完成，再同步两个客户端适配器与 wire 路由 / 校验；不要把领域规则上移到 wire 或 UI。写后摘要元数据形状在 `src/contract/digests.ts`，目标映射/排序/失败在 `src/control/write-kernel/write-digests.ts`（内部 seam，不进公共入口）；新增影响提示词的 `RegistryEdit` kind 时同步 `PROMPT_AFFECTING_EDIT_KINDS`。
 - 会话选项由 `ComposeSessionOptions` 传入（`flavor`、`policy`、`itemEffort`、`observations`、`now`，以及资源路由用的严格 `identity`）；新增字段应来自引擎 / 解析层合同，不在 core 重新推导。
 
@@ -1211,7 +1213,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 7. 示例或测试指针
 
-- 测试：`test/read-resources.test.ts`（集合数组 404 / 单槽 ETag 304 / 404 / 405 / 400 / 软 cwd / RPC 保留数组与模型详情 ETag、`{value, etag}`）、`test/rest-action-resources.test.ts`（路由矩阵与 RPC 31 方法）、`test/endpoint-seam.test.ts`（严格 descriptor、模型详情 `{value, etag}` codec 与跨面同值 token）、`test/host-result-codec-runtime.test.ts`（畸形数组项与模型详情包装拒绝）、`test/agent-resource-read-port.test.ts`（三适配器文档读 / 其他读）。
+- 测试：`test/read-resources.test.ts`（集合数组 404 / 单槽 ETag 304 / 404 / 405 / 400 / 软 cwd / RPC 保留数组与模型详情 ETag、`{value, etag}`）、`test/rest-action-resources.test.ts`（路由矩阵与 RPC 33 方法）、`test/endpoint-seam.test.ts`（严格 descriptor、模型详情 `{value, etag}` codec 与跨面同值 token）、`test/host-result-codec-runtime.test.ts`（畸形数组项与模型详情包装拒绝）、`test/agent-resource-read-port.test.ts`（三适配器文档读 / 其他读）。
 
 ### 8. 相关链接
 
@@ -2339,7 +2341,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 7. 示例或测试指针
 
-- 测试：`test/endpoint-seam.test.ts`、`test/control-write-digests.test.ts`、`test/control-write-digest-failures.test.ts`、`test/prompt-lineage-route.test.ts`、`test/read-resources.test.ts`、`test/read-manifest.test.ts`、`test/control-rpc-surface.test.ts`、`test/control-client.test.ts`、`test/rest-action-resources.test.ts`（#258 资源路由 / #276 / #285 单槽 chunk、集合数组与 document 删除、模型详情 ETag / 兼容 alias / 缓存删除 / RPC 31 方法）、`test/resource-write-face.test.ts`。
+- 测试：`test/endpoint-seam.test.ts`、`test/control-write-digests.test.ts`、`test/control-write-digest-failures.test.ts`、`test/prompt-lineage-route.test.ts`、`test/read-resources.test.ts`、`test/read-manifest.test.ts`、`test/control-rpc-surface.test.ts`、`test/control-client.test.ts`、`test/rest-action-resources.test.ts`（#258 资源路由 / #276 / #285 单槽 chunk、集合数组与 document 删除、模型详情 ETag / 兼容 alias / 缓存删除 / RPC 33 方法）、`test/resource-write-face.test.ts`。
 
 ### 8. 相关链接
 
@@ -3003,8 +3005,6 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 - 纯函数、无 I/O、不校验组键或层；管理器与 `resolveGroupSelection` 共用唯一实现。测试：`test/group-selection.test.ts`。
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)；[GroupSelectionResolution 参考](./contract.md#groupselectionresolution)
-||||||| base
-
 
 ## ResourceWritePort
 
@@ -3382,6 +3382,7 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 - `resolveProjectRootFor` 若注入，用 catalog `findProjectRoot` 核对目录存在后决定写面与读面唯一项目根；目录不存在时 scope 的 `projectRoot` 为 `null`，走用户全局；未注入时把请求目录本身作为项目根（测试内存装配兼容）。
 - `invalidate()` 无参全清两个 registry 的 lazy memo 与 digestStates；`invalidate({ cwd })` 走与读面相同的 `resolveScope` 只为解析后的作用域 key 清缓存（用户全局 key 为 `''`），不推进任何读面令牌。
 - 成功写后的失效按实际受影响作用域级联：落盘路径全部位于请求项目根的已知项目层根（`.dsh/agents` / `.agents/agents`）且不在用户层时只清该 projectRoot；用户层 / 跨层 / 无法判定清用户全局与全部 projectRoot key。写后摘要的权威读取仍使用写请求作用域。
+- 组写领域委托：`planGroupSelection` / `applyGroupSelection` / `applyGroupAvailability` 的领域校验、拒绝、计划、独立读集 base、管理器结果解释与报告由 `src/control/model-group/index.ts` 公共入口提供（如 `buildGroupSelectionWriteContext`、`interpretGroupSelectionManagerResult`、`groupSelectionWrittenReportOf`、`groupAvailabilityReportOf`）；core 只保留 scope 解析、唯一写锁、入口保守失效 / 级联失效与权威写后读取的调用顺序编排，不内联领域算法。
 
 ### 4. 不变量与状态 / 生命周期
 

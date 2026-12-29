@@ -2,6 +2,13 @@
 
 状态：**2026-12-21 落定**（来源：map [#197](https://github.com/Golandro/dsh-agent-atelier/issues/197)；研究记录 [2026-12-21-endpoint-seam-typert-rpc.md](../research/2026-12-21-endpoint-seam-typert-rpc.md)）。本文修订 [ADR-0004](0004-runtime-cordis-service-base.md) 的宿主翼运行期边界（见该 ADR 的 #197 修订）；只记决策摘要与指针，符号真相在 `src/`。
 
+**修订（#310 / W4-终态收口）**：汇总 #295 / #296 / #297 的 W4 契约收口，不改 RPC 主面与 Typert 之上零抽象的决定：
+
+- RPC 仍为 33 方法，方法名、参数表、信封与 REST 路由均不变；`ControlHandler` 保持薄门面（取消守卫、cwd 归一、方法级委托与传输中立结果映射），不新增领域规则，不拆 `endpoint.ts` / `core.ts`，不在 Typert 之上叠新抽象层。
+- 组端口 `GroupSelectionPort` / `GroupAvailabilityPort` 与 `onFrame` 选项留在 browser-safe `src/control/client-contract/`；模型组领域请求 / 计划 / 报告 / apply 结果 DTO 来自 `src/control/model-group/group-operation.ts` / `group-write-contract.ts` 纯类型模块（仅经矩阵 `typeEntries` 纯类型引用）；`GroupSelectionAcceptedFrame` / `CommittedFrame` / `StateFrame` / `StreamFrame` 与共享定序常量归浏览器安全 `src/control/client-contract/group-selection-frames.ts`，帧由传输 adapter 组装，内核与 core 不生成帧。
+- 组写顺序仍由 `core.ts` 经唯一 `WriteKernel` 实例的同一写锁编排（入口保守失效 → abort → 同代读取与组计划 → stale / plan-rejected / unchanged 数据返回 → 管理器调用 → 按目标路径级联失效 → 仅真实成功一次权威写后读取）；领域校验 / 计划 / 拒绝 / 独立 `wbase:v1:` 读集 base / 管理器结果解释 / 报告收口 `src/control/model-group/` 公共入口，单写锁归写内核，不留第二把锁。
+- `ControlClient` 冻结 7 成员、`ControlClientWithCapabilities` 十端口、`package.json` exports 与 `src/index.ts` 不变；不恢复八个 `*CapableControlClient` 转发别名；三适配器行为与 RPC / REST 契约无回归。
+
 **修订（#305 / #291）**：按 map #291 的 W2 裁决薄化三传输适配器并隔离 legacy 兼容外层（连同 #304 已落地的 31→33 严格身份方法与共享结果校验器）：
 
 - **共享纯模块收敛进 browser-safe `client-contract`**：新增 `call-scope.ts`（调用级 cwd 优先级 `call.cwd` > 构造默认 > 组请求 cwd；软边界归一只留 `control/endpoint.ts` 的 `normalizeEndpointCwd`，内存仍在 core 边界归一）、`group-selection-client.ts`（请求元数据提取、错误→终态结果、流式 accepted / committed / state 帧组装与组选 / 组可用性报告形状判定）与 `resource-write-port.ts` 的 `resourceWriteOutcomeOf`；`client-errors.ts` 收敛适配器中立的 `writeInternalError` / `resourceWriteError`（保留 `composeError`）。复用 #304 的 `result-validation.ts` 不另建第二校验器。

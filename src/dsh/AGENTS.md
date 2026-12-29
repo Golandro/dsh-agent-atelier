@@ -4,7 +4,7 @@
 
 ## 本模块定位
 
-bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`）与浏览器翼（`src/dsh/client/`）：宿主翼把领域服务挂到 Cordis 上下文、注册 HTTP 路由、把 DSH 事件折成纯域输入；浏览器翼负责 slots 注册（两座 + `main` 声明的 `agentAtelier.views` 子槽与四个内置视图条目）、slot 契约与页签来源快照、chunk 契约 / 加载（工作空间 / 会话数据由宿主标准 hooks 经 `main` 座位 props 交付，不在连接器自建读面）。两翼不共享实现，只共享 contract 的 DTO（wire 是它的投影）。
+bundle 与 DeepSeek Harness 的唯一接触面，分宿主翼（`src/dsh/host/`）与浏览器翼（`src/dsh/client/`）：宿主翼把领域服务挂到 Cordis 上下文、注册 HTTP 路由、把 DSH 事件折成纯域输入；浏览器翼负责 slots 注册（两座 + `main` 声明的 `agentAtelier.views` 子槽与四个内置视图条目）、slot 契约与页签来源快照、chunk 契约 / 加载（工作空间 / 会话数据由宿主标准 hooks 经 `main` 座位 props 交付，不在连接器自建读面）。两翼不共享实现，只共享 contract 的 DTO（wire 是它的投影）。W4 终态（#310）后 control 分为五个二级子包并执行根目录 18 文件责任制，dsh 侧接口不变：core 行仍经 `src/control/policy-management/index.ts` / `src/control/model-group/index.ts` 公共入口构造 `policyManagers` 并读时注入，`src/dsh/host/endpoint.ts` / `src/control/endpoint.ts` 保持薄委托；组选择 / 组可用性写面与流帧 `accepted → committed → state` 语义、RPC 33 方法、REST 路由与 `ControlHandler` 方法集均不变。
 
 ## 常用命令
 

@@ -8,29 +8,39 @@
  * the resource write kernel), never from read-face tokens / entry ETags / chunk
  * ETags / scanId, and no plan token is stored.
  */
-import { modelGroupOf } from '../../catalog/index.ts'
+import { groupKeyProblem, modelGroupOf } from '../../catalog/index.ts'
 import {
   compareCodepoint,
   normalizeSelectionRecord,
   resolveGroupSelection,
   unlinkSelectionEntry,
 } from './read.ts'
+import { createPolicyManagement } from './group-management.ts'
+import { GENERIC_MANAGER_ID, POLICY_MANAGER_REQUIRED_CAPABILITIES } from '../../contract/index.ts'
 import { InvalidWriteRequestError } from '../client-contract/client-errors.ts'
 import { writeBaseOf, type WriteBaseDigest } from '../write-kernel/index.ts'
 
 import type {
   GroupSelectionRecord,
   GroupSelectionResolution,
+  GroupSelectionWriteResult,
   ManagementDiagnostic,
   ModelDefinition,
   PolicyManager,
+  PolicyManagerContext,
+  PolicyManagerLayer,
   PolicyManagerOutcome,
+  PolicyManagerResult,
+  PolicyManagers,
+  ResourceOwnershipResolution,
 } from '../../contract/index.ts'
+import type { PolicyManagement } from './group-management.ts'
 import type {
   GroupSelectionOperation,
   GroupSelectionOperationKind,
 } from './group-operation.ts'
 import type {
+  GroupSelectionPlan,
   GroupSelectionRequest,
   GroupSelectionWriteReport,
 } from './group-write-contract.ts'
@@ -571,4 +581,543 @@ export function groupSelectionReportOf(input: GroupSelectionReportInput): GroupS
     ...(localPath === undefined ? {} : { path: localPath }),
     ...(input.unchanged === true ? { unchanged: true as const } : {}),
   }
+}
+
+/** One resolved group-selection write scope (requested cwd plus the single project root). */
+export interface GroupSelectionWriteScope {
+  readonly requestedCwd: string | null
+  readonly projectRoot: string | null
+}
+
+/**
+ * Narrow dependency input of one group-selection write plan (#296 / #310).
+ * The parent core resolves scope, reads the merged snapshot for E and builds
+ * the policy-manager context; the model-group subpackage owns every domain
+ * validation / rejection / plan / base rule.
+ */
+export interface GroupSelectionWriteContextInput {
+  readonly normalized: NormalizedGroupSelectionRequest
+  readonly scope: GroupSelectionWriteScope
+  readonly resourceScope: 'project' | 'user'
+  readonly context: PolicyManagerContext
+  readonly effectiveMembers: readonly string[]
+  readonly managers: PolicyManagers | undefined
+  readonly digest: WriteBaseDigest | undefined
+}
+
+/** Resolved plan context shared by plan and apply (core only orchestrates its calls). */
+export interface GroupSelectionWriteContext {
+  readonly normalized: NormalizedGroupSelectionRequest
+  readonly scope: GroupSelectionWriteScope
+  readonly resourceScope: 'project' | 'user'
+  readonly context: PolicyManagerContext
+  readonly management?: PolicyManagement | undefined
+  readonly manager?: PolicyManager | undefined
+  readonly ownership?: ResourceOwnershipResolution | undefined
+  readonly layers: readonly PolicyManagerLayer[]
+  readonly layer?: PolicyManagerLayer | undefined
+  readonly resolution?: GroupSelectionResolution | undefined
+  readonly target: GroupSelectionTargetResult
+  readonly localManager: boolean
+  readonly plan: GroupSelectionPlan
+}
+
+/**
+ * Build the full group-selection write context: key / ownership / layer /
+ * capability validation, manager resolution read, target plan and independent
+ * read-set base (#296). Errors stay data rejections, never throws.
+ */
+export async function buildGroupSelectionWriteContext(input: GroupSelectionWriteContextInput): Promise<GroupSelectionWriteContext> {
+  const { normalized, scope, resourceScope, context, effectiveMembers, managers: rawManagers, digest } = input
+  const setupRejections: WriteRejection[] = []
+  const setupDiagnostics: ManagementDiagnostic[] = []
+  const pushRejection = (
+    code: WriteRejectionCode,
+    messageKey: WriteRejection['messageKey'],
+    message: string,
+    params?: Readonly<Record<string, string | number>>,
+    outcome?: PolicyManagerOutcome,
+    diagnostics?: readonly ManagementDiagnostic[],
+  ): void => {
+    if (setupRejections.some((existing) => existing.code === code)) return
+    const rejection: WriteRejection = {
+      code,
+      message,
+      messageKey,
+      editIndex: 0,
+      ...(params === undefined ? {} : { params }),
+      groupKey: normalized.group,
+      layer: normalized.layer,
+      operation: normalized.operation,
+      ...(outcome === undefined ? {} : { outcome }),
+      ...(diagnostics === undefined ? {} : { diagnostics }),
+    }
+    setupRejections.push(rejection)
+    if (diagnostics !== undefined) setupDiagnostics.push(...diagnostics)
+  }
+
+  const keyProblem = groupKeyProblem(normalized.group)
+  if (keyProblem !== undefined) {
+    pushRejection(
+      'invalid-group-key',
+      'diagnostic.write.invalidGroupKey',
+      'invalid group key "' + normalized.group + '": ' + keyProblem,
+      { group: normalized.group, reason: keyProblem },
+    )
+  }
+
+  let management: PolicyManagement | undefined
+  let ownership: ResourceOwnershipResolution | undefined
+  let manager: PolicyManager | undefined
+  let layers: readonly PolicyManagerLayer[] = []
+  let layer: PolicyManagerLayer | undefined
+  let resolution: GroupSelectionResolution | undefined
+  let ownershipState: 'linked' | 'unlinked' | 'host' | 'unavailable' = 'unavailable'
+
+  if (rawManagers === undefined) {
+    pushRejection(
+      'unlinked',
+      'diagnostic.write.unlinked',
+      'the policy manager registry is unavailable',
+      { group: normalized.group },
+      'unlinked',
+      [{ code: 'unlinked-owner', resource: { kind: 'model-prompt-group-selection', key: normalized.group, scope: resourceScope }, unlinkedCause: 'registry-unavailable' }],
+    )
+  } else {
+    management = createPolicyManagement(rawManagers)
+    const declaration = {
+      resource: { kind: 'model-prompt-group-selection' as const, key: normalized.group, scope: resourceScope },
+    }
+    ownership = management.resolveOwnership(declaration)
+    ownershipState = ownership.state
+    if (ownership.state === 'host') {
+      pushRejection(
+        'host-owned',
+        'diagnostic.write.hostOwned',
+        'host resources are never writable through the group-selection write face',
+        undefined,
+        'host-owned',
+        ownership.diagnostics,
+      )
+    } else if (ownership.state === 'unlinked') {
+      const cause = ownership.unlinkedCause
+      if (cause === 'capability-missing') {
+        pushRejection(
+          'capability-missing',
+          'diagnostic.write.capabilityMissing',
+          'the policy manager lacks the manageConfig capability',
+          { operation: 'read', capabilities: 'manageConfig' },
+          'capability-missing',
+          ownership.diagnostics,
+        )
+      } else {
+        pushRejection(
+          'unlinked',
+          'diagnostic.write.unlinked',
+          'resource "' + normalized.group + '" is unlinked (' + (cause ?? 'unknown') + ')',
+          { group: normalized.group },
+          'unlinked',
+          ownership.diagnostics,
+        )
+      }
+    } else {
+      manager = ownership.manager
+      if (manager === undefined) {
+        pushRejection(
+          'unlinked',
+          'diagnostic.write.unlinked',
+          'resource "' + normalized.group + '" has no linked policy manager',
+          { group: normalized.group },
+          'unlinked',
+          ownership.diagnostics,
+        )
+      } else {
+        try {
+          layers = [...manager.listLayers(context)]
+        } catch {
+          layers = []
+          pushRejection(
+            'manager-failure',
+            'diagnostic.write.managerFailure',
+            'the policy manager failed to list its layers',
+            { operation: normalized.operation },
+            'failure',
+            [{ code: 'manager-failure', resource: declaration.resource, managerId: manager.id, operation: 'read' }],
+          )
+        }
+        if (setupRejections.some((existing) => existing.code === 'manager-failure')) {
+          layer = undefined
+        } else {
+          layer = layers.find((candidate) => candidate.name === normalized.layer)
+          if (layer === undefined) {
+            pushRejection(
+              'unknown-layer',
+              'diagnostic.write.unknownLayer',
+              'the policy manager does not declare target layer "' + normalized.layer + '"',
+              { layer: normalized.layer },
+            )
+          } else if (!layer.writable) {
+            pushRejection(
+              'read-only',
+              'diagnostic.write.readOnly.notUserEditable',
+              'layer "' + layer.name + '" is read-only',
+              { source: layer.name },
+            )
+          }
+          const requiredOperation = normalized.operation === 'unlink'
+            ? 'unlink'
+            : normalized.operation === 'deleteGroupState'
+              ? 'delete'
+              : 'apply'
+          const missing = POLICY_MANAGER_REQUIRED_CAPABILITIES[requiredOperation]
+            .filter((capability) => manager?.capabilities?.[capability] !== true)
+          if (missing.length > 0) {
+            pushRejection(
+              'capability-missing',
+              'diagnostic.write.capabilityMissing',
+              'the policy manager lacks capabilities required for "' + requiredOperation + '": ' + missing.join(', '),
+              { operation: requiredOperation, capabilities: missing.join(', ') },
+              'capability-missing',
+              [{ code: 'capability-missing', resource: declaration.resource, managerId: manager.id, operation: requiredOperation }],
+            )
+          }
+          resolution = await management.readGroupSelection({
+            groupKey: normalized.group,
+            scope: resourceScope,
+            context,
+            effectiveMembers,
+          })
+          switch (resolution.status) {
+            case 'resolved': {
+              const unavailable = resolution.diagnostics.find((diagnostic) => diagnostic.code === 'unavailable-layer')
+              if (unavailable !== undefined) {
+                pushRejection(
+                  'unavailable-layer',
+                  'diagnostic.write.unavailableLayer',
+                  'target layer "' + normalized.layer + '" is unavailable',
+                  { layer: normalized.layer },
+                  'unavailable',
+                  [unavailable],
+                )
+              }
+              break
+            }
+            case 'corrupt':
+              pushRejection(
+                'corrupt-group-state',
+                'diagnostic.write.corruptGroupState',
+                'the group state is corrupt; refusing to write and leaving it untouched',
+                undefined,
+                'corrupt',
+                resolution.diagnostics,
+              )
+              break
+            case 'unlinked':
+              pushRejection(
+                'unlinked',
+                'diagnostic.write.unlinked',
+                'resource "' + normalized.group + '" is unlinked',
+                { group: normalized.group },
+                'unlinked',
+                resolution.diagnostics,
+              )
+              break
+            case 'host':
+              pushRejection(
+                'host-owned',
+                'diagnostic.write.hostOwned',
+                'host resources are never writable through the group-selection write face',
+                undefined,
+                'host-owned',
+                resolution.diagnostics,
+              )
+              break
+            case 'failed': {
+              const first = resolution.diagnostics[0]
+              switch (first?.code) {
+                case 'read-only-layer':
+                  pushRejection(
+                    'read-only',
+                    'diagnostic.write.readOnly.notUserEditable',
+                    'the policy manager reports group "' + normalized.group + '" is read-only',
+                    { operation: normalized.operation },
+                    'read-only',
+                    resolution.diagnostics,
+                  )
+                  break
+                case 'capability-missing':
+                  pushRejection(
+                    'capability-missing',
+                    'diagnostic.write.capabilityMissing',
+                    'the policy manager lacks capabilities required for "' + requiredOperation + '": manageConfig',
+                    { operation: requiredOperation, capabilities: 'manageConfig' },
+                    'capability-missing',
+                    resolution.diagnostics,
+                  )
+                  break
+                case 'unknown-result':
+                  pushRejection(
+                    'manager-unknown',
+                    'diagnostic.write.managerUnknown',
+                    'the policy manager returned an unknown result for "' + normalized.operation + '"',
+                    { operation: normalized.operation },
+                    'unknown',
+                    resolution.diagnostics,
+                  )
+                  break
+                case 'unavailable-layer':
+                  pushRejection(
+                    'unavailable-layer',
+                    'diagnostic.write.unavailableLayer',
+                    'target layer "' + normalized.layer + '" is unavailable',
+                    { layer: normalized.layer },
+                    'unavailable',
+                    resolution.diagnostics,
+                  )
+                  break
+                default:
+                  pushRejection(
+                    'manager-failure',
+                    'diagnostic.write.managerFailure',
+                    'the policy manager failed while reading group "' + normalized.group + '"',
+                    { operation: normalized.operation },
+                    'failure',
+                    resolution.diagnostics,
+                  )
+              }
+              break
+            }
+          }
+        }
+      }
+    }
+  }
+
+  let target: GroupSelectionTargetResult = {
+    deleteRecord: false,
+    unchanged: false,
+    rejections: [],
+  }
+  if (setupRejections.length === 0 && resolution !== undefined && resolution.status === 'resolved') {
+    target = planGroupSelectionTarget({
+      group: normalized.group,
+      layer: normalized.layer,
+      operation: normalized.operation,
+      ...(normalized.entry === undefined ? {} : { entry: normalized.entry }),
+      resolution,
+    })
+  }
+  const rejections: readonly WriteRejection[] = [...setupRejections, ...target.rejections]
+  const base = groupSelectionBaseOf({
+    cwd: scope.requestedCwd,
+    projectRoot: scope.projectRoot,
+    resourceScope,
+    group: normalized.group,
+    targetLayer: normalized.layer,
+    layers: layers.map((entry) => ({
+      name: entry.name,
+      ...(entry.source === undefined ? {} : { source: entry.source }),
+      ...(entry.path === undefined ? {} : { path: entry.path }),
+      writable: entry.writable,
+    })),
+    effectiveMembers,
+    ...(resolution === undefined ? {} : { resolution }),
+    ownershipState,
+    ...(ownership?.diagnostics === undefined ? {} : { ownershipDiagnostics: ownership.diagnostics }),
+    ...(setupDiagnostics.length === 0 ? {} : { setupDiagnostics }),
+  }, digest)
+  const managerId = manager?.id ?? ownership?.managerId
+  const plan: GroupSelectionPlan = {
+    group: normalized.group,
+    layer: normalized.layer,
+    operation: normalized.operation,
+    ...(normalized.entry === undefined ? {} : { entry: normalized.entry }),
+    effectiveMembers,
+    ...(target.selection === undefined ? {} : { selection: target.selection }),
+    rejections,
+    base,
+    unchanged: rejections.length === 0 && target.unchanged,
+    ...(managerId === undefined ? {} : { managerId }),
+  }
+  return {
+    normalized,
+    scope,
+    resourceScope,
+    context,
+    ...(management === undefined ? {} : { management }),
+    ...(manager === undefined ? {} : { manager }),
+    ...(ownership === undefined ? {} : { ownership }),
+    layers,
+    ...(layer === undefined ? {} : { layer }),
+    ...(resolution === undefined ? {} : { resolution }),
+    target,
+    localManager: manager?.id === GENERIC_MANAGER_ID,
+    plan,
+  }
+}
+
+/** Rejection when the policy-manager registry is unavailable while applying. */
+export function groupSelectionUnavailableRejection(normalized: NormalizedGroupSelectionRequest): WriteRejection {
+  return {
+    code: 'unlinked',
+    message: 'the policy manager registry is unavailable',
+    messageKey: 'diagnostic.write.unlinked',
+    editIndex: 0,
+    groupKey: normalized.group,
+    layer: normalized.layer,
+    operation: normalized.operation,
+    outcome: 'unlinked',
+  }
+}
+
+/** Rejection for the defensive no-target-selection branch in apply. */
+export function groupSelectionInvalidSelectionRejection(normalized: NormalizedGroupSelectionRequest): WriteRejection {
+  return {
+    code: 'invalid-selection',
+    message: 'the group selection plan has no canonical target selection',
+    messageKey: 'diagnostic.write.invalidSelection',
+    editIndex: 0,
+    groupKey: normalized.group,
+    layer: normalized.layer,
+    operation: normalized.operation,
+  }
+}
+
+/** Report for an unchanged group-selection plan that never invokes the manager. */
+export function groupSelectionPlanUnchangedReportOf(built: GroupSelectionWriteContext): GroupSelectionWriteReport {
+  const managerId = built.manager?.id ?? built.ownership?.managerId
+  return groupSelectionReportOf({
+    localManager: built.localManager,
+    group: built.normalized.group,
+    layer: built.normalized.layer,
+    operation: built.normalized.operation,
+    outcome: 'ok',
+    ...(managerId === undefined ? {} : { managerId }),
+    changed: false,
+    writeState: 'unchanged',
+    ...(built.layer?.path === undefined ? {} : { path: built.layer.path }),
+    diagnostics: [],
+    ...(built.resolution === undefined ? {} : { selection: built.resolution }),
+    effectiveMembers: built.plan.effectiveMembers,
+    unchanged: true,
+  })
+}
+
+/** Input of the domain interpretation of one policy-manager write result. */
+export interface GroupSelectionManagerResultInput {
+  readonly result: PolicyManagerResult<GroupSelectionWriteResult>
+  readonly normalized: NormalizedGroupSelectionRequest
+  readonly localManager: boolean
+  readonly managerId?: string | undefined
+  readonly resourceScope: 'project' | 'user'
+  readonly effectiveMembers: readonly string[]
+  readonly hasTargetSelection: boolean
+  readonly resolution?: GroupSelectionResolution | undefined
+}
+
+/** Either an already-final dataized report, or the changed facts needed for post-write read. */
+export type GroupSelectionManagerInterpretation =
+  | { readonly kind: 'report'; readonly report: GroupSelectionWriteReport }
+  | { readonly kind: 'changed'; readonly path?: string | undefined; readonly diagnostics: readonly ManagementDiagnostic[] }
+
+/**
+ * Interpret one manager write result: malformed ok values become unknown-result
+ * diagnostics, non-ok outcomes build the report from the manager answer, and a
+ * real change returns the facts the core uses for the authoritative post-write
+ * read / report. Never throws.
+ */
+export function interpretGroupSelectionManagerResult(input: GroupSelectionManagerResultInput): GroupSelectionManagerInterpretation {
+  const { result, normalized, localManager, managerId, resourceScope, effectiveMembers, hasTargetSelection, resolution } = input
+  let outcome = result.outcome
+  const diagnostics = [...(result.diagnostics ?? [])]
+  let value: GroupSelectionWriteResult | undefined = result.value
+  if (outcome === 'ok' && (typeof value !== 'object' || value === null || typeof value.changed !== 'boolean')) {
+    outcome = 'unknown'
+    value = undefined
+    diagnostics.push({
+      code: 'unknown-result',
+      resource: { kind: 'model-prompt-group-selection', key: normalized.group, scope: resourceScope },
+      ...(managerId === undefined ? {} : { managerId }),
+      operation: normalized.operation === 'unlink' ? 'unlink' : normalized.operation === 'deleteGroupState' ? 'delete' : 'apply',
+    })
+  }
+  if (outcome !== 'ok' || value === undefined) {
+    const writeState = outcome === 'failure' || outcome === 'unknown' ? 'unknown' : 'not-written'
+    const failurePath = value !== undefined && typeof value === 'object' && value !== null && typeof value.path === 'string'
+      ? value.path
+      : undefined
+    const report = groupSelectionReportOf({
+      localManager,
+      group: normalized.group,
+      layer: normalized.layer,
+      operation: normalized.operation,
+      outcome,
+      ...(managerId === undefined ? {} : { managerId }),
+      changed: false,
+      writeState,
+      ...(failurePath === undefined ? {} : { path: failurePath }),
+      diagnostics,
+    })
+    return { kind: 'report', report }
+  }
+  if (value.changed !== true) {
+    const path = value.path
+    const report = groupSelectionReportOf({
+      localManager,
+      group: normalized.group,
+      layer: normalized.layer,
+      operation: normalized.operation,
+      outcome: 'ok',
+      ...(managerId === undefined ? {} : { managerId }),
+      changed: false,
+      writeState: 'unchanged',
+      ...(path === undefined ? {} : { path }),
+      diagnostics,
+      ...(hasTargetSelection && resolution !== undefined ? { selection: resolution } : {}),
+      effectiveMembers,
+      unchanged: true,
+    })
+    return { kind: 'report', report }
+  }
+  return {
+    kind: 'changed',
+    ...(value.path === undefined ? {} : { path: value.path }),
+    diagnostics,
+  }
+}
+
+/** Validate the one authoritative post-write resolution (throws on contract violation). */
+export function requireAuthoritativeGroupSelectionResolution(resolution: GroupSelectionResolution): void {
+  if (resolution.status !== 'resolved') {
+    throw new Error('authoritative read returned status "' + resolution.status + '"')
+  }
+  if (resolution.diagnostics.some((diagnostic) => diagnostic.code === 'unavailable-layer')) {
+    throw new Error('authoritative read reported an unavailable layer')
+  }
+}
+
+/** Build the changed report after the core's authoritative post-write read. */
+export function groupSelectionWrittenReportOf(input: {
+  readonly built: GroupSelectionWriteContext
+  readonly resolution: GroupSelectionResolution
+  readonly effectiveMembers: readonly string[]
+  readonly managerId?: string | undefined
+  readonly path?: string | undefined
+  readonly diagnostics: readonly ManagementDiagnostic[]
+}): GroupSelectionWriteReport {
+  const { built, resolution, effectiveMembers, managerId, path, diagnostics } = input
+  return groupSelectionReportOf({
+    localManager: built.localManager,
+    group: built.normalized.group,
+    layer: built.normalized.layer,
+    operation: built.normalized.operation,
+    outcome: 'ok',
+    ...(managerId === undefined ? {} : { managerId }),
+    changed: true,
+    writeState: 'written',
+    ...(path === undefined ? {} : { path }),
+    diagnostics,
+    selection: resolution,
+    effectiveMembers,
+  })
 }

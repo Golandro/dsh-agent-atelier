@@ -25,7 +25,7 @@ import { analyzeDocSkills, docSkillsGuard } from './doc-skills.mjs'
 import { defineDocGuard } from './doc-guard.mjs'
 import { collectHeadingAnchors, extractMarkdownLinks, findStatusLine } from './doc-utils.mjs'
 import { analyzeUiCopy, DICTIONARY_EXPORT, extractDictionaryKeys, extractKeys, TEXTY_ATTRIBUTES } from './i18n-ast.mjs'
-import { analyzeImportMatrix, checkImportMatrix, CHUNK_ENTRIES, CLIENT_ENTRIES, PUBLIC_ENTRIES, scanImports } from './matrix.mjs'
+import { analyzeImportMatrix, checkImportMatrix, CHUNK_ENTRIES, CLIENT_ENTRIES, CONTROL_ROOT_ALLOWED_FILES, PUBLIC_ENTRIES, scanImports } from './matrix.mjs'
 import { parseSourceFile } from './parse-cache.mjs'
 import { findScratchDirs, runScratch } from './scratch.mjs'
 // 两条扫描各有自己的棘轮，名字必须分开（#132 §5：数字不能混用）。
@@ -393,7 +393,7 @@ function selfTest() {
         { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts'], typeEntries: [], node: ['node:path'], cordis: false },
         { name: 'control/document', dir: 'src/control/document/', entries: ['src/contract/index.ts'], typeEntries: [], node: [], cordis: false },
         { name: 'control/server', dir: 'src/control/server/', entries: ['src/contract/index.ts'], typeEntries: [], node: ['node:path'], cordis: false },
-        { name: 'control/browser', dir: 'src/control/browser/', entries: ['src/contract/index.ts', 'src/control/browser-shared/index.ts'], typeEntries: ['src/control/index.ts', 'src/control/shared-types.ts'], node: [], cordis: false, browserSafe: true },
+        { name: 'control/browser', dir: 'src/control/browser/', entries: ['src/contract/index.ts', 'src/control/browser-shared/index.ts'], typeEntries: ['src/control/index.ts', 'src/control/limits.ts'], node: [], cordis: false, browserSafe: true },
         { name: 'control/browser-shared', dir: 'src/control/browser-shared/', entries: ['src/contract/index.ts'], typeEntries: [], node: [], cordis: false, browserSafe: true },
         { name: 'control/pseudo', dir: 'src/control/pseudo/', entries: [], typeEntries: [], node: [], cordis: false, browserSafe: true },
         { name: 'entry', dir: null, entries: ['src/contract/index.ts', 'src/control/index.ts'], typeEntries: [], node: [], cordis: false },
@@ -401,7 +401,7 @@ function selfTest() {
       lput('src/index.ts', 'export const top = 1\n')
       lput('src/contract/index.ts', 'export interface A { readonly a: string }\nexport const contractValue = 1\n')
       lput('src/control/index.ts', 'export interface RootShape { readonly root: number }\nexport const rootValue = 1\n')
-      lput('src/control/shared-types.ts', "import { join } from 'node:path'\nexport interface SharedShape { readonly p: string }\nexport const sharedPath = join('a', 'b')\n")
+      lput('src/control/limits.ts', "import { join } from 'node:path'\nexport interface SharedShape { readonly p: string }\nexport const sharedPath = join('a', 'b')\n")
       lput('src/control/document/internal.ts', 'export interface DocInternal { readonly x: string }\nexport const docInternal = 1\n')
       lput('src/control/document/within.ts', "import { docInternal } from './internal.ts'\nexport const within = docInternal\n")
       lput('src/control/server/internal.ts', 'export interface ServerThing { readonly s: string }\nexport const serverInternal = 1\n')
@@ -410,7 +410,7 @@ function selfTest() {
       lput('src/control/browser/index.ts', "import { local } from './local.ts'\nexport const browserEntry = local\n")
       lput('src/control/browser-shared/index.ts', 'export const sharedValue = 2\n')
       lput('src/control/browser/use-shared.ts', "import { sharedValue } from '../browser-shared/index.ts'\nexport const used = sharedValue\n")
-      lput('src/control/browser/type-reader.ts', "import type { RootShape } from '../index.ts'\nimport type { SharedShape } from '../shared-types.ts'\nexport type Reads = RootShape & SharedShape\n")
+      lput('src/control/browser/type-reader.ts', "import type { RootShape } from '../index.ts'\nimport type { SharedShape } from '../limits.ts'\nexport type Reads = RootShape & SharedShape\n")
 
       const cleanMatrix = analyzeImportMatrix(ltmp, { layers: controlLayers })
       const cleanReversed = analyzeImportMatrix(ltmp, { layers: [...controlLayers].reverse() })
@@ -448,7 +448,7 @@ function selfTest() {
       lput('src/control/document/bad-type-query.ts', "export type Leak = import('../server/internal.ts').ServerThing\n")
       lput('src/control/browser/bad-runtime-barrel.ts', "import { rootValue } from '../index.ts'\nexport const leaked = rootValue\n")
       lput('src/control/browser/bad-unsafe.ts', "import { serverInternal } from '../server/internal.ts'\nexport const leaked = serverInternal\n")
-      lput('src/control/browser/bad-parent-runtime.ts', "import { sharedPath } from '../shared-types.ts'\nexport const leaked = sharedPath\n")
+      lput('src/control/browser/bad-parent-runtime.ts', "import { sharedPath } from '../limits.ts'\nexport const leaked = sharedPath\n")
       lput('src/control/server/deep/moved-core.ts', 'export const movedCore = 1\n')
       lput('src/control/browser/chain-mid.ts', "import { movedCore } from '../server/deep/moved-core.ts'\nexport const mid = movedCore\n")
       lput('src/control/browser/chain-entry.ts', "import { mid } from './chain-mid.ts'\nexport const entry = mid\n")
@@ -495,7 +495,7 @@ function selfTest() {
         layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/bad-unsafe.ts -> src/control/server/internal.ts'))
         && layerProblems.some((p) => p.includes('src/control/browser/bad-unsafe.ts:1') && p.includes('越层')))
       check('matrix browserSafe：子层运行期引父 control 根文件报错（仅 typeEntries 授权不够）',
-        layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/bad-parent-runtime.ts -> src/control/shared-types.ts') && p.includes('非 browserSafe 层 control'))
+        layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/browser/bad-parent-runtime.ts -> src/control/limits.ts') && p.includes('非 browserSafe 层 control'))
         && layerProblems.some((p) => p.includes('src/control/browser/bad-parent-runtime.ts:1') && p.includes('越层')))
       check('matrix browserSafe：伪 browserSafe index.ts 运行期 re-export 服务端模块报错',
         layerProblems.some((p) => p.includes('浏览器安全闭包：src/control/pseudo/index.ts -> src/control/server/core.ts'))
@@ -705,18 +705,17 @@ function selfTest() {
       kput('src/control/model-group/index.ts', "import { kernelValue } from '../write-kernel/index.ts'\nexport const modelGroupValue = kernelValue\n")
       kput('src/control/core.ts', 'export const coreValue = 1\n')
       kput('src/control/legacy-writes.ts', 'export const legacyValue = 1\n')
-      kput('src/control/group-selection.ts', 'export const groupValue = 1\n')
-      kput('src/control/policy-managers.ts', 'export const policyValue = 1\n')
-      kput('src/control/group-selection-write.ts', "import { kernelValue } from './write-kernel/index.ts'\nexport const groupWriteValue = kernelValue\n")
       const cleanKernel = analyzeImportMatrix(ktmp, { layers: kernelLayers })
       check('matrix 写内核：合法窄入口与父层公共入口消费零违规', cleanKernel.problems.length === 0)
 
       kput('src/control/write-kernel/bad-parent.ts', "import { coreValue } from '../core.ts'\nexport const leaked = coreValue\n")
       check('matrix 写内核：引父层运行期业务报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-parent.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
+      kput('src/control/group-selection.ts', 'export const groupValue = 1\n')
       kput('src/control/write-kernel/bad-group.ts', "import { groupValue } from '../group-selection.ts'\nexport const leaked = groupValue\n")
       check('matrix 写内核：引 group-* 报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-group.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
       kput('src/control/write-kernel/bad-model-group.ts', "import { modelGroupValue } from '../model-group/index.ts'\nexport const leaked = modelGroupValue\n")
       check('matrix 写内核：引合成 model-group 子层报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-model-group.ts') && p.includes('不得引用模型组子层')))
+      kput('src/control/policy-managers.ts', 'export const policyValue = 1\n')
       kput('src/control/write-kernel/bad-policy.ts', "import { policyValue } from '../policy-managers.ts'\nexport const leaked = policyValue\n")
       check('matrix 写内核：引 policy-managers 报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-policy.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
       kput('src/control/write-kernel/bad-document.ts', "import { docInternal } from '../document/internal.ts'\nexport const leaked = docInternal\n")
@@ -797,6 +796,25 @@ function selfTest() {
       check('matrix 模型组：恢复后合成树零违规', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.length === 0)
     } finally {
       rmSync(ngtmp, { recursive: true, force: true })
+    }
+
+    // #310：control 根目录责任制守卫（18 文件白名单）正负例。
+    check('matrix control 根目录白名单：恰好 18 个责任文件', CONTROL_ROOT_ALLOWED_FILES.size === 18)
+    const rtmp = mkdtempSync(join(tmpdir(), 'check-matrix-control-root-'))
+    try {
+      const rput = (file, content) => {
+        mkdirSync(dirname(join(rtmp, file)), { recursive: true })
+        writeFileSync(join(rtmp, file), content)
+      }
+      rput('src/control/index.ts', 'export const controlEntry = 1\n')
+      rput('src/control/core.ts', 'export const controlCore = 1\n')
+      rput('src/control/model-group/rogue.ts', 'export const subpackageFile = 1\n')
+      check('matrix control 根目录白名单：白名单直属文件与子包内文件正例零违规', analyzeImportMatrix(rtmp).problems.length === 0)
+      rput('src/control/rogue.ts', 'export const leaked = 1\n')
+      const rootProblems = analyzeImportMatrix(rtmp).problems
+      check('matrix control 根目录白名单：未知直属文件报错并提示进子包目录', rootProblems.some((p) => p.includes('control 根目录责任制') && p.includes('src/control/rogue.ts') && p.includes('CONTROL_ROOT_ALLOWED_FILES') && p.includes('子包目录')))
+    } finally {
+      rmSync(rtmp, { recursive: true, force: true })
     }
 
     check('matrix 真实仓库：control 零类型环与调用合同方向守卫关闭发现面空转', analyzeImportMatrix().problems.length === 0)

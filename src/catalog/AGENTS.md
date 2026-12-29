@@ -12,7 +12,7 @@
 - `src/providers` 与 `src/dsh/client` 的 catalog 读取面被矩阵限定为 `src/catalog/ports.ts`。当前 `src/providers/fs/` 的适配器确实只从 ports 取 `AgentFileSystem` / `ControlFileSystem`；`src/dsh/client/chunk-contracts.ts` 此刻只引用 contract，ports 是它日后需要文件端口时的唯一入口。
 - 反向依赖不存在：catalog 不 import resolve、providers、assembly、control、dsh。发现需要的 `AgentProviders` 是**接口注入**，不是 import 实现。
 
-深模块（`src/catalog/lazy-load.ts`、`AgentDocumentError` 等）不跨域暴露；`modelGroupOf`、`modelLandingOf` / `isReadOnlyModelEntry`、`groupKeyProblem` / `MAX_GROUP_KEY_LENGTH` 是组键、模型落点与组键校验的单源纯叶子（#308 后两者自 write-kernel 迁入），随 `src/catalog/index.ts` 跨域导出；跨域只用 `src/catalog/index.ts` 与 `src/catalog/ports.ts` 两个面。
+深模块（`src/catalog/lazy-load.ts`、`AgentDocumentError` 等）不跨域暴露；`modelGroupOf`、`modelLandingOf` / `isReadOnlyModelEntry`、`groupKeyProblem` / `MAX_GROUP_KEY_LENGTH` 是组键、模型落点与组键校验的单源纯叶子（#308 后两者自 write-kernel 迁入，W4 终态 #310 确认最终归 catalog），随 `src/catalog/index.ts` 跨域导出；跨域只用 `src/catalog/index.ts` 与 `src/catalog/ports.ts` 两个面。control 的 `write-kernel` / `model-group` / `policy-management` 子包与父层写面 / 投影只经 `src/catalog/index.ts` 消费这些纯叶子，不复制缺省、只读或校验规则。
 
 ## 常用命令
 

@@ -144,6 +144,28 @@ const WRITE_KERNEL_FORBIDDEN_NAMES = new Set([
   'src/control/registry-relation.ts',
   'src/control/registry-view.ts',
 ])
+// #310：control 根目录责任制（#297）：根层只允许 18 个明确责任文件，直属
+// 子包目录与文档不在扫描面；新能力一律进 src/control/<domain>/ 子包目录。
+export const CONTROL_ROOT_ALLOWED_FILES = new Set([
+  'src/control/index.ts',
+  'src/control/core.ts',
+  'src/control/endpoint.ts',
+  'src/control/client.ts',
+  'src/control/legacy-writes.ts',
+  'src/control/resource-projection.ts',
+  'src/control/limits.ts',
+  'src/control/registry-relation.ts',
+  'src/control/registry-view.ts',
+  'src/control/prompt-lineage.ts',
+  'src/control/read-manifest.ts',
+  'src/control/agent-diagnostics.ts',
+  'src/control/health-observation.ts',
+  'src/control/resolve.ts',
+  'src/control/session.ts',
+  'src/control/session-agent.ts',
+  'src/control/summon.ts',
+  'src/control/failures.ts',
+])
 const CALL_CONTRACT_ALLOWED_TARGETS = new Set([
   'src/control/document/types.ts',
   'src/control/write-kernel/write-contract.ts',
@@ -744,6 +766,28 @@ function modelGroupProblems(root, layers, sourceFiles, scannedImports) {
   return problems
 }
 
+/**
+ * #310 / #297：control 根目录责任制守卫。
+ * 扫描 src/control/*.ts 直属文件（不含子包与文档）；白名单外直接报错并提示
+ * 新能力进子包目录；真实仓库缺少白名单文件同样报错（只认 18 个责任文件）。
+ */
+function controlRootProblems(root, sourceFiles) {
+  const problems = []
+  const directFiles = sourceFiles.filter((file) => /^src\/control\/[^/]+\.tsx?$/.test(file))
+  for (const file of directFiles) {
+    if (CONTROL_ROOT_ALLOWED_FILES.has(file)) continue
+    problems.push('control 根目录责任制：' + file + ' 不在 CONTROL_ROOT_ALLOWED_FILES 白名单（新能力请进子包目录 src/control/<domain>/，不要散落回根层）')
+  }
+  if (root === ROOT) {
+    for (const file of CONTROL_ROOT_ALLOWED_FILES) {
+      if (!sourceFiles.includes(file)) {
+        problems.push('control 根目录责任制：缺少白名单责任文件 ' + file)
+      }
+    }
+  }
+  return problems
+}
+
 function legacySnapshotProblems(root, layers, sourceFiles, scannedImports) {
   const problems = []
   const fileSet = new Set(sourceFiles)
@@ -988,6 +1032,7 @@ export function analyzeImportMatrix(root = ROOT, options = {}) {
   problems.push(...legacySnapshotProblems(root, layers, sourceFiles, scannedImports))
   problems.push(...writeKernelProblems(root, layers, sourceFiles, scannedImports))
   problems.push(...modelGroupProblems(root, layers, sourceFiles, scannedImports))
+  problems.push(...controlRootProblems(root, sourceFiles))
   return { problems, files, imports, byLayer }
 }
 

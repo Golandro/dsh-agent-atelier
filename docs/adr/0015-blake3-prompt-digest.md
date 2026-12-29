@@ -2,6 +2,13 @@
 
 状态：**2026-12-27 落定**（来源：map [#241](https://github.com/Golandro/dsh-agent-atelier/issues/241) 决议票 [#244](https://github.com/Golandro/dsh-agent-atelier/issues/244) / [#245](https://github.com/Golandro/dsh-agent-atelier/issues/245) / [#246](https://github.com/Golandro/dsh-agent-atelier/issues/246) / [#247](https://github.com/Golandro/dsh-agent-atelier/issues/247) / [#248](https://github.com/Golandro/dsh-agent-atelier/issues/248) / [#249](https://github.com/Golandro/dsh-agent-atelier/issues/249) / [#250](https://github.com/Golandro/dsh-agent-atelier/issues/250) / [#251](https://github.com/Golandro/dsh-agent-atelier/issues/251)、交付决定 [#253](https://github.com/Golandro/dsh-agent-atelier/issues/253)，实施票 #254 / [#255](https://github.com/Golandro/dsh-agent-atelier/issues/255) / [#256](https://github.com/Golandro/dsh-agent-atelier/issues/256)）。本文是决议票的规范摘要与源码/验证指针，不复制接口签名；签名与字段形状以 `src/contract/digests.ts`、`src/contract/types.ts` 与 `src/catalog/digest.ts` 为准。
 
+**修订（#310 / W4-终态收口）**：汇总 #295 / #296 / #297 的 W4 收口，不改本 ADR 摘要公式、令牌、报告与写后权威读取语义：
+
+- 摘要公式（`b3s:` / `chunkDigest` / `entryDigest`）、内容清单令牌（`b3s:` + base64url(BLAKE3(规范 JSON 清单))）、三读面与模型详情令牌、写后一次权威读取 / 重算与 `WriteReport.digests` / 写后薄资源表示的报告语义全部不变。
+- 内置通用管理器（`src/control/model-group/generic-policy-manager.ts`）经内核公共入口 `writePreparedFile` 原子写其私有 `model-groups.yaml`（同层配置目录；严格解析与单行手术私有在 `src/control/model-group/group-state-file.ts`，不从公共入口导出）；永不触碰 `registry.yaml` / 模型条目文件，不产生提示词摘要载荷，组选择写报告 `digests: []`；写后权威读取仍只在唯一 `WriteKernel` 写锁内做一次。
+- 模型落点 / 只读谓词（`modelLandingOf` / `isReadOnlyModelEntry`，`src/catalog/model-entry.ts`）与组键校验（`groupKeyProblem` / `MAX_GROUP_KEY_LENGTH`，`src/catalog/group-key.ts`）纯叶子最终回迁 `catalog` 公共入口，供控制子包单向消费；纯叶子搬迁不影响摘要规则、摘要状态代际或读面令牌。
+- 组写领域校验 / 计划 / 拒绝 / 独立 `wbase:v1:` 读集 base / 报告收口到 `src/control/model-group/` 公共入口，`core.ts` 保持唯一写锁与顺序编排；v1 单槽 chunk 放置（slot 0；Agent 空正文 0 字节槽；模型缺 / 空 `sysPrompt` 无 chunks / 无 entry ETag）与摘要 / 读取失败显式错误语义不变。
+
 **修订（#285 / W1-4）**：读资源与 chunk 分面、模型详情内容清单令牌落地（不改本 ADR 原论证）：
 
 - **父详情自包含确认**：agent 父详情一次返回元数据、`diagnostics`、`entryETag` / `chunks` 摘要索引（仅 `slot` + `etag`）、`framing` 与 `blocks`，不重复携带槽位提示词载荷正文；模型详情保持元数据 + `entryETag` + `chunks` 摘要索引、不含 `sysPrompt` 正文；旧 `POST /compose` 与 RPC `compose` 保留 `ComposedAgentDocument` 兼容 alias。

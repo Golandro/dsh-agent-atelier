@@ -18,12 +18,13 @@ import { modelDeclarationRowsOf } from './group-facts.ts'
 
 import type { AliasRegistryLayerSnapshot, ModelDefinition } from '../../contract/index.ts'
 import type { ModelLandingReadOnlyReason } from '../../catalog/index.ts'
-import type { RegistryEdit, WriteRejection, WriteRejectionCode } from '../write-kernel/index.ts'
+import type { RegistryEdit, WriteRejection, WriteRejectionCode, WriteResult } from '../write-kernel/index.ts'
 import type {
   GroupAvailabilityAction,
 } from './group-operation.ts'
 import type {
   GroupAvailabilitySkipped,
+  GroupAvailabilityWriteReport,
 } from './group-write-contract.ts'
 
 /** Envelope-normalized group-availability request. */
@@ -207,5 +208,39 @@ export function planGroupAvailability(input: GroupAvailabilityPlanInput): GroupA
     skipped,
     unchanged: false,
     rejections: [],
+  }
+}
+
+/** Idempotent zero-write success report when one availability action targets no edit. */
+export function groupAvailabilityUnchangedReportOf(input: {
+  readonly group: string
+  readonly action: GroupAvailabilityAction
+  readonly skipped: readonly GroupAvailabilitySkipped[]
+}): GroupAvailabilityWriteReport {
+  return {
+    group: input.group,
+    action: input.action,
+    results: [],
+    digests: [],
+    skipped: input.skipped,
+    unchanged: true,
+  }
+}
+
+/** Build the availability report from committed rows; zero-write all-unchanged rows stay unchanged. */
+export function groupAvailabilityReportOf(input: {
+  readonly group: string
+  readonly action: GroupAvailabilityAction
+  readonly results: readonly WriteResult[]
+  readonly skipped: readonly GroupAvailabilitySkipped[]
+}): GroupAvailabilityWriteReport {
+  const zeroWrite = input.results.length > 0 && input.results.every((row) => row.ok && row.unchanged === true)
+  return {
+    group: input.group,
+    action: input.action,
+    results: input.results,
+    digests: [],
+    skipped: input.skipped,
+    ...(zeroWrite ? { unchanged: true as const } : {}),
   }
 }
