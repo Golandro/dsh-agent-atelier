@@ -161,7 +161,12 @@ interface Call {
   readonly args: readonly unknown[]
 }
 
-function createSeatClient(): { readonly client: SeatClient; readonly calls: Call[] } {
+interface SeatClientOverrides {
+  readonly planAgentWrite?: SeatClient['planAgentWrite']
+  readonly applyAgentWrite?: SeatClient['applyAgentWrite']
+}
+
+function createSeatClient(overrides: SeatClientOverrides = {}): { readonly client: SeatClient; readonly calls: Call[] } {
   const calls: Call[] = []
   const record = (method: keyof SeatClient, ...args: unknown[]): void => { calls.push({ method, args }) }
   const client: SeatClient = {
@@ -198,11 +203,11 @@ function createSeatClient(): { readonly client: SeatClient; readonly calls: Call
     },
     async planAgentWrite(identity, edits, options) {
       record('planAgentWrite', identity, edits, options)
-      return SEAT_PLAN
+      return await (overrides.planAgentWrite ?? (async () => SEAT_PLAN))(identity, edits, options)
     },
     async applyAgentWrite(identity, edits, options) {
       record('applyAgentWrite', identity, edits, options)
-      return SEAT_OUTCOME
+      return await (overrides.applyAgentWrite ?? (async () => SEAT_OUTCOME))(identity, edits, options)
     },
     async planModelWrite(modelName, edits, options) {
       record('planModelWrite', modelName, edits, options)
@@ -247,6 +252,7 @@ function RuntimeProbe(): ReactNode {
       data-dirty={String(runtime.agents.dirtyCount)}
       data-save={runtime.agents.save.status}
       data-agent-list={runtime.prompts.onAgentList === undefined ? 'no' : 'yes'}
+      data-history-file={runtime.history.reports[0]?.results[0]?.file ?? ''}
     >
       <button onClick={() => runtime.agents.onSelect('alpha')}>select-alpha</button>
       <button onClick={() => runtime.agents.onDraftText('prose', 'changed')}>draft</button>
@@ -465,6 +471,24 @@ describe('面板壳：宿主 hook 数据链', () => {
     expect(applyCall?.args[2]).toMatchObject({ base: 'base:1' })
     expect(fetchCalls).toEqual([])
     expect(vi.mocked(createHttpControlClient)).not.toHaveBeenCalled()
+  })
+
+  it('net-zero unchanged 且 plan.entries 为空时，编辑器操作历史 file 仍取 outcome.resource.path', async () => {
+    const { client } = createSeatClient({
+      planAgentWrite: async () => ({ entries: [], rejections: [], base: 'base:net-zero' }),
+      applyAgentWrite: async () => ({ status: 200 as const, resource: SEAT_RESOURCE, unchanged: true }),
+    })
+    const view = render(<AgentControlPage {...seatPageProps(client)} />)
+    await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-agents')).toBe('yes'))
+    fireEvent.click(view.getByRole('button', { name: 'select-alpha' }))
+    await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-doc-ready')).toBe('yes'))
+    fireEvent.click(view.getByRole('button', { name: 'draft' }))
+    await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-dirty')).toBe('1'))
+    fireEvent.click(view.getByRole('button', { name: 'save-all' }))
+    await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-save')).toBe('planned'))
+    fireEvent.click(view.getByRole('button', { name: 'commit' }))
+    await waitFor(() => expect(view.getByTestId('runtime-probe').getAttribute('data-history-file')).toBe(SEAT_RESOURCE.path))
+    expect(SEAT_RESOURCE.path).toBe(SEAT_DETAIL.path)
   })
 
   it('座位缺席时页面回退到 HTTP 客户端：首帧快照带 cwd 打到 REST 路由', async () => {

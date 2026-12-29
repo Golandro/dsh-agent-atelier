@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { abortError, ControlClientError, isAbortError } from '../src/control/client-contract/client-errors.ts'
 import { createRegistryWriter } from '../src/client/ui-core/registry-writes.ts'
 
-import type { RegistryEdit, WritePlan, WriteRejection } from '../src/control/index.ts'
+import type { AliasDefinition } from '../src/contract/index.ts'
+import type { ModelResource, RegistryEdit, ResourceWriteOutcome, WritePlan, WriteRejection } from '../src/control/index.ts'
 import type { RegistryWriteDependencies } from '../src/client/ui-core/registry-writes.ts'
 
 const PROJECT = '/proj'
@@ -18,8 +19,29 @@ const OK_PLAN: WritePlan = {
   base: 'base:1',
 }
 
-function outcome(file: string, unchanged = false) {
-  return { status: 200 as const, resource: { path: file } as never, unchanged }
+function modelOutcome(file: string, unchanged = false): ResourceWriteOutcome<ModelResource> {
+  return {
+    status: 200,
+    resource: {
+      modelName: 'gpt5',
+      provider: 'openai',
+      model: 'gpt-5',
+      available: true,
+      source: 'project-dsh',
+      path: file,
+      entryETag: null,
+      chunks: [],
+    },
+    unchanged,
+  }
+}
+
+function aliasOutcome(file: string, unchanged = false): ResourceWriteOutcome<AliasDefinition> {
+  return {
+    status: 200,
+    resource: { alias: 'gpt5', targets: ['gpt4'], source: 'project-dsh', path: file },
+    unchanged,
+  }
 }
 
 type ReloadOptions = Parameters<RegistryWriteDependencies['reloadAfterWrite']>[0]
@@ -50,7 +72,7 @@ function harness(options: HarnessOptions = {}): Harness {
     },
     applyModelWrite: async (name, edits, call) => {
       calls.push(`apply:model:${name}`)
-      return await (options.applyModelWrite ?? (async () => outcome(REGISTRY)))(name, edits, call)
+      return await (options.applyModelWrite ?? (async () => modelOutcome(REGISTRY)))(name, edits, call)
     },
     planAliasWrite: async (alias, edits, call) => {
       calls.push(`plan:alias:${alias}`)
@@ -58,7 +80,7 @@ function harness(options: HarnessOptions = {}): Harness {
     },
     applyAliasWrite: async (alias, edits, call) => {
       calls.push(`apply:alias:${alias}`)
-      return await (options.applyAliasWrite ?? (async () => outcome(REGISTRY)))(alias, edits, call)
+      return await (options.applyAliasWrite ?? (async () => aliasOutcome(REGISTRY)))(alias, edits, call)
     },
     reloadAfterWrite: async (reloadOptions) => {
       reloads.push(reloadOptions)
@@ -166,7 +188,7 @@ describe('registry writes: resource write face', () => {
   })
 
   it('keeps an unchanged outcome as a successful row with the flag', async () => {
-    const h = harness({ applyModelWrite: async () => outcome(REGISTRY, true) })
+    const h = harness({ applyModelWrite: async () => modelOutcome(REGISTRY, true) })
     const outcomeValue = await h.writer.run([EDIT], { cwd: PROJECT, signal: signal() })
 
     expect(outcomeValue).toEqual({
@@ -293,7 +315,7 @@ describe('registry writes: batch and lifecycle', () => {
             report: { results: [{ ok: false, file: REGISTRY, code: 'conflict', message: 'second failed' }], digests: [] },
           })
         }
-        return outcome(REGISTRY)
+        return modelOutcome(REGISTRY)
       },
     })
     const outcomeValue = await h.writer.run([EDIT, EDIT, EDIT], { cwd: PROJECT, signal: signal() })
@@ -385,7 +407,7 @@ describe('registry writes: batch and lifecycle', () => {
       applyModelWrite: async () => {
         applied += 1
         if (applied === 1) controller.abort()
-        return outcome(REGISTRY)
+        return modelOutcome(REGISTRY)
       },
     })
 

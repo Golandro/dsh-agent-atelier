@@ -80,6 +80,7 @@ const ENTRY_AUTHORIZATION = {
   'src/control/client-contract/query.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
   'src/control/client-contract/read-resources.ts': { runtime: ['control'], typeOnly: ['control/document', 'control/write-kernel'] },
   'src/control/client-contract/resource-write-port.ts': { runtime: ['control'], typeOnly: [] },
+  'src/control/client-contract/resource-write-outcome.ts': { runtime: ['control'], typeOnly: [] },
   'src/control/client-contract/result-validation.ts': { runtime: ['control', 'control/client-contract', 'dsh/host'], typeOnly: [] },
   'src/control/client-contract/rpc-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
   'src/control/client-contract/surface.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
@@ -166,6 +167,7 @@ const PORT_ALLOWED_TYPE_TARGETS = new Set([
 // 只有端口定义自身、能力聚合、共享切片、三适配器与聚合入口可以导入调用合同叶子、端口定义或聚合/切片。
 const CONTRACT_IMPORTERS = new Set([
   ...CONTROL_PORT_FILES,
+  'src/control/client-contract/resource-write-outcome.ts',
   CAPABILITIES_FILE,
   'src/control/client.ts',
   'src/control/client-contract/http-client.ts',

@@ -32,17 +32,14 @@ import {
 } from './group-selection-client.ts'
 import { previewViewOf } from './preview.ts'
 import {
-  ResultValidationError,
   validateAgentResource,
   validateAliasResource,
   validateModelResource,
 } from './result-validation.ts'
 import {
   resourceWriteMethodOf,
-  resourceWriteOutcomeOf,
-  resourceWriteUnchanged,
-  type ResourceWriteMethod,
 } from './resource-write-port.ts'
+import { resourceWriteOutcomeFromReport } from './resource-write-outcome.ts'
 import { createRpcLegacySurface } from './rpc-legacy.ts'
 
 import type { ControlClient, ControlClientOptions } from './call-contract.ts'
@@ -572,43 +569,6 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     }
   }
 
-  function parseRpcResource<Resource>(
-    raw: unknown,
-    validate: (value: unknown, subject?: string) => Resource,
-    subject: string,
-  ): Resource {
-    try {
-      return validate(raw, `${subject}.resource`)
-    } catch (error) {
-      if (error instanceof ResultValidationError) {
-        throw new ControlClientError(500, 'internal', error.message)
-      }
-      throw error
-    }
-  }
-
-  async function resourceWriteOutcomeOfRpc<Resource>(
-    method: ResourceWriteMethod,
-    result: { readonly report: WriteReport; readonly resource?: unknown },
-    validate: (value: unknown, subject?: string) => Resource,
-    subject: string,
-  ): Promise<ResourceWriteOutcome<Resource>> {
-    const report = reportOrThrow(result.report)
-    const unchanged = resourceWriteUnchanged(report)
-    if (method === 'DELETE') {
-      if (result.resource !== undefined) {
-        throw new ControlClientError(500, 'internal', `${subject} DELETE must not carry a resource representation`)
-      }
-      return resourceWriteOutcomeOf<Resource>(204, undefined, false)
-    }
-    if (result.resource === undefined) {
-      throw new ControlClientError(500, 'internal', `${subject} is missing its resource representation`)
-    }
-    const resource = parseRpcResource(result.resource, validate, subject)
-    const status: 200 | 201 = method === 'POST' ? 201 : 200
-    return resourceWriteOutcomeOf<Resource>(status, resource, unchanged)
-  }
-
   async function applyAgentOutcome(
     target: AgentResourceIdentity,
     edits: readonly DocumentEdit[],
@@ -627,7 +587,14 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
       ),
       call,
     )
-    return await resourceWriteOutcomeOfRpc(method, result, validateAgentResource, 'applyAgentWrite')
+    const report = reportOrThrow(result.report)
+    return resourceWriteOutcomeFromReport<AgentResource>({
+      method,
+      report,
+      resource: result.resource,
+      validate: validateAgentResource,
+      subject: 'applyAgentWrite',
+    })
   }
 
   async function applyModelOutcome(
@@ -640,7 +607,14 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
       (namespace, cwd, signal) => namespace.applyModelWrite(modelName, edits, call?.base, cwd, signal),
       call,
     )
-    return await resourceWriteOutcomeOfRpc(method, result, validateModelResource, 'applyModelWrite')
+    const report = reportOrThrow(result.report)
+    return resourceWriteOutcomeFromReport<ModelResource>({
+      method,
+      report,
+      resource: result.resource,
+      validate: validateModelResource,
+      subject: 'applyModelWrite',
+    })
   }
 
   async function applyAliasOutcome(
@@ -653,7 +627,14 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
       (namespace, cwd, signal) => namespace.applyAliasWrite(alias, edits, call?.base, cwd, signal),
       call,
     )
-    return await resourceWriteOutcomeOfRpc(method, result, validateAliasResource, 'applyAliasWrite')
+    const report = reportOrThrow(result.report)
+    return resourceWriteOutcomeFromReport<AliasDefinition>({
+      method,
+      report,
+      resource: result.resource,
+      validate: validateAliasResource,
+      subject: 'applyAliasWrite',
+    })
   }
 
   async function applyGroupAvailability(

@@ -39,18 +39,15 @@ import {
 import { normalizeEndpointCwd } from './endpoint.ts'
 import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
 import {
-  ResultValidationError,
   validateAgentResource,
   validateAliasResource,
   validateModelResource,
 } from './client-contract/result-validation.ts'
 import {
   resourceWriteMethodOf,
-  resourceWriteOutcomeOf,
-  resourceWriteUnchanged,
   type ResourceWriteMethod,
-  type ResourceWriteOutcome,
 } from './client-contract/resource-write-port.ts'
+import { resourceWriteOutcomeFromReport } from './client-contract/resource-write-outcome.ts'
 
 import type { AliasDefinition, PromptPreviewView } from '../contract/index.ts'
 import type { ControlClientWithCapabilities, GroupSelectionApplyOptions } from './client-contract/index.ts'
@@ -171,7 +168,6 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
   ): Promise<{
     readonly method: ResourceWriteMethod
     readonly report: WriteReport
-    readonly unchanged: boolean
     readonly resource?: ResourceWriteRepresentation | undefined
   }> => {
     throwIfAborted(writeOptions?.signal)
@@ -201,41 +197,8 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
     return {
       method,
       report,
-      unchanged: resourceWriteUnchanged(report),
       ...(result.resource === undefined ? {} : { resource: result.resource }),
     }
-  }
-
-  const resourceOutcomeOf = <Resource>(
-    applied: {
-      readonly method: ResourceWriteMethod
-      readonly report: WriteReport
-      readonly unchanged: boolean
-      readonly resource?: ResourceWriteRepresentation | undefined
-    },
-    validate: (value: unknown, subject?: string) => Resource,
-    subject: string,
-  ): ResourceWriteOutcome<Resource> => {
-    if (applied.method === 'DELETE') {
-      if (applied.resource !== undefined) {
-        throw new ControlClientError(500, 'internal', `${subject} DELETE must not carry a resource representation`)
-      }
-      return resourceWriteOutcomeOf<Resource>(204, undefined, false)
-    }
-    if (applied.resource === undefined) {
-      throw new ControlClientError(500, 'internal', `${subject} is missing its resource representation`)
-    }
-    let resource: Resource
-    try {
-      resource = validate(applied.resource, `${subject}.resource`)
-    } catch (error) {
-      if (error instanceof ResultValidationError) {
-        throw new ControlClientError(500, 'internal', error.message)
-      }
-      throw error
-    }
-    const status: 200 | 201 = applied.method === 'POST' ? 201 : 200
-    return resourceWriteOutcomeOf<Resource>(status, resource, applied.unchanged)
   }
 
   const planResourceWrite = async (
@@ -352,7 +315,13 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
         origin: target.origin,
       })
       throwIfAborted(options?.signal)
-      return resourceOutcomeOf<AgentResource>(applied, validateAgentResource, 'applyAgentWrite')
+      return resourceWriteOutcomeFromReport<AgentResource>({
+        method: applied.method,
+        report: applied.report,
+        resource: applied.resource,
+        validate: validateAgentResource,
+        subject: 'applyAgentWrite',
+      })
     },
 
     async planModelWrite(modelName, edits, options) {
@@ -362,7 +331,13 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
     async applyModelWrite(modelName, edits, options) {
       const applied = await applyResourceWrite('model', modelName, edits, options)
       throwIfAborted(options?.signal)
-      return resourceOutcomeOf<ModelResource>(applied, validateModelResource, 'applyModelWrite')
+      return resourceWriteOutcomeFromReport<ModelResource>({
+        method: applied.method,
+        report: applied.report,
+        resource: applied.resource,
+        validate: validateModelResource,
+        subject: 'applyModelWrite',
+      })
     },
 
     async planAliasWrite(alias, edits, options) {
@@ -372,7 +347,13 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
     async applyAliasWrite(alias, edits, options) {
       const applied = await applyResourceWrite('alias', alias, edits, options)
       throwIfAborted(options?.signal)
-      return resourceOutcomeOf<AliasDefinition>(applied, validateAliasResource, 'applyAliasWrite')
+      return resourceWriteOutcomeFromReport<AliasDefinition>({
+        method: applied.method,
+        report: applied.report,
+        resource: applied.resource,
+        validate: validateAliasResource,
+        subject: 'applyAliasWrite',
+      })
     },
 
     async invalidate(options) {

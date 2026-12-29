@@ -22,10 +22,8 @@ import {
 import {
   encodeResourcePathSegment,
   resourceWriteMethodOf,
-  resourceWriteOutcomeOf,
-  type ResourceWriteMethod,
-  type ResourceWriteOutcome,
 } from './resource-write-port.ts'
+import { resourceWriteOutcomeFromHttpResponse } from './resource-write-outcome.ts'
 import { AGENT_SOURCE_RANK } from '../../contract/index.ts'
 import {
   ResultValidationError,
@@ -179,53 +177,6 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     if (!response.ok) throw errorFromBody(response.status, isRecord(parsed) ? parsed : {})
     if (!isRecord(parsed)) throw new ControlClientError(500, 'internal', 'control route returned a non-object body')
     return { status: response.status, body: parsed }
-  }
-
-  function parseResourceWriteOutcome<Resource>(
-    status: number,
-    body: JsonRecord,
-    validate: (value: unknown, subject?: string) => Resource,
-  ): ResourceWriteOutcome<Resource> {
-    if (status === 204) return resourceWriteOutcomeOf<Resource>(204, undefined, false)
-    if (status !== 200 && status !== 201) {
-      throw new ControlClientError(500, 'internal', `control route resource write returned unexpected status ${status}`)
-    }
-    if (body.unchanged !== undefined && typeof body.unchanged !== 'boolean') {
-      throw new ControlClientError(500, 'internal', 'control route resource write has an invalid "unchanged"')
-    }
-    const unchanged = body.unchanged === true
-    const { unchanged: _unchanged, ...resource } = body
-    if (Object.keys(resource).length === 0) {
-      throw new ControlClientError(500, 'internal', 'control route resource write is missing its resource representation')
-    }
-    let validated: Resource
-    try {
-      validated = validate(resource, 'resource')
-    } catch (error) {
-      if (error instanceof ResultValidationError) {
-        throw new ControlClientError(500, 'internal', error.message)
-      }
-      throw error
-    }
-    return resourceWriteOutcomeOf<Resource>(status, validated, unchanged)
-  }
-
-  function parseResourceOutcome<Resource>(
-    method: ResourceWriteMethod,
-    status: number,
-    body: JsonRecord,
-    validate: (value: unknown, subject?: string) => Resource,
-  ): ResourceWriteOutcome<Resource> {
-    if (method === 'DELETE') {
-      if (status !== 204) {
-        throw new ControlClientError(500, 'internal', 'DELETE resource write must return 204 without a resource body')
-      }
-      return parseResourceWriteOutcome<Resource>(status, body, validate)
-    }
-    if (status === 204) {
-      throw new ControlClientError(500, 'internal', 'non-DELETE resource write must return 200 or 201 with a resource representation')
-    }
-    return parseResourceWriteOutcome<Resource>(status, body, validate)
   }
 
   async function writePlanRequest(
@@ -468,7 +419,13 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       const method = resourceWriteMethodOf('agent', edits)
       const payload: JsonRecord = { edits, ...(call?.base === undefined ? {} : { base: call.base }) }
       const { status, body } = await resourceWriteRequest(agentWriteEndpoint(target), method, payload, call)
-      return parseResourceOutcome<AgentResource>(method, status, body, validateAgentResource)
+      return resourceWriteOutcomeFromHttpResponse<AgentResource>({
+        method,
+        status,
+        body,
+        validate: validateAgentResource,
+        subject: 'applyAgentWrite',
+      })
     },
 
     async planModelWrite(modelName, edits, call) {
@@ -479,7 +436,13 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       const method = resourceWriteMethodOf('model', edits)
       const payload: JsonRecord = { edits, ...(call?.base === undefined ? {} : { base: call.base }) }
       const { status, body } = await resourceWriteRequest(modelWriteEndpoint(modelName), method, payload, call)
-      return parseResourceOutcome<ModelResource>(method, status, body, validateModelResource)
+      return resourceWriteOutcomeFromHttpResponse<ModelResource>({
+        method,
+        status,
+        body,
+        validate: validateModelResource,
+        subject: 'applyModelWrite',
+      })
     },
 
     async planAliasWrite(alias, edits, call) {
@@ -490,7 +453,13 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       const method = resourceWriteMethodOf('alias', edits)
       const payload: JsonRecord = { edits, ...(call?.base === undefined ? {} : { base: call.base }) }
       const { status, body } = await resourceWriteRequest(aliasWriteEndpoint(alias), method, payload, call)
-      return parseResourceOutcome<AliasDefinition>(method, status, body, validateAliasResource)
+      return resourceWriteOutcomeFromHttpResponse<AliasDefinition>({
+        method,
+        status,
+        body,
+        validate: validateAliasResource,
+        subject: 'applyAliasWrite',
+      })
     },
   }
   return { ...capabilities, ...legacy }
