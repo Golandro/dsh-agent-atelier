@@ -84,9 +84,9 @@ import type {
   GroupSelectionApplyResult,
   GroupSelectionPlan,
   GroupSelectionRequest,
-  GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
-} from '../group-write-contract.ts'
+} from '../model-group/group-write-contract.ts'
+import type { GroupSelectionStreamFrame } from './group-selection-frames.ts'
 import type { RegistryEdit } from '../write-kernel/registry-edit-contract.ts'
 import type { WriteRejection, WriteReport } from '../write-kernel/write-contract.ts'
 import type { AliasDefinition, PromptPreviewResponse } from '../../contract/index.ts'

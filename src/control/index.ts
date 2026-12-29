@@ -257,22 +257,24 @@ export type {
   GroupAvailabilityAction,
   GroupSelectionOperation,
   GroupSelectionOperationKind,
-} from './group-operation.ts'
+} from './model-group/index.ts'
 export type {
   GroupAvailabilityApplyResult,
   GroupAvailabilityRequest,
   GroupAvailabilitySkipped,
   GroupAvailabilityWriteReport,
-  GroupSelectionAcceptedFrame,
   GroupSelectionApplyResult,
-  GroupSelectionCommittedFrame,
   GroupSelectionPlan,
   GroupSelectionRequest,
+  GroupSelectionWriteReport,
+} from './model-group/index.ts'
+export type {
+  GroupSelectionAcceptedFrame,
+  GroupSelectionCommittedFrame,
   GroupSelectionStateFrame,
   GroupSelectionStreamFrame,
   GroupSelectionTerminalResult,
-  GroupSelectionWriteReport,
-} from './group-write-contract.ts'
+} from './client-contract/group-selection-frames.ts'
 export type {
   AddAliasRegistryEdit,
   AddModelRegistryEdit,

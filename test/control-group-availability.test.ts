@@ -12,6 +12,11 @@ import {
 } from '../src/control/index.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
+import {
+  groupAvailabilityMembersOf,
+  normalizeGroupAvailabilityRequest,
+  planGroupAvailability,
+} from '../src/control/model-group/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 import { createMemoryFileSystem } from './support/memory.ts'
 
@@ -434,5 +439,39 @@ describe('group availability write face: REST and RPC', () => {
       const failure = error as { code: string; details?: { rejections?: { code: string }[] } }
       expect(failure.details?.rejections?.[0]?.code).toBe('not-found')
     }
+  })
+})
+
+describe('model-group public write entry: availability expansion (#309)', () => {
+  it('expands effective members and plans setAvailable edits through the subpackage entry', () => {
+    const models = [
+      model({ modelName: 'alpha' }),
+      model({ modelName: 'beta', available: false }),
+      model({ modelName: 'solo', modelGroup: 'solo' }),
+    ]
+    const layers = layerOf([
+      { modelName: 'alpha', available: true, modelGroup: 'g' },
+      { modelName: 'beta', available: false, modelGroup: 'g' },
+      { modelName: 'solo', available: true },
+    ])
+    const members = groupAvailabilityMembersOf('g', models, layers)
+    expect(members.map((member) => member.name)).toEqual(['alpha', 'beta'])
+    expect(members.find((member) => member.name === 'beta')).toMatchObject({
+      declaredAvailable: false,
+      available: false,
+      writable: true,
+      declaredSource: 'project-dsh',
+      declaredPath: REGISTRY,
+    })
+    expect(planGroupAvailability({ group: 'g', action: 'open', members })).toMatchObject({
+      edits: [{ kind: 'setAvailable', modelName: 'beta', available: true }],
+      skipped: [],
+      unchanged: false,
+      rejections: [],
+    })
+  })
+
+  it('rejects invalid availability envelopes through the public entry without relation imports', () => {
+    expect(() => normalizeGroupAvailabilityRequest({ group: 'g', action: 'open', layer: 'project-dsh' })).toThrow(InvalidWriteRequestError)
   })
 })

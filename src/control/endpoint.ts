@@ -16,7 +16,7 @@
 import { isAbsolute } from 'node:path'
 
 import { errorMessage, isAbortError, throwIfAborted } from './client-contract/client-errors.ts'
-import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
+import { normalizeGroupSelectionRequest } from './model-group/index.ts'
 import { planDirtyEdits } from './legacy-writes.ts'
 import { manifestTokenOfModelDetail } from './read-manifest.ts'
 
@@ -45,9 +45,9 @@ import type {
   GroupSelectionApplyResult,
   GroupSelectionPlan,
   GroupSelectionRequest,
-  GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
-} from './group-write-contract.ts'
+} from './model-group/index.ts'
+import type { GroupSelectionStreamFrame } from './client-contract/group-selection-frames.ts'
 import type { RegistryEdit } from './write-kernel/index.ts'
 import type { ControlStatePayload } from './client-contract/read-contract.ts'
 import type { ResourceWriteRepresentation, WritePlan, WriteRejection, WriteReport } from './write-kernel/index.ts'

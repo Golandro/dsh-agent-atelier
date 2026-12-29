@@ -2,7 +2,7 @@
 
 状态：**现行专题（2026-12-17）**。本页是「核心 API reference」的首篇样板：以 `ControlSnapshot` 为第一条例题示范写法，条目模板见 [docs/README.md](../README.md) 的「reference 条目模板」。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
 
-> 权威顺序：类型与字段形状以 control 各领域类型模块（`src/control/document/types.ts`、`src/control/client-contract/read-contract.ts`、`src/control/client-contract/call-contract.ts`、`src/control/client-contract/query.ts`、`src/control/write-kernel/write-contract.ts`、`src/control/write-kernel/registry-edit-contract.ts`、`src/control/group-operation.ts`、`src/control/group-write-contract.ts`）与 [src/contract/types.ts](../../src/contract/types.ts) 为准；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
+> 权威顺序：类型与字段形状以 control 各领域类型模块（`src/control/document/types.ts`、`src/control/client-contract/read-contract.ts`、`src/control/client-contract/call-contract.ts`、`src/control/client-contract/query.ts`、`src/control/write-kernel/write-contract.ts`、`src/control/write-kernel/registry-edit-contract.ts`、`src/control/model-group/group-operation.ts`、`src/control/model-group/group-write-contract.ts`、`src/control/client-contract/group-selection-frames.ts`）与 [src/contract/types.ts](../../src/contract/types.ts) 为准；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
 
 ## ControlSnapshot
 
@@ -2900,7 +2900,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 - [ResourceWriteRequest 参考](./control.md#resourcewriterequest)、[WriteReport 参考](./control.md#writereport)、[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
 ## GroupSelectionOperationKind
 
-组选择写面五值操作联合：`selectAll` / `clear` / `invert` / `unlink` / `deleteGroupState`；定义在 `src/control/group-operation.ts`，经 `src/control/index.ts` type-only 导出。
+组选择写面五值操作联合：`selectAll` / `clear` / `invert` / `unlink` / `deleteGroupState`；定义在 `src/control/model-group/group-operation.ts`，经模型组公共入口与 `src/control/index.ts` type-only 导出；`client-contract` 仅经矩阵 `typeEntries` 纯类型引用。
 
 - 单组作用域只收 `group`（任意字符串放 body、不进路径段）与 `layer`；跨组 / 全局 / 当前配置 ALL 形状为信封错误 400 `invalid-request`。
 - `invert` 要求匹配的独立 `base`（缺失或不符 409 `stale-plan`，优先于计划拒绝且零写）；`unlink` 只摘除一条显式选择，`deleteGroupState` 显式删除记录（含孤儿），不自动清理。
@@ -2911,7 +2911,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ## GroupSelectionRequest
 
-组选择写面的单组请求形状：`{ cwd?, group, layer, operation, entry?, base?, mode? }`；定义在 `src/control/group-write-contract.ts`，经 `src/control/index.ts` type-only 导出。
+组选择写面的单组请求形状：`{ cwd?, group, layer, operation, entry?, base?, mode? }`；定义在 `src/control/model-group/group-write-contract.ts`，经模型组公共入口与 `src/control/index.ts` type-only 导出。
 
 - 入口：REST `PATCH /agent-atelier/model-groups/selection`（一元终态结果）与 `POST /agent-atelier/model-groups/selection/plan`（预览）；RPC `planGroupSelection` / `applyGroupSelection`（可选 `mode: 'stream'`）。
 - `cwd` 软边界非法归一为用户全局；`group` 为任意非空字符串（长度上限 4096，NUL 非法）；未知字段与跨组字段 400 `invalid-request`；不存 plan token、不用 `If-Match` 或通用幂等键。
@@ -2921,7 +2921,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ## GroupSelectionPlan
 
-组选择 plan / preview 的纯数据回答：规范选择、E、数据化拒绝与独立不透明 base；定义在 `src/control/group-write-contract.ts`。
+组选择 plan / preview 的纯数据回答：规范选择、E、数据化拒绝与独立不透明 base；定义在 `src/control/model-group/group-write-contract.ts`。
 
 - 字段：`group`、`layer`、规范 `operation`、`entry?`、`effectiveMembers`（E 按 codepoint 排序）、`selection?`（`deleteGroupState` 时缺省）、`rejections`、`base`、`unchanged`、`managerId?`。
 - `base` 为 `wbase:v1:…`，只覆盖读集（作用域、层声明、E、解析后组态与所有权 / 诊断），不复用读面令牌 / entry / chunk ETag / scanId；同读集同结果；有拒绝仍返回预览数据。
@@ -2930,7 +2930,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ## GroupSelectionWriteReport
 
-组选择 apply 报告：继承 `WriteReport` 外壳，区分本地逐文件行与策略管理器结果词汇；定义在 `src/control/group-write-contract.ts`。
+组选择 apply 报告：继承 `WriteReport` 外壳，区分本地逐文件行与策略管理器结果词汇；定义在 `src/control/model-group/group-write-contract.ts`。
 
 - `results` 只含真实本地逐文件行（不伪造本地 `file` 行）；`digests` 恒为 `[]`；管理器词汇为 `outcome` / `managerId?` / `diagnostics` / `changed` / `writeState`（`written` / `unchanged` / `not-written` / `unknown`）/ `selection?` / `resolution?` / `effectiveMembers?`。
 - `foldGroupSelectionReport` 与 `foldWriteReport` 共用优先级（409 conflict / read-only > 404 not-found > 500 internal）；非 2xx 带 report 仅限已进入管理器写调用；写后读取失败显式内部错误。测试：`test/control-group-selection-write.test.ts`。
@@ -2939,7 +2939,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ## GroupSelectionStreamFrame
 
-RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committed → state`；定义在 `src/control/group-write-contract.ts`。
+RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committed → state`；传输协议 DTO 与共享定序常量 `GROUP_SELECTION_STREAM_FRAME_ORDER` / `GroupSelectionStreamFrameKind` 定义在 `src/control/client-contract/group-selection-frames.ts`（browser-safe，不进模型组领域入口），经 `client-contract/index.ts` 与 `src/control/index.ts` type-only 导出；领域请求 / 计划 / 报告 / apply 结果来自模型组纯类型模块。
 
 - `accepted` 在归一化后写前发送；`committed` 仅在原子写成功且写后权威读取成功后才发送；`state` 是唯一终态帧（含拒绝 / 失败 / 内部错误）。
 - 一元 RPC 与 REST 接受一元终态降级；单代流不续接；断线按结果未知处理并提示回读；客户端经可选 `GroupSelectionPort`（不扩冻结 `ControlClient`）消费。
@@ -2948,14 +2948,14 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ## GroupAvailabilityAction
 
-组可用性开关动作（#266）：`'open' | 'close'`；定义在 `src/control/group-operation.ts`，经 `src/control/index.ts` 导出。
+组可用性开关动作（#266）：`'open' | 'close'`；定义在 `src/control/model-group/group-operation.ts`，经模型组公共入口与 `src/control/index.ts` 导出。
 
 - `open` 只消除声明 `available: false` 的触发者；`close` 给全部可写且声明 true 的成员写 `available: false`。
 - 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[control README](../control/README.md)
 
 ## GroupAvailabilityRequest
 
-独立组可用性写面的请求（#266）：`{ cwd?: string | null; group: string; action: GroupAvailabilityAction }`；定义在 `src/control/group-write-contract.ts`，经 `src/control/index.ts` 导出。
+独立组可用性写面的请求（#266）：`{ cwd?: string | null; group: string; action: GroupAvailabilityAction }`；定义在 `src/control/model-group/group-write-contract.ts`，经模型组公共入口与 `src/control/index.ts` 导出。
 
 - 组键是任意字符串，只放 body、不进路径段；信封只接受 `cwd` / `group` / `action` 三键，未知字段、非字符串 `group` 或非法 `action` 归 400 `invalid-request`；`cwd` 为软边界，无 `base` / `mode` / `members` / `edits`。
 - 入口：REST `PATCH /agent-atelier/model-groups/availability`（一元）与 RPC `applyGroupAvailability(request, cwd?, signal?)`（unary）；无计划读面、无 stream。
@@ -2963,21 +2963,21 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ## GroupAvailabilitySkipped
 
-组可用性 `close` 被跳过的只读成员（#266）：`{ name: string; reason: 'built-in' | 'missing-path' }`，`reason` 复用模型条目只读原因；定义在 `src/control/group-write-contract.ts`。
+组可用性 `close` 被跳过的只读成员（#266）：`{ name: string; reason: 'built-in' | 'missing-path' }`，`reason` 复用模型条目只读原因；定义在 `src/control/model-group/group-write-contract.ts`。
 
 - 出现在成功报告顶层 `skipped`（空时为 `[]`），不生成被拒编辑；内置 / 合成无层声明条目不生成编辑也不计 `skipped`。
 - 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[GroupAvailabilityWriteReport 参考](./control.md#groupavailabilitywritereport)、[control README](../control/README.md)
 
 ## GroupAvailabilityApplyResult
 
-`ControlCore.applyGroupAvailability` 的领域答案（#266）：`{ kind: 'plan-rejected'; rejections }` 或 `{ kind: 'report'; report: GroupAvailabilityWriteReport }`；无 `stale-plan`。定义在 `src/control/group-write-contract.ts`。
+`ControlCore.applyGroupAvailability` 的领域答案（#266）：`{ kind: 'plan-rejected'; rejections }` 或 `{ kind: 'report'; report: GroupAvailabilityWriteReport }`；无 `stale-plan`。定义在 `src/control/model-group/group-write-contract.ts`。
 
 - 计划拒绝是数据（`not-found` / `read-only` / `invalid-group-key`）；写阶段失败仍返回 report 逐文件结果，由 `foldWriteReport` 决定状态码。
 - 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)
 
 ## GroupAvailabilityWriteReport
 
-组可用性写面的成功报告（#266）：继承 `WriteReport`，增加 `group` / `action`、恒空 `digests`、顶层 `skipped: GroupAvailabilitySkipped[]` 与可选 `unchanged: true`（仅零写幂等成功）；`results` 为真实逐文件写入结果（零写时为 `[]`）。定义在 `src/control/group-write-contract.ts`，经 `src/control/index.ts` 导出。
+组可用性写面的成功报告（#266）：继承 `WriteReport`，增加 `group` / `action`、恒空 `digests`、顶层 `skipped: GroupAvailabilitySkipped[]` 与可选 `unchanged: true`（仅零写幂等成功）；`results` 为真实逐文件写入结果（零写时为 `[]`）。定义在 `src/control/model-group/group-write-contract.ts`，经模型组公共入口与 `src/control/index.ts` 导出。
 
 - 成功响应 `{ cwd, report }`；写阶段失败非 2xx 仍带完整 report（经 `foldWriteReport` 折叠），计划拒绝 400 `edit-rejected` + `rejections` 且零写无 report；`skipped` / `unchanged` 必须在报告顶层，不藏在 `results` 行或译文 note。
 - 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[WriteReport 参考](./control.md#writereport)、[GroupAvailabilityRequest 参考](./control.md#groupavailabilityrequest)、[control README](../control/README.md)

@@ -16,9 +16,9 @@ import type { ControlClientOptions } from './call-contract.ts'
 import type {
   GroupSelectionPlan,
   GroupSelectionRequest,
-  GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
-} from '../group-write-contract.ts'
+} from '../model-group/group-write-contract.ts'
+import type { GroupSelectionStreamFrame } from './group-selection-frames.ts'
 
 /** Per-call options of a group-selection apply. */
 export interface GroupSelectionApplyOptions extends ControlClientOptions {

@@ -67,7 +67,26 @@ import { agentDiagnosticCountsOf, controlFindingsOf } from './agent-diagnostics.
 import { projectRegistryView } from './registry-view.ts'
 import { projectPromptLineage } from './prompt-lineage.ts'
 import { buildGroups } from './model-group/read.ts'
-import { createPolicyManagement, readGroupFacts, type PolicyManagement } from './model-group/index.ts'
+import {
+  groupSelectionReportOf,
+  createPolicyManagement,
+  effectiveGroupMembersOf,
+  groupAvailabilityMembersOf,
+  groupSelectionBaseOf,
+  normalizeGroupAvailabilityRequest,
+  normalizeGroupSelectionRequest,
+  planGroupAvailability,
+  planGroupSelectionTarget,
+  readGroupFacts,
+  type GroupAvailabilityApplyResult,
+  type GroupAvailabilityRequest,
+  type GroupSelectionApplyResult,
+  type GroupSelectionPlan,
+  type GroupSelectionRequest,
+  type GroupSelectionTargetResult,
+  type NormalizedGroupSelectionRequest,
+  type PolicyManagement,
+} from './model-group/index.ts'
 import { createRegistryRelationContext, groupFactsInputOf } from './registry-relation.ts'
 import { sessionChainContext } from './resolve.ts'
 import type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, ComposedAgentSession } from './session.ts'
@@ -83,38 +102,14 @@ import {
   type WriteRejection,
   type WriteRejectionCode,
   type WriteReport,
-  type WriteResult,
 } from './write-kernel/index.ts'
 import { projectLegacyPlan, projectLegacyReport } from './legacy-writes.ts'
 import { projectResourceWriteRepresentation, readResourceWriteAuthority } from './resource-projection.ts'
-import {
-  currentSelectionOf,
-  effectiveGroupMembersOf,
-  groupSelectionBaseOf,
-  normalizeGroupSelectionRequest,
-  planGroupSelectionTarget,
-  type GroupSelectionTargetResult,
-  type NormalizedGroupSelectionRequest,
-} from './group-selection-write.ts'
-import {
-  groupAvailabilityMembersOf,
-  normalizeGroupAvailabilityRequest,
-  planGroupAvailability,
-} from './group-availability-write.ts'
 import type {
   ControlSnapshot,
   ControlStatePayload,
 } from './client-contract/read-contract.ts'
 import type { DocumentEdit } from './document/types.ts'
-import type {
-  GroupAvailabilityApplyResult,
-  GroupAvailabilityRequest,
-  GroupSelectionApplyResult,
-  GroupSelectionPlan,
-  GroupSelectionRequest,
-  GroupSelectionWriteReport,
-} from './group-write-contract.ts'
-import type { GroupSelectionOperationKind } from './group-operation.ts'
 import type {
   AgentCollectionPayload,
   AliasCollectionPayload,
@@ -513,34 +508,6 @@ function scopeSnapshotOf(scope: ResolvedScope): { readonly cwd: string | null; r
 }
 
 /** Create the control core over the two registries and the write port. */
-/** One keyed group-selection rejection (message flows into a keyed diagnostic object). */
-function groupSelectionRejection(
-  code: WriteRejectionCode,
-  messageKey: WriteRejection['messageKey'],
-  message: string,
-  input: {
-    readonly group: string
-    readonly layer: string
-    readonly operation: GroupSelectionOperationKind
-    readonly params?: Readonly<Record<string, string | number>> | undefined
-    readonly outcome?: PolicyManagerOutcome | undefined
-    readonly diagnostics?: readonly ManagementDiagnostic[] | undefined
-  },
-): WriteRejection {
-  return {
-    code,
-    message,
-    messageKey,
-    editIndex: 0,
-    ...(input.params === undefined ? {} : { params: input.params }),
-    groupKey: input.group,
-    layer: input.layer,
-    operation: input.operation,
-    ...(input.outcome === undefined ? {} : { outcome: input.outcome }),
-    ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
-  }
-}
-
 export function createControlCore(dependencies: ControlDependencies): ControlCore {
   const resolveProjectRoot = (): string | undefined => dependencies.resolveProjectRoot?.()
 
@@ -923,81 +890,6 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     }
   }
 
-  /** Build one group-selection report from a manager result (local rows only when a real path exists). */
-  const groupSelectionReportOf = (
-    built: GroupSelectionWriteContext,
-    input: {
-      readonly outcome: PolicyManagerOutcome
-      readonly managerId?: string | undefined
-      readonly changed: boolean
-      readonly writeState: GroupSelectionWriteReport['writeState']
-      readonly path?: string | undefined
-      readonly diagnostics: readonly ManagementDiagnostic[]
-      readonly selection?: GroupSelectionResolution | undefined
-      readonly effectiveMembers?: readonly string[] | undefined
-      readonly message?: string | undefined
-      readonly unchanged?: boolean | undefined
-    },
-  ): GroupSelectionWriteReport => {
-    const results: WriteResult[] = []
-    const localPath = built.localManager
-      ? input.path ?? (input.outcome === 'ok'
-        ? undefined
-        : input.diagnostics.find((diagnostic) => typeof diagnostic.path === 'string')?.path)
-      : undefined
-    if (localPath !== undefined && input.outcome === 'ok') {
-      results.push({
-        ok: true,
-        file: localPath,
-        ...(input.changed ? {} : { unchanged: true as const }),
-      })
-    } else if (localPath !== undefined) {
-      const code: Extract<WriteResult, { ok: false }>['code'] = input.outcome === 'read-only'
-        ? 'read-only'
-        : input.outcome === 'not-found'
-          ? 'not-found'
-          : input.outcome === 'corrupt' || input.outcome === 'invalid-input'
-            ? 'invalid-content'
-            : 'io-error'
-      const messageKey: Extract<WriteResult, { ok: false }>['messageKey'] = input.outcome === 'read-only'
-        ? 'diagnostic.write.readOnly.notUserEditable'
-        : input.outcome === 'not-found'
-          ? 'diagnostic.write.notFound.groupStateMissing'
-          : input.outcome === 'corrupt' || input.outcome === 'invalid-input'
-            ? 'diagnostic.write.corruptGroupState'
-            : 'diagnostic.write.managerFailure'
-      results.push({
-        ok: false,
-        file: localPath,
-        code,
-        message: input.message ?? String(input.outcome),
-        messageKey,
-      })
-    }
-    const selection = input.selection === undefined || built.normalized.operation === 'deleteGroupState'
-      ? undefined
-      : currentSelectionOf(input.selection)
-    return {
-      kind: 'report',
-      group: built.normalized.group,
-      layer: built.normalized.layer,
-      operation: built.normalized.operation,
-      outcome: input.outcome,
-      ...(input.managerId === undefined ? {} : { managerId: input.managerId }),
-      ...(input.message === undefined ? {} : { message: input.message }),
-      changed: input.changed,
-      writeState: input.writeState,
-      diagnostics: input.diagnostics,
-      results,
-      digests: [],
-      ...(selection === undefined ? {} : { selection }),
-      ...(input.effectiveMembers === undefined ? {} : { effectiveMembers: input.effectiveMembers }),
-      ...(input.selection === undefined ? {} : { resolution: input.selection }),
-      ...(localPath === undefined ? {} : { path: localPath }),
-      ...(input.unchanged === true ? { unchanged: true as const } : {}),
-    }
-  }
-
   return {
     async snapshot(options) {
       const { scope, agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics } = await readControlInputs(dependencies, options)
@@ -1082,7 +974,11 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         }
         const managerId = built.manager?.id ?? built.ownership?.managerId
         if (built.plan.unchanged) {
-          const report = groupSelectionReportOf(built, {
+          const report = groupSelectionReportOf({
+            localManager: built.localManager,
+            group: built.normalized.group,
+            layer: built.normalized.layer,
+            operation: built.normalized.operation,
             outcome: 'ok',
             ...(managerId === undefined ? {} : { managerId }),
             changed: false,
@@ -1097,17 +993,19 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         }
         const management = built.management
         if (management === undefined || built.resolution === undefined) {
-          return { kind: 'plan-rejected', rejections: [groupSelectionRejection(
-            'unlinked',
-            'diagnostic.write.unlinked',
-            'the policy manager registry is unavailable',
-            {
-              group: normalized.group,
+          return {
+            kind: 'plan-rejected',
+            rejections: [{
+              code: 'unlinked',
+              message: 'the policy manager registry is unavailable',
+              messageKey: 'diagnostic.write.unlinked',
+              editIndex: 0,
+              groupKey: normalized.group,
               layer: normalized.layer,
               operation: normalized.operation,
               outcome: 'unlinked',
-            },
-          )] }
+            }],
+          }
         }
         throwIfAborted(options?.signal)
         const routeBase = {
@@ -1127,16 +1025,18 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
           })
         } else {
           if (built.target.selection === undefined) {
-            return { kind: 'plan-rejected', rejections: [groupSelectionRejection(
-              'invalid-selection',
-              'diagnostic.write.invalidSelection',
-              'the group selection plan has no canonical target selection',
-              {
-                group: normalized.group,
+            return {
+              kind: 'plan-rejected',
+              rejections: [{
+                code: 'invalid-selection',
+                message: 'the group selection plan has no canonical target selection',
+                messageKey: 'diagnostic.write.invalidSelection',
+                editIndex: 0,
+                groupKey: normalized.group,
                 layer: normalized.layer,
                 operation: normalized.operation,
-              },
-            )] }
+              }],
+            }
           }
           managerResult = await management.applyGroupSelection({
             ...routeBase,
@@ -1174,7 +1074,11 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
             && typeof value.path === 'string'
             ? value.path
             : undefined
-          const report = groupSelectionReportOf(built, {
+          const report = groupSelectionReportOf({
+            localManager: built.localManager,
+            group: built.normalized.group,
+            layer: built.normalized.layer,
+            operation: built.normalized.operation,
             outcome,
             ...(managerId === undefined ? {} : { managerId }),
             changed: false,
@@ -1187,7 +1091,11 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         const changed = value.changed === true
         const path = value.path
         if (!changed) {
-          const report = groupSelectionReportOf(built, {
+          const report = groupSelectionReportOf({
+            localManager: built.localManager,
+            group: built.normalized.group,
+            layer: built.normalized.layer,
+            operation: built.normalized.operation,
             outcome: 'ok',
             ...(managerId === undefined ? {} : { managerId }),
             changed: false,
@@ -1223,7 +1131,11 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         } catch (error) {
           throw new Error(`post-write group selection read failed: ${errorMessage(error)}`)
         }
-        const report = groupSelectionReportOf(built, {
+        const report = groupSelectionReportOf({
+          localManager: built.localManager,
+          group: built.normalized.group,
+          layer: built.normalized.layer,
+          operation: built.normalized.operation,
           outcome: 'ok',
           ...(managerId === undefined ? {} : { managerId }),
           changed: true,

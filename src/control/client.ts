@@ -37,7 +37,7 @@ import {
   groupSelectionStateFrameOf,
 } from './client-contract/group-selection-client.ts'
 import { normalizeEndpointCwd } from './endpoint.ts'
-import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
+import { normalizeGroupSelectionRequest } from './model-group/index.ts'
 import {
   validateAgentResource,
   validateAliasResource,
@@ -60,7 +60,7 @@ import type { DocumentEdit } from './document/types.ts'
 import type {
   GroupSelectionRequest,
   GroupSelectionWriteReport,
-} from './group-write-contract.ts'
+} from './model-group/index.ts'
 import type { RegistryEdit, ResourceApplyResult, ResourceWriteRepresentation, WritePlan, WriteReport } from './write-kernel/index.ts'
 import type { AgentDetailPayload } from './document/index.ts'
 

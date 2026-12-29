@@ -11,14 +11,14 @@
  * edits are generated; group selection state, management ownership and policy
  * managers are never consulted.
  */
-import { groupKeyProblem, modelGroupOf, modelLandingOf } from '../catalog/index.ts'
-import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
-import { compareCodepoint, modelGroupStateOf } from './model-group/read.ts'
-import { createRegistryRelationContext, winnerModelDeclarationOf } from './registry-relation.ts'
+import { groupKeyProblem, modelGroupOf, modelLandingOf } from '../../catalog/index.ts'
+import { InvalidWriteRequestError } from '../client-contract/client-errors.ts'
+import { compareCodepoint, modelGroupStateOf } from './read.ts'
+import { modelDeclarationRowsOf } from './group-facts.ts'
 
-import type { AliasRegistryLayerSnapshot, ModelDefinition } from '../contract/index.ts'
-import type { ModelLandingReadOnlyReason } from '../catalog/index.ts'
-import type { RegistryEdit, WriteRejection, WriteRejectionCode } from './write-kernel/index.ts'
+import type { AliasRegistryLayerSnapshot, ModelDefinition } from '../../contract/index.ts'
+import type { ModelLandingReadOnlyReason } from '../../catalog/index.ts'
+import type { RegistryEdit, WriteRejection, WriteRejectionCode } from '../write-kernel/index.ts'
 import type {
   GroupAvailabilityAction,
 } from './group-operation.ts'
@@ -73,17 +73,12 @@ export function groupAvailabilityMembersOf(
   models: readonly ModelDefinition[],
   registryLayers: readonly AliasRegistryLayerSnapshot[],
 ): readonly GroupAvailabilityMemberFact[] {
-  const context = createRegistryRelationContext({
-    agents: [],
-    aliasSnapshot: { models, aliases: [] },
-    registryLayers,
-    aliasDiagnostics: [],
-  })
+  const modelRefsByName = modelDeclarationRowsOf(registryLayers)
   const members: GroupAvailabilityMemberFact[] = []
   for (const model of models) {
     if (modelGroupOf(model) !== group) continue
-    const state = modelGroupStateOf(model, winnerModelDeclarationOf(context, model.modelName))
-    const winner = context.modelRefsByName.get(model.modelName)?.[0]
+    const winner = modelRefsByName.get(model.modelName)?.[0]
+    const state = modelGroupStateOf(model, winner?.declaration)
     const landing = modelLandingOf(model)
     members.push({
       name: model.modelName,

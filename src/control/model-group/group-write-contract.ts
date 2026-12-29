@@ -1,22 +1,22 @@
 /**
- * Group write DTOs (#302 / #288), pure types in the parent control layer:
- * group-selection and group-availability requests, plans, reports, apply
- * results, terminal/stream frames and skipped rows. W4 moves this module
- * with the model-group subpackage; no runtime code lives here.
+ * Group write domain DTOs (#302 / #288 / #309), pure types in the model-group
+ * subpackage: group-selection and group-availability requests, plans, reports,
+ * apply results and skipped rows. Transport stream frames live on the
+ * browser-safe client-contract side; no runtime code lives here.
  */
 import type {
   GroupSelectionRecord,
   GroupSelectionResolution,
   ManagementDiagnostic,
   PolicyManagerOutcome,
-} from '../contract/index.ts'
+} from '../../contract/index.ts'
 import type {
   GroupAvailabilityAction,
   GroupSelectionOperation,
   GroupSelectionOperationKind,
 } from './group-operation.ts'
-import type { ModelLandingReadOnlyReason } from '../catalog/index.ts'
-import type { WriteRejection, WriteReport } from './write-kernel/write-contract.ts'
+import type { ModelLandingReadOnlyReason } from '../../catalog/index.ts'
+import type { WriteRejection, WriteReport } from '../write-kernel/write-contract.ts'
 
 /**
  * One single-group selection write request (#234 / #265): soft cwd boundary,
@@ -132,50 +132,3 @@ export interface GroupAvailabilityWriteReport extends WriteReport {
 export type GroupAvailabilityApplyResult =
   | { readonly kind: 'plan-rejected'; readonly rejections: readonly WriteRejection[] }
   | { readonly kind: 'report'; readonly report: GroupAvailabilityWriteReport }
-
-/** Terminal stream result; `error` is used only when a post-write read fails. */
-export type GroupSelectionTerminalResult =
-  | GroupSelectionApplyResult
-  | { readonly kind: 'error'; readonly code: string; readonly message: string }
-
-/** First RPC stream frame: normalized scope/operation accepted before any write. */
-export interface GroupSelectionAcceptedFrame {
-  readonly kind: 'accepted'
-  readonly cwd: string | null
-  readonly group: string
-  readonly layer: string
-  readonly operation: GroupSelectionOperationKind
-  readonly entry?: string | undefined
-  readonly base?: string | undefined
-}
-
-/** Second RPC stream frame: emitted only after atomic write + post-write read succeeded. */
-export interface GroupSelectionCommittedFrame {
-  readonly kind: 'committed'
-  readonly cwd: string | null
-  readonly group: string
-  readonly layer: string
-  readonly operation: GroupSelectionOperationKind
-  readonly report: GroupSelectionWriteReport
-}
-
-/** Terminal RPC stream frame (success, unchanged, rejection, failure or read failure). */
-export interface GroupSelectionStateFrame {
-  readonly kind: 'state'
-  readonly cwd: string | null
-  readonly group: string
-  readonly layer: string
-  readonly operation: GroupSelectionOperationKind
-  readonly result: GroupSelectionTerminalResult
-  readonly report?: GroupSelectionWriteReport | undefined
-  readonly selection?: GroupSelectionRecord | undefined
-  readonly resolution?: GroupSelectionResolution | undefined
-  readonly unchanged?: boolean | undefined
-  readonly error?: { readonly code: string; readonly message: string } | undefined
-}
-
-/** One streamed RPC frame for a group-selection apply request. */
-export type GroupSelectionStreamFrame =
-  | GroupSelectionAcceptedFrame
-  | GroupSelectionCommittedFrame
-  | GroupSelectionStateFrame

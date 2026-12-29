@@ -10,7 +10,7 @@ import type {
   GroupAvailabilityWriteReport,
   GroupSelectionApplyResult,
   GroupSelectionWriteReport,
-} from '../group-write-contract.ts'
+} from '../model-group/group-write-contract.ts'
 import type { WriteFailure, WriteRejection, WriteReport, WriteResult } from '../write-kernel/write-contract.ts'
 
 /** Mutation marker header; browser clients must send it (CSRF defence in depth). */

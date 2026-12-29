@@ -10,6 +10,7 @@
 import { isReadOnlyModelEntry, modelGroupOf } from '../../catalog/index.ts'
 
 import type {
+  AliasRegistryLayerSnapshot,
   AliasRegistryLayerSource,
   AliasRegistrySource,
   AliasRegistrySourceRef,
@@ -124,6 +125,26 @@ export interface GroupDeclaredModelRef {
   readonly source: AliasRegistrySource
   readonly path?: string | undefined
   readonly declaration: ModelDeclaration
+}
+
+/**
+ * Index one declaration row per model name in layer order (first declaring
+ * layer wins). Pure availability / write expansion consumes the winning row
+ * without importing the parent relation projection.
+ */
+export function modelDeclarationRowsOf(
+  registryLayers: readonly AliasRegistryLayerSnapshot[],
+): ReadonlyMap<string, readonly GroupDeclaredModelRef[]> {
+  const index = new Map<string, GroupDeclaredModelRef[]>()
+  for (const layer of registryLayers) {
+    for (const declaration of layer.models) {
+      const entry: GroupDeclaredModelRef = { source: layer.source, path: layer.path, declaration }
+      const bucket = index.get(declaration.modelName)
+      if (bucket === undefined) index.set(declaration.modelName, [entry])
+      else bucket.push(entry)
+    }
+  }
+  return index
 }
 
 /** Narrow pure input of {@link buildGroups}: effective models plus their declaration rows. */

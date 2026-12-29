@@ -10,16 +10,18 @@
  */
 import { groupSelectionResultError } from './client-errors.ts'
 
-import type { GroupSelectionOperation, GroupSelectionOperationKind } from '../group-operation.ts'
+import type { GroupSelectionOperation, GroupSelectionOperationKind } from '../model-group/group-operation.ts'
 import type {
   GroupAvailabilityWriteReport,
+  GroupSelectionRequest,
+  GroupSelectionWriteReport,
+} from '../model-group/group-write-contract.ts'
+import type {
   GroupSelectionAcceptedFrame,
   GroupSelectionCommittedFrame,
-  GroupSelectionRequest,
   GroupSelectionStateFrame,
   GroupSelectionTerminalResult,
-  GroupSelectionWriteReport,
-} from '../group-write-contract.ts'
+} from './group-selection-frames.ts'
 import type { WriteRejection, WriteReport } from '../write-kernel/write-contract.ts'
 
 type JsonRecord = Record<string, unknown>

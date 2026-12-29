@@ -80,8 +80,8 @@ export interface WriteRejection extends DiagnosticWire<WriteDiagnosticKey> {
   readonly layer?: string | undefined
   /**
    * Normalized group-selection operation of a rejection (#265). The literal
-   * union mirrors the parent group-operation vocabulary without importing a
-   * parent module, so the kernel stays free of group-* dependencies.
+   * union mirrors the model-group operation vocabulary without importing the
+   * subpackage, so the kernel stays free of model-group dependencies.
    */
   readonly operation?: 'selectAll' | 'clear' | 'invert' | 'unlink' | 'deleteGroupState' | undefined
   /** Faithful policy-manager outcome vocabulary carried by a rejection (#265). */

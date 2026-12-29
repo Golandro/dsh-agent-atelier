@@ -1,7 +1,7 @@
 /**
- * Group write operation vocabulary (#302 / #288), pure types in the parent
- * control layer. W4 moves these with the model-group subpackage; no runtime
- * code lives here.
+ * Group write operation vocabulary (#302 / #288 / #309), pure types owned by
+ * the model-group subpackage. No runtime code lives here; browser-safe client
+ * modules consume these types only through the matrix typeEntries grant.
  */
 
 /** The five group-selection write operations (#233 / #234 / #265). */

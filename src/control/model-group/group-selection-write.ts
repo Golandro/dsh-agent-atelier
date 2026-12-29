@@ -8,15 +8,15 @@
  * the resource write kernel), never from read-face tokens / entry ETags / chunk
  * ETags / scanId, and no plan token is stored.
  */
-import { modelGroupOf } from '../catalog/index.ts'
+import { modelGroupOf } from '../../catalog/index.ts'
 import {
   compareCodepoint,
   normalizeSelectionRecord,
   resolveGroupSelection,
   unlinkSelectionEntry,
-} from './model-group/read.ts'
-import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
-import { writeBaseOf, type WriteBaseDigest } from './write-kernel/index.ts'
+} from './read.ts'
+import { InvalidWriteRequestError } from '../client-contract/client-errors.ts'
+import { writeBaseOf, type WriteBaseDigest } from '../write-kernel/index.ts'
 
 import type {
   GroupSelectionRecord,
@@ -25,15 +25,16 @@ import type {
   ModelDefinition,
   PolicyManager,
   PolicyManagerOutcome,
-} from '../contract/index.ts'
+} from '../../contract/index.ts'
 import type {
   GroupSelectionOperation,
   GroupSelectionOperationKind,
 } from './group-operation.ts'
 import type {
   GroupSelectionRequest,
+  GroupSelectionWriteReport,
 } from './group-write-contract.ts'
-import type { WriteRejection, WriteRejectionCode } from './write-kernel/index.ts'
+import type { WriteRejection, WriteRejectionCode, WriteResult } from '../write-kernel/index.ts'
 
 /** Maximum accepted unlink target entry length. */
 export const MAX_GROUP_ENTRY_LENGTH = 4096
@@ -491,4 +492,83 @@ export function resolveSelectionFromState(
 /** Type guard that the runtime request satisfies the exported domain shape. */
 export function asGroupSelectionRequest(request: GroupSelectionRequest): GroupSelectionRequest {
   return request
+}
+
+/** Inputs of one group-selection write report assembled from a manager answer. */
+export interface GroupSelectionReportInput {
+  readonly localManager: boolean
+  readonly group: string
+  readonly layer: string
+  readonly operation: GroupSelectionOperationKind
+  readonly outcome: PolicyManagerOutcome
+  readonly managerId?: string | undefined
+  readonly changed: boolean
+  readonly writeState: GroupSelectionWriteReport['writeState']
+  readonly path?: string | undefined
+  readonly diagnostics: readonly ManagementDiagnostic[]
+  readonly selection?: GroupSelectionResolution | undefined
+  readonly effectiveMembers?: readonly string[] | undefined
+  readonly message?: string | undefined
+  readonly unchanged?: boolean | undefined
+}
+
+/** Build one group-selection report from a manager result (local rows only when a real path exists). */
+export function groupSelectionReportOf(input: GroupSelectionReportInput): GroupSelectionWriteReport {
+  const results: WriteResult[] = []
+  const localPath = input.localManager
+    ? input.path ?? (input.outcome === 'ok'
+      ? undefined
+      : input.diagnostics.find((diagnostic) => typeof diagnostic.path === 'string')?.path)
+    : undefined
+  if (localPath !== undefined && input.outcome === 'ok') {
+    results.push({
+      ok: true,
+      file: localPath,
+      ...(input.changed ? {} : { unchanged: true as const }),
+    })
+  } else if (localPath !== undefined) {
+    const code: Extract<WriteResult, { ok: false }>['code'] = input.outcome === 'read-only'
+      ? 'read-only'
+      : input.outcome === 'not-found'
+        ? 'not-found'
+        : input.outcome === 'corrupt' || input.outcome === 'invalid-input'
+          ? 'invalid-content'
+          : 'io-error'
+    const messageKey: Extract<WriteResult, { ok: false }>['messageKey'] = input.outcome === 'read-only'
+      ? 'diagnostic.write.readOnly.notUserEditable'
+      : input.outcome === 'not-found'
+        ? 'diagnostic.write.notFound.groupStateMissing'
+        : input.outcome === 'corrupt' || input.outcome === 'invalid-input'
+          ? 'diagnostic.write.corruptGroupState'
+          : 'diagnostic.write.managerFailure'
+    results.push({
+      ok: false,
+      file: localPath,
+      code,
+      message: input.message ?? String(input.outcome),
+      messageKey,
+    })
+  }
+  const selection = input.selection === undefined || input.operation === 'deleteGroupState'
+    ? undefined
+    : currentSelectionOf(input.selection)
+  return {
+    kind: 'report',
+    group: input.group,
+    layer: input.layer,
+    operation: input.operation,
+    outcome: input.outcome,
+    ...(input.managerId === undefined ? {} : { managerId: input.managerId }),
+    ...(input.message === undefined ? {} : { message: input.message }),
+    changed: input.changed,
+    writeState: input.writeState,
+    diagnostics: input.diagnostics,
+    results,
+    digests: [],
+    ...(selection === undefined ? {} : { selection }),
+    ...(input.effectiveMembers === undefined ? {} : { effectiveMembers: input.effectiveMembers }),
+    ...(input.selection === undefined ? {} : { resolution: input.selection }),
+    ...(localPath === undefined ? {} : { path: localPath }),
+    ...(input.unchanged === true ? { unchanged: true as const } : {}),
+  }
 }

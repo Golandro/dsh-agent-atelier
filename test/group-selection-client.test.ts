@@ -12,8 +12,13 @@ import {
   isGroupSelectionReport,
   isValidGroupSelectionReport,
 } from '../src/control/client-contract/group-selection-client.ts'
+import { GROUP_SELECTION_STREAM_FRAME_ORDER } from '../src/control/client-contract/group-selection-frames.ts'
 
-import type { GroupAvailabilityWriteReport, GroupSelectionWriteReport } from '../src/control/group-write-contract.ts'
+import type {
+  GroupAvailabilityWriteReport,
+  GroupSelectionStreamFrame,
+  GroupSelectionWriteReport,
+} from '../src/control/index.ts'
 
 function reportOf(overrides: Partial<GroupSelectionWriteReport> = {}): GroupSelectionWriteReport {
   return {
@@ -107,6 +112,17 @@ describe('group selection frame helpers (#305)', () => {
       ...meta,
       report,
     })
+  })
+
+  it('shares the accepted → committed → state frame order with the transport frames (#309)', () => {
+    const report = reportOf()
+    const frames: GroupSelectionStreamFrame[] = [
+      groupSelectionAcceptedFrameOf({ cwd: '/p', meta }),
+      groupSelectionCommittedFrameOf({ cwd: '/p', meta, report }),
+      groupSelectionStateFrameOf({ cwd: '/p', meta, result: { kind: 'report', report } }),
+    ]
+    expect(GROUP_SELECTION_STREAM_FRAME_ORDER).toEqual(['accepted', 'committed', 'state'])
+    expect(frames.map((frame) => frame.kind)).toEqual([...GROUP_SELECTION_STREAM_FRAME_ORDER])
   })
 
   it('projects report facts, selection, unchanged and derived failure onto a state frame', () => {

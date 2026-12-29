@@ -15,6 +15,12 @@ import { createRpcControlClient } from '../src/control/client-contract/rpc-clien
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE } from '../src/control/client-contract/client-errors.ts'
+import {
+  groupSelectionReportOf,
+  normalizeGroupSelectionRequest,
+  planGroupSelectionTarget,
+  resolveGroupSelection,
+} from '../src/control/model-group/index.ts'
 import { GENERIC_MANAGER_ID, MANAGEMENT_API_VERSION, RESOURCE_KINDS } from '../src/contract/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 
@@ -882,5 +888,68 @@ describe('group selection write face: REST and RPC', () => {
     expect(isGroupSelectionCapable({})).toBe(false)
     expect(isGroupSelectionCapable(null)).toBe(false)
     expect(isGroupSelectionCapable({ planGroupSelection: async () => ({}) })).toBe(false)
+  })
+})
+
+describe('model-group public write entry (#309)', () => {
+  it('normalizes requests, plans targets and assembles reports through the subpackage entry', () => {
+    expect(normalizeGroupSelectionRequest({ group: 'g', layer: 'project-dsh', operation: 'selectAll' })).toEqual({
+      group: 'g',
+      layer: 'project-dsh',
+      operation: 'selectAll',
+    })
+    const resolution = resolveGroupSelection({
+      groupKey: 'g',
+      effectiveMembers: ['alpha', 'beta'],
+      state: { kind: 'missing' },
+      defaultMode: 'all',
+    })
+    const target = planGroupSelectionTarget({
+      group: 'g',
+      layer: 'project-dsh',
+      operation: 'clear',
+      resolution,
+    })
+    expect(target).toMatchObject({ deleteRecord: false, unchanged: false, rejections: [] })
+    expect(target.selection).toEqual({ mode: 'none', active: [] })
+
+    const report = groupSelectionReportOf({
+      localManager: true,
+      group: 'g',
+      layer: 'project-dsh',
+      operation: 'clear',
+      outcome: 'ok',
+      managerId: GENERIC_MANAGER_ID,
+      changed: true,
+      writeState: 'written',
+      path: STATE_PATH,
+      diagnostics: [],
+      selection: resolution,
+      effectiveMembers: ['alpha', 'beta'],
+    })
+    expect(report).toMatchObject({
+      kind: 'report',
+      group: 'g',
+      layer: 'project-dsh',
+      operation: 'clear',
+      outcome: 'ok',
+      managerId: GENERIC_MANAGER_ID,
+      changed: true,
+      writeState: 'written',
+      results: [{ ok: true, file: STATE_PATH }],
+      digests: [],
+      effectiveMembers: ['alpha', 'beta'],
+    })
+    expect(report.selection).toEqual({ mode: 'all', active: [] })
+    expect(report.unchanged).toBeUndefined()
+  })
+
+  it('rejects unknown request envelope fields through the subpackage entry', () => {
+    expect(() => normalizeGroupSelectionRequest({
+      group: 'g',
+      layer: 'project-dsh',
+      operation: 'clear',
+      groups: ['g'],
+    })).toThrow(InvalidWriteRequestError)
   })
 })

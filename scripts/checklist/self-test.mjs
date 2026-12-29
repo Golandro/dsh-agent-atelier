@@ -723,8 +723,8 @@ function selfTest() {
       check('matrix 写内核：深引 document 子层内部报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-document.ts') && p.includes('不得深引')))
       kput('src/control/write-kernel/bad-resources-runtime.ts', "import { readValue } from '../client-contract/read-resources.ts'\nexport const leaked = readValue\n")
       check('matrix 写内核：运行期引资源 DTO 子层报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-resources-runtime.ts') && p.includes('不得深引')))
-      kput('src/control/group-selection-write.ts', "import { privateValue } from './write-kernel/private.ts'\nexport const groupWriteValue = privateValue\n")
-      check('matrix 写内核：组写引内核私有文件报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('group-selection-write.ts') && p.includes('组写只准经内核公共入口')))
+      kput('src/control/model-group/group-selection-write.ts', "import { privateValue } from '../write-kernel/private.ts'\nexport const groupWriteValue = privateValue\n")
+      check('matrix 写内核：模型组组写引内核私有文件报越层隔离', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('src/control/model-group/group-selection-write.ts') && p.includes('write-kernel/private.ts') && (p.includes('越层') || p.includes('写内核隔离'))))
     } finally {
       rmSync(ktmp, { recursive: true, force: true })
     }
@@ -739,7 +739,7 @@ function selfTest() {
       const modelGroupLayers = [
         { name: 'contract', dir: 'src/contract/', entries: [], typeEntries: [], node: [], cordis: false, browserSafe: true },
         { name: 'catalog', dir: 'src/catalog/', entries: ['src/contract/index.ts'], typeEntries: [], node: ['node:path'], cordis: false },
-        { name: 'control/client-contract', dir: 'src/control/client-contract/', entries: ['src/contract/index.ts'], typeEntries: ['src/control/model-group/read.ts'], node: [], cordis: false, browserSafe: true },
+        { name: 'control/client-contract', dir: 'src/control/client-contract/', entries: ['src/contract/index.ts'], typeEntries: ['src/control/model-group/read.ts', 'src/control/model-group/group-operation.ts', 'src/control/model-group/group-write-contract.ts'], node: [], cordis: false, browserSafe: true },
         { name: 'control/write-kernel', dir: 'src/control/write-kernel/', entries: ['src/contract/index.ts', 'src/catalog/index.ts'], typeEntries: [], node: ['node:path'], cordis: false },
         { name: 'control/policy-management', dir: 'src/control/policy-management/', entries: ['src/contract/index.ts'], typeEntries: [], node: [], cordis: false },
         { name: 'control/model-group', dir: 'src/control/model-group/', entries: ['src/contract/index.ts', 'src/catalog/index.ts', 'src/control/write-kernel/index.ts', 'src/control/policy-management/index.ts'], typeEntries: [], node: ['node:path'], cordis: false },
@@ -752,13 +752,15 @@ function selfTest() {
       nput('src/control/write-kernel/index.ts', 'export const kernelValue = 1\n')
       nput('src/control/policy-management/index.ts', 'export const policyValue = 1\n')
       nput('src/control/model-group/read.ts', 'export const groupReadValue = 1\n')
+      nput('src/control/model-group/group-operation.ts', "export type GroupSelectionOperationKind = 'selectAll'\n")
+      nput('src/control/model-group/group-write-contract.ts', "import type { GroupSelectionOperationKind } from './group-operation.ts'\nexport interface GroupSelectionRequest { readonly operation: GroupSelectionOperationKind }\n")
       nput('src/control/model-group/index.ts', "import { groupReadValue } from './read.ts'\nimport { policyValue } from '../policy-management/index.ts'\nimport { kernelValue } from '../write-kernel/index.ts'\nexport const modelGroupValue = groupReadValue + policyValue + kernelValue\n")
       nput('src/control/registry-relation.ts', "import { groupReadValue } from './model-group/read.ts'\nexport const relationValue = groupReadValue\n")
       nput('src/control/registry-view.ts', "import { groupReadValue } from './model-group/read.ts'\nexport const viewValue = groupReadValue\n")
       nput('src/control/prompt-lineage.ts', "import { groupReadValue } from './model-group/read.ts'\nexport const lineageValue = groupReadValue\n")
       nput('src/control/index.ts', 'export const controlValue = 1\n')
       nput('src/control/core.ts', 'export const coreValue = 1\n')
-      nput('src/control/client-contract/type-reader.ts', "import type { Contract } from '../../contract/index.ts'\nimport type { GroupFacts } from '../model-group/read.ts'\nexport type Reader = Contract & GroupFacts\n")
+      nput('src/control/client-contract/type-reader.ts', "import type { Contract } from '../../contract/index.ts'\nimport type { GroupFacts } from '../model-group/read.ts'\nimport type { GroupSelectionOperationKind } from '../model-group/group-operation.ts'\nimport type { GroupSelectionRequest } from '../model-group/group-write-contract.ts'\nexport type Reader = Contract & GroupFacts & { readonly operation: GroupSelectionOperationKind; readonly request: GroupSelectionRequest }\n")
       const cleanModelGroup = analyzeImportMatrix(ngtmp, { layers: modelGroupLayers })
       check('matrix 模型组：子包公共入口 / 纯读窄入口与 client-contract typeEntries 正例零违规', cleanModelGroup.problems.length === 0)
 
@@ -786,6 +788,12 @@ function selfTest() {
       nput('src/control/client-contract/runtime-reader.ts', "import { groupReadValue } from '../model-group/read.ts'\nexport const runtimeValue = groupReadValue\n")
       check('matrix 客户端合同：运行期引模型组纯读模块被拒（仅 typeEntries 放开）', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.some((p) => p.includes('runtime-reader.ts') && (p.includes('越层') || p.includes('browserSafe'))))
       rmSync(join(ngtmp, 'src/control/client-contract/runtime-reader.ts'), { force: true })
+      nput('src/control/client-contract/runtime-write-reader.ts', "import { groupWriteValue } from '../model-group/group-write-contract.ts'\nexport const runtimeWriteValue = groupWriteValue\n")
+      check('matrix 客户端合同：运行期引模型组组写纯类型模块被拒（仅 typeEntries 放开）', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.some((p) => p.includes('runtime-write-reader.ts') && (p.includes('越层') || p.includes('browserSafe'))))
+      rmSync(join(ngtmp, 'src/control/client-contract/runtime-write-reader.ts'), { force: true })
+      nput('src/control/model-group/group-availability-write.ts', "import { relationValue } from '../registry-relation.ts'\nexport const availabilityValue = relationValue\n")
+      check('matrix 模型组：可用性写面反向引关系投影报隔离违规', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.some((p) => p.includes('模型组隔离') && p.includes('group-availability-write.ts') && p.includes('不得反向引用父层')))
+      rmSync(join(ngtmp, 'src/control/model-group/group-availability-write.ts'), { force: true })
       check('matrix 模型组：恢复后合成树零违规', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.length === 0)
     } finally {
       rmSync(ngtmp, { recursive: true, force: true })

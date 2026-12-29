@@ -13,7 +13,7 @@
 import { methodSliceOf } from './structural-slice.ts'
 
 import type { ControlClientOptions } from './call-contract.ts'
-import type { GroupAvailabilityRequest, GroupAvailabilityWriteReport } from '../group-write-contract.ts'
+import type { GroupAvailabilityRequest, GroupAvailabilityWriteReport } from '../model-group/group-write-contract.ts'
 
 /** Optional group-availability write capability carried by a control client. */
 export interface GroupAvailabilityPort {

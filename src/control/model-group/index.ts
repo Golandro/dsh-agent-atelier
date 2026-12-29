@@ -49,3 +49,53 @@ export { readGroupFacts } from './group-read.ts'
 export type { GroupReadInput, GroupReadTarget } from './group-read.ts'
 export { createGenericPolicyManager, MODEL_GROUP_STATE_FILE_NAME } from './generic-policy-manager.ts'
 export type { GenericPolicyManagerDependencies } from './generic-policy-manager.ts'
+export {
+  currentSelectionOf,
+  effectiveGroupMembersOf,
+  groupEntryProblem,
+  groupSelectionBaseOf,
+  groupSelectionRejection,
+  groupSelectionReportOf,
+  invertSelectionOf,
+  MAX_GROUP_ENTRY_LENGTH,
+  normalizeGroupSelectionRequest,
+  operationKindOf,
+  planGroupSelectionTarget,
+  resolveSelectionFromState,
+  sameSelection,
+  asGroupSelectionRequest,
+} from './group-selection-write.ts'
+export type {
+  GroupSelectionBaseManifestInput,
+  GroupSelectionLayerFacts,
+  GroupSelectionReportInput,
+  GroupSelectionTargetInput,
+  GroupSelectionTargetResult,
+  NormalizedGroupSelectionRequest,
+} from './group-selection-write.ts'
+export {
+  groupAvailabilityMembersOf,
+  normalizeGroupAvailabilityRequest,
+  planGroupAvailability,
+} from './group-availability-write.ts'
+export type {
+  GroupAvailabilityMemberFact,
+  GroupAvailabilityPlanInput,
+  GroupAvailabilityTargetPlan,
+  NormalizedGroupAvailabilityRequest,
+} from './group-availability-write.ts'
+export type {
+  GroupAvailabilityAction,
+  GroupSelectionOperation,
+  GroupSelectionOperationKind,
+} from './group-operation.ts'
+export type {
+  GroupAvailabilityApplyResult,
+  GroupAvailabilityRequest,
+  GroupAvailabilitySkipped,
+  GroupAvailabilityWriteReport,
+  GroupSelectionApplyResult,
+  GroupSelectionPlan,
+  GroupSelectionRequest,
+  GroupSelectionWriteReport,
+} from './group-write-contract.ts'
