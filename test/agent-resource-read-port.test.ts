@@ -7,7 +7,7 @@
  */
 import { join } from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientError, isAbortError, previewViewOf } from '../src/control/index.ts'
 import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
@@ -18,7 +18,7 @@ import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createRegistryWriter } from '../src/client/ui-core/registry-writes.ts'
 import { createInMemoryControlCore } from './support/memory.ts'
 
-import type { AgentResourceIdentity, AgentAtelierRpcRemote, RpcControlResult } from '../src/control/index.ts'
+import type { AgentResourceIdentity, AgentAtelierRpcRemote, ControlPreviewPort, RpcControlResult } from '../src/control/index.ts'
 import type { PromptPreviewResponse } from '../src/contract/index.ts'
 import type { InMemoryControlCore } from './support/memory.ts'
 
@@ -26,6 +26,8 @@ const PROJECT = '/read-port-proj'
 const HOME = '/read-port-home'
 const AGENTS = join(PROJECT, '.dsh', 'agents')
 const IDENTITY: AgentResourceIdentity = { providerId: 'project-dsh', origin: 'user', agentName: 'alpha' }
+const USER_IDENTITY: AgentResourceIdentity = { providerId: 'user-dsh', origin: 'user', agentName: 'alpha' }
+const UNKNOWN_IDENTITY: AgentResourceIdentity = { providerId: 'missing-provider', origin: 'user', agentName: 'alpha' }
 
 const PREVIEW_RESPONSE = {
   cwd: PROJECT,
@@ -44,14 +46,26 @@ function createCore(): InMemoryControlCore {
       [join(PROJECT, '.git')]: '',
       [join(AGENTS, 'registry.yaml')]: 'models:\n  fast:\n    provider: acme\n    model: chat\n',
       [join(AGENTS, 'alpha', 'alpha.agent.md')]: '---\nname: Alpha\n---\nAlpha body\n',
+      [join(HOME, 'agents', 'alpha', 'alpha.agent.md')]: '---\nname: User Alpha\n---\nUser alpha body\n',
     },
   })
 }
 
-function bridge(core: InMemoryControlCore): typeof fetch {
+function previewPortOf(core: InMemoryControlCore): ControlPreviewPort {
+  return {
+    preview: async (request) => {
+      if (request.identity !== undefined) {
+        await core.assertAgentIdentity(request.identity.providerId, request.identity.origin, request.agentName, { cwd: request.cwd })
+      }
+      return PREVIEW_RESPONSE
+    },
+  }
+}
+
+function bridge(core: InMemoryControlCore, options: { readonly preview?: boolean } = {}): typeof fetch {
   const handler = createControlHandler({
     core,
-    preview: { preview: async () => PREVIEW_RESPONSE },
+    ...(options.preview === false ? {} : { preview: previewPortOf(core) }),
   })
   return async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
@@ -73,10 +87,14 @@ function bridge(core: InMemoryControlCore): typeof fetch {
   }
 }
 
-function rpcRemoteOf(core: InMemoryControlCore, calls: string[] = []): AgentAtelierRpcRemote {
+function rpcRemoteOf(
+  core: InMemoryControlCore,
+  calls: string[] = [],
+  options: { readonly preview?: boolean } = {},
+): AgentAtelierRpcRemote {
   const handler = createControlHandler({
     core,
-    preview: { preview: async () => PREVIEW_RESPONSE },
+    ...(options.preview === false ? {} : { preview: previewPortOf(core) }),
   })
   const service = createHostEndpoint(handler).service
   const wrap = async <T>(name: string, run: () => Promise<T>): Promise<RpcControlResult<T>> => {
@@ -98,8 +116,26 @@ function rpcRemoteOf(core: InMemoryControlCore, calls: string[] = []): AgentAtel
     chain: async (agentName: string, cwd?: string | null, signal?: AbortSignal) => {
       return await wrap('chain', () => service.chain(agentName, cwd, signal))
     },
+    agentChainReport: async (
+      providerId: string,
+      origin: string,
+      agentName: string,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ) => {
+      return await wrap('agentChainReport', () => service.agentChainReport(providerId, origin, agentName, cwd, signal))
+    },
     promptPreview: async (agentName: string, cwd?: string | null, signal?: AbortSignal) => {
       return await wrap('promptPreview', () => service.promptPreview(agentName, cwd, signal))
+    },
+    agentPromptPreview: async (
+      providerId: string,
+      origin: string,
+      agentName: string,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ) => {
+      return await wrap('agentPromptPreview', () => service.agentPromptPreview(providerId, origin, agentName, cwd, signal))
     },
   }
   return { 'agent-atelier': namespace } as unknown as AgentAtelierRpcRemote
@@ -120,6 +156,21 @@ function adapters() {
     http: createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: bridge(httpCore), cwd: PROJECT }),
     rpc: createRpcControlClient({ remote: rpcRemoteOf(rpcCore, rpcCalls), cwd: PROJECT }),
     rpcCalls,
+  }
+}
+
+function adaptersWithoutPreview() {
+  const memoryCore = createCore()
+  const httpCore = createCore()
+  const rpcCore = createCore()
+  return {
+    memory: createMemoryControlClient(memoryCore, { cwd: PROJECT }),
+    http: createHttpControlClient({
+      baseUrl: 'http://host/agent-atelier',
+      fetchImpl: bridge(httpCore, { preview: false }),
+      cwd: PROJECT,
+    }),
+    rpc: createRpcControlClient({ remote: rpcRemoteOf(rpcCore, [], { preview: false }), cwd: PROJECT }),
   }
 }
 
@@ -222,7 +273,7 @@ describe('agent resource read port adapters (#257 / #286)', () => {
 
     it('unknown identity rejects with 404 on detail through every adapter', async () => {
       const pair = adapters()
-      const wrong: AgentResourceIdentity = { providerId: 'user-dsh', origin: 'user', agentName: 'alpha' }
+      const wrong = UNKNOWN_IDENTITY
       const errors = await Promise.all([
         pair.memory.readAgentDetail(wrong).catch((error: unknown) => error),
         pair.http.readAgentDetail(wrong).catch((error: unknown) => error),
@@ -300,6 +351,178 @@ describe('agent resource read port adapters (#257 / #286)', () => {
       expect(requests[1]?.headers['content-type']).toBe('application/json')
       expect(requests.some((request) => request.url.pathname.includes('/chunks'))).toBe(false)
       expect(requests.some((request) => request.url.pathname.endsWith('/document'))).toBe(false)
+    })
+
+    it('keeps duplicate names across roots on the winning identity and rejects the shadowed root', async () => {
+      const pair = adapters()
+      const [memoryDetail, httpDetail, rpcDetail] = await Promise.all([
+        pair.memory.readAgentDetail(IDENTITY),
+        pair.http.readAgentDetail(IDENTITY),
+        pair.rpc.readAgentDetail(IDENTITY),
+      ])
+      expect(httpDetail).toEqual(memoryDetail)
+      expect(rpcDetail).toEqual(memoryDetail)
+      expect(memoryDetail.path).toBe(join(AGENTS, 'alpha', 'alpha.agent.md'))
+
+      const [memoryChain, httpChain, rpcChain] = await Promise.all([
+        pair.memory.readAgentChainReport(IDENTITY),
+        pair.http.readAgentChainReport(IDENTITY),
+        pair.rpc.readAgentChainReport(IDENTITY),
+      ])
+      expect(httpChain).toEqual(memoryChain)
+      expect(rpcChain).toEqual(memoryChain)
+
+      const [memoryPreview, httpPreview, rpcPreview] = await Promise.all([
+        pair.memory.readAgentPromptPreview(IDENTITY),
+        pair.http.readAgentPromptPreview(IDENTITY),
+        pair.rpc.readAgentPromptPreview(IDENTITY),
+      ])
+      expect(httpPreview).toEqual(memoryPreview)
+      expect(rpcPreview).toEqual(memoryPreview)
+
+      for (const method of ['readAgentDetail', 'readAgentChainReport', 'readAgentPromptPreview'] as const) {
+        const errors = await Promise.all([
+          pair.memory[method](USER_IDENTITY).catch((error: unknown) => error),
+          pair.http[method](USER_IDENTITY).catch((error: unknown) => error),
+          pair.rpc[method](USER_IDENTITY).catch((error: unknown) => error),
+        ])
+        for (const error of errors) {
+          expect(error, method).toBeInstanceOf(ControlClientError)
+          expect((error as ControlClientError).status, method).toBe(404)
+          expect((error as ControlClientError).code, method).toBe('not-found')
+          expect((error as Error).message, method).toBe('unknown agent resource: user-dsh/user/alpha')
+        }
+      }
+    })
+
+    it('rejects a wrong provider identity with 404 not-found across all three reads and adapters', async () => {
+      const pair = adapters()
+      for (const method of ['readAgentDetail', 'readAgentChainReport', 'readAgentPromptPreview'] as const) {
+        const errors = await Promise.all([
+          pair.memory[method](UNKNOWN_IDENTITY).catch((error: unknown) => error),
+          pair.http[method](UNKNOWN_IDENTITY).catch((error: unknown) => error),
+          pair.rpc[method](UNKNOWN_IDENTITY).catch((error: unknown) => error),
+        ])
+        for (const error of errors) {
+          expect(error, method).toBeInstanceOf(ControlClientError)
+          expect((error as ControlClientError).status, method).toBe(404)
+          expect((error as ControlClientError).code, method).toBe('not-found')
+          expect((error as Error).message, method).toBe('unknown agent resource: missing-provider/user/alpha')
+        }
+      }
+    })
+
+    it('rejects pre-aborted identity reads with AbortError across all three methods and adapters', async () => {
+      const pair = adapters()
+      const controller = new AbortController()
+      controller.abort()
+      for (const method of ['readAgentDetail', 'readAgentChainReport', 'readAgentPromptPreview'] as const) {
+        const errors = await Promise.all([
+          pair.memory[method](IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+          pair.http[method](IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+          pair.rpc[method](IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+        ])
+        for (const error of errors) expect(isAbortError(error), method).toBe(true)
+      }
+    })
+
+    it('keeps chain exhaustion as data across every adapter', async () => {
+      const pair = adapters()
+      for (const client of [pair.memory, pair.http, pair.rpc]) {
+        const report = await client.readAgentChainReport(IDENTITY)
+        expect(report.exhausted).toBe(true)
+      }
+    })
+
+    it('calls strict RPC methods for identity reads while legacy compatibility members keep old methods', async () => {
+      const pair = adapters()
+      await pair.rpc.readAgentDetail(IDENTITY)
+      await pair.rpc.readAgentChainReport(IDENTITY)
+      await pair.rpc.readAgentPromptPreview(IDENTITY)
+      expect(pair.rpcCalls).toEqual(['agentDetail', 'agentChainReport', 'agentPromptPreview'])
+      pair.rpcCalls.length = 0
+      await pair.rpc.chainReport('alpha')
+      await pair.rpc.promptPreview('alpha')
+      expect(pair.rpcCalls).toEqual(['chain', 'promptPreview'])
+    })
+
+    it('reports a missing preview face as 503 unavailable through every adapter, after pre-abort', async () => {
+      const pair = adaptersWithoutPreview()
+      const errors = await Promise.all([
+        pair.memory.readAgentPromptPreview(IDENTITY).catch((error: unknown) => error),
+        pair.http.readAgentPromptPreview(IDENTITY).catch((error: unknown) => error),
+        pair.rpc.readAgentPromptPreview(IDENTITY).catch((error: unknown) => error),
+      ])
+      for (const error of errors) {
+        expect(error).toBeInstanceOf(ControlClientError)
+        expect((error as ControlClientError).status).toBe(503)
+        expect((error as ControlClientError).code).toBe('unavailable')
+      }
+
+      const controller = new AbortController()
+      controller.abort()
+      const aborted = await Promise.all([
+        pair.memory.readAgentPromptPreview(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+        pair.http.readAgentPromptPreview(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+        pair.rpc.readAgentPromptPreview(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error),
+      ])
+      for (const error of aborted) expect(isAbortError(error)).toBe(true)
+
+      const unknown = await Promise.all([
+        pair.memory.readAgentPromptPreview(UNKNOWN_IDENTITY).catch((error: unknown) => error),
+        pair.http.readAgentPromptPreview(UNKNOWN_IDENTITY).catch((error: unknown) => error),
+        pair.rpc.readAgentPromptPreview(UNKNOWN_IDENTITY).catch((error: unknown) => error),
+      ])
+      for (const error of unknown) {
+        expect(error).toBeInstanceOf(ControlClientError)
+        expect((error as ControlClientError).status).toBe(503)
+        expect((error as ControlClientError).code).toBe('unavailable')
+      }
+    })
+
+    it('memory preview checks identity minimally, keeps 503 before 404 and forwards the triple to the stub', async () => {
+      const core = createCore()
+      const assertSpy = vi.spyOn(core, 'assertAgentIdentity')
+      const detailSpy = vi.spyOn(core, 'agentDetail')
+      const seen: { readonly agentName: string; readonly identity?: { readonly providerId: string; readonly origin: string } }[] = []
+      const memory = createMemoryControlClient(core, {
+        cwd: PROJECT,
+        preview: async (agentName, _options, identity) => {
+          seen.push({ agentName, ...(identity === undefined ? {} : { identity }) })
+          return previewViewOf(PREVIEW_RESPONSE, agentName)
+        },
+      })
+
+      await memory.readAgentPromptPreview(IDENTITY)
+      expect(seen).toEqual([{ agentName: 'alpha', identity: { providerId: 'project-dsh', origin: 'user' } }])
+      expect(assertSpy).toHaveBeenCalledWith('project-dsh', 'user', 'alpha', { cwd: PROJECT })
+      expect(detailSpy).not.toHaveBeenCalled()
+
+      seen.length = 0
+      assertSpy.mockClear()
+      const unknown = await memory.readAgentPromptPreview(UNKNOWN_IDENTITY).catch((error: unknown) => error)
+      expect(unknown).toBeInstanceOf(ControlClientError)
+      expect((unknown as ControlClientError).status).toBe(404)
+      expect(seen).toEqual([])
+      expect(assertSpy).toHaveBeenCalledTimes(1)
+      expect(detailSpy).not.toHaveBeenCalled()
+
+      const controller = new AbortController()
+      controller.abort()
+      assertSpy.mockClear()
+      const aborted = await memory.readAgentPromptPreview(IDENTITY, { signal: controller.signal }).catch((error: unknown) => error)
+      expect(isAbortError(aborted)).toBe(true)
+      expect(seen).toEqual([])
+      expect(assertSpy).not.toHaveBeenCalled()
+
+      const noPreviewCore = createCore()
+      const noPreviewAssert = vi.spyOn(noPreviewCore, 'assertAgentIdentity')
+      const noPreview = createMemoryControlClient(noPreviewCore, { cwd: PROJECT })
+      const unavailable = await noPreview.readAgentPromptPreview(UNKNOWN_IDENTITY).catch((error: unknown) => error)
+      expect(unavailable).toBeInstanceOf(ControlClientError)
+      expect((unavailable as ControlClientError).status).toBe(503)
+      expect((unavailable as ControlClientError).code).toBe('unavailable')
+      expect(noPreviewAssert).not.toHaveBeenCalled()
     })
   })
 })

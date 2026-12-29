@@ -1,10 +1,10 @@
 /**
  * Browser-safe RPC operation metadata for the agent-atelier endpoint (#212).
  *
- * This module is the single source for the thirty-one RPC method names (the
+ * This module is the single source for the thirty-three RPC method names (the
  * twenty legacy operations plus the six #261 resource-write methods, the two
  * #265 group-selection methods, the #266 group-availability method and the two
- * #276 chunk-list reads), each
+ * #276 chunk-list reads and the two #304 strict identity reads), each
  * operation's ordered business parameters (name, optionality, parameter kind
  * and typeSymbol), its cancellation flag and its result-codec key. It is pure
  * data: no runtime import/export-from, no host package, no Node module, no
@@ -324,6 +324,16 @@ export const ENDPOINT_OPERATIONS = {
     parameters: [groupAvailabilityRequest, cwd],
     cancellation: true,
     resultCodecKey: 'applyGroupAvailability',
+  },
+  agentChainReport: {
+    parameters: [providerId, origin, agentName, cwd],
+    cancellation: true,
+    resultCodecKey: 'agentChainReport',
+  },
+  agentPromptPreview: {
+    parameters: [providerId, origin, agentName, cwd],
+    cancellation: true,
+    resultCodecKey: 'agentPromptPreview',
   },
 } as const
 

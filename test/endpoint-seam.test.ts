@@ -356,6 +356,8 @@ describe('host endpoint factory', () => {
       'planGroupSelection',
       'applyGroupSelection',
       'applyGroupAvailability',
+      'agentChainReport',
+      'agentPromptPreview',
     ])
     const expectedParameters: Readonly<Record<string, readonly string[]>> = {
       snapshot: ['cwd'],
@@ -389,6 +391,8 @@ describe('host endpoint factory', () => {
       planGroupSelection: ['request', 'cwd'],
       applyGroupSelection: ['request', 'cwd'],
       applyGroupAvailability: ['request', 'cwd'],
+      agentChainReport: ['providerId', 'origin', 'agentName', 'cwd'],
+      agentPromptPreview: ['providerId', 'origin', 'agentName', 'cwd'],
     }
     for (const descriptor of invocations) {
       expect(descriptor.id).toBe(`${ENDPOINT_PACKAGE}#${ENDPOINT_NAMESPACE}/${descriptor.method}`)
@@ -526,6 +530,32 @@ describe('host endpoint factory', () => {
     const parseOrigin = parserOf(parameterCodec(agentDetail, 'origin'))
     expect(parseOrigin('user')).toBe('user')
     expect(() => parseOrigin('other')).toThrow(TypeError)
+    const agentChainReport = descriptorOf(endpoint.contribution, 'agentChainReport')
+    expect(agentChainReport.parameters.map((parameter) => parameter.name)).toEqual(['providerId', 'origin', 'agentName', 'cwd'])
+    expect(() => parserOf(parameterCodec(agentChainReport, 'providerId'))('a/b')).toThrow(TypeError)
+    const parseAgentChainResult = encoderOf(agentChainReport.result)
+    const validAgentChain = {
+      cwd: null,
+      report: {},
+      exhausted: true,
+      healthObservation: { status: 'unavailable' },
+    }
+    expect(parseAgentChainResult(validAgentChain)).toBe(validAgentChain)
+    expect(() => parseAgentChainResult({ ...validAgentChain, exhausted: 'no' })).toThrow(TypeError)
+    const agentPromptPreview = descriptorOf(endpoint.contribution, 'agentPromptPreview')
+    expect(agentPromptPreview.parameters.map((parameter) => parameter.name)).toEqual(['providerId', 'origin', 'agentName', 'cwd'])
+    const parseAgentPromptPreviewResult = encoderOf(agentPromptPreview.result)
+    const validAgentPreview = {
+      cwd: null,
+      scanId: 1,
+      assembledAt: '2026-01-01T00:00:00.000Z',
+      ledger: [],
+      sideEffects: [],
+      notes: [],
+      segments: { groups: [], segments: [] },
+    }
+    expect(parseAgentPromptPreviewResult(validAgentPreview)).toBe(validAgentPreview)
+    expect(() => parseAgentPromptPreviewResult({ ...validAgentPreview, scanId: 'no' })).toThrow(TypeError)
     const modelChunk = descriptorOf(endpoint.contribution, 'modelChunk')
     const parseSlot = parserOf(parameterCodec(modelChunk, 'slot'))
     expect(parseSlot(0)).toBe(0)
@@ -765,7 +795,7 @@ describe('host row: one handler, two faces', () => {
     expect(withTypert.registrations).toHaveLength(1)
     expect(withTypert.registrations[0]?.package).toBe(ENDPOINT_PACKAGE)
     expect(withTypert.registrations[0]?.face).toBe('host')
-    expect(withTypert.registrations[0]?.invocations).toHaveLength(31)
+    expect(withTypert.registrations[0]?.invocations).toHaveLength(33)
     expect(withTypert.ctx.get(AGENT_ENDPOINT_SERVICE)).toBeDefined()
     expect(withTypert.routes.size).toBe(20)
 

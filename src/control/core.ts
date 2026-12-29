@@ -61,6 +61,7 @@ import {
   chunksPayloadOf,
   composeStoredAgentDocument,
   readAgentDetail,
+  requireStrictAgentDefinition,
 } from './document/index.ts'
 import type { AgentDiagnosticsCounts } from './client-contract/read-resources.ts'
 import { agentDiagnosticCountsOf, controlFindingsOf } from './agent-diagnostics.ts'
@@ -366,6 +367,12 @@ export interface ControlCore {
   listAliases(options?: { readonly cwd?: string | null | undefined }): Promise<AliasCollectionPayload>
   /** One agent resource by provider id + origin + agent name. */
   agentDetail(providerId: string, origin: string, agentName: string, options?: { readonly cwd?: string | null | undefined }): Promise<AgentDetailPayload>
+  /**
+   * Minimal strict-identity assertion for memory preview (#304): resolve the
+   * scope and check the same-generation agents list only. It never reads a
+   * document body, composes blocks or resolves a chain.
+   */
+  assertAgentIdentity(providerId: string, origin: string, agentName: string, options?: { readonly cwd?: string | null | undefined }): Promise<void>
   /** One model resource by model name. */
   modelDetail(modelName: string, options?: { readonly cwd?: string | null | undefined }): Promise<ModelDetailPayload>
   /** All derived chunks of an agent body in ascending slot order; empty body is one 0-byte chunk. */
@@ -1592,8 +1599,12 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         readInputs: () => readAgentResourceInputs(dependencies, scope.projectRoot),
         invalidateScope: () => invalidateRegistries(scopeKeyOf(scope)),
         resourceOf: (agent, counts) => agentResourceOf(agent, counts ?? ZERO_AGENT_DIAGNOSTICS),
-        notFound: (message) => new ResourceNotFoundError(message),
       })
+    },
+
+    async assertAgentIdentity(providerId, origin, agentName, options) {
+      const scope = await resolveScope(dependencies, options)
+      await findAgentDefinition(dependencies, scope.projectRoot ?? undefined, providerId, origin, agentName)
     },
 
     async modelDetail(modelName, options) {
@@ -1681,15 +1692,7 @@ async function findAgentDefinition(
   agentName: string,
 ): Promise<AgentDefinition> {
   const agents = await dependencies.agentRegistry.list({ cwd: projectRoot })
-  const agent = agents.find((candidate) => (
-    candidate.providerId === providerId
-    && candidate.origin === origin
-    && candidate.agentName === agentName
-  ))
-  if (agent === undefined) {
-    throw new ResourceNotFoundError(`unknown agent resource: ${providerId}/${origin}/${agentName}`)
-  }
-  return agent
+  return requireStrictAgentDefinition(agents, { providerId, origin, agentName })
 }
 
 /** One same-generation read of the inputs behind agent resources and their counts (#278). */

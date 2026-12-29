@@ -39,7 +39,6 @@ import {
 } from './client-contract/resource-write-port.ts'
 
 import type { AliasDefinition, PromptPreviewView } from '../contract/index.ts'
-import type { PromptPreviewPort } from './client-contract/preview.ts'
 import type { ControlClientWithCapabilities, GroupSelectionApplyOptions } from './client-contract/index.ts'
 import type {
   AgentResource,
@@ -71,8 +70,15 @@ export interface MemoryControlClientOptions {
    * control core cannot do. Absent is honest — the method then refuses with the
    * same 503 'unavailable' the wire answers when no read face is mounted.
    */
-  readonly preview?: PromptPreviewPort['promptPreview'] | undefined
+  readonly preview?: MemoryPreviewHandler | undefined
 }
+
+/** Injected memory preview read face; the strict identity is optional so existing stubs stay assignable. */
+export type MemoryPreviewHandler = (
+  agentName: string,
+  options?: ControlClientOptions,
+  identity?: { readonly providerId: string; readonly origin: string },
+) => Promise<PromptPreviewView>
 
 /** A post-write digest failure is an explicit internal client error, never a partial report. */
 function writeInternalError(error: unknown): ControlClientError {
@@ -431,14 +437,13 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
 
     async readAgentPromptPreview(target, options) {
       throwIfAborted(options?.signal)
-      if (injectedPreview !== undefined) {
-        try {
-          await core.agentDetail(target.providerId, target.origin, target.agentName, scopeOf(options))
-        } catch (error) {
-          throw composeError(error)
-        }
+      if (injectedPreview === undefined) return await previewOf(target.agentName, options)
+      try {
+        await core.assertAgentIdentity(target.providerId, target.origin, target.agentName, scopeOf(options))
+      } catch (error) {
+        throw composeError(error)
       }
-      return await previewOf(target.agentName, options)
+      return await previewOf(target.agentName, options, { providerId: target.providerId, origin: target.origin })
     },
 
     async registryView(query, options) {
@@ -532,7 +537,11 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
     },
   }
 
-  async function previewOf(agentName: string, options?: ControlClientOptions): Promise<PromptPreviewView> {
+  async function previewOf(
+    agentName: string,
+    options?: ControlClientOptions,
+    identity?: { readonly providerId: string; readonly origin: string },
+  ): Promise<PromptPreviewView> {
     const handler = injectedPreview
     if (handler === undefined) {
       throw new ControlClientError(
@@ -541,6 +550,6 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
         'this in-memory control client has no host preview read face: a preview means running a real assemble(), which the pure control core cannot do',
       )
     }
-    return await handler(agentName, { cwd: scopeOf(options).cwd ?? undefined, signal: options?.signal })
+    return await handler(agentName, { cwd: scopeOf(options).cwd ?? undefined, signal: options?.signal }, identity)
   }
 }

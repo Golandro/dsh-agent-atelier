@@ -18,14 +18,19 @@ export {
   readAgentDetail,
 } from './detail.ts'
 export { DocumentContractError } from './errors.ts'
+export {
+  findStrictAgentDefinition,
+  requireStrictAgentDefinition,
+  strictAgentResourceNotFoundMessage,
+} from './identity.ts'
 
 export type {
   AgentDetailReadContext,
   AgentDocumentFileSource,
-  AgentDocumentIdentity,
   AgentDocumentSourceMismatch,
   AgentResourceReadInputs,
 } from './detail.ts'
+export type { AgentDocumentIdentity } from './identity.ts'
 export type {
   AgentDetailPayload,
   BlockId,

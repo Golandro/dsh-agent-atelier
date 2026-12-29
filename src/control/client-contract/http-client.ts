@@ -13,18 +13,22 @@ import { errorMessage } from './client-errors.ts'
 import { encodeResourcePathSegment, resourceWriteMethodOf, resourceWriteStatusOf } from './resource-write-port.ts'
 import { composeControlSnapshot } from './read-resources.ts'
 import { AGENT_SOURCE_RANK } from '../../contract/index.ts'
+import {
+  ResultValidationError,
+  validateAgentCollectionPayload,
+  validateAgentDetailPayload,
+  validateAliasCollectionPayload,
+  validateModelCollectionPayload,
+} from './result-validation.ts'
 
 import type { ControlClientOptions } from './call-contract.ts'
 import type { ControlClientWithCapabilities } from './capabilities.ts'
 import type { PromptLineageView } from '../prompt-lineage.ts'
 import type {
-  AgentCollectionPayload,
   AgentResource,
   AgentResourceIdentity,
-  AliasCollectionPayload,
   AssembliesPayload,
   FindingsPayload,
-  ModelCollectionPayload,
   ModelResource,
   RegistryLayersPayload,
 } from './read-resources.ts'
@@ -265,9 +269,9 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     ])
     return composeControlSnapshot({
       state,
-      agents: readCollectionPayload<AgentCollectionPayload>(agentsBody, 'agents'),
-      models: readCollectionPayload<ModelCollectionPayload>(modelsBody, 'models'),
-      aliases: readCollectionPayload<AliasCollectionPayload>(aliasesBody, 'aliases'),
+      agents: validatedResult(() => validateAgentCollectionPayload(agentsBody, 'listAgents')),
+      models: validatedResult(() => validateModelCollectionPayload(modelsBody, 'listModels')),
+      aliases: validatedResult(() => validateAliasCollectionPayload(aliasesBody, 'listAliases')),
       findings: readFindingsPayload(findingsBody),
       assemblies: readAssembliesPayload(assembliesBody),
       registryLayers: readRegistryLayersPayload(layersBody),
@@ -361,7 +365,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
 
     async listAgents(call) {
       const body = await request('agents', 'GET', undefined, call)
-      return readCollectionPayload<AgentCollectionPayload>(body, 'agents')
+      return validatedResult(() => validateAgentCollectionPayload(body, 'listAgents'))
     },
 
     async readFindings(call) {
@@ -373,11 +377,13 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     },
 
     async readModels(call) {
-      return readCollectionPayload<ModelCollectionPayload>(await request('models', 'GET', undefined, call), 'models')
+      const body = await request('models', 'GET', undefined, call)
+      return validatedResult(() => validateModelCollectionPayload(body, 'listModels'))
     },
 
     async readAliases(call) {
-      return readCollectionPayload<AliasCollectionPayload>(await request('aliases', 'GET', undefined, call), 'aliases')
+      const body = await request('aliases', 'GET', undefined, call)
+      return validatedResult(() => validateAliasCollectionPayload(body, 'listAliases'))
     },
 
     async readPromptLineage(call) {
@@ -585,12 +591,13 @@ function expectScope(body: JsonRecord, subject: string): void {
   }
 }
 
-function readCollectionPayload<T extends { readonly cwd: string | null; readonly scope: object }>(body: JsonRecord, field: string): T {
-  expectScope(body, field)
-  if (!Array.isArray(body[field])) {
-    throw new ControlClientError(500, 'internal', `control route ${field} is missing or invalid "${field}"`)
+function validatedResult<T>(validate: () => T): T {
+  try {
+    return validate()
+  } catch (error) {
+    if (error instanceof ResultValidationError) throw new ControlClientError(500, 'internal', error.message)
+    throw error
   }
-  return body as unknown as T
 }
 
 function readFindingsPayload(body: JsonRecord): FindingsPayload {
@@ -620,24 +627,11 @@ function readRegistryLayersPayload(body: JsonRecord): RegistryLayersPayload {
 }
 
 function readAgentDetailPayload(body: JsonRecord): AgentDetailPayload {
-  expectScope(body, 'agent detail')
   readAgentResourceMetadata(body)
-  if (typeof body.entryETag !== 'string' || body.entryETag.length === 0) {
-    throw badAgentDetail('is missing or invalid "entryETag"')
-  }
-  readAgentDetailChunks(body.chunks)
-  readAgentDetailDiagnostics(body.diagnostics)
-  readAgentDetailFraming(body.framing)
-  if (!Array.isArray(body.blocks)) {
-    throw badAgentDetail('is missing or invalid "blocks"')
-  }
-  for (const [index, raw] of body.blocks.entries()) {
-    if (!isRecord(raw)) throw badAgentDetail(`blocks[${index}] must be an object`)
-    const { id, kind, file, text } = raw
-    if (typeof id !== 'string' || typeof kind !== 'string' || typeof file !== 'string' || typeof text !== 'string') {
-      throw badAgentDetail(`blocks[${index}] must carry id/kind/file/text strings`)
-    }
-    if (!AGENT_DETAIL_BLOCK_IDS.has(id) || !AGENT_DETAIL_BLOCK_IDS.has(kind)) {
+  validatedResult(() => validateAgentDetailPayload(body, 'agentDetail'))
+  for (const [index, raw] of (body.blocks as readonly unknown[]).entries()) {
+    const block = raw as JsonRecord
+    if (!AGENT_DETAIL_BLOCK_IDS.has(block.id as string) || !AGENT_DETAIL_BLOCK_IDS.has(block.kind as string)) {
       throw badAgentDetail(`blocks[${index}] must carry a valid BlockId`)
     }
   }
@@ -685,39 +679,6 @@ function readAgentResourceMetadata(body: JsonRecord): void {
         throw badAgentDetail(`has an invalid "model[${index}]"`)
       }
     }
-  }
-}
-
-function readAgentDetailChunks(value: unknown): void {
-  if (!Array.isArray(value)) throw badAgentDetail('is missing or invalid "chunks"')
-  for (const [index, raw] of value.entries()) {
-    if (!isRecord(raw)) throw badAgentDetail(`chunks[${index}] must be an object`)
-    if (typeof raw.slot !== 'number' || !Number.isInteger(raw.slot) || raw.slot < 0) {
-      throw badAgentDetail(`chunks[${index}].slot must be a nonnegative integer`)
-    }
-    if (typeof raw.etag !== 'string' || raw.etag.length === 0) {
-      throw badAgentDetail(`chunks[${index}].etag must be a nonempty string`)
-    }
-  }
-}
-
-function readAgentDetailDiagnostics(value: unknown): void {
-  if (!isRecord(value)) throw badAgentDetail('is missing or invalid "diagnostics"')
-  for (const field of ['errors', 'hints']) {
-    const count = value[field]
-    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
-      throw badAgentDetail(`diagnostics.${field} must be a nonnegative integer`)
-    }
-  }
-}
-
-function readAgentDetailFraming(value: unknown): void {
-  if (!isRecord(value)) throw badAgentDetail('is missing or invalid "framing"')
-  if (value.kind !== 'plain' && value.kind !== 'fenced') {
-    throw badAgentDetail('framing.kind must be plain or fenced')
-  }
-  if (value.kind === 'fenced' && (typeof value.opening !== 'string' || typeof value.closing !== 'string')) {
-    throw badAgentDetail('framing must carry opening and closing strings')
   }
 }
 

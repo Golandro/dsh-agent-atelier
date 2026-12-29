@@ -184,6 +184,12 @@ function malformedHandler(): ControlHandler {
         diagnostics: { errors: 0, hints: 1.5 },
       }
     },
+    async agentChainReport() {
+      return { cwd: null, report: {}, exhausted: 'no', healthObservation: {} } as never
+    },
+    async agentPromptPreview() {
+      return { cwd: null, scanId: 'no' } as never
+    },
     async modelDetail() {
       return {
         value: {
@@ -269,6 +275,8 @@ describe('strict result codec runtime validation (#213)', () => {
       expect(agents.ok).toBe(true)
       const detail = await ns.agentDetail!('project-dsh', 'user', 'alpha', PROJECT) as { readonly ok: boolean }
       expect(detail.ok).toBe(true)
+      const agentChain = await ns.agentChainReport!('project-dsh', 'user', 'alpha', PROJECT) as { readonly ok: boolean }
+      expect(agentChain.ok).toBe(true)
       const model = await ns.modelDetail!('chat', PROJECT) as {
         readonly ok: boolean
         readonly value?: { readonly etag?: string; readonly value?: { readonly modelName?: string } }
@@ -306,6 +314,8 @@ describe('strict result codec runtime validation (#213)', () => {
         ['promptLineage', ns.promptLineage!(null), /promptLineage\.value\.layers must be an array/u],
         ['listAgents', ns.listAgents!(null), /listAgents\.agents\[0\]\.diagnostics\.errors must be a nonnegative integer/u],
         ['agentDetail', ns.agentDetail!('project-dsh', 'user', 'alpha', null), /agentDetail\.diagnostics\.hints must be a nonnegative integer/u],
+        ['agentChainReport', ns.agentChainReport!('project-dsh', 'user', 'alpha', null), /chain\.exhausted must be a boolean/u],
+        ['agentPromptPreview', ns.agentPromptPreview!('project-dsh', 'user', 'alpha', null), /promptPreview\.scanId must be a number/u],
         ['modelDetail', ns.modelDetail!('chat', null), /modelDetail\.etag must be a nonempty string/u],
         ['modelChunk', ns.modelChunk!('chat', 0, null), /chunk\.etag must be a nonempty string/u],
         ['agentChunks', ns.agentChunks!('project-dsh', 'user', 'alpha', null), /agentChunks\[0\]\.etag must be a nonempty string/u],

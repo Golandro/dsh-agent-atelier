@@ -18,8 +18,8 @@ import { aliasRegistryLayers, contentTokenOf } from '../catalog/index.ts'
 
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import type { AgentDefinition, AgentRegistry, AliasRegistry } from '../contract/index.ts'
-import { errorMessage, InvalidWriteRequestError } from './client-contract/client-errors.ts'
-import { composeAgentDocument } from './document/index.ts'
+import { errorMessage, InvalidWriteRequestError, ResourceNotFoundError } from './client-contract/client-errors.ts'
+import { composeAgentDocument, requireStrictAgentDefinition } from './document/index.ts'
 import { MAX_EDITS } from './limits.ts'
 import { planRegistryResource, type RegistryLayerReadState, type RegistryWriteReadSet } from './registry-edit.ts'
 import { planDocumentEdits } from './writes.ts'
@@ -162,11 +162,7 @@ export async function readAgentResourceWriteReadSet(
 ): Promise<AgentResourceWriteReadSet> {
   const definition: AgentDefinition | undefined = identity === undefined
     ? await dependencies.agentRegistry.get(name, { cwd: scope.projectRoot ?? undefined })
-    : (await dependencies.agentRegistry.list({ cwd: scope.projectRoot ?? undefined })).find((candidate) => (
-      candidate.providerId === identity.providerId
-      && candidate.origin === identity.origin
-      && candidate.agentName === name
-    ))
+    : await strictAgentReadSetDefinition(dependencies, name, scope, identity)
   if (definition === undefined) throw new InvalidWriteRequestError(`unknown agent resource: "${name}"`)
   let baseText: string | undefined
   try {
@@ -176,6 +172,26 @@ export async function readAgentResourceWriteReadSet(
   }
   if (baseText === undefined) throw new InvalidWriteRequestError(`agent document is unreadable: ${definition.path}`)
   return { kind: 'agent', name, scope, document: composeAgentDocument(definition, baseText) }
+}
+
+/** Resolve a strict identity through the shared document helper, preserving the write envelope error type. */
+async function strictAgentReadSetDefinition(
+  dependencies: ResourceReadDependencies,
+  name: string,
+  scope: WriteScopeSnapshot,
+  identity: { readonly providerId: string; readonly origin: string },
+): Promise<AgentDefinition> {
+  const agents = await dependencies.agentRegistry.list({ cwd: scope.projectRoot ?? undefined })
+  try {
+    return requireStrictAgentDefinition(agents, {
+      providerId: identity.providerId,
+      origin: identity.origin,
+      agentName: name,
+    })
+  } catch (error) {
+    if (error instanceof ResourceNotFoundError) throw new InvalidWriteRequestError(error.message)
+    throw error
+  }
 }
 
 /** Capture all registry layers' raw bytes plus the catalog snapshot used for fallback/built-ins. */

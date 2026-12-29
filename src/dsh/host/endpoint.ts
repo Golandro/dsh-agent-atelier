@@ -23,6 +23,16 @@ import {
   ENDPOINT_PARAMETER_TYPE_SYMBOLS,
 } from '../../control/client-contract/endpoint-operations.ts'
 import {
+  ResultValidationError,
+  validateAgentCollectionPayload,
+  validateAgentDetailPayload,
+  validateAliasCollectionPayload,
+  validateChunkPayload,
+  validateChunkPayloadList,
+  validateModelCollectionPayload,
+  validateModelDetailPayload,
+} from '../../control/client-contract/result-validation.ts'
+import {
   REGISTRY_KINDS,
   REGISTRY_SPACES,
   REGISTRY_VIEW_DIRECTIONS,
@@ -316,14 +326,17 @@ const composeResultCodec = strictResultCodec('dsh-agent-atelier#compose-result',
   return value
 })
 
-const chainResultCodec = strictResultCodec('dsh-agent-atelier#chain-result', (value) => {
+function parseChainResult(value: unknown): unknown {
   const result = expectRecord(value, 'chain')
   expectCwd(result, 'chain')
   expectRecord(result.report, 'chain.report')
   if (typeof result.exhausted !== 'boolean') throw new TypeError('chain.exhausted must be a boolean')
   expectRecord(result.healthObservation, 'chain.healthObservation')
   return value
-})
+}
+
+const chainResultCodec = strictResultCodec('dsh-agent-atelier#chain-result', parseChainResult)
+const agentChainReportResultCodec = strictResultCodec('dsh-agent-atelier#agentChainReport-result', parseChainResult)
 
 const planResultCodec = strictResultCodec('dsh-agent-atelier#plan-result', (value) => {
   const result = expectRecord(value, 'plan')
@@ -373,7 +386,7 @@ const invalidateResultCodec = strictResultCodec('dsh-agent-atelier#invalidate-re
   return value
 })
 
-const promptPreviewResultCodec = strictResultCodec('dsh-agent-atelier#prompt-preview-result', (value) => {
+function parsePromptPreviewResult(value: unknown): unknown {
   const result = expectRecord(value, 'promptPreview')
   expectCwd(result, 'promptPreview')
   if (typeof result.scanId !== 'number') throw new TypeError('promptPreview.scanId must be a number')
@@ -384,130 +397,49 @@ const promptPreviewResultCodec = strictResultCodec('dsh-agent-atelier#prompt-pre
   }
   expectRecord(result.segments, 'promptPreview.segments')
   return value
-})
-
-function collectionCodec(
-  symbol: string,
-  subject: string,
-  field: string,
-  validateItem?: (item: unknown, itemSubject: string) => void,
-): TypertCodec {
-  return strictResultCodec(symbol, (value) => {
-    const result = expectRecord(value, subject)
-    expectCwd(result, subject)
-    expectRecord(result.scope, `${subject}.scope`)
-    if (!Array.isArray(result[field])) throw new TypeError(`${subject}.${field} must be an array`)
-    if (validateItem !== undefined) {
-      for (const [index, item] of result[field].entries()) {
-        validateItem(item, `${subject}.${field}[${index}]`)
-      }
-    }
-    return value
-  })
 }
 
-/** Agent diagnostics counts must always be present nonnegative integers (#278). */
-function expectAgentDiagnostics(value: unknown, subject: string): void {
-  const diagnostics = expectRecord(value, subject)
-  for (const field of ['errors', 'hints']) {
-    const count = diagnostics[field]
-    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
-      throw new TypeError(`${subject}.${field} must be a nonnegative integer`)
-    }
+const promptPreviewResultCodec = strictResultCodec('dsh-agent-atelier#prompt-preview-result', parsePromptPreviewResult)
+const agentPromptPreviewResultCodec = strictResultCodec('dsh-agent-atelier#agentPromptPreview-result', parsePromptPreviewResult)
+
+/** Run one shared pure validator; its field-path error becomes a strict-codec `TypeError`. */
+function sharedValidated<T>(validate: () => T): T {
+  try {
+    return validate()
+  } catch (error) {
+    if (error instanceof ResultValidationError) throw new TypeError(error.message)
+    throw error
   }
 }
 
-const listAgentsResultCodec = collectionCodec(
-  'dsh-agent-atelier#list-agents-result',
-  'listAgents',
-  'agents',
-  (raw, subject) => {
-    const agent = expectRecord(raw, subject)
-    expectAgentDiagnostics(agent.diagnostics, `${subject}.diagnostics`)
-  },
-)
-const listModelsResultCodec = collectionCodec('dsh-agent-atelier#list-models-result', 'listModels', 'models')
-const listAliasesResultCodec = collectionCodec('dsh-agent-atelier#list-aliases-result', 'listAliases', 'aliases')
+const listAgentsResultCodec = strictResultCodec('dsh-agent-atelier#list-agents-result', (value) => (
+  sharedValidated(() => validateAgentCollectionPayload(value, 'listAgents'))
+))
+const listModelsResultCodec = strictResultCodec('dsh-agent-atelier#list-models-result', (value) => (
+  sharedValidated(() => validateModelCollectionPayload(value, 'listModels'))
+))
+const listAliasesResultCodec = strictResultCodec('dsh-agent-atelier#list-aliases-result', (value) => (
+  sharedValidated(() => validateAliasCollectionPayload(value, 'listAliases'))
+))
 
-function expectDetailValue(
-  value: unknown,
-  subject: string,
-  requiresDocument = false,
-  requiresAgentDiagnostics = false,
-): void {
-  const result = expectRecord(value, subject)
-  expectCwd(result, subject)
-  expectRecord(result.scope, `${subject}.scope`)
-  if (result.entryETag !== null && typeof result.entryETag !== 'string') {
-    throw new TypeError(`${subject}.entryETag must be a string or null`)
-  }
-  if (!Array.isArray(result.chunks)) throw new TypeError(`${subject}.chunks must be an array`)
-  if (requiresAgentDiagnostics) expectAgentDiagnostics(result.diagnostics, `${subject}.diagnostics`)
-  if (requiresDocument) {
-    const framing = expectRecord(result.framing, `${subject}.framing`)
-    if (framing.kind !== 'plain' && framing.kind !== 'fenced') {
-      throw new TypeError(`${subject}.framing.kind must be plain or fenced`)
-    }
-    if (framing.kind === 'fenced') {
-      if (typeof framing.opening !== 'string' || typeof framing.closing !== 'string') {
-        throw new TypeError(`${subject}.framing must carry opening and closing strings`)
-      }
-    }
-    if (!Array.isArray(result.blocks)) throw new TypeError(`${subject}.blocks must be an array`)
-    for (const [index, raw] of result.blocks.entries()) {
-      const block = expectRecord(raw, `${subject}.blocks[${index}]`)
-      if (typeof block.id !== 'string' || typeof block.kind !== 'string'
-        || typeof block.file !== 'string' || typeof block.text !== 'string') {
-        throw new TypeError(`${subject}.blocks[${index}] must carry id/kind/file/text strings`)
-      }
-    }
-  }
-}
-
-function detailCodec(
-  symbol: string,
-  subject: string,
-  requiresDocument = false,
-  requiresAgentDiagnostics = false,
-): TypertCodec {
-  return strictResultCodec(symbol, (value) => {
-    expectDetailValue(value, subject, requiresDocument, requiresAgentDiagnostics)
-    return value
-  })
-}
-
-const agentDetailResultCodec = detailCodec('dsh-agent-atelier#agent-detail-result', 'agentDetail', true, true)
+const agentDetailResultCodec = strictResultCodec('dsh-agent-atelier#agent-detail-result', (value) => (
+  sharedValidated(() => validateAgentDetailPayload(value, 'agentDetail'))
+))
 const modelDetailResultCodec = strictResultCodec('dsh-agent-atelier#model-detail-result', (value) => {
   expectReadResult(value, 'modelDetail')
   const read = value as Record<string, unknown>
-  expectDetailValue(read.value, 'modelDetail.value')
+  sharedValidated(() => validateModelDetailPayload(read.value, 'modelDetail.value'))
   return value
 })
 
-function readChunkValue(value: unknown, subject: string): void {
-  const result = expectRecord(value, subject)
-  if (typeof result.slot !== 'number' || !Number.isInteger(result.slot) || result.slot < 0) {
-    throw new TypeError(`${subject}.slot must be a nonnegative integer`)
-  }
-  if (typeof result.etag !== 'string' || result.etag.length === 0) {
-    throw new TypeError(`${subject}.etag must be a nonempty string`)
-  }
-  if (typeof result.text !== 'string') throw new TypeError(`${subject}.text must be a string`)
-}
-
-const chunkResultCodec = strictResultCodec('dsh-agent-atelier#chunk-result', (value) => {
-  readChunkValue(value, 'chunk')
-  return value
-})
+const chunkResultCodec = strictResultCodec('dsh-agent-atelier#chunk-result', (value) => (
+  sharedValidated(() => validateChunkPayload(value, 'chunk'))
+))
 
 function chunkListResultCodec(key: EndpointResultCodecKey): TypertCodec {
-  return strictResultCodec(`dsh-agent-atelier#${key}-result`, (value) => {
-    if (!Array.isArray(value)) throw new TypeError(`${key} must be an array`)
-    for (const [index, item] of value.entries()) {
-      readChunkValue(item, `${key}[${index}]`)
-    }
-    return value
-  })
+  return strictResultCodec(`dsh-agent-atelier#${key}-result`, (value) => (
+    sharedValidated(() => validateChunkPayloadList(value, key))
+  ))
 }
 
 const agentChunksResultCodec = chunkListResultCodec('agentChunks')
@@ -776,11 +708,13 @@ const resultCodecs: Readonly<Record<EndpointResultCodecKey, TypertCodec>> = {
   registryView: registryViewResultCodec,
   compose: composeResultCodec,
   chain: chainResultCodec,
+  agentChainReport: agentChainReportResultCodec,
   plan: planResultCodec,
   commit: commitResultCodec,
   applyRegistryEdit: registryResultCodec,
   invalidate: invalidateResultCodec,
   promptPreview: promptPreviewResultCodec,
+  agentPromptPreview: agentPromptPreviewResultCodec,
   promptLineage: promptLineageResultCodec,
   listAgents: listAgentsResultCodec,
   listModels: listModelsResultCodec,
@@ -836,11 +770,13 @@ export interface HostEndpointService {
   registryView(...args: Parameters<AgentAtelierRpcNamespace['registryView']>): ReturnType<ControlHandler['registryView']>
   compose(...args: Parameters<AgentAtelierRpcNamespace['compose']>): ReturnType<ControlHandler['compose']>
   chain(...args: Parameters<AgentAtelierRpcNamespace['chain']>): ReturnType<ControlHandler['chain']>
+  agentChainReport(...args: Parameters<AgentAtelierRpcNamespace['agentChainReport']>): ReturnType<ControlHandler['agentChainReport']>
   plan(...args: Parameters<AgentAtelierRpcNamespace['plan']>): ReturnType<ControlHandler['plan']>
   commit(...args: Parameters<AgentAtelierRpcNamespace['commit']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
   applyRegistryEdit(...args: Parameters<AgentAtelierRpcNamespace['applyRegistryEdit']>): Promise<{ readonly cwd: string | null; readonly report: WriteReport }>
   invalidate(...args: Parameters<AgentAtelierRpcNamespace['invalidate']>): ReturnType<ControlHandler['invalidate']>
   promptPreview(...args: Parameters<AgentAtelierRpcNamespace['promptPreview']>): ReturnType<ControlHandler['promptPreview']>
+  agentPromptPreview(...args: Parameters<AgentAtelierRpcNamespace['agentPromptPreview']>): ReturnType<ControlHandler['agentPromptPreview']>
   promptLineage(...args: Parameters<AgentAtelierRpcNamespace['promptLineage']>): ReturnType<ControlHandler['promptLineage']>
   listAgents(...args: Parameters<AgentAtelierRpcNamespace['listAgents']>): ReturnType<ControlHandler['listAgents']>
   listModels(...args: Parameters<AgentAtelierRpcNamespace['listModels']>): ReturnType<ControlHandler['listModels']>
@@ -1060,6 +996,16 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
       return await capture(cwd ?? null, () => handler.chain(agentName, cwd, { signal }))
     },
 
+    async agentChainReport(
+      providerId: string,
+      origin: string,
+      agentName: string,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): ReturnType<ControlHandler['agentChainReport']> {
+      return await capture(cwd ?? null, () => handler.agentChainReport(providerId, origin, agentName, cwd, { signal }))
+    },
+
     async plan(edits: readonly DocumentEdit[], cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['plan']> {
       return await capture(cwd ?? null, () => handler.plan(edits, cwd, { signal }))
     },
@@ -1090,6 +1036,16 @@ export function createHostEndpoint(handler: ControlHandler, options: HostEndpoin
 
     async promptPreview(agentName: string, cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptPreview']> {
       return await capture(cwd ?? null, () => handler.promptPreview(agentName, cwd, { signal }))
+    },
+
+    async agentPromptPreview(
+      providerId: string,
+      origin: string,
+      agentName: string,
+      cwd?: string | null,
+      signal?: AbortSignal,
+    ): ReturnType<ControlHandler['agentPromptPreview']> {
+      return await capture(cwd ?? null, () => handler.agentPromptPreview(providerId, origin, agentName, cwd, { signal }))
     },
 
     async promptLineage(cwd?: string | null, signal?: AbortSignal): ReturnType<ControlHandler['promptLineage']> {

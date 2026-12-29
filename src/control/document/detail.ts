@@ -25,6 +25,8 @@ import type { AgentDefinition } from '../../contract/index.ts'
 import type { AgentDiagnosticsCounts, AgentResource } from '../client-contract/read-resources.ts'
 import { composeAgentDocument } from './compose.ts'
 import { DocumentContractError } from './errors.ts'
+import { requireStrictAgentDefinition } from './identity.ts'
+import type { AgentDocumentIdentity } from './identity.ts'
 import type { AgentDetailPayload, ComposedAgentDocument } from './types.ts'
 
 /** Minimal file-read port needed by stored-document composition. */
@@ -36,13 +38,6 @@ export interface AgentDocumentFileSource {
 export interface AgentResourceReadInputs {
   readonly agents: readonly AgentDefinition[]
   readonly counts: ReadonlyMap<string, AgentDiagnosticsCounts>
-}
-
-/** Strict identity of one agent resource read. */
-export interface AgentDocumentIdentity {
-  readonly providerId: string
-  readonly origin: string
-  readonly agentName: string
 }
 
 /** Why one raw file read disagrees with the same-generation agent definition. */
@@ -62,8 +57,6 @@ export interface AgentDetailReadContext {
   readonly invalidateScope: () => void | Promise<void>
   /** Shared read-resource projection for the same-generation agent + counts. */
   readonly resourceOf: (agent: AgentDefinition, counts: AgentDiagnosticsCounts | undefined) => AgentResource
-  /** Caller-owned not-found error (keeps document independent of client-errors runtime). */
-  readonly notFound: (message: string) => Error
 }
 
 /**
@@ -122,14 +115,7 @@ async function readDetailAttempt(
   context: AgentDetailReadContext,
 ): Promise<AgentDetailAttempt> {
   const { agents, counts } = await context.readInputs()
-  const agent = agents.find((candidate) => (
-    candidate.providerId === identity.providerId
-    && candidate.origin === identity.origin
-    && candidate.agentName === identity.agentName
-  ))
-  if (agent === undefined) {
-    throw context.notFound(`unknown agent resource: ${identity.providerId}/${identity.origin}/${identity.agentName}`)
-  }
+  const agent = requireStrictAgentDefinition(agents, identity)
   const { baseText, document } = await readStoredAgentDocument(context.fileSystem, agent)
   return {
     agent,

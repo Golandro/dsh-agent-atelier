@@ -97,6 +97,7 @@ describe('agent-atelier plugin', () => {
       'applyRegistryEdit',
       'applyResourcePlan',
       'assemblies',
+      'assertAgentIdentity',
       'chainReport',
       'commit',
       'compose',

@@ -66,7 +66,7 @@ const ENTRY_AUTHORIZATION = {
   'src/control/client-contract/index.ts': { runtime: ['control'], typeOnly: [] },
   // control/document 子层公共入口：父 control 运行期委托，浏览器安全子层仅纯类型消费（不进入运行期闭包）。
   'src/control/document/index.ts': { runtime: ['control'], typeOnly: ['control/client-contract'] },
-  'src/control/client-contract/client-errors.ts': { runtime: ['control', 'client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
+  'src/control/client-contract/client-errors.ts': { runtime: ['control', 'control/document', 'client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
   'src/control/client-contract/diagnostic-text.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
   'src/control/client-contract/endpoint-operations.ts': { runtime: ['dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
   'src/control/client-contract/http-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
@@ -74,6 +74,7 @@ const ENTRY_AUTHORIZATION = {
   'src/control/client-contract/query.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
   'src/control/client-contract/read-resources.ts': { runtime: ['control'], typeOnly: ['control/document'] },
   'src/control/client-contract/resource-write-port.ts': { runtime: ['control'], typeOnly: [] },
+  'src/control/client-contract/result-validation.ts': { runtime: ['control/client-contract', 'dsh/host'], typeOnly: [] },
   'src/control/client-contract/rpc-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
   'src/control/client-contract/surface.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
   'src/dsh/host/index.ts': { runtime: ['entry'], typeOnly: [] },

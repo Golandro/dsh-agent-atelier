@@ -148,6 +148,13 @@ export interface AgentAtelierRpcNamespace {
     cwd?: string | null,
     signal?: AbortSignal,
   ): Promise<RpcControlResult<RpcChainPayload>>
+  agentChainReport(
+    providerId: string,
+    origin: string,
+    agentName: string,
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<RpcChainPayload>>
   plan(
     edits: readonly DocumentEdit[],
     cwd?: string | null,
@@ -165,6 +172,13 @@ export interface AgentAtelierRpcNamespace {
   ): Promise<RpcControlResult<EndpointRegistryPayload>>
   invalidate(cwd?: string | null, signal?: AbortSignal): Promise<RpcControlResult<EndpointInvalidatePayload>>
   promptPreview(
+    agentName: string,
+    cwd?: string | null,
+    signal?: AbortSignal,
+  ): Promise<RpcControlResult<PromptPreviewResponse>>
+  agentPromptPreview(
+    providerId: string,
+    origin: string,
     agentName: string,
     cwd?: string | null,
     signal?: AbortSignal,
@@ -783,7 +797,10 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     },
 
     async readAgentChainReport(target, call) {
-      const result = await invoke((namespace, cwd, signal) => namespace.chain(target.agentName, cwd, signal), call)
+      const result = await invoke(
+        (namespace, cwd, signal) => namespace.agentChainReport(target.providerId, target.origin, target.agentName, cwd, signal),
+        call,
+      )
       return {
         report: result.report,
         exhausted: result.exhausted,
@@ -816,7 +833,10 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     },
 
     async readAgentPromptPreview(target, call) {
-      const response = await invoke((namespace, cwd, signal) => namespace.promptPreview(target.agentName, cwd, signal), call)
+      const response = await invoke(
+        (namespace, cwd, signal) => namespace.agentPromptPreview(target.providerId, target.origin, target.agentName, cwd, signal),
+        call,
+      )
       return previewViewOf(response, target.agentName)
     },
 
