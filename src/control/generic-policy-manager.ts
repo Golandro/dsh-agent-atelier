@@ -26,7 +26,7 @@ import {
   upsertGroupStateFile,
   type GroupStateEntry,
 } from './group-state-file.ts'
-import { atomicWriteFile } from './writes.ts'
+import { writePreparedFile } from './write-kernel/index.ts'
 
 import type { ControlFileSystem } from '../catalog/ports.ts'
 import type {
@@ -194,7 +194,7 @@ export function createGenericPolicyManager(dependencies: GenericPolicyManagerDep
     }
     const value: GroupSelectionWriteResult = { groupKey, layer: layer.name, path: read.path, changed: edit.changed }
     if (!edit.changed) return { outcome: 'ok', value }
-    const written = await atomicWriteFile(read.path, edit.text, fileSystem)
+    const written = await writePreparedFile(read.path, edit.text, fileSystem)
     if (!written.ok) {
       return {
         outcome: 'failure',
@@ -277,7 +277,7 @@ export function createGenericPolicyManager(dependencies: GenericPolicyManagerDep
         return { outcome: 'corrupt', diagnostics: layerDiagnostics(edit.diagnostics, layer, read.path) }
       }
       if (!edit.changed) return { outcome: 'not-found' }
-      const written = await atomicWriteFile(read.path, edit.text, fileSystem)
+      const written = await writePreparedFile(read.path, edit.text, fileSystem)
       if (!written.ok) {
         return {
           outcome: 'failure',

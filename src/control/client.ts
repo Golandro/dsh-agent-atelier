@@ -15,7 +15,8 @@
  * {@link ControlClientError} carrying the wire status and the per-file report,
  * and an aborted call rejects with an `AbortError`.
  */
-import { planDirtyEdits, type ControlCore } from './core.ts'
+import type { ControlCore } from './core.ts'
+import { planDirtyEdits } from './legacy-writes.ts'
 import {
   composeError,
   ControlClientError,
@@ -59,8 +60,7 @@ import type {
   GroupSelectionRequest,
   GroupSelectionWriteReport,
 } from './group-write-contract.ts'
-import type { RegistryEdit } from './registry-edit-contract.ts'
-import type { ResourceApplyResult, WritePlan, WriteReport } from './write-contract.ts'
+import type { RegistryEdit, ResourceApplyResult, WritePlan, WriteReport } from './write-kernel/index.ts'
 import type { AgentDetailPayload } from './document/index.ts'
 
 /**

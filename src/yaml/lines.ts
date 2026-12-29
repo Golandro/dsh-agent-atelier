@@ -3,7 +3,7 @@
  *
  * One key-name charset, one top-level key splitter, one indentation measure.
  * The readers (`src/catalog/frontmatter.ts`, `src/catalog/registry-file.ts`)
- * and the writers (`control/frontmatter-edit.ts`, `control/registry-edit.ts`)
+ * and the writers (`control/document/frontmatter-edit.ts`, `control/write-kernel/registry-edit.ts`)
  * call these instead of spelling the same regex and whitespace rules again.
  * The wire pre-check stays its own defense-in-depth layer but uses the same
  * `KEY_NAME_RE`.

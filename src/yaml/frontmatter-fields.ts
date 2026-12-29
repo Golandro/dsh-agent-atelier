@@ -7,7 +7,7 @@
  * from it instead of spelling their own list:
  *
  *   - the reader's known-key / value-shape table (`src/catalog/frontmatter.ts`)
- *   - the writer's scalar-vs-array compiler (`control/frontmatter-edit.ts`)
+ *   - the writer's scalar-vs-array compiler (`control/document/frontmatter-edit.ts`)
  *   - the wire's field whitelist (`dsh/host/wire.ts`)
  *   - discovery's projection into `AgentDefinition` (`src/catalog/discovery.ts`)
  *

@@ -16,8 +16,8 @@
 import { isAbsolute } from 'node:path'
 
 import { errorMessage, isAbortError, throwIfAborted } from './client-contract/client-errors.ts'
-import { planDirtyEdits } from './core.ts'
 import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
+import { planDirtyEdits } from './legacy-writes.ts'
 import { manifestTokenOfModelDetail } from './read-manifest.ts'
 
 import type { PromptPreviewResponse } from '../contract/index.ts'
@@ -48,13 +48,9 @@ import type {
   GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
 } from './group-write-contract.ts'
-import type { RegistryEdit } from './registry-edit-contract.ts'
+import type { RegistryEdit } from './write-kernel/index.ts'
 import type { ControlStatePayload } from './client-contract/read-contract.ts'
-import type {
-  WritePlan,
-  WriteRejection,
-  WriteReport,
-} from './write-contract.ts'
+import type { WritePlan, WriteRejection, WriteReport } from './write-kernel/index.ts'
 import type { AgentDetailPayload, ComposedAgentDocument } from './document/index.ts'
 
 /** Largest cwd accepted by the soft workspace scope boundary. */

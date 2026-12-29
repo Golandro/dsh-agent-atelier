@@ -14,7 +14,7 @@
 
 - **实现**：`src/yaml/frontmatter-fields.ts`（`FRONTMATTER_FIELDS`、`FrontmatterFieldSpec`、`FrontmatterFieldKind` 及派生导出）；经 yaml 域唯一公共入口 `src/yaml/index.ts` 导出。
 - **配套导出**：`FRONTMATTER_FIELD_KEYS`、`SCALAR_FRONTMATTER_FIELDS`、`ARRAY_FRONTMATTER_FIELDS`、`isFrontmatterField`、`frontmatterFieldKind`。这些全部由本表派生，不维护第二份名单。
-- **类型来源**：`FrontmatterField` 联合定义在 `src/contract/types.ts`；本表 import 该类型并受其约束。`src/catalog/frontmatter.ts`、`src/control/frontmatter-edit.ts`、`src/dsh/host/wire.ts`、`src/catalog/discovery.ts` 四个消费者从这里取字段集合与形状。
+- **类型来源**：`FrontmatterField` 联合定义在 `src/contract/types.ts`；本表 import 该类型并受其约束。`src/catalog/frontmatter.ts`、`src/control/document/frontmatter-edit.ts`、`src/dsh/host/wire.ts`、`src/catalog/discovery.ts` 四个消费者从这里取字段集合与形状。
 
 ### 3. 行为契约
 
@@ -45,7 +45,7 @@
 
 ### 7. 示例或测试指针
 
-- 消费者：`src/catalog/frontmatter.ts`、`src/catalog/discovery.ts`、`src/control/frontmatter-edit.ts`、`src/dsh/host/wire.ts`。
+- 消费者：`src/catalog/frontmatter.ts`、`src/catalog/discovery.ts`、`src/control/document/frontmatter-edit.ts`、`src/dsh/host/wire.ts`。
 - 测试：[test/frontmatter.test.ts](../../test/frontmatter.test.ts)（字段形状、未知键、空值语义）、[test/control-frontmatter-edit.test.ts](../../test/control-frontmatter-edit.test.ts)（标量/数组编译与未知字段拒绝）、[test/host-wiring.test.ts](../../test/host-wiring.test.ts)（wire 字段白名单与端到端编辑）。
 
 ### 8. 相关链接
@@ -96,7 +96,7 @@
 
 ### 7. 示例或测试指针
 
-- 类型使用：`src/yaml/frontmatter-fields.ts`、`src/control/frontmatter-edit.ts`、`src/dsh/host/wire.ts`、`src/catalog/frontmatter.ts`。
+- 类型使用：`src/yaml/frontmatter-fields.ts`、`src/control/document/frontmatter-edit.ts`、`src/dsh/host/wire.ts`、`src/catalog/frontmatter.ts`。
 - 测试：[test/frontmatter.test.ts](../../test/frontmatter.test.ts)（已知字段与坏形状）、[test/control-frontmatter-edit.test.ts](../../test/control-frontmatter-edit.test.ts)（字段编译与未知字段）、[test/host-wiring.test.ts](../../test/host-wiring.test.ts)（wire 字段白名单）。
 
 ### 8. 相关链接

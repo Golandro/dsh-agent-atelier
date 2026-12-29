@@ -9,7 +9,7 @@
  * 闭集把它们记作 `never`，所以任何键都落不进联合。期望：各报 `TS2322`。
  */
 import type { AgentDiagnostic, AliasDiagnostic } from '../../../src/contract/types.ts'
-import type { WriteRejection, WriteResult } from '../../../src/control/write-contract.ts'
+import type { WriteRejection, WriteResult } from '../../../src/control/write-kernel/write-contract.ts'
 
 export const ioErrorKeyed: WriteResult = {
   ok: false,

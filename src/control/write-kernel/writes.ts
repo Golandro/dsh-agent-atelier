@@ -12,16 +12,13 @@
  */
 import { dirname } from 'node:path'
 
-import { parseAgentDocument, readRegistryLayer } from '../catalog/index.ts'
+import { parseAgentDocument, readRegistryLayer } from '../../catalog/index.ts'
 
-import type { ControlFileSystem } from '../catalog/ports.ts'
-import { errorMessage } from './client-contract/client-errors.ts'
-import { assembleAgentDocument } from './document/index.ts'
-import { applyFrontmatterField } from './frontmatter-edit.ts'
-import type { DiagnosticParams, WriteDiagnosticKey } from '../contract/index.ts'
-import type {
-  DocumentEdit,
-} from './document/types.ts'
+import type { ControlFileSystem } from '../../catalog/index.ts'
+import { errorMessage } from '../client-contract/client-errors.ts'
+import { applyFrontmatterField, assembleAgentDocument } from '../document/index.ts'
+import type { DiagnosticParams, WriteDiagnosticKey } from '../../contract/index.ts'
+import type { DocumentEdit } from '../document/index.ts'
 import type {
   WritePlan,
   WritePlanEntry,
@@ -29,7 +26,7 @@ import type {
   WriteRejectionCode,
   WriteResult,
 } from './write-contract.ts'
-import type { BlockId, ComposedAgentDocument } from './document/index.ts'
+import type { BlockId, ComposedAgentDocument } from '../document/index.ts'
 
 /**
  * Plan the writes for one composed document's edits — sync and pure: no I/O,
@@ -227,4 +224,18 @@ export async function atomicWriteFile(file: string, content: string, fileSystem:
     return { ok: false, file, code: 'io-error', message: `post-write verification failed: ${file}` }
   }
   return { ok: true, file }
+}
+
+/**
+ * Public generic prepared-file commit used by the parent generic policy
+ * manager (#306). The low-level atomicWriteFile stays an internal seam
+ * (only deep-importable by the kernel internal test); this named operation is
+ * the only public path that writes a prepared file outside a WritePlan.
+ */
+export async function writePreparedFile(
+  file: string,
+  content: string,
+  fileSystem: ControlFileSystem,
+): Promise<WriteResult> {
+  return await atomicWriteFile(file, content, fileSystem)
 }

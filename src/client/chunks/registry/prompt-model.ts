@@ -123,7 +123,7 @@ export function canEditPrompt(card: PromptCard): boolean {
  * 草稿 → 一笔 setSysPrompt。
  *
  * - 空白草稿 = 移除字段：宿主侧 `sysPrompt: undefined` 走删行分支（空串在
- *   registry-edit.ts 也按「缺席」处理，这里显式给 undefined，语义更直白）；
+ *   write-kernel/registry-edit.ts 也按「缺席」处理，这里显式给 undefined，语义更直白）；
  * - 只读条目没有编辑（视图不给入口，这里再拦一次）。
  */
 export function setSysPromptEditOf(card: PromptCard, text: string): RegistryEdit | null {

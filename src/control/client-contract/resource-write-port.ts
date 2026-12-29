@@ -22,8 +22,8 @@ import type { AliasDefinition } from '../../contract/index.ts'
 import type { ControlClientOptions } from './call-contract.ts'
 import type { AgentResource, AgentResourceIdentity, ModelResource } from './read-resources.ts'
 import type { DocumentEdit } from '../document/types.ts'
-import type { RegistryEdit } from '../registry-edit-contract.ts'
-import type { WritePlan, WriteReport } from '../write-contract.ts'
+import type { RegistryEdit } from '../write-kernel/registry-edit-contract.ts'
+import type { WritePlan, WriteReport } from '../write-kernel/write-contract.ts'
 
 /** Split path segment encoder used by the HTTP adapter for resource identities. */
 export function encodeResourcePathSegment(segment: string): string {

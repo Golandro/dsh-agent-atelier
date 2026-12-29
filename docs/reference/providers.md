@@ -173,7 +173,7 @@
 
 - **实现**：`src/providers/fs/write.ts`；经 `src/providers/fs/index.ts` 导出。
 - **返回契约**：`ControlFileSystem`（`src/catalog/ports.ts` 的窄子入口）。
-- **使用方**：`src/control/writes.ts` 的 `atomicWriteFile` / `commitPlan`、`src/control/registry-edit.ts`；宿主装配把该端口注入 control。
+- **使用方**：`src/control/write-kernel/writes.ts` 的 `atomicWriteFile` / `commitPlan`、`src/control/write-kernel/registry-edit.ts`；宿主装配把该端口注入 control。
 - **依赖**：`node:fs/promises` 的 `mkdir` / `readFile` / `rename` / `rm` / `writeFile` 与 `node:crypto` 的 `randomUUID`；读缺席归一复用 `src/providers/fs/absence.ts`。
 
 ### 3. 行为契约
@@ -203,11 +203,11 @@
 
 - 新增写后端：实现 `ControlFileSystem` 并在 `src/providers/fs/index.ts` 暴露；必须保留独占新建、覆盖重命名与缺席读取语义。
 - 临时名规则属于适配器，顺序、`0600`、读回校验与清理属于 control；不要在适配器中提前 rename 或校验内容，也不要把临时名策略下沉进 control。
-- 变更临时路径格式时同步检查 `src/control/writes.ts` 的验证/清理与平台测试。
+- 变更临时路径格式时同步检查 `src/control/write-kernel/writes.ts` 的验证/清理与平台测试。
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/control/writes.ts`、`src/control/registry-edit.ts`、宿主装配的 control 依赖。
+- 调用方：`src/control/write-kernel/writes.ts`、`src/control/write-kernel/registry-edit.ts`、宿主装配的 control 依赖。
 - 测试：[test/control-node-write.test.ts](../../test/control-node-write.test.ts)（临时名、`wx`、rename、absence）、[test/control-core.test.ts](../../test/control-core.test.ts)（提交失败与清理）、[test/platform/posix.test.ts](../../test/platform/posix.test.ts)（`0600`）、[test/platform/windows.test.ts](../../test/platform/windows.test.ts)（平台差异）。
 
 ### 8. 相关链接

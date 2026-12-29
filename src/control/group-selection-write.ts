@@ -15,7 +15,7 @@ import {
   unlinkSelectionEntry,
 } from './group-selection.ts'
 import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
-import { writeBaseOf, type WriteBaseDigest } from './resource-writes.ts'
+import { writeBaseOf, type WriteBaseDigest } from './write-kernel/index.ts'
 
 import type {
   GroupSelectionRecord,
@@ -32,7 +32,7 @@ import type {
 import type {
   GroupSelectionRequest,
 } from './group-write-contract.ts'
-import type { WriteRejection, WriteRejectionCode } from './write-contract.ts'
+import type { WriteRejection, WriteRejectionCode } from './write-kernel/index.ts'
 
 /** Maximum accepted unlink target entry length. */
 export const MAX_GROUP_ENTRY_LENGTH = 4096

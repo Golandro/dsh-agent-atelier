@@ -21,8 +21,8 @@ import type {
   ModelDefinition,
   ModelRoute,
 } from '../contract/index.ts'
-import { modelLandingOf } from './model-entry.ts'
-import type { ModelLandingReadOnlyReason } from './model-entry.ts'
+import { modelLandingOf } from './write-kernel/index.ts'
+import type { ModelLandingReadOnlyReason } from './write-kernel/index.ts'
 import {
   compareName,
   createRegistryRelationContext,

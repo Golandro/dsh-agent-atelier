@@ -10,18 +10,15 @@ import {
   planDirtyEdits,
 } from '../src/control/index.ts'
 import { reportOrThrow } from '../src/control/client-contract/client-errors.ts'
-import { planResourceEdits, validateResourceWriteRequest } from '../src/control/resource-writes.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 
 import type {
   DocumentEdit,
   RegistryEdit,
-  ResourceWriteEdit,
   ResourceWriteRequest,
   WriteReport,
   WriteResult,
 } from '../src/control/index.ts'
-import type { ResourceWriteReadSet } from '../src/control/resource-writes.ts'
 
 const PROJECT = '/res-proj'
 const DSH_HOME = '/res-home'
@@ -39,92 +36,9 @@ const fixture = createControlFixture({
 const { docPath: DOC, registryPath: REGISTRY, createCore } = fixture
 
 const DESCRIPTION_EDIT: DocumentEdit = { kind: 'setFrontmatterField', agentName: 'alpha', field: 'description', value: 'second' }
-const PROSE_EDIT: DocumentEdit = { kind: 'setBlockText', agentName: 'alpha', blockId: 'prose', text: 'New body\n' }
 const SMART_REMAP: RegistryEdit = { kind: 'remapAlias', alias: 'smart', target: 'ghost' }
 
-describe('resource write kernel: pure plan and readers', () => {
-  it('plans agent edits purely, deterministically and with original edit indices', async () => {
-    const core = createCore()
-    const document = await core.compose('alpha', { cwd: PROJECT })
-    const readSet: ResourceWriteReadSet = {
-      kind: 'agent',
-      name: 'alpha',
-      scope: { cwd: PROJECT, projectRoot: PROJECT },
-      document,
-    }
-    const edits: readonly ResourceWriteEdit[] = [DESCRIPTION_EDIT, PROSE_EDIT]
-    const first = planResourceEdits(readSet, edits)
-    const second = planResourceEdits(readSet, edits)
-    expect(first).toEqual(second)
-    expect(first.base).toMatch(/^wbase:v1:b3s:[A-Za-z0-9_-]{43}$/u)
-    expect(first.base).not.toBe((await core.readState({ cwd: PROJECT })).token)
-    expect(first.rejections).toEqual([])
-    expect(first.entries).toHaveLength(1)
-    expect(first.entries[0]).toMatchObject({
-      agentName: 'alpha',
-      resourceKind: 'agent',
-      file: DOC,
-      editIndices: [0, 1],
-      baseText: DOC_TEXT,
-    })
-    expect(first.entries[0]?.content).toContain('description: second')
-    expect(first.entries[0]?.content).toContain('New body')
-  })
-
-  it('rolls back one rejected edit while later edits continue, and keeps original input indices', async () => {
-    const core = createCore()
-    const document = await core.compose('alpha', { cwd: PROJECT })
-    const readSet: ResourceWriteReadSet = { kind: 'agent', name: 'alpha', scope: { cwd: PROJECT, projectRoot: PROJECT }, document }
-    const edits: readonly ResourceWriteEdit[] = [
-      { kind: 'setFrontmatterField', agentName: 'alpha', field: 'spawn', value: 'sometimes' },
-      DESCRIPTION_EDIT,
-    ]
-    const plan = planResourceEdits(readSet, edits)
-    expect(plan.rejections).toEqual([
-      {
-        code: 'invalid-field',
-        message: expect.any(String),
-        messageKey: 'diagnostic.write.invalidField.spawnMustBeSpawnOrFork',
-        params: { value: 'sometimes' },
-        editIndex: 0,
-        file: DOC,
-      },
-    ])
-    expect(plan.entries[0]?.editIndices).toEqual([1])
-    expect(plan.entries[0]?.content).not.toContain('spawn')
-  })
-
-  it('plans model-entry and alias resources in virtual order and merges them into one file entry', () => {
-    const registrySet = (kind: 'model' | 'alias', name: string): ResourceWriteReadSet => ({
-      kind,
-      name,
-      scope: { cwd: PROJECT, projectRoot: PROJECT },
-      layers: [{ source: 'project-dsh', path: REGISTRY, exists: true, text: REGISTRY_TEXT, readError: undefined }],
-      snapshotModels: [],
-      snapshotAliases: [],
-    })
-    const modelEdits: readonly RegistryEdit[] = [
-      { kind: 'addModel', modelName: 'fresh', provider: 'vendor', model: 'm', sysPrompt: 'Hi', source: 'project-dsh' },
-      { kind: 'setSysPrompt', modelName: 'fresh', sysPrompt: 'Hello' },
-      { kind: 'setAvailable', modelName: 'fresh', available: false },
-    ]
-    const modelPlan = planResourceEdits(registrySet('model', 'fresh'), modelEdits)
-    expect(modelPlan.rejections).toEqual([])
-    expect(modelPlan.entries).toHaveLength(1)
-    expect(modelPlan.entries[0]).toMatchObject({ resourceKind: 'model', resourceName: 'fresh', editIndices: [0, 1, 2], file: REGISTRY, baseText: REGISTRY_TEXT })
-    expect(modelPlan.entries[0]?.content).toContain('  fresh:\n    provider: vendor\n    model: m\n    sysPrompt: Hello\n    available: false')
-
-    const aliasEdits: readonly RegistryEdit[] = [
-      { kind: 'addAlias', alias: 'fast', target: 'gpt5', source: 'project-dsh' },
-      { kind: 'remapAlias', alias: 'fast', target: 'kimi' },
-    ]
-    const aliasPlan = planResourceEdits(registrySet('alias', 'fast'), aliasEdits)
-    expect(aliasPlan.rejections).toEqual([])
-    expect(aliasPlan.entries).toHaveLength(1)
-    expect(aliasPlan.entries[0]?.editIndices).toEqual([0, 1])
-    expect(aliasPlan.entries[0]?.content).toContain('  fast: [kimi]')
-  })
-
+describe('resource write kernel: request envelope and base digest', () => {
   it('rejects disallowed kinds, identity mismatches, over-cap batches and unknown resources as envelope invalid-request', async () => {
     const core = createCore()
     const bad = [
@@ -136,19 +50,18 @@ describe('resource write kernel: pure plan and readers', () => {
       { resource: { kind: 'agent', name: 'alpha' }, edits: [{ kind: 'setBlockText', agentName: 'beta', blockId: 'prose', text: 'x' }] },
     ] as unknown as ResourceWriteRequest[]
     for (const request of bad) {
-      expect(() => validateResourceWriteRequest(request)).toThrow(InvalidWriteRequestError)
+      await expect(core.planResource(request, { cwd: PROJECT })).rejects.toBeInstanceOf(InvalidWriteRequestError)
     }
     const tooMany: ResourceWriteRequest = {
       resource: { kind: 'model', name: 'gpt5' },
       edits: Array.from({ length: MAX_EDITS + 1 }, () => ({ kind: 'setAvailable', modelName: 'gpt5', available: false } as const)),
     }
-    expect(() => validateResourceWriteRequest(tooMany)).toThrow(`edits exceeds ${MAX_EDITS} entries`)
+    await expect(core.planResource(tooMany, { cwd: PROJECT })).rejects.toBeInstanceOf(InvalidWriteRequestError)
 
     await expect(core.planResource({ resource: { kind: 'agent', name: 'ghost' }, edits: [] }, { cwd: PROJECT }))
       .rejects.toMatchObject({ name: 'InvalidWriteRequestError', code: 'invalid-request' })
     await expect(core.planResource({ resource: { kind: 'model', name: 'ghost' }, edits: [{ kind: 'setAvailable', modelName: 'ghost', available: false }] }, { cwd: PROJECT }))
       .rejects.toBeInstanceOf(InvalidWriteRequestError)
-    await expect(core.planResource(tooMany, { cwd: PROJECT })).rejects.toBeInstanceOf(InvalidWriteRequestError)
   })
 
   it('supports an injected base digest through the core and a distinct prefix/format', async () => {

@@ -20,8 +20,8 @@ import type {
   PromptChunkDigest,
   PromptDigests,
   WriteReportDigest,
-} from '../contract/index.ts'
-import { errorMessage } from './client-contract/client-errors.ts'
+} from '../../contract/index.ts'
+import { errorMessage } from '../client-contract/client-errors.ts'
 import type { RegistryEdit } from './registry-edit-contract.ts'
 import type { WriteResult } from './write-contract.ts'
 

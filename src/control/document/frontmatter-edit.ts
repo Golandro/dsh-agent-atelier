@@ -17,11 +17,11 @@ import {
   isFrontmatterField,
   SCALAR_FRONTMATTER_FIELDS,
   splitKeyLine,
-} from '../yaml/index.ts'
+} from '../../yaml/index.ts'
 
-import type { DiagnosticParams, WriteDiagnosticKey } from '../contract/index.ts'
-import type { FrontmatterField } from '../contract/index.ts'
-import type { FrontmatterFieldValue } from './document/types.ts'
+import type { DiagnosticParams, WriteDiagnosticKey } from '../../contract/index.ts'
+import type { FrontmatterField } from '../../contract/index.ts'
+import type { FrontmatterFieldValue } from './types.ts'
 
 /**
  * 一条字段拒绝：`reason` 与键、参数**同源**。

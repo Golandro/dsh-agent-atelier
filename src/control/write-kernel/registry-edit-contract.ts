@@ -1,9 +1,9 @@
 /**
- * Registry edit contract leaf (#302 / #288), pure types in the parent control
- * layer: the registry-edit union and its eight named variants. W3 moves this
- * leaf with the write kernel; no runtime code lives here.
+ * Registry edit contract leaf (#302 / #288 / #306), pure types in the write
+ * kernel sublayer: the registry-edit union and its eight named variants. No
+ * runtime code lives here.
  */
-import type { AliasRegistryLayerSource } from '../contract/index.ts'
+import type { AliasRegistryLayerSource } from '../../contract/index.ts'
 
 /** Discriminant of every registry tuning edit. */
 export type RegistryEditKind =

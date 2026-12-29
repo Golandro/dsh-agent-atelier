@@ -61,8 +61,8 @@ import type {
   GroupSelectionRequest,
   GroupSelectionWriteReport,
 } from '../group-write-contract.ts'
-import type { RegistryEdit } from '../registry-edit-contract.ts'
-import type { WritePlan, WriteRejection, WriteReport } from '../write-contract.ts'
+import type { RegistryEdit } from '../write-kernel/registry-edit-contract.ts'
+import type { WritePlan, WriteRejection, WriteReport } from '../write-kernel/write-contract.ts'
 import type { GroupSelectionApplyOptions } from './group-selection-port.ts'
 import type { AliasDefinition, ChainResolutionReport, PromptPreviewResponse } from '../../contract/index.ts'
 import { previewViewOf } from './preview.ts'

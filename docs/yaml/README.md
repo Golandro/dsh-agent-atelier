@@ -104,7 +104,7 @@
 | 消费者 | 落点 | 从表里拿什么 | 不自己做 |
 | --- | --- | --- | --- |
 | frontmatter 读器 | `src/catalog/frontmatter.ts` | 已知键集合与标量 / 数组形状 | 不另写可编辑字段名单；`model` 的映射解析仍留在读器 |
-| frontmatter 编译器 | `src/control/frontmatter-edit.ts` | 标量分支、数组分支、未知字段拒绝 | 不另写字段集合；值约束（如 `spawn` 只收 `spawn` / `fork`）留在编译器 |
+| frontmatter 编译器 | `src/control/document/frontmatter-edit.ts` | 标量分支、数组分支、未知字段拒绝 | 不另写字段集合；值约束（如 `spawn` 只收 `spawn` / `fork`）留在编译器 |
 | wire 白名单 | `src/dsh/host/wire.ts` | 接受的 `field` 列表与错误消息顺序 | 不另外维护 HTTP 字段名单 |
 | discovery 投影 | `src/catalog/discovery.ts` | 从解析结果投影进 `AgentDefinition` 的字段集合 | 不重命名、不另造投影表 |
 

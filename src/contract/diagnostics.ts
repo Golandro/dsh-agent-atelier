@@ -116,7 +116,7 @@ export interface DiagnosticKeyTable {
     /**
      * `invalid-field` 的 reason 来自 frontmatter 编译器的**四条**骨架，覆盖 6 个发射点。
      *
-     * 实测 `frontmatter-edit.ts` 的 `checkValue`：`unknown frontmatter field`
+     * 实测 `document/frontmatter-edit.ts` 的 `checkValue`：`unknown frontmatter field`
      * （:47 与 :54 共用）、`must be a string`（:50）、`must be spawn or fork`（:51）、
      * `must be an array of strings`（:55 与 :56 共用）。**单条**而非拼接，所以可键化。
      */
@@ -141,7 +141,7 @@ export interface DiagnosticKeyTable {
     readonly invalidContent: never
     /** 不键化：`io-error` 承载任意 OS 错误串（ADR-0010 背景）。 */
     readonly ioError: never
-    /** 1:3——文件消失（`writes.ts` 提交时）、registry 条目缺失（`registry-edit.ts` 解析时）与组态记录缺失（组选择写面）。 */
+    /** 1:3——文件消失（`write-kernel/writes.ts` 提交时）、registry 条目缺失（`write-kernel/registry-edit.ts` 解析时）与组态记录缺失（组选择写面）。 */
     readonly notFound: 'fileDisappeared' | 'entryMissing' | 'groupStateMissing'
     readonly readOnly: 'notUserEditable'
     /** 组选择写面（`GroupSelectionRequest` / policy manager）：机器拒绝码的键化文案，逐条 1:1。 */

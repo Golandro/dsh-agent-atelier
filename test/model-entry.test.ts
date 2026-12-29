@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { isReadOnlyModelEntry } from '../src/control/index.ts'
-import { modelLandingOf } from '../src/control/model-entry.ts'
+import { modelLandingOf } from '../src/control/write-kernel/index.ts'
 
 describe('isReadOnlyModelEntry', () => {
   it('内置条目只读（没有层文件）', () => {

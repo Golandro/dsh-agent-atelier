@@ -6,7 +6,7 @@
  * file. The readers are also exported so the write side (ticket 11,
  * `src/control/`) reuses them instead of forking a second YAML implementation.
  */
-export type { AgentDirEntry, AgentFileSystem } from './ports.ts'
+export type { AgentDirEntry, AgentFileSystem, ControlFileSystem } from './ports.ts'
 export { createAgentRegistry } from './registry.ts'
 export { createAgentRegistryService } from './discovery.ts'
 export { parseAgentDocument, splitAgentFence } from './frontmatter.ts'

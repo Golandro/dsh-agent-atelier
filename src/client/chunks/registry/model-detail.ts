@@ -137,7 +137,7 @@ export const EMPTY_ADD_MODEL_DRAFT: AddModelDraft = {
 }
 
 /**
- * registry 条目名的字符集，与服务端 src/control/registry-edit.ts 的 NAME_RE 一致；
+ * registry 条目名的字符集，与服务端 src/control/write-kernel/registry-edit.ts 的 NAME_RE 一致；
  * 服务端仍是最终裁决，这里只做即时提示，避免一次无谓往返。
  */
 export const MODEL_ENTRY_NAME_RE = /^[A-Za-z0-9_.-]+$/

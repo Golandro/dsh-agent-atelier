@@ -11,9 +11,9 @@
  * not import this leaf.
  */
 import type { ComposedAgentDocument, DocumentEdit } from '../document/types.ts'
-import type { RegistryEdit } from '../registry-edit-contract.ts'
+import type { RegistryEdit } from '../write-kernel/registry-edit-contract.ts'
 import type { AgentChainReport } from '../session.ts'
-import type { WritePlan, WriteReport } from '../write-contract.ts'
+import type { WritePlan, WriteReport } from '../write-kernel/write-contract.ts'
 import type { ControlSnapshot } from './read-contract.ts'
 
 /** Per-call options shared by both control client adapters. */

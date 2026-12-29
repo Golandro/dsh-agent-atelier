@@ -26,9 +26,9 @@ import { dim, red } from './ui.mjs'
  * dsh/client、dsh/host 的 entries 全部由它派生；新增或调整入口只改这里与 self-test。
  */
 const ENTRY_AUTHORIZATION = {
-  'src/contract/index.ts': { runtime: ['yaml', 'catalog', 'resolve', 'providers', 'assembly', 'control', 'control/client-contract', 'control/document', 'client', 'dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
-  'src/yaml/index.ts': { runtime: ['catalog', 'control', 'dsh/host', 'entry'], typeOnly: [] },
-  'src/catalog/index.ts': { runtime: ['control', 'control/document', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/contract/index.ts': { runtime: ['yaml', 'catalog', 'resolve', 'providers', 'assembly', 'control', 'control/client-contract', 'control/document', 'control/write-kernel', 'client', 'dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/yaml/index.ts': { runtime: ['catalog', 'control', 'control/document', 'control/write-kernel', 'dsh/host', 'entry'], typeOnly: [] },
+  'src/catalog/index.ts': { runtime: ['control', 'control/document', 'control/write-kernel', 'dsh/host', 'entry'], typeOnly: [] },
   'src/catalog/ports.ts': { runtime: ['providers', 'control', 'dsh/host', 'entry'], typeOnly: [] },
   'src/resolve/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
   'src/providers/index.ts': { runtime: ['control', 'dsh/host', 'entry'], typeOnly: [] },
@@ -41,17 +41,20 @@ const ENTRY_AUTHORIZATION = {
   'src/control/client-contract/call-contract.ts': { runtime: [], typeOnly: ['control'] },
   'src/control/client-contract/capabilities.ts': { runtime: [], typeOnly: ['control'] },
   'src/control/client-contract/read-contract.ts': { runtime: [], typeOnly: ['control'] },
-  'src/control/write-contract.ts': { runtime: [], typeOnly: ['control/client-contract'] },
-  'src/control/registry-edit-contract.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/write-kernel/write-contract.ts': { runtime: [], typeOnly: ['control', 'control/client-contract'] },
+  'src/control/write-kernel/registry-edit-contract.ts': { runtime: [], typeOnly: ['control', 'control/client-contract'] },
+  'src/control/write-kernel/model-entry.ts': { runtime: [], typeOnly: ['control'] },
+  'src/control/write-kernel/index.ts': { runtime: ['control'], typeOnly: [] },
+  'src/control/limits.ts': { runtime: ['control/write-kernel'], typeOnly: [] },
   'src/control/group-operation.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/group-write-contract.ts': { runtime: [], typeOnly: ['control/client-contract'] },
-  'src/control/document/types.ts': { runtime: [], typeOnly: ['control', 'control/client-contract'] },
+  'src/control/document/types.ts': { runtime: [], typeOnly: ['control', 'control/client-contract', 'control/write-kernel'] },
   'src/control/endpoint.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/session.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/health-observation.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/registry-view.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/prompt-lineage.ts': { runtime: [], typeOnly: ['control/client-contract'] },
-  'src/control/model-entry.ts': { runtime: ['entry'], typeOnly: [] },
+
   // #303：可选能力端口迁入 browser-safe client-contract 子层；浏览器层经精确窄入口消费守卫。
   'src/control/client-contract/agent-read-port.ts': { runtime: ['client'], typeOnly: [] },
   'src/control/client-contract/agent-resource-read-port.ts': { runtime: [], typeOnly: [] },
@@ -68,8 +71,8 @@ const ENTRY_AUTHORIZATION = {
   // control/client-contract 子层公共入口：父 control 聚合入口消费它，浏览器层不拿 barrel。
   'src/control/client-contract/index.ts': { runtime: ['control'], typeOnly: [] },
   // control/document 子层公共入口：父 control 运行期委托，浏览器安全子层仅纯类型消费（不进入运行期闭包）。
-  'src/control/document/index.ts': { runtime: ['control'], typeOnly: ['control/client-contract'] },
-  'src/control/client-contract/client-errors.ts': { runtime: ['control', 'control/document', 'client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
+  'src/control/document/index.ts': { runtime: ['control', 'control/write-kernel'], typeOnly: ['control/client-contract'] },
+  'src/control/client-contract/client-errors.ts': { runtime: ['control', 'control/document', 'control/write-kernel', 'client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
   'src/control/client-contract/diagnostic-text.ts': { runtime: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'entry'], typeOnly: [] },
   'src/control/client-contract/endpoint-operations.ts': { runtime: ['dsh/client', 'dsh/host', 'entry'], typeOnly: [] },
   'src/control/client-contract/http-client.ts': { runtime: ['client', 'dsh/client', 'entry'], typeOnly: [] },
@@ -102,10 +105,34 @@ const LEGACY_SNAPSHOT_IMPORTERS = new Set([
   'src/control/client-contract/http-legacy.ts',
   'src/control/client-contract/rpc-legacy.ts',
 ])
+// #306：写内核子包隔离。内核只准依赖所列窄入口 / 子包公共入口；父层与组写
+// 只准经内核 public entry（index.ts）消费；未来 model-group 子层不得被内核引用。
+const WRITE_KERNEL_DIR = 'src/control/write-kernel/'
+const WRITE_KERNEL_ENTRY = 'src/control/write-kernel/index.ts'
+const WRITE_KERNEL_ALLOWED_TARGETS = new Set([
+  'src/control/limits.ts',
+  'src/control/document/index.ts',
+  'src/control/client-contract/client-errors.ts',
+])
+const WRITE_KERNEL_FORBIDDEN_NAMES = new Set([
+  'src/control/core.ts',
+  'src/control/legacy-writes.ts',
+  'src/control/policy-managers.ts',
+  'src/control/group-selection.ts',
+  'src/control/group-selection-write.ts',
+  'src/control/group-availability-write.ts',
+  'src/control/group-read.ts',
+  'src/control/group-state-file.ts',
+  'src/control/group-write-contract.ts',
+  'src/control/group-operation.ts',
+  'src/control/generic-policy-manager.ts',
+  'src/control/registry-relation.ts',
+  'src/control/registry-view.ts',
+])
 const CALL_CONTRACT_ALLOWED_TARGETS = new Set([
   'src/control/document/types.ts',
-  'src/control/write-contract.ts',
-  'src/control/registry-edit-contract.ts',
+  'src/control/write-kernel/write-contract.ts',
+  'src/control/write-kernel/registry-edit-contract.ts',
   'src/control/client-contract/read-contract.ts',
   'src/control/session.ts',
 ])
@@ -129,8 +156,8 @@ const PORT_ALLOWED_TYPE_TARGETS = new Set([
   'src/control/client-contract/read-contract.ts',
   'src/control/client-contract/read-resources.ts',
   'src/control/document/types.ts',
-  'src/control/write-contract.ts',
-  'src/control/registry-edit-contract.ts',
+  'src/control/write-kernel/write-contract.ts',
+  'src/control/write-kernel/registry-edit-contract.ts',
   'src/control/group-write-contract.ts',
   'src/control/session.ts',
   'src/control/prompt-lineage.ts',
@@ -239,6 +266,9 @@ const IMPORT_MATRIX = [
   // and v1 single-slot chunk helpers; runtime dependencies are catalog and the
   // contract slot constant.
   { name: 'control/document', dir: 'src/control/document/', node: [], cordis: false },
+  // Server-side write kernel subpackage: per-core lock/invalidation, resource
+  // apply and shared baseline/leaf helpers; parent control consumes only index.ts.
+  { name: 'control/write-kernel', dir: 'src/control/write-kernel/', node: ['node:path'], cordis: false },
   { name: 'control', dir: 'src/control/', node: ['node:path'], cordis: false },
   // 发布 chunk 是 client 包的子层而非独立包：源码层保留各自的封口，防止互相或向主壳回流；
   // 产物层允许 Vite 拆出共享 chunk。
@@ -565,6 +595,72 @@ function controlPortProblems(root, layers, sourceFiles, scannedImports) {
  * 只准被 HTTP / RPC legacy snapshot 外层模块导入；新能力模块与后续 W3/W4 子包禁止依赖。
  * `read-resources.ts` 不再导出 `composeControlSnapshot` / `SnapshotReadInput`。
  */
+/**
+ * #306：写内核子包隔离守卫。
+ * - 内核只准依赖同层、授权窄入口（limits / document public entry / client-errors）与
+ *   其它层已授权入口；绝不 import 父层运行期业务、任何 group-* / policy-managers /
+ *   generic-policy-manager / group-read / registry-relation / registry-view 或未来 model-group 子层。
+ * - 父层组写模块只准经 `src/control/write-kernel/index.ts` 公共入口消费内核。
+ */
+function writeKernelProblems(root, layers, sourceFiles, scannedImports) {
+  const problems = []
+  const fileSet = new Set(sourceFiles)
+  const realRepo = root === ROOT
+  if (realRepo && !fileSet.has(WRITE_KERNEL_ENTRY)) {
+    problems.push('写内核隔离：缺少 ' + WRITE_KERNEL_ENTRY + '（写内核公共入口必须存在）')
+  }
+  if (fileSet.has(WRITE_KERNEL_ENTRY)) {
+    const layer = layerOf(WRITE_KERNEL_ENTRY, layers)
+    if (layer === undefined || layer.browserSafe) {
+      problems.push('写内核隔离：' + WRITE_KERNEL_ENTRY + ' 必须在非 browserSafe 的 control/write-kernel 层（当前为 ' + (layer?.name ?? '不在任何层') + '）')
+    }
+  }
+  for (const rel of sourceFiles) {
+    if (!rel.startsWith(CONTROL_SOURCE_PREFIX)) continue
+    const imports = scannedImports.get(rel) ?? []
+    if (rel.startsWith(WRITE_KERNEL_DIR)) {
+      const relLayer = layerOf(rel, layers)
+      const relEntries = new Set(Array.isArray(relLayer?.entries) ? relLayer.entries : [])
+      const relTypeEntries = new Set(Array.isArray(relLayer?.typeEntries) ? relLayer.typeEntries : [])
+      for (const imp of imports) {
+        if (!imp.source.startsWith('.')) continue
+        const target = resolveRelativeTarget(root, rel, imp.source)
+        if (target.startsWith(WRITE_KERNEL_DIR)) continue
+        const where = rel + ':' + imp.line
+        if (target === 'src/control/model-group' || target.startsWith('src/control/model-group/')) {
+          problems.push('写内核隔离：' + where + ' 不得引用模型组子层 "' + imp.source + '"（未来 model-group 子层只能单向依赖内核）')
+          continue
+        }
+        if (!imp.runtime && target === 'src/control/document/types.ts') continue
+        if (WRITE_KERNEL_ALLOWED_TARGETS.has(target) || relEntries.has(target) || (!imp.runtime && relTypeEntries.has(target))) continue
+        if (WRITE_KERNEL_FORBIDDEN_NAMES.has(target) || target.startsWith('src/control/group-')) {
+          problems.push('写内核隔离：' + where + ' 不得引用父层业务/组/策略管理器模块 "' + imp.source + '"')
+          continue
+        }
+        if (target.startsWith('src/control/') && !target.slice('src/control/'.length).includes('/')) {
+          problems.push('写内核隔离：' + where + ' 不得引用父层运行期文件 "' + imp.source + '"')
+          continue
+        }
+        if (target.startsWith('src/control/document/') || target.startsWith('src/control/client-contract/')) {
+          problems.push('写内核隔离：' + where + ' 只准经授权公共入口引用子层，不得深引 "' + imp.source + '"')
+          continue
+        }
+        problems.push('写内核隔离：' + where + ' 引用了未授权目标 "' + imp.source + '"')
+      }
+    }
+    if (/^src\/control\/group-[^/]+\.ts$/.test(rel) && rel !== 'src/control/group-write-contract.ts') {
+      for (const imp of imports) {
+        if (!imp.source.startsWith('.')) continue
+        const target = resolveRelativeTarget(root, rel, imp.source)
+        if (target.startsWith(WRITE_KERNEL_DIR) && target !== WRITE_KERNEL_ENTRY) {
+          problems.push('写内核隔离：' + rel + ':' + imp.line + ' 组写只准经内核公共入口 "' + imp.source + '" 消费内核')
+        }
+      }
+    }
+  }
+  return problems
+}
+
 function legacySnapshotProblems(root, layers, sourceFiles, scannedImports) {
   const problems = []
   const fileSet = new Set(sourceFiles)
@@ -807,6 +903,7 @@ export function analyzeImportMatrix(root = ROOT, options = {}) {
   problems.push(...callContractProblems(root, sourceFiles, scannedImports))
   problems.push(...controlPortProblems(root, layers, sourceFiles, scannedImports))
   problems.push(...legacySnapshotProblems(root, layers, sourceFiles, scannedImports))
+  problems.push(...writeKernelProblems(root, layers, sourceFiles, scannedImports))
   return { problems, files, imports, byLayer }
 }
 

@@ -260,7 +260,7 @@ test -d "${DSH_SOURCE:-.vendor/deepseek-harness}/packages" && echo resolvable ||
 
 - **Windows 上全量 `check` 不可达**：`scripts/checklist/files.mjs` 的 `relative()` 在 Windows 产反斜杠，`scripts/checklist/matrix.mjs` 与 `scripts/checklist/ui-copy.mjs` 拿它与 POSIX 字面量比较；`scripts/checklist/anchors.mjs` 依赖的 `find` 也不是 Windows 的文本查找工具。**不要把它当成升版失败。**
 - **`test/support/client-host.ts` 的路径切割**：用 `lastIndexOf('/')` 切目录并在 Windows 下静默吞掉装载失败（被 typecheck 排除）。
-- **产品写路径两条 CRLF 缺陷**（Linux 可复现，现有用例零覆盖）：`src/control/registry-edit.ts` 对 CRLF 误报「model not in file」；`src/control/frontmatter-edit.ts` 对 CRLF 自造重复键。
+- **产品写路径两条 CRLF 缺陷**（Linux 可复现，现有用例零覆盖）：`src/control/write-kernel/registry-edit.ts` 对 CRLF 误报「model not in file」；`src/control/document/frontmatter-edit.ts` 对 CRLF 自造重复键。
 - **`.githooks`** 依赖 POSIX shell 与 coreutils（`mktemp` / `grep` / `sed` / `tr`），在 Windows 的接线与 `TMPDIR` 落点未核实。
 
 以上限制属守卫或既有缺陷，不在升版流程内修；升版时按 §8 记录并继续。

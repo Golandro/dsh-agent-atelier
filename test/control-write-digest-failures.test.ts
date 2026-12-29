@@ -7,9 +7,9 @@ import {
   CLIENT_MARKER_VALUE,
   ControlClientError,
   createControlHandler,
+  createControlCore,
   createMemoryControlClient,
 } from '../src/control/index.ts'
-import { createControlCore } from '../src/control/core.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { createMemoryFileSystem } from './support/memory.ts'

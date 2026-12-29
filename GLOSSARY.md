@@ -304,12 +304,12 @@ _Owner_: control
 _Avoid_: 把拒绝当异常、把信封错误伪装成拒绝、丢失原始 `editIndex`
 
 **统一写内核（resource write kernel）**:
-资源无关的 `plan → apply` 写接缝：`planResourceEdits` 纯计划与 `applyResourcePlan`（单写临界区重读重计划 → base 校验 → 逐文件原子写 → 写后失效与权威摘要重算），由 agent 文档、模型条目、别名三类单实体资源 adapter 共用；资源内多笔补丁按输入顺序在虚拟状态求值并合并为单文件一次原子写，任一计划拒绝整集零写，净零目标不重写磁盘并报 `unchanged`。资源 reader 严格限制允许的编辑 kind 与身份一致，非法 kind / 身份失配 / 未知资源（无 add 创建）/ 超 `MAX_EDITS` 走信封 `InvalidWriteRequestError`（400 `invalid-request`），不产生 `WriteRejection`；#261 的 agent 写入可带严格 `identity: { providerId, origin }` 按三元身份解析。新 REST/RPC 单实体资源写面与新写计划资源消费同一内核的计划与 apply 结果；旧 `/plan` `/commit` `/registry` 与旧 RPC 写方法委托同一内核并走 legacy 投影，保持旧响应形状与状态语义。
+位于 `src/control/write-kernel/` 的资源无关 `plan → apply` 写接缝：每 core 一个 `createWriteKernel` / `WriteKernel` 实例持有唯一 Promise 链写锁、`runExclusive`、写域失效与权威写后摘要编排（纯 `planResourceEdits` 等内部 seam 留在子包内），`planResource` / `applyResource`（单写临界区重读重计划 → base 校验 → 逐文件原子写 → 写后失效与权威摘要重算）由 agent 文档、模型条目、别名三类单实体资源 adapter 共用；资源内多笔补丁按输入顺序在虚拟状态求值并合并为单文件一次原子写，任一计划拒绝整集零写，净零目标不重写磁盘并报 `unchanged`。资源 reader 严格限制允许的编辑 kind 与身份一致，非法 kind / 身份失配 / 未知资源（无 add 创建）/ 超 `MAX_EDITS` 走信封 `InvalidWriteRequestError`（400 `invalid-request`），不产生 `WriteRejection`；#261 的 agent 写入可带严格 `identity: { providerId, origin }` 按三元身份解析。新 REST/RPC 单实体资源写面与新写计划资源消费同一内核的计划与 apply 结果；旧 `/plan` `/commit` `/registry` 与旧 RPC 写方法委托同一内核实例并由父层 `legacy-writes.ts` 做 legacy 投影，保持旧响应形状与状态语义；组选择 / 组可用性写也经同一内核实例的 `runExclusive` 与写域失效原语协调，内核不 import 父层业务或组 / 策略模块。
 _Owner_: control
 _Avoid_: 两套独立写路径、资源包装层 / 通用幂等键、跨文件事务、条件写（`If-Match`）
 
 **计划基线（plan base / stale-plan）**:
-资源计划随 `WritePlan.base` 返回的不透明、可重现读集值（`wbase:v1:` 前缀；默认对读集规范 JSON 做 BLAKE3，摘要函数可经 core 注入），覆盖实际读取的文档 / registry 层原文与存在性、作用域及影响解析的快照输入；不复用读面清单令牌、entry ETag、chunk ETag、revision 或 scanId，也不存服务端计划缓存。`applyResourcePlan` 带 base 且不符时在计划拒绝判定前返回 `stale-plan`（REST 409 `stale-plan` / RPC `agent-atelier/stale-plan`，零写、无 report）；不带 base 按当前盘面重新计划；RPC plan 与 REST 写计划资源返回 base，写计划资源不接收 / 不校验 base；不新增条件写。
+资源计划随 `WritePlan.base` 返回的不透明、可重现读集值（`wbase:v1:` 前缀；内核公共 helper `writeBaseOf` + 可注入 `WriteBaseDigest`，默认对读集规范 JSON 做 BLAKE3），覆盖实际读取的文档 / registry 层原文与存在性、作用域及影响解析的快照输入；不复用读面清单令牌、entry ETag、chunk ETag、revision 或 scanId，也不存服务端计划缓存。`applyResourcePlan` 带 base 且不符时在计划拒绝判定前返回 `stale-plan`（REST 409 `stale-plan` / RPC `agent-atelier/stale-plan`，零写、无 report）；不带 base 按当前盘面重新计划；RPC plan 与 REST 写计划资源返回 base，写计划资源不接收 / 不校验 base；不新增条件写。
 _Owner_: control
 _Avoid_: 读面内容清单令牌 / entry ETag 充当 base、服务端 plan token、`If-Match`
 

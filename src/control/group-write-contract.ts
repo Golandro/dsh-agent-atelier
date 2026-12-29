@@ -15,8 +15,8 @@ import type {
   GroupSelectionOperation,
   GroupSelectionOperationKind,
 } from './group-operation.ts'
-import type { ModelLandingReadOnlyReason } from './model-entry.ts'
-import type { WriteRejection, WriteReport } from './write-contract.ts'
+import type { ModelLandingReadOnlyReason } from './write-kernel/model-entry.ts'
+import type { WriteRejection, WriteReport } from './write-kernel/write-contract.ts'
 
 /**
  * One single-group selection write request (#234 / #265): soft cwd boundary,

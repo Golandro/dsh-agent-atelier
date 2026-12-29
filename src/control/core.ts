@@ -16,8 +16,6 @@
  * member, never a change to an existing one, so every consumer keeps the exact
  * shapes it froze.
  */
-import { join, resolve, sep } from 'node:path'
-
 import { resolveModelChain } from '../resolve/index.ts'
 
 import type {
@@ -72,23 +70,21 @@ import { buildGroups, createRegistryRelationContext } from './registry-relation.
 import { sessionChainContext } from './resolve.ts'
 import type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, ComposedAgentSession } from './session.ts'
 import { ChainExhaustedError, chainInputOf, composeSessionOf } from './session-agent.ts'
-import { commitPlan, planDocumentEdits } from './writes.ts'
 import {
-  planRegistryMemberEdits,
-  planResourceEdits,
-  planResourceEditsInternal,
-  readRegistryResourceWriteReadSet,
-  readResourceWriteReadSet,
-  resourceDigestTargets,
-  validateResourceWriteRequest,
-  type ResourceReadDependencies,
+  createWriteKernel,
+  groupKeyProblem,
+  planDocumentEdits,
+  type RegistryEdit,
+  type ResourceApplyResult,
+  type ResourceWriteRequest,
   type WriteBaseDigest,
-} from './resource-writes.ts'
-import {
-  commitDigestTargets,
-  computeWriteDigests,
-  type WriteDigestTarget,
-} from './write-digests.ts'
+  type WritePlan,
+  type WriteRejection,
+  type WriteRejectionCode,
+  type WriteReport,
+  type WriteResult,
+} from './write-kernel/index.ts'
+import { projectLegacyPlan, projectLegacyReport } from './legacy-writes.ts'
 import {
   currentSelectionOf,
   effectiveGroupMembersOf,
@@ -98,7 +94,6 @@ import {
   type GroupSelectionTargetResult,
   type NormalizedGroupSelectionRequest,
 } from './group-selection-write.ts'
-import { groupKeyProblem } from './group-selection.ts'
 import {
   groupAvailabilityMembersOf,
   normalizeGroupAvailabilityRequest,
@@ -119,18 +114,6 @@ import type {
   GroupSelectionWriteReport,
 } from './group-write-contract.ts'
 import type { GroupSelectionOperationKind } from './group-operation.ts'
-import type { RegistryEdit } from './registry-edit-contract.ts'
-import type {
-  ResourceApplyResult,
-  ResourceWriteRequest,
-  WritePlan,
-  WritePlanEntry,
-  WriteReport,
-  WriteRejection,
-  WriteRejectionCode,
-  WriteResult,
-  WriteFailureCode,
-} from './write-contract.ts'
 import type {
   AgentCollectionPayload,
   AliasCollectionPayload,
@@ -527,90 +510,6 @@ function scopeSnapshotOf(scope: ResolvedScope): { readonly cwd: string | null; r
   return { cwd: scope.requestedCwd, projectRoot: scope.projectRoot }
 }
 
-/** The registry cache key of one resolved scope: resolved project root or `''`. */
-function scopeKeyOf(scope: ResolvedScope): string {
-  return scope.projectRoot ?? ''
-}
-
-/** Whether `file` is `root` itself or lies underneath it (native absolute paths). */
-function pathInsideRoot(root: string, file: string): boolean {
-  const rootPath = resolve(root)
-  const target = resolve(file)
-  if (target === rootPath) return true
-  return target.startsWith(rootPath.endsWith(sep) ? rootPath : `${rootPath}${sep}`)
-}
-
-/**
- * The single scope key affected by a write, or `undefined` when the write may
- * touch user-level / cross-layer / undecidable files (cascade to every scope).
- */
-function writtenScopeKeyOf(
-  scope: ResolvedScope,
-  files: readonly string[],
-  dshHome: string,
-  agentsHome: string | undefined,
-): string | undefined {
-  if (scope.projectRoot === null || files.length === 0) return undefined
-  const projectRoot = scope.projectRoot
-  const userRoots = [join(dshHome, 'agents')]
-  if (agentsHome !== undefined) userRoots.push(join(agentsHome, 'agents'))
-  const projectRoots = [join(projectRoot, '.dsh', 'agents'), join(projectRoot, '.agents', 'agents')]
-  for (const file of files) {
-    if (userRoots.some((root) => pathInsideRoot(root, file))) return undefined
-    if (!projectRoots.some((root) => pathInsideRoot(root, file))) return undefined
-  }
-  return projectRoot
-}
-
-/** Legacy projection of one plan: no base, no ownership indices, no rejection `file`. */
-function projectLegacyPlan(plan: WritePlan): WritePlan {
-  return {
-    entries: plan.entries.map((entry): WritePlanEntry => ({
-      ...(entry.agentName === undefined ? {} : { agentName: entry.agentName }),
-      file: entry.file,
-      content: entry.content,
-      blockIds: entry.blockIds,
-      baseText: entry.baseText,
-    })),
-    rejections: plan.rejections.map((rejection): WriteRejection => {
-      const { file: _file, ...rest } = rejection
-      return rest
-    }),
-  }
-}
-
-/** Legacy projection of one report row: no `editIndices`, no `unchanged`. */
-function projectLegacyResult(row: WriteResult): WriteResult {
-  if (row.ok) return { ok: true, file: row.file }
-  const { editIndices: _indices, ...rest } = row
-  return rest
-}
-
-/** Legacy projection of one report: existing `{results, digests}` shape only. */
-function projectLegacyReport(report: WriteReport): WriteReport {
-  return { results: report.results.map(projectLegacyResult), digests: report.digests }
-}
-
-/** Model/alias kind of one registry edit for the legacy single-edit adapter. */
-function registryResourceTargetOf(edit: RegistryEdit): { readonly kind: 'model' | 'alias'; readonly name: string } {
-  if (edit.kind === 'remapAlias' || edit.kind === 'deleteAlias' || edit.kind === 'addAlias') {
-    return { kind: 'alias', name: edit.alias }
-  }
-  return { kind: 'model', name: edit.modelName }
-}
-
-/** Legacy single-row projection of one registry plan rejection. */
-function rejectionResultRow(rejection: WriteRejection): WriteResult {
-  return {
-    ok: false,
-    file: rejection.file,
-    code: rejection.code as WriteFailureCode,
-    message: rejection.message,
-    ...(rejection.messageKey === undefined ? {} : { messageKey: rejection.messageKey }),
-    ...(rejection.params === undefined ? {} : { params: rejection.params }),
-  }
-}
-
 /** Create the control core over the two registries and the write port. */
 /** One keyed group-selection rejection (message flows into a keyed diagnostic object). */
 function groupSelectionRejection(
@@ -643,96 +542,22 @@ function groupSelectionRejection(
 export function createControlCore(dependencies: ControlDependencies): ControlCore {
   const resolveProjectRoot = (): string | undefined => dependencies.resolveProjectRoot?.()
 
-  /** Single in-process write critical section (#227): serializes all write paths. */
-  let writeTail: Promise<void> = Promise.resolve()
-  const withWriteLock = async <Value>(action: () => Promise<Value>): Promise<Value> => {
-    const previous = writeTail
-    let release: () => void = () => {}
-    writeTail = new Promise<void>((resolve) => { release = resolve })
-    await previous
-    try {
-      return await action()
-    } finally {
-      release()
-    }
-  }
-
-  const resourceReadDependencies: ResourceReadDependencies = {
+  // One kernel instance per core owns the single write lock, scope invalidation
+  // and the authoritative post-write digest read (#306). No module-level lock.
+  const kernel = createWriteKernel({
     agentRegistry: dependencies.agentRegistry,
     aliasRegistry: dependencies.aliasRegistry,
     fileSystem: dependencies.fileSystem,
+    resolveScope: async (options) => scopeSnapshotOf(await resolveScope(dependencies, options)),
     resolveDshHome: dependencies.resolveDshHome,
-  }
-
-  /** Clear one registry cache key, or everything when no key is supplied. */
-  const invalidateRegistries = (scopeKey?: string): void => {
-    if (scopeKey === undefined) {
-      dependencies.agentRegistry.invalidate()
-      dependencies.aliasRegistry.invalidate()
-      return
-    }
-    dependencies.agentRegistry.invalidate(scopeKey)
-    dependencies.aliasRegistry.invalidate(scopeKey)
-  }
-
-  /** Clear every cache affected by writes to `files` under the request scope. */
-  const invalidateWriteScope = (scope: ResolvedScope, files: readonly string[]): void => {
-    invalidateRegistries(writtenScopeKeyOf(
-      scope,
-      files,
-      dependencies.resolveDshHome(),
-      dependencies.resolveAgentsHome?.(),
-    ))
-  }
+    ...(dependencies.resolveAgentsHome === undefined ? {} : { resolveAgentsHome: dependencies.resolveAgentsHome }),
+    ...(dependencies.writeBaseDigest === undefined ? {} : { writeBaseDigest: dependencies.writeBaseDigest }),
+  })
 
   /** Scope clear with the same walk as the read/write face; missing scope is user-global. */
   const invalidateScope = async (options: { readonly cwd?: string | null | undefined } | undefined): Promise<void> => {
     const scope = await resolveScope(dependencies, options)
-    invalidateRegistries(scopeKeyOf(scope))
-  }
-
-  /**
-   * Attach post-write digest metadata (#249/#256). Only a successful write
-   * enters a new generation: invalidate both registries, then read back each
-   * successful target once from the authoritative catalog state. Failures stay
-   * data rows with `digests: []`; a read/digest failure throws and never
-   * returns a 200-style report with incomplete digests.
-   */
-  const attachWriteDigests = async (
-    rows: readonly WriteResult[],
-    targetsOf: () => readonly WriteDigestTarget[],
-    options: { readonly cwd?: string | null | undefined } | undefined,
-  ): Promise<WriteReport> => {
-    if (!rows.some((row) => row.ok)) return { results: rows, digests: [] }
-    // The request scope stays authoritative for the post-write read; the cache
-    // clear narrows to its project key only when every successful file lands
-    // inside that project root (user-level / cross-layer / unknown cascades).
-    const scope = await resolveScope(dependencies, options)
-    invalidateWriteScope(scope, rows.filter((row) => row.ok).map((row) => row.file))
-    const targets = targetsOf()
-    if (targets.length === 0) return { results: rows, digests: [] }
-    const digests = await computeWriteDigests({
-      agentRegistry: dependencies.agentRegistry,
-      aliasRegistry: dependencies.aliasRegistry,
-      projectRoot: scope.projectRoot ?? undefined,
-    }, targets)
-    return { results: rows, digests }
-  }
-
-  /** Execute one planned resource write: changed entries + net-zero unchanged rows. */
-  const commitResourceRows = async (
-    plan: WritePlan,
-    unchanged: readonly { readonly file: string; readonly editIndices: readonly number[] }[],
-  ): Promise<readonly WriteResult[]> => {
-    const rows: WriteResult[] = []
-    if (plan.entries.length > 0) {
-      const committed = await commitPlan({ entries: plan.entries, rejections: [] }, dependencies.fileSystem)
-      rows.push(...committed.results)
-    }
-    for (const target of unchanged) {
-      rows.push({ ok: true, file: target.file, unchanged: true, editIndices: target.editIndices })
-    }
-    return rows
+    kernel.invalidateScope(scopeSnapshotOf(scope))
   }
 
   interface GroupSelectionWriteContext {
@@ -1206,66 +1031,19 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     },
 
     async commit(plan, options) {
-      return await withWriteLock(async () => {
-        const rows = await commitPlan(plan, dependencies.fileSystem)
-        const report = await attachWriteDigests(
-          rows.results,
-          () => commitDigestTargets(plan.entries, rows.results),
-          options,
-        )
-        return projectLegacyReport(report)
-      })
+      return projectLegacyReport(await kernel.commitPrepared(plan, options))
     },
 
     async applyRegistryEdit(edit, options) {
-      return await withWriteLock(async () => {
-        // The layer an edit lands in follows the *same* scope as the reads
-        // (ticket 37/#204): the walked project root, never the raw cwd.
-        const scope = await resolveScope(dependencies, options)
-        const target = registryResourceTargetOf(edit)
-        const readSet = await readRegistryResourceWriteReadSet(
-          resourceReadDependencies,
-          target.kind,
-          target.name,
-          scopeSnapshotOf(scope),
-        )
-        const { plan, unchanged } = planResourceEditsInternal(readSet, [edit], {
-          baseDigest: dependencies.writeBaseDigest,
-          allowUnknownResource: true,
-          includeBase: false,
-        })
-        if (plan.rejections.length > 0) {
-          const rows = plan.rejections.map(rejectionResultRow)
-          const report = await attachWriteDigests(rows, () => [], options)
-          return projectLegacyReport(report)
-        }
-        const rows = await commitResourceRows(plan, unchanged)
-        const report = await attachWriteDigests(rows, () => resourceDigestTargets(readSet, [edit]), options)
-        return projectLegacyReport(report)
-      })
+      return projectLegacyReport(await kernel.applyRegistryResourceEdit(edit, options))
     },
 
     async planResource(request, options) {
-      validateResourceWriteRequest(request)
-      const scope = await resolveScope(dependencies, options)
-      const readSet = await readResourceWriteReadSet(resourceReadDependencies, request.resource, scopeSnapshotOf(scope), request.identity)
-      return planResourceEdits(readSet, request.edits, { baseDigest: dependencies.writeBaseDigest })
+      return await kernel.planResource(request, options)
     },
 
     async applyResourcePlan(request, options): Promise<ResourceApplyResult> {
-      return await withWriteLock(async (): Promise<ResourceApplyResult> => {
-        validateResourceWriteRequest(request)
-        const scope = await resolveScope(dependencies, options)
-        const readSet = await readResourceWriteReadSet(resourceReadDependencies, request.resource, scopeSnapshotOf(scope), request.identity)
-        const { plan, unchanged } = planResourceEditsInternal(readSet, request.edits, {
-          baseDigest: dependencies.writeBaseDigest,
-        })
-        if (request.base !== undefined && request.base !== plan.base) return { kind: 'stale-plan' }
-        if (plan.rejections.length > 0) return { kind: 'plan-rejected', rejections: plan.rejections }
-        const rows = await commitResourceRows(plan, unchanged)
-        const report = await attachWriteDigests(rows, () => resourceDigestTargets(readSet, request.edits), options)
-        return { kind: 'report', report }
-      })
+      return await kernel.applyResource(request, options)
     },
 
     async planGroupSelection(request, options) {
@@ -1279,11 +1057,11 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     async applyGroupSelection(request, options): Promise<GroupSelectionApplyResult> {
       const normalized = normalizeGroupSelectionRequest(request)
       const effectiveCwd = options !== undefined && options.cwd !== undefined ? options.cwd : request.cwd
-      return await withWriteLock(async (): Promise<GroupSelectionApplyResult> => {
+      return await kernel.runExclusive(async (): Promise<GroupSelectionApplyResult> => {
         // Every write submission entry conservatively drops the request scope's
         // reads, including zero-write rejections and stale-plan (#249 / #265).
         const requestScope = await resolveScope(dependencies, { cwd: effectiveCwd })
-        invalidateRegistries(scopeKeyOf(requestScope))
+        kernel.invalidateScope(scopeSnapshotOf(requestScope))
         throwIfAborted(options?.signal)
         if (normalized.operation === 'invert' && (normalized.base === undefined || normalized.base.length === 0)) {
           return { kind: 'stale-plan' }
@@ -1369,7 +1147,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
           && typeof (managedValue as { path?: unknown }).path === 'string') {
           affectedPaths.add((managedValue as { path: string }).path)
         }
-        invalidateWriteScope(built.scope, [...affectedPaths])
+        kernel.invalidateWriteScope(scopeSnapshotOf(built.scope), [...affectedPaths])
         let outcome = managerResult.outcome
         let diagnostics = [...(managerResult.diagnostics ?? [])]
         let value = managerResult.value
@@ -1455,20 +1233,15 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
     async applyGroupAvailability(request, options): Promise<GroupAvailabilityApplyResult> {
       const normalized = normalizeGroupAvailabilityRequest(request)
       const effectiveCwd = options !== undefined && options.cwd !== undefined ? options.cwd : request.cwd
-      return await withWriteLock(async (): Promise<GroupAvailabilityApplyResult> => {
+      return await kernel.runExclusive(async (): Promise<GroupAvailabilityApplyResult> => {
         const scope = await resolveScope(dependencies, { cwd: effectiveCwd })
         // Every write submission entry conservatively drops the request scope's
         // reads, including zero-write rejections and idempotent successes (#249 / #266).
-        invalidateRegistries(scopeKeyOf(scope))
+        kernel.invalidateScope(scopeSnapshotOf(scope))
         throwIfAborted(options?.signal)
-        const readSet = await readRegistryResourceWriteReadSet(
-          resourceReadDependencies,
-          'model',
-          normalized.group,
-          scopeSnapshotOf(scope),
-        )
+        const snapshot = await dependencies.aliasRegistry.snapshot({ cwd: scope.projectRoot ?? undefined })
         const registryLayers = await dependencies.aliasRegistry.layers({ cwd: scope.projectRoot ?? undefined })
-        const members = groupAvailabilityMembersOf(normalized.group, readSet.snapshotModels, registryLayers)
+        const members = groupAvailabilityMembersOf(normalized.group, snapshot.models, registryLayers)
         const target = planGroupAvailability({ group: normalized.group, action: normalized.action, members })
         if (target.rejections.length > 0) {
           return { kind: 'plan-rejected', rejections: target.rejections }
@@ -1486,16 +1259,20 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
             },
           }
         }
-        const { plan, unchanged } = planRegistryMemberEdits(readSet, target.edits, {
+        const { plan, unchanged } = await kernel.planRegistryMembers({
+          kind: 'model',
+          name: normalized.group,
+          edits: target.edits,
           allowUnknownResource: true,
           includeBase: false,
-        })
+          scope: scopeSnapshotOf(scope),
+        }, { cwd: effectiveCwd })
         if (plan.rejections.length > 0) {
           return { kind: 'plan-rejected', rejections: plan.rejections }
         }
         throwIfAborted(options?.signal)
-        const rows = await commitResourceRows(plan, unchanged)
-        invalidateWriteScope(scope, rows.flatMap((row) => typeof row.file === 'string' ? [row.file] : []))
+        const rows = await kernel.commitPlannedFiles(plan, unchanged)
+        kernel.invalidateWriteScope(scopeSnapshotOf(scope), rows.flatMap((row) => typeof row.file === 'string' ? [row.file] : []))
         const zeroWrite = rows.length > 0 && rows.every((row) => row.ok && row.unchanged === true)
         return {
           kind: 'report',
@@ -1513,7 +1290,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
     invalidate(options) {
       if (options === undefined) {
-        invalidateRegistries()
+        kernel.invalidateAll()
         return
       }
       return invalidateScope(options)
@@ -1597,7 +1374,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         scope: scopeViewOf(scope),
         fileSystem: dependencies.fileSystem,
         readInputs: () => readAgentResourceInputs(dependencies, scope.projectRoot),
-        invalidateScope: () => invalidateRegistries(scopeKeyOf(scope)),
+        invalidateScope: () => kernel.invalidateScope(scopeSnapshotOf(scope)),
         resourceOf: (agent, counts) => agentResourceOf(agent, counts ?? ZERO_AGENT_DIAGNOSTICS),
       })
     },
@@ -1864,80 +1641,4 @@ async function projectAssemblies(
 /** Whether any route in the failed chain was refused by the host's allowlist. */
 function refusalByPolicy(resolution: Extract<ChainResolution, { readonly ok: false }>): boolean {
   return resolution.report.candidates.some((candidate) => candidate.skipped === 'not-allowed')
-}
-
-/**
- * Plan a caller's dirty edits against the *current* disk state: group them per
- * agent, compose each document, and plan one write per document.
- *
- * This is the single implementation of the edits-in → plan-out projection that
- * both {@link AgentDocPort} and ticket 12's HTTP wire consume; the route must
- * not re-group edits itself. Edits for an unknown agent become `unknown-agent`
- * rejections instead of throws.
- */
-export async function planDirtyEdits(
-  core: ControlCore,
-  dirty: readonly DocumentEdit[],
-  options: { readonly cwd?: string | null | undefined } = {},
-): Promise<WritePlan> {
-  const groups = new Map<string, { readonly edits: DocumentEdit[]; readonly indices: number[] }>()
-  for (let index = 0; index < dirty.length; index += 1) {
-    const edit = dirty[index]
-    if (edit === undefined) break
-    const group = groups.get(edit.agentName)
-    if (group === undefined) groups.set(edit.agentName, { edits: [edit], indices: [index] })
-    else {
-      group.edits.push(edit)
-      group.indices.push(index)
-    }
-  }
-  const entries: WritePlanEntry[] = []
-  const rejections: WriteRejection[] = []
-  for (const [agentName, group] of groups) {
-    let doc: ComposedAgentDocument
-    try {
-      doc = await core.compose(agentName, options)
-    } catch (error) {
-      // Not keyified, on purpose: the code is `unknown-agent` but the text is
-      // whatever the compose step threw — `unknown agent: "x"` or
-      // `agent document is unreadable: <path>`. Two skeletons plus an arbitrary
-      // path is not one key, and the closed set has no slot for "could not even
-      // compose". The per-edit mismatch below (`writes.ts`) is the keyable one.
-      for (const editIndex of group.indices) {
-        rejections.push({ code: 'unknown-agent', message: errorMessage(error), editIndex })
-      }
-      continue
-    }
-    const planned = core.plan(doc, group.edits)
-    entries.push(...planned.entries)
-    rejections.push(...planned.rejections.map((rejection): WriteRejection => {
-      const original = group.indices[rejection.editIndex]
-      return original === undefined ? rejection : { ...rejection, editIndex: original }
-    }))
-  }
-  rejections.sort((left, right) => left.editIndex - right.editIndex)
-  return { entries, rejections }
-}
-
-/** The wiring seam ticket 12 binds components to: reads plus a dirty-edit commit. */
-export interface AgentDocPort {
-  read(agentName: string): Promise<ComposedAgentDocument>
-  /**
-   * Commit the editor's dirty edits: grouped per agent, planned against the
-   * *current* disk state (re-read here), committed in one report. Edits for an
-   * unknown agent come back as `unknown-agent` rejections, never a throw.
-   */
-  commit(dirty: readonly DocumentEdit[]): Promise<WriteReport>
-  invalidate(): void
-}
-
-/** Bind a doc port to a core (and a cwd, for the workspace the UI is looking at). */
-export function createAgentDocPort(core: ControlCore, options: { readonly cwd?: string | undefined } = {}): AgentDocPort {
-  return {
-    read: (agentName) => core.compose(agentName, options),
-    async commit(dirty) {
-      return await core.commit(await planDirtyEdits(core, dirty, options), options)
-    },
-    invalidate: () => core.invalidate(),
-  }
 }

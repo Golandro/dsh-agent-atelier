@@ -10,6 +10,8 @@
 - **legacy 快照组合隔离**：`composeControlSnapshot` 与 `SnapshotReadInput` 从 `read-resources.ts` 迁入 browser-safe `legacy-snapshot.ts`，只准 HTTP / RPC legacy `snapshot()` 与 legacy 快照兼容测试导入，`read-resources.ts` 只留当前读资源 DTO 与纯投影；`ControlSnapshot` / `SnapshotAgent` 类型仍在 `read-contract.ts`。矩阵与 self-test 新增导入隔离守卫。
 - **不改范围**：不拆 `endpoint.ts` / `core.ts`，不做 W3 写内核与写后表示重构；不新增请求 DSL、拦截器框架、跨传输 legacy 抽象、兼容子层、包 export 或 Cordis 服务键。
 
+**修订（#306 / W3-1）**：统一写内核抽入 `src/control/write-kernel/` 子包（每 core 一个 `WriteKernel`），legacy / 资源 / 组选择 / 组可用性写共享同一 Promise 链写锁与写域失效原语；legacy 响应投影隔离到父层 `legacy-writes.ts`。RPC 主面、`ControlHandler` 方法集、旧 `/plan` `/commit` `/registry` 与旧 RPC 写方法名称 / 信封 / 响应形状不变；不新增 package export。
+
 **修订（#285 / W1-4）**：读面同构定义、chunk 两面分工与模型详情内容清单令牌落地，并关闭 map #271 遗留 Fog「RPC 与 REST 读面同构」。
 
 - **读面同构**：同一领域读模型经共享 handler / 领域投影在 REST 与 RPC 两面提供时，资源身份、字段名、字段语义、排序、空值 / 缺席规则、错误码与 `cwd` 软边界保持一致；RPC 以单一 `agent-atelier` 命名空间的具名方法与结构化结果承载，REST 以资源路径、HTTP 方法 / 状态码与传输适配承载（如 `text/plain`、带引号强 ETag、条件请求 304，以及用 REST header 表达 RPC `{ value, etag }` 的等价值）。两面不互相派生路由或方法名、不建 endpoint ↔ path 映射表；结构化读结果（集合 / 详情 / chunks 数组）在 REST JSON body 与 RPC result 中字段级同构；RPC 的 `compose` 返回 `{ cwd, document }`，REST `POST /compose` 同语义，旧动作 alias 保留既有兼容窗口。

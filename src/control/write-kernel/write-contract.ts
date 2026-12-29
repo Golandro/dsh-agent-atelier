@@ -1,8 +1,7 @@
 /**
- * Write-face contract shapes (#302 / #288), pure types in the parent control
- * layer: write plans, rejections, per-file results/reports and the resource
- * write request/result DTOs. W3 moves this module with the unified write
- * kernel; no runtime code lives here.
+ * Write-face contract shapes (#302 / #288 / #306), pure types in the write
+ * kernel sublayer: write plans, rejections, per-file results/reports and the
+ * resource write request/result DTOs. No runtime code lives here.
  */
 import type {
   DiagnosticWire,
@@ -10,9 +9,8 @@ import type {
   PolicyManagerOutcome,
   WriteDiagnosticKey,
   WriteReportDigest,
-} from '../contract/index.ts'
-import type { BlockId, DocumentEdit } from './document/types.ts'
-import type { GroupAvailabilityAction, GroupSelectionOperationKind } from './group-operation.ts'
+} from '../../contract/index.ts'
+import type { BlockId, DocumentEdit } from '../document/types.ts'
 import type { ModelLandingReadOnlyReason } from './model-entry.ts'
 import type { RegistryEdit } from './registry-edit-contract.ts'
 
@@ -78,8 +76,12 @@ export interface WriteRejection extends DiagnosticWire<WriteDiagnosticKey> {
   readonly groupKey?: string | undefined
   /** Target layer name of a group-selection rejection (#265). */
   readonly layer?: string | undefined
-  /** Normalized group-selection operation of a rejection (#265). */
-  readonly operation?: GroupSelectionOperationKind | undefined
+  /**
+   * Normalized group-selection operation of a rejection (#265). The literal
+   * union mirrors the parent group-operation vocabulary without importing a
+   * parent module, so the kernel stays free of group-* dependencies.
+   */
+  readonly operation?: 'selectAll' | 'clear' | 'invert' | 'unlink' | 'deleteGroupState' | undefined
   /** Faithful policy-manager outcome vocabulary carried by a rejection (#265). */
   readonly outcome?: PolicyManagerOutcome | undefined
   /** Machine-readable management diagnostics carried by a rejection (#265). */
@@ -87,7 +89,7 @@ export interface WriteRejection extends DiagnosticWire<WriteDiagnosticKey> {
   /** Member addressed by a member-level group-availability rejection (#266). */
   readonly member?: string | undefined
   /** Group-availability action of a group-availability rejection (#266). */
-  readonly action?: GroupAvailabilityAction | undefined
+  readonly action?: 'open' | 'close' | undefined
   /** Machine read-only reason carried by a group-availability rejection (#266). */
   readonly reason?: ModelLandingReadOnlyReason | undefined
 }

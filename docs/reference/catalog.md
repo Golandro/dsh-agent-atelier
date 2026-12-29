@@ -140,7 +140,7 @@
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/catalog/discovery.ts`（发现解析）、`src/control/writes.ts`（提交前复核）、`src/control/frontmatter-edit.ts`（字段编译后的读回）。
+- 调用方：`src/catalog/discovery.ts`（发现解析）、`src/control/write-kernel/writes.ts`（提交前复核）、`src/control/document/frontmatter-edit.ts`（字段编译后的读回）。
 - 测试：[test/frontmatter.test.ts](../../test/frontmatter.test.ts)（fence、已知键形状、引号/注释、literal block、flow/block 序列、未知键与错误聚合）、[test/discovery.test.ts](../../test/discovery.test.ts)（解析失败诊断与 trusted 硬错误）、[test/control-frontmatter-edit.test.ts](../../test/control-frontmatter-edit.test.ts)（字节保留与往返）。
 
 ### 8. 相关链接
@@ -159,7 +159,7 @@
 ### 2. 定义 / 入口
 
 - **类型定义**：`src/catalog/ports.ts`；它是显式窄子入口的一部分，**不**经 `src/catalog/index.ts` 作为域公共面导出。
-- **使用方**：`src/control/writes.ts` 的提交与验证流程；`src/control/registry-edit.ts` 等写路径复用同一端口语义。
+- **使用方**：`src/control/write-kernel/writes.ts` 的提交与验证流程；`src/control/write-kernel/registry-edit.ts` 等写路径复用同一端口语义。
 - **实现**：Node 适配器 `createNodeControlFileSystem`（`src/providers/fs/write.ts`，经 `src/providers/fs/index.ts` 暴露）；测试用内存实现位于 `test/support/memory.ts`。
 
 ### 3. 行为契约
@@ -194,7 +194,7 @@
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/control/writes.ts`（`atomicWriteFile`、`commitPlan`）、`src/control/registry-edit.ts`。
+- 调用方：`src/control/write-kernel/writes.ts`（`atomicWriteFile`、`commitPlan`）、`src/control/write-kernel/registry-edit.ts`。
 - 测试：[test/control-node-write.test.ts](../../test/control-node-write.test.ts)（temp 命名、`wx` 独占、rename、absence）、[test/control-core.test.ts](../../test/control-core.test.ts)（提交失败与清理）、[test/platform/posix.test.ts](../../test/platform/posix.test.ts)（`0600` 权限）、[test/platform/windows.test.ts](../../test/platform/windows.test.ts)（平台差异）。
 
 ### 8. 相关链接
@@ -413,7 +413,7 @@
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/control/core.ts`（快照与诊断聚合）、`src/dsh/host/core.ts`（服务提供与宿主默认对注入）、`src/control/registry-edit.ts`（层路径定位）。
+- 调用方：`src/control/core.ts`（快照与诊断聚合）、`src/dsh/host/core.ts`（服务提供与宿主默认对注入）、`src/control/write-kernel/registry-edit.ts`（层路径定位）。
 - 测试：[test/alias-registry.test.ts](../../test/alias-registry.test.ts)（层优先级、坏层、built-in 合成、modelGroup 折叠、invalidate）、[test/registry-file.test.ts](../../test/registry-file.test.ts)（单层读取）、[test/control-core.test.ts](../../test/control-core.test.ts)（合并快照消费）、[test/host-wiring.test.ts](../../test/host-wiring.test.ts)（接线）。
 
 ### 8. 相关链接
@@ -463,7 +463,7 @@
 
 ### 7. 示例或测试指针
 
-- 使用方：`src/catalog/registry-file.ts`、`src/catalog/alias-registry.ts`、`src/control/registry-edit.ts`、`src/dsh/host/wire.ts`。
+- 使用方：`src/catalog/registry-file.ts`、`src/catalog/alias-registry.ts`、`src/control/write-kernel/registry-edit.ts`、`src/dsh/host/wire.ts`。
 - 测试：[test/registry-file.test.ts](../../test/registry-file.test.ts)（保留名拒绝）、[test/alias-registry.test.ts](../../test/alias-registry.test.ts)（built-in 存在、合成、invalidate 刷新）、[test/control-core.test.ts](../../test/control-core.test.ts)（findings 与诊断聚合）。
 
 ### 8. 相关链接
@@ -539,7 +539,7 @@
 ### 2. 定义 / 入口
 
 - **实现**：`src/catalog/registry-file.ts`（`readRegistryLayer` 及 `RegistryLayerRead`、`RegistryLayerData`、`RegistryLayerFailure` 类型）；经 `src/catalog/index.ts` 导出。
-- **调用方**：`createAliasRegistryService`（逐层读取与诊断转译）、`src/control/registry-edit.ts`（编辑前后验证）。
+- **调用方**：`createAliasRegistryService`（逐层读取与诊断转译）、`src/control/write-kernel/registry-edit.ts`（编辑前后验证）。
 - **文本规则**：使用 `src/yaml` 的行级与标量规则，不引入 YAML 库。
 
 ### 3. 行为契约
@@ -573,7 +573,7 @@
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/catalog/alias-registry.ts`、`src/control/registry-edit.ts`。
+- 调用方：`src/catalog/alias-registry.ts`、`src/control/write-kernel/registry-edit.ts`。
 - 测试：[test/registry-file.test.ts](../../test/registry-file.test.ts)（成功读、两层映射、布尔、flow/block、重复/未知/保留名与语法优先）、[test/alias-registry.test.ts](../../test/alias-registry.test.ts)（层失败转诊断）、[test/control-core.test.ts](../../test/control-core.test.ts)（写面复验）。
 
 ### 8. 相关链接

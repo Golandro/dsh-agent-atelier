@@ -13,21 +13,18 @@
  */
 import { modelGroupOf } from '../catalog/index.ts'
 import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
-import { groupKeyProblem } from './group-selection.ts'
+import { groupKeyProblem, modelLandingOf } from './write-kernel/index.ts'
 import { compareCodepoint } from './group-selection-write.ts'
-import { modelLandingOf } from './model-entry.ts'
 import { createRegistryRelationContext, modelGroupStateOf } from './registry-relation.ts'
 
 import type { AliasRegistryLayerSnapshot, ModelDefinition } from '../contract/index.ts'
-import type { ModelLandingReadOnlyReason } from './model-entry.ts'
+import type { ModelLandingReadOnlyReason, RegistryEdit, WriteRejection, WriteRejectionCode } from './write-kernel/index.ts'
 import type {
   GroupAvailabilityAction,
 } from './group-operation.ts'
 import type {
   GroupAvailabilitySkipped,
 } from './group-write-contract.ts'
-import type { RegistryEdit } from './registry-edit-contract.ts'
-import type { WriteRejection, WriteRejectionCode } from './write-contract.ts'
 
 /** Envelope-normalized group-availability request. */
 export interface NormalizedGroupAvailabilityRequest {

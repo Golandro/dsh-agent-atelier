@@ -19,6 +19,11 @@ export {
 } from './detail.ts'
 export { DocumentContractError } from './errors.ts'
 export {
+  applyFrontmatterField,
+  serializeFrontmatterArray,
+  serializeFrontmatterScalar,
+} from './frontmatter-edit.ts'
+export {
   findStrictAgentDefinition,
   requireStrictAgentDefinition,
   strictAgentResourceNotFoundMessage,
@@ -31,6 +36,7 @@ export type {
   AgentResourceReadInputs,
 } from './detail.ts'
 export type { AgentDocumentIdentity } from './identity.ts'
+export type { FrontmatterFieldRefusal, FrontmatterFieldResult } from './frontmatter-edit.ts'
 export type {
   AgentDetailPayload,
   BlockId,

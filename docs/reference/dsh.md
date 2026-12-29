@@ -163,7 +163,7 @@
 
 ### 7. 示例或测试指针
 
-- 生产接线：`src/client/features/page.tsx` 的 `createRegistryWriter` / `handleRegistryWrite` / `registryWriteBusy`；控制层接口 `RegistryEdit` 来自 `src/control/registry-edit-contract.ts`、`WriteReport` 来自 `src/control/write-contract.ts`，错误工具来自 `src/control/client-contract/client-errors.ts`。
+- 生产接线：`src/client/features/page.tsx` 的 `createRegistryWriter` / `handleRegistryWrite` / `registryWriteBusy`；控制层接口 `RegistryEdit` 来自 `src/control/write-kernel/registry-edit-contract.ts`、`WriteReport` 来自 `src/control/write-kernel/write-contract.ts`，错误工具来自 `src/control/client-contract/client-errors.ts`。
 - 消费方：`src/client/chunks/registry/model-detail.ts` 的 `writeHeadlineOf` / `writeToneOf` / `writeLinesOf`；`src/client/chunks/registry/prompt-model.ts` 的 `draftClearedBy` / `draftsAfterWrite`；`src/client/chunks/registry/prompts.tsx`。
 - 测试：`test/registry-writes.test.ts`（串行、聚合、单飞、回读、abort 与非 2xx 映射）；`test/registry-model-detail.test.ts`、`test/registry-prompts-page.test.ts`（视图消费）；`test/registry-i18n-batch3.test.ts` 与 `test/registry-i18n-batch4.test.ts`（失败行文案座位）；`test/agents-workspace.test.tsx`（成功回读推进 `refreshKey`、失败不推进）。
 

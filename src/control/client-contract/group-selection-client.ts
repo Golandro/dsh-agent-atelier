@@ -20,7 +20,7 @@ import type {
   GroupSelectionTerminalResult,
   GroupSelectionWriteReport,
 } from '../group-write-contract.ts'
-import type { WriteRejection, WriteReport } from '../write-contract.ts'
+import type { WriteRejection, WriteReport } from '../write-kernel/write-contract.ts'
 
 type JsonRecord = Record<string, unknown>
 

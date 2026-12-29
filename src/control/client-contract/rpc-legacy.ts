@@ -17,9 +17,9 @@ import type { ComposedAgentDocument } from '../document/index.ts'
 import type { DocumentEdit } from '../document/types.ts'
 import type { HealthObservation } from '../health-observation.ts'
 import type { PromptLineageView } from '../prompt-lineage.ts'
-import type { RegistryEdit } from '../registry-edit-contract.ts'
+import type { RegistryEdit } from '../write-kernel/registry-edit-contract.ts'
 import type { AgentChainReport } from '../session.ts'
-import type { WritePlan, WriteReport } from '../write-contract.ts'
+import type { WritePlan, WriteReport } from '../write-kernel/write-contract.ts'
 import type { ControlStatePayload } from './read-contract.ts'
 import type {
   AgentCollectionPayload,

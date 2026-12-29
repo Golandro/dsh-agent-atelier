@@ -16,7 +16,7 @@
  * rule, so a card's 只读 badge, the host's `read-only` refusal and the
  * projection's `writeTarget` can never disagree.
  */
-import type { AliasRegistryLayerSource, ModelDefinition } from '../contract/index.ts'
+import type { AliasRegistryLayerSource, ModelDefinition } from '../../contract/index.ts'
 
 /** Machine reason a model entry has no writable layer file. */
 export type ModelLandingReadOnlyReason = 'built-in' | 'missing-path'

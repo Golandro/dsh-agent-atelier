@@ -32,7 +32,7 @@ import type {
 } from '../contract/index.ts'
 import type { ResolvedObservation } from './health-observation.ts'
 import type { HealthObservation } from './health-observation.ts'
-import { isReadOnlyModelEntry } from './model-entry.ts'
+import { isReadOnlyModelEntry } from './write-kernel/index.ts'
 import type { AgentResourceIdentity } from './client-contract/read-resources.ts'
 import {
   buildGroups,

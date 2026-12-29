@@ -5,7 +5,8 @@
  * The pure seams (`compose`, `planDocumentEdits`, the registry splice) and the
  * in-memory test adapter stay internal — tests import their modules directly.
  */
-export { createAgentDocPort, createControlCore, planDirtyEdits } from './core.ts'
+export { createControlCore } from './core.ts'
+export { createAgentDocPort, planDirtyEdits } from './legacy-writes.ts'
 export { createGenericPolicyManager, MODEL_GROUP_STATE_FILE_NAME } from './generic-policy-manager.ts'
 export type { GenericPolicyManagerDependencies } from './generic-policy-manager.ts'
 export { normalizeSelectionRecord, resolveGroupSelection, unlinkSelectionEntry } from './group-selection.ts'
@@ -50,8 +51,9 @@ export type { GroupSelectionApplyOptions, GroupSelectionPort } from './client-co
 export { isGroupSelectionCapable } from './client-contract/index.ts'
 export type { GroupAvailabilityPort } from './client-contract/index.ts'
 export { isGroupAvailabilityCapable } from './client-contract/index.ts'
-export { isReadOnlyModelEntry } from './model-entry.ts'
-export type { AgentDocPort, ControlCore, ControlDependencies } from './core.ts'
+export { isReadOnlyModelEntry } from './write-kernel/index.ts'
+export type { AgentDocPort } from './legacy-writes.ts'
+export type { ControlCore, ControlDependencies } from './core.ts'
 export { parseObservationRead } from './health-observation.ts'
 export type {
   HealthObservation,
@@ -285,7 +287,7 @@ export type {
   SetAvailableRegistryEdit,
   SetModelGroupRegistryEdit,
   SetSysPromptRegistryEdit,
-} from './registry-edit-contract.ts'
+} from './write-kernel/index.ts'
 export type {
   ResourceApplyResult,
   ResourceWriteEdit,
@@ -302,7 +304,7 @@ export type {
   WriteResult,
   WriteResultBase,
   WriteSuccess,
-} from './write-contract.ts'
+} from './write-kernel/index.ts'
 export type {
   AgentDetailPayload,
   BlockId,

@@ -267,7 +267,7 @@ function selfTest() {
       put('src/control/client-contract/client-errors.ts', 'export const e = 1\nexport function errorMessage(): string { return \'e\' }\n')
       put('src/control/index.ts', 'export const e = 1\n')
       put('src/control/client-contract/query.ts', 'export function evaluateAgentQuery(): string { return \'q\' }\nexport function layerRankOf(): number { return 1 }\n')
-      put('src/control/model-entry.ts', 'export function isReadOnlyModelEntry(): boolean { return false }\n')
+      put('src/control/write-kernel/model-entry.ts', 'export function isReadOnlyModelEntry(): boolean { return false }\n')
       put('src/control/client-contract/diagnostic-text.ts', 'export function diagnosticText(): string { return \'d\' }\n')
       put('src/dsh/client/chunk-contracts.ts', 'export interface ChunkProps { readonly p: string }\n')
       put('src/dsh/client/chunk-loader.ts', 'export function load(): Promise<unknown> { return Promise.resolve(1) }\n')
@@ -544,16 +544,16 @@ function selfTest() {
       const contractLayers = [
         { name: 'contract', dir: 'src/contract/', entries: [], typeEntries: [], node: [], cordis: false, browserSafe: true },
         { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts'], typeEntries: ['src/contract/index.ts', 'src/control/client-contract/call-contract.ts', 'src/control/document/types.ts'], node: [], cordis: false },
-        { name: 'control/client-contract', dir: 'src/control/client-contract/', entries: [], typeEntries: ['src/contract/index.ts', 'src/control/document/types.ts', 'src/control/write-contract.ts', 'src/control/registry-edit-contract.ts', 'src/control/session.ts'], node: [], cordis: false, browserSafe: true },
+        { name: 'control/client-contract', dir: 'src/control/client-contract/', entries: [], typeEntries: ['src/contract/index.ts', 'src/control/document/types.ts', 'src/control/write-kernel/write-contract.ts', 'src/control/write-kernel/registry-edit-contract.ts', 'src/control/session.ts'], node: [], cordis: false, browserSafe: true },
         { name: 'control/document', dir: 'src/control/document/', entries: [], typeEntries: ['src/contract/index.ts', 'src/control/client-contract/read-contract.ts'], node: [], cordis: false },
         { name: 'entry', dir: null, entries: ['src/contract/index.ts'], typeEntries: [], node: [], cordis: false },
       ]
-      const leafSource = "import type { DocType } from '../document/types.ts'\nimport type { WriteType } from '../write-contract.ts'\nimport type { EditType } from '../registry-edit-contract.ts'\nimport type { ReadType } from './read-contract.ts'\nimport type { SessionType } from '../session.ts'\nexport interface PortLeaf { readonly a: DocType; readonly b: WriteType; readonly c: EditType; readonly d: ReadType; readonly e: SessionType }\n"
-      const writeSource = "import type { DocType } from './document/types.ts'\nexport interface WriteType { readonly write: DocType }\n"
+      const leafSource = "import type { DocType } from '../document/types.ts'\nimport type { WriteType } from '../write-kernel/write-contract.ts'\nimport type { EditType } from '../write-kernel/registry-edit-contract.ts'\nimport type { ReadType } from './read-contract.ts'\nimport type { SessionType } from '../session.ts'\nexport interface PortLeaf { readonly a: DocType; readonly b: WriteType; readonly c: EditType; readonly d: ReadType; readonly e: SessionType }\n"
+      const writeSource = "import type { DocType } from '../document/types.ts'\nexport interface WriteType { readonly write: DocType }\n"
       cput('src/contract/index.ts', 'export interface ContractValue { readonly value: string }\n')
       cput('src/control/document/types.ts', "import type { ContractValue } from '../../contract/index.ts'\nexport interface DocType { readonly doc: ContractValue }\n")
-      cput('src/control/write-contract.ts', writeSource)
-      cput('src/control/registry-edit-contract.ts', "import type { ContractValue } from '../contract/index.ts'\nexport interface EditType { readonly edit: ContractValue }\n")
+      cput('src/control/write-kernel/write-contract.ts', writeSource)
+      cput('src/control/write-kernel/registry-edit-contract.ts', "import type { ContractValue } from '../../contract/index.ts'\nexport interface EditType { readonly edit: ContractValue }\n")
       cput('src/control/client-contract/read-contract.ts', "import type { ContractValue } from '../../contract/index.ts'\nexport interface ReadType { readonly read: ContractValue }\n")
       cput('src/control/session.ts', "import type { ContractValue } from '../contract/index.ts'\nexport interface SessionType { readonly session: ContractValue }\n")
       cput('src/control/client-contract/call-contract.ts', leafSource)
@@ -595,27 +595,27 @@ function selfTest() {
       check('matrix 合同守卫：端口 / 三适配器 / 聚合入口导入调用合同叶子放行（正例零违规）', cleanContract.problems.length === 0)
 
       // 合成负例 1：叶子运行期导出 / 运行期导入 / 非领域类型目标。
-      cput('src/control/client-contract/call-contract.ts', "import type { DocType } from '../document/types.ts'\nimport type { WriteType } from '../write-contract.ts'\nimport type { EditType } from '../registry-edit-contract.ts'\nimport type { ReadType } from './read-contract.ts'\nimport type { SessionType } from '../session.ts'\nimport type { ErrorShape } from './client-errors.ts'\nexport interface PortLeaf { readonly a: DocType; readonly b: WriteType; readonly c: EditType; readonly d: ReadType; readonly e: SessionType; readonly f?: ErrorShape }\n")
+      cput('src/control/client-contract/call-contract.ts', "import type { DocType } from '../document/types.ts'\nimport type { WriteType } from '../write-kernel/write-contract.ts'\nimport type { EditType } from '../write-kernel/registry-edit-contract.ts'\nimport type { ReadType } from './read-contract.ts'\nimport type { SessionType } from '../session.ts'\nimport type { ErrorShape } from './client-errors.ts'\nexport interface PortLeaf { readonly a: DocType; readonly b: WriteType; readonly c: EditType; readonly d: ReadType; readonly e: SessionType; readonly f?: ErrorShape }\n")
       const leafTarget = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
       check('matrix 合同守卫：叶子导入非领域类型模块报错', leafTarget.some((p) => p.includes('调用合同叶子') && p.includes('./client-errors.ts')))
-      cput('src/control/client-contract/call-contract.ts', "import { WriteType } from '../write-contract.ts'\nexport interface PortLeaf { readonly b: WriteType }\n")
+      cput('src/control/client-contract/call-contract.ts', "import { WriteType } from '../write-kernel/write-contract.ts'\nexport interface PortLeaf { readonly b: WriteType }\n")
       const leafRuntime = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
-      check('matrix 合同守卫：叶子运行期导入报错', leafRuntime.some((p) => p.includes('调用合同叶子') && p.includes('运行期出边') && p.includes('../write-contract.ts')))
+      check('matrix 合同守卫：叶子运行期导入报错', leafRuntime.some((p) => p.includes('调用合同叶子') && p.includes('运行期出边') && p.includes('../write-kernel/write-contract.ts')))
       cput('src/control/client-contract/call-contract.ts', leafSource + 'export const leaked = 1\n')
       const leafExport = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
       check('matrix 合同守卫：叶子运行期导出报错', leafExport.some((p) => p.includes('调用合同叶子') && p.includes('必须零运行期导出')))
       cput('src/control/client-contract/call-contract.ts', leafSource)
 
       // 合成负例 2：领域类型模块反向导入调用合同叶子，与叶子出边构成类型环，并报反向依赖。
-      cput('src/control/write-contract.ts', "import type { DocType } from './document/types.ts'\nimport type { PortLeaf } from './client-contract/call-contract.ts'\nexport interface WriteType { readonly write: DocType; readonly leaf?: PortLeaf }\n")
+      cput('src/control/write-kernel/write-contract.ts', "import type { DocType } from '../document/types.ts'\nimport type { PortLeaf } from '../client-contract/call-contract.ts'\nexport interface WriteType { readonly write: DocType; readonly leaf?: PortLeaf }\n")
       const reverseProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
-      check('matrix 合同守卫：领域类型模块反向导入叶子构成类型环并报出', reverseProblems.some((p) => p.includes('控制类型环') && p.includes('src/control/write-contract.ts') && p.includes('src/control/client-contract/call-contract.ts')) && reverseProblems.some((p) => p.includes('控制合同反向依赖') && p.includes('src/control/write-contract.ts')))
-      cput('src/control/write-contract.ts', writeSource)
+      check('matrix 合同守卫：领域类型模块反向导入叶子构成类型环并报出', reverseProblems.some((p) => p.includes('控制类型环') && p.includes('src/control/write-kernel/write-contract.ts') && p.includes('src/control/client-contract/call-contract.ts')) && reverseProblems.some((p) => p.includes('控制合同反向依赖') && p.includes('src/control/write-kernel/write-contract.ts')))
+      cput('src/control/write-kernel/write-contract.ts', writeSource)
 
       // 合成负例 3：领域类型模块反向导入端口定义文件。
-      cput('src/control/write-contract.ts', "import type { DocType } from './document/types.ts'\nimport type { AgentReadPort } from './client-contract/agent-read-port.ts'\nexport interface WriteType { readonly write: DocType; readonly port?: AgentReadPort }\n")
-      check('matrix 合同守卫：领域类型模块导入端口定义文件报反向依赖', analyzeImportMatrix(ctmp, { layers: contractLayers }).problems.some((p) => p.includes('控制合同反向依赖') && p.includes('src/control/write-contract.ts') && p.includes('./client-contract/agent-read-port.ts')))
-      cput('src/control/write-contract.ts', writeSource)
+      cput('src/control/write-kernel/write-contract.ts', "import type { DocType } from '../document/types.ts'\nimport type { AgentReadPort } from '../client-contract/agent-read-port.ts'\nexport interface WriteType { readonly write: DocType; readonly port?: AgentReadPort }\n")
+      check('matrix 合同守卫：领域类型模块导入端口定义文件报反向依赖', analyzeImportMatrix(ctmp, { layers: contractLayers }).problems.some((p) => p.includes('控制合同反向依赖') && p.includes('src/control/write-kernel/write-contract.ts') && p.includes('../client-contract/agent-read-port.ts')))
+      cput('src/control/write-kernel/write-contract.ts', writeSource)
 
       // 合成负例 4：与调用合同无关的纯类型双向环也由零 SCC 守卫报出。
       cput('src/control/cycle-a.ts', "import type { CycleB } from './cycle-b.ts'\nexport interface CycleA { readonly b?: CycleB }\n")
@@ -630,9 +630,9 @@ function selfTest() {
       cput(portPath, "import type { PortLeaf } from './call-contract.ts'\nimport type { ErrorShape } from './client-errors.ts'\nexport interface PortShape { readonly leaf?: PortLeaf; readonly error?: ErrorShape }\n")
       const portTypeProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
       check('matrix 端口守卫：端口 type-import 非领域模块报错', portTypeProblems.some((p) => p.includes('控制端口：src/control/client-contract/agent-read-port.ts:2') && p.includes('不是领域类型模块')))
-      cput(portPath, "import { writeSource } from '../write-contract.ts'\nexport const leaked = writeSource\n")
+      cput(portPath, "import { writeSource } from '../write-kernel/write-contract.ts'\nexport const leaked = writeSource\n")
       const portRuntimeProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
-      check('matrix 端口守卫：端口运行期导入父 control 报错', portRuntimeProblems.some((p) => p.includes('控制端口：src/control/client-contract/agent-read-port.ts:1') && p.includes('运行期出边') && p.includes('../write-contract.ts')))
+      check('matrix 端口守卫：端口运行期导入父 control 报错', portRuntimeProblems.some((p) => p.includes('控制端口：src/control/client-contract/agent-read-port.ts:1') && p.includes('运行期出边') && p.includes('../write-kernel/write-contract.ts')))
       cput(portPath, "import { methodSliceOf } from './structural-slice.ts'\nimport type { PortLeaf } from './call-contract.ts'\nexport interface PortShape { readonly leaf?: PortLeaf }\nexport function isAgentReadCapable(client: unknown): client is PortShape { return methodSliceOf(client) !== undefined }\n")
       const unsafePortLayers = contractLayers.map((layer) => layer.name === 'control/client-contract' ? { ...layer, browserSafe: false } : layer)
       check('matrix 端口守卫：端口所在层非 browserSafe 报错', analyzeImportMatrix(ctmp, { layers: unsafePortLayers }).problems.some((p) => p.includes('控制端口：src/control/client-contract/agent-read-port.ts 必须在 browserSafe 层')))
@@ -669,6 +669,63 @@ function selfTest() {
     } finally {
       rmSync(ctmp, { recursive: true, force: true })
     }
+    // #306：write-kernel 子包隔离与授权正负例。
+    const ktmp = mkdtempSync(join(tmpdir(), 'check-matrix-kernel-'))
+    try {
+      const kput = (file, content) => {
+        mkdirSync(dirname(join(ktmp, file)), { recursive: true })
+        writeFileSync(join(ktmp, file), content)
+      }
+      const kernelLayers = [
+        { name: 'contract', dir: 'src/contract/', entries: [], typeEntries: [], node: [], cordis: false, browserSafe: true },
+        { name: 'yaml', dir: 'src/yaml/', entries: ['src/contract/index.ts'], typeEntries: [], node: [], cordis: false, browserSafe: true },
+        { name: 'catalog', dir: 'src/catalog/', entries: ['src/contract/index.ts', 'src/yaml/index.ts'], typeEntries: [], node: [], cordis: false },
+        { name: 'control/client-contract', dir: 'src/control/client-contract/', entries: ['src/contract/index.ts'], typeEntries: ['src/control/write-kernel/write-contract.ts', 'src/control/write-kernel/registry-edit-contract.ts'], node: [], cordis: false, browserSafe: true },
+        { name: 'control/document', dir: 'src/control/document/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts'], typeEntries: ['src/control/client-contract/client-errors.ts', 'src/control/document/types.ts'], node: [], cordis: false },
+        { name: 'control/write-kernel', dir: 'src/control/write-kernel/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/control/document/index.ts', 'src/control/client-contract/client-errors.ts', 'src/control/limits.ts'], typeEntries: ['src/control/document/types.ts'], node: ['node:path'], cordis: false },
+        { name: 'control/model-group', dir: 'src/control/model-group/', entries: ['src/control/write-kernel/index.ts'], typeEntries: [], node: [], cordis: false },
+        { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts', 'src/control/write-kernel/index.ts', 'src/control/document/index.ts', 'src/control/client-contract/client-errors.ts', 'src/control/limits.ts'], typeEntries: ['src/control/write-kernel/write-contract.ts', 'src/control/write-kernel/model-entry.ts'], node: ['node:path'], cordis: false },
+        { name: 'entry', dir: null, entries: ['src/control/index.ts'], typeEntries: [], node: [], cordis: false },
+      ]
+      kput('src/index.ts', 'export const top = 1\n')
+      kput('src/contract/index.ts', 'export interface Contract { readonly x: string }\n')
+      kput('src/yaml/index.ts', 'export const yamlValue = 1\n')
+      kput('src/catalog/index.ts', 'export const catalogValue = 1\n')
+      kput('src/control/client-contract/client-errors.ts', "import type { WriteType } from '../write-kernel/write-contract.ts'\nexport class InvalidWriteRequestError extends Error {}\nexport type ErrorWrite = WriteType\n")
+      kput('src/control/document/types.ts', 'export interface DocType { readonly d: string }\n')
+      kput('src/control/document/index.ts', "import { yamlValue } from '../../yaml/index.ts'\nexport const documentValue = yamlValue\n")
+      kput('src/control/document/internal.ts', 'export const docInternal = 1\n')
+      kput('src/control/limits.ts', 'export const MAX_EDITS = 200\n')
+      kput('src/control/write-kernel/write-contract.ts', 'export interface WriteType { readonly w: string }\n')
+      kput('src/control/write-kernel/registry-edit-contract.ts', 'export interface EditType { readonly e: string }\n')
+      kput('src/control/write-kernel/model-entry.ts', 'export interface EntryType { readonly m: string }\n')
+      kput('src/control/write-kernel/private.ts', 'export const privateValue = 1\n')
+      kput('src/control/write-kernel/index.ts', "import { join } from 'node:path'\nimport type { Contract } from '../../contract/index.ts'\nimport { yamlValue } from '../../yaml/index.ts'\nimport { catalogValue } from '../../catalog/index.ts'\nimport { documentValue } from '../document/index.ts'\nimport type { DocType } from '../document/types.ts'\nimport { InvalidWriteRequestError } from '../client-contract/client-errors.ts'\nimport { MAX_EDITS } from '../limits.ts'\nexport const kernelValue = [join('a', 'b'), yamlValue, catalogValue, documentValue, MAX_EDITS, InvalidWriteRequestError]\nexport type KernelType = Contract & DocType\n")
+      kput('src/control/model-group/index.ts', "import { kernelValue } from '../write-kernel/index.ts'\nexport const modelGroupValue = kernelValue\n")
+      kput('src/control/core.ts', 'export const coreValue = 1\n')
+      kput('src/control/legacy-writes.ts', 'export const legacyValue = 1\n')
+      kput('src/control/group-selection.ts', 'export const groupValue = 1\n')
+      kput('src/control/policy-managers.ts', 'export const policyValue = 1\n')
+      kput('src/control/group-selection-write.ts', "import { kernelValue } from './write-kernel/index.ts'\nexport const groupWriteValue = kernelValue\n")
+      const cleanKernel = analyzeImportMatrix(ktmp, { layers: kernelLayers })
+      check('matrix 写内核：合法窄入口与父层公共入口消费零违规', cleanKernel.problems.length === 0)
+
+      kput('src/control/write-kernel/bad-parent.ts', "import { coreValue } from '../core.ts'\nexport const leaked = coreValue\n")
+      check('matrix 写内核：引父层运行期业务报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-parent.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
+      kput('src/control/write-kernel/bad-group.ts', "import { groupValue } from '../group-selection.ts'\nexport const leaked = groupValue\n")
+      check('matrix 写内核：引 group-* 报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-group.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
+      kput('src/control/write-kernel/bad-model-group.ts', "import { modelGroupValue } from '../model-group/index.ts'\nexport const leaked = modelGroupValue\n")
+      check('matrix 写内核：引合成 model-group 子层报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-model-group.ts') && p.includes('不得引用模型组子层')))
+      kput('src/control/write-kernel/bad-policy.ts', "import { policyValue } from '../policy-managers.ts'\nexport const leaked = policyValue\n")
+      check('matrix 写内核：引 policy-managers 报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-policy.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
+      kput('src/control/write-kernel/bad-document.ts', "import { docInternal } from '../document/internal.ts'\nexport const leaked = docInternal\n")
+      check('matrix 写内核：深引 document 子层内部报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-document.ts') && p.includes('不得深引')))
+      kput('src/control/group-selection-write.ts', "import { privateValue } from './write-kernel/private.ts'\nexport const groupWriteValue = privateValue\n")
+      check('matrix 写内核：组写引内核私有文件报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('group-selection-write.ts') && p.includes('组写只准经内核公共入口')))
+    } finally {
+      rmSync(ktmp, { recursive: true, force: true })
+    }
+
     check('matrix 真实仓库：control 零类型环与调用合同方向守卫关闭发现面空转', analyzeImportMatrix().problems.length === 0)
 
     // ui-copy 守卫（票 96）：输出位的字面量必须键化，中英文一视同仁；

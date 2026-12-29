@@ -96,7 +96,7 @@
 
 - **类型定义**：`src/contract/types.ts`（`ModelDeclaration`、`ModelDefinition`、`ModelRoute`、`AliasRegistrySourceRef`）、`src/contract/registry-layers.ts`（`AliasRegistrySource`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/registry-file.ts`（解析/校验）、`src/catalog/alias-registry.ts`（合并、分组折叠、内置合成）。
-- **消费者**：`src/resolve/model-chain.ts`、`src/control/model-entry.ts`、`src/control/resolve.ts`、`src/control/session.ts`、`src/control/session-agent.ts`、客户端模型/别名详情。
+- **消费者**：`src/resolve/model-chain.ts`、`src/control/write-kernel/model-entry.ts`、`src/control/resolve.ts`、`src/control/session.ts`、`src/control/session-agent.ts`、客户端模型/别名详情。
 
 ### 3. 行为契约
 
@@ -144,7 +144,7 @@
 
 ### 7. 示例或测试指针
 
-- 实现与消费者：`src/catalog/registry-file.ts`、`src/catalog/alias-registry.ts`、`src/resolve/model-chain.ts`、`src/control/model-entry.ts`。
+- 实现与消费者：`src/catalog/registry-file.ts`、`src/catalog/alias-registry.ts`、`src/resolve/model-chain.ts`、`src/control/write-kernel/model-entry.ts`。
 - 测试：`test/alias-registry.test.ts`、`test/registry-file.test.ts`、`test/resolve-model-chain.test.ts`、`test/model-entry.test.ts`。
 
 ### 8. 相关链接
@@ -163,7 +163,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 - **类型定义**：`src/contract/types.ts`（`AliasDeclaration`、`AliasDefinition`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/registry-file.ts`（解析/校验）、`src/catalog/alias-registry.ts`（合并、内置指针、inspection）。
-- **消费者**：`src/resolve/model-chain.ts`、`src/control/client-contract/query.ts`、`src/control/registry-edit.ts`、客户端别名/模型详情。
+- **消费者**：`src/resolve/model-chain.ts`、`src/control/client-contract/query.ts`、`src/control/write-kernel/registry-edit.ts`、客户端别名/模型详情。
 
 ### 3. 行为契约
 
@@ -197,7 +197,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 ### 6. 扩展点
 
-- 写面（`src/control/registry-edit.ts`）修改别名的落点是 `registry.yaml` 层文件；contract 侧只冻结形状。
+- 写面（`src/control/write-kernel/registry-edit.ts`）修改别名的落点是 `registry.yaml` 层文件；contract 侧只冻结形状。
 - 新增 finding code 需同步 `AliasFindingCode`、`DiagnosticKeyTable.finding`、locale 与发射测试。
 
 ### 7. 示例或测试指针
@@ -493,7 +493,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 - **类型定义**：`src/contract/types.ts`（`AliasRegistry`、`AliasLookupOptions`、`AliasDiagnosticsOptions`）；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/alias-registry.ts` 的 `createAliasRegistryService`；惰性加载复用 `src/catalog/lazy-load.ts`。
-- **注册与消费者**：`src/dsh/host/core.ts`（provide 并注入 `readDefaultPair`）、`src/control/core.ts`、`src/control/resolve.ts`、`src/control/session.ts`、`src/control/registry-edit.ts`。
+- **注册与消费者**：`src/dsh/host/core.ts`（provide 并注入 `readDefaultPair`）、`src/control/core.ts`、`src/control/resolve.ts`、`src/control/session.ts`、`src/control/write-kernel/registry-edit.ts`。
 
 ### 3. 行为契约
 

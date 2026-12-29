@@ -11,8 +11,8 @@
  * Edits that leave the final layer text equal to the planned base are net zero
  * and reported as unchanged targets instead of write entries.
  */
-import { DEFAULT_ALIAS_NAME, readRegistryLayer } from '../catalog/index.ts'
-import { blockEnd, indentOf, KEY_NAME_RE, splitKeyLine } from '../yaml/index.ts'
+import { DEFAULT_ALIAS_NAME, readRegistryLayer } from '../../catalog/index.ts'
+import { blockEnd, indentOf, KEY_NAME_RE, splitKeyLine } from '../../yaml/index.ts'
 
 import type {
   AliasDeclaration,
@@ -22,11 +22,11 @@ import type {
   ModelDeclaration,
   ModelDefinition,
   WriteDiagnosticKey,
-} from '../contract/index.ts'
-import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
-import { groupKeyProblem } from './group-selection.ts'
+} from '../../contract/index.ts'
+import { InvalidWriteRequestError } from '../client-contract/client-errors.ts'
+import { serializeFrontmatterScalar } from '../document/index.ts'
+import { groupKeyProblem } from './group-key.ts'
 import { modelLandingOf } from './model-entry.ts'
-import { serializeFrontmatterScalar } from './frontmatter-edit.ts'
 import type { RegistryEdit } from './registry-edit-contract.ts'
 import type { WritePlanEntry, WriteRejection, WriteRejectionCode } from './write-contract.ts'
 

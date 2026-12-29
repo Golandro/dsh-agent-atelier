@@ -11,7 +11,7 @@ import type {
   GroupSelectionApplyResult,
   GroupSelectionWriteReport,
 } from '../group-write-contract.ts'
-import type { WriteFailure, WriteRejection, WriteReport, WriteResult } from '../write-contract.ts'
+import type { WriteFailure, WriteRejection, WriteReport, WriteResult } from '../write-kernel/write-contract.ts'
 
 /** Mutation marker header; browser clients must send it (CSRF defence in depth). */
 export const CLIENT_MARKER_HEADER = 'x-dsh-agent-atelier'

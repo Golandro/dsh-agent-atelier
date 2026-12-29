@@ -14,19 +14,17 @@
  * add edit creates the resource) and the shared `MAX_EDITS` cap throw
  * `InvalidWriteRequestError` (400 `invalid-request`), never a `WriteRejection`.
  */
-import { aliasRegistryLayers, contentTokenOf } from '../catalog/index.ts'
+import { aliasRegistryLayers, contentTokenOf } from '../../catalog/index.ts'
 
-import type { ControlFileSystem } from '../catalog/ports.ts'
-import type { AgentDefinition, AgentRegistry, AliasRegistry } from '../contract/index.ts'
-import { errorMessage, InvalidWriteRequestError, ResourceNotFoundError } from './client-contract/client-errors.ts'
-import { composeAgentDocument, requireStrictAgentDefinition } from './document/index.ts'
-import { MAX_EDITS } from './limits.ts'
+import type { ControlFileSystem } from '../../catalog/index.ts'
+import type { AgentDefinition, AgentRegistry, AliasRegistry } from '../../contract/index.ts'
+import { errorMessage, InvalidWriteRequestError, ResourceNotFoundError } from '../client-contract/client-errors.ts'
+import { composeAgentDocument, requireStrictAgentDefinition } from '../document/index.ts'
+import { MAX_EDITS } from '../limits.ts'
 import { planRegistryResource, type RegistryLayerReadState, type RegistryWriteReadSet } from './registry-edit.ts'
 import { planDocumentEdits } from './writes.ts'
 import { registryEditDigestTargets, type WriteDigestTarget } from './write-digests.ts'
-import type {
-  DocumentEdit,
-} from './document/types.ts'
+import type { DocumentEdit } from '../document/index.ts'
 import type {
   ResourceWriteEdit,
   ResourceWriteRequest,
@@ -37,7 +35,7 @@ import type {
   WriteResourceTarget,
 } from './write-contract.ts'
 import type { RegistryEdit } from './registry-edit-contract.ts'
-import type { ComposedAgentDocument } from './document/index.ts'
+import type { ComposedAgentDocument } from '../document/index.ts'
 
 /** Scope snapshot the read set was captured in (#227: part of the base). */
 export interface WriteScopeSnapshot {

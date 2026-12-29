@@ -5,11 +5,11 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   CLIENT_MARKER_HEADER,
   CLIENT_MARKER_VALUE,
+  createControlCore,
   createControlHandler,
   foldWriteReport,
   InvalidWriteRequestError,
 } from '../src/control/index.ts'
-import { createControlCore } from '../src/control/core.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'

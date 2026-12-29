@@ -35,6 +35,7 @@ export const ENTRY_ALLOWLIST = new Map([
   ['docs/reference/client.md#RegionRailMarker', '界面翼 Tier A 高频内部导出（按覆盖矩阵选入 client 参考页，非公共入口导出）'],
   ['docs/reference/client.md#UnregisteredTranslationKeyError', '界面翼 Tier A 高频内部导出（按覆盖矩阵选入 client 参考页，非公共入口导出）'],
   ['docs/reference/client.md#groupSelectionCheckState', '界面翼 registry chunk 私有纯函数（组选择三态派生，非公共入口导出，按 #264 契约单列）'],
+  ['docs/reference/control.md#modelLandingOf', '写内核依赖自由纯叶子（#306 经 src/control/write-kernel/index.ts 公共入口导出；包根不新增导出名，参考页保留既有落点契约）'],
 ])
 
 const cache = new Map()

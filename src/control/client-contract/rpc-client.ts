@@ -84,8 +84,8 @@ import type {
   GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
 } from '../group-write-contract.ts'
-import type { RegistryEdit } from '../registry-edit-contract.ts'
-import type { WriteRejection, WriteReport } from '../write-contract.ts'
+import type { RegistryEdit } from '../write-kernel/registry-edit-contract.ts'
+import type { WriteRejection, WriteReport } from '../write-kernel/write-contract.ts'
 import type { AliasDefinition, PromptPreviewResponse } from '../../contract/index.ts'
 
 /** npm package owning the agent-atelier Remote methods. */

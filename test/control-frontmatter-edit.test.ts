@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { parseAgentDocument } from '../src/catalog/index.ts'
-import { applyFrontmatterField, serializeFrontmatterArray, serializeFrontmatterScalar } from '../src/control/frontmatter-edit.ts'
+import { applyFrontmatterField, serializeFrontmatterArray, serializeFrontmatterScalar } from '../src/control/document/index.ts'
 import { FRONTMATTER_FIELDS } from '../src/yaml/index.ts'
 
 /** Wrap raw frontmatter text in a fenced document. */

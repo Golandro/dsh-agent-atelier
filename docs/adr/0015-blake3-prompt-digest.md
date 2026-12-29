@@ -15,6 +15,8 @@
 - **单槽锁死 v1**：所有 chunk 读取路径（`chunksPayloadOf`、`agentChunk`、`modelChunk` 及 HTTP/RPC 路由）共用 `src/control/document/` 导出的同一单槽校验/映射 helper；摘要形状非单槽或非槽位 0 属内部契约违例（500 `internal`），合法槽位未知仍 404；agent 空正文为 0 字节槽 0（`text: ''` 且 entry 存在）；模型缺/空 `sysPrompt` 为 `chunks: []`、`entryETag: null`、chunk 404。
 - **外部改盘**：继续 §2 的「内容即真相、无 watcher」——不引入 watcher / mtime / 逐请求 contentToken；外部改盘未失效前 chunk-only 读仍返回上一代内部自洽载荷；仅父详情 / 组合文档读盘路径做一次同源核对；刷新仍靠显式 invalidate / `DELETE /cache`、写成功、provider 变更、详情核验触发或重启。legacy `/compose` 无摘要可混，保持同源实现与既有输出形状。
 
+**修订（#306 / W3-1）**：写后摘要编排随统一写内核迁入 `src/control/write-kernel/`：每 core 一个 `WriteKernel` 实例在唯一 Promise 链写锁内完成写成功后的作用域失效与一次权威写后读取 / 摘要重算；`write-digests.ts` 及摘要目标 / 读取 helper、`WriteDigestError` 保持内核内部 seam，行为与 #256 规则不变；W3-1 只保留 W3-2 表示投影的同源读取接缝，不改写报告形状。
+
 ## 决策
 
 ### 1. 摘要输入、分块与双 ETag
@@ -50,7 +52,7 @@
 
 - 写成功 → `core.invalidate()` → 一次权威写后 registry 读取/重算，使用同一合并与生效赢家 `sysPrompt`；只对成功目标产出；失败显式错误，不产出部分摘要或空 ETag。
 - `WriteReport.digests` 仅用于 RPC（含 #261 的 `apply*Write`）/ 旧兼容写方法；REST 资源写按 #228/#261 的形状返回资源表示，不套 `WriteReport`。客户端经 `ResourceWritePort` 也不计算摘要、不组装 entry，只把 ETag / digests 当不透明字符串。
-- 本仓实现（#256）：共享条目类型 `WriteReportDigest` / `PromptResourceId` 在 `src/contract/digests.ts`，写后目标映射/权威读取/排序与 `WriteDigestError` 在 `src/control/write-digests.ts`（内部 seam）；`/commit` 计划条目携带 `agentName` 身份映射；摘要/写后读取失败在 wire / RPC / 客户端显式内部错误（不返回 200 + 残缺摘要）。统一写内核与旧路由兼容 adapter 由 #259 落定（保留本票摘要 / 写后重读规则）；新 REST 资源写路由与资源表示接线由 #261 落定（REST 表示不套 `WriteReport`；RPC `plan*Write` 只返回带 base 的计划、不返回摘要，`apply*Write` 返回必填 digests 的 `{cwd, report}`；写计划资源响应为 `WritePlan` 本体）。
+- 本仓实现（#256）：共享条目类型 `WriteReportDigest` / `PromptResourceId` 在 `src/contract/digests.ts`，写后目标映射/权威读取/排序与 `WriteDigestError` 在 `src/control/write-kernel/write-digests.ts`（内部 seam）；`/commit` 计划条目携带 `agentName` 身份映射；摘要/写后读取失败在 wire / RPC / 客户端显式内部错误（不返回 200 + 残缺摘要）。统一写内核与旧路由兼容 adapter 由 #259 落定（保留本票摘要 / 写后重读规则）；新 REST 资源写路由与资源表示接线由 #261 落定（REST 表示不套 `WriteReport`；RPC `plan*Write` 只返回带 base 的计划、不返回摘要，`apply*Write` 返回必填 digests 的 `{cwd, report}`；写计划资源响应为 `WritePlan` 本体）。
 
 ### 6. REST / RPC 分面与迁移
 
