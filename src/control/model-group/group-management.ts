@@ -13,6 +13,8 @@ import {
   resolveResourceOwnership,
   resolveResourceOwnerships,
 } from '../policy-management/index.ts'
+import { outcomeDiagnosticOf } from './group-diagnostics.ts'
+import { groupSelectionDeclarationOf } from './group-protocol.ts'
 import { normalizeSelectionRecord, resolveGroupSelection } from './read.ts'
 
 import type {
@@ -89,18 +91,10 @@ function diagnosticForOutcome(
   operation: PolicyManagerOperation,
   resource: ResourceIdentity,
 ): ManagementDiagnostic {
-  const code = outcome === 'capability-missing'
-    ? 'capability-missing'
-    : outcome === 'read-only'
-      ? 'read-only-layer'
-      : outcome === 'unavailable'
-        ? 'unavailable-layer'
-        : outcome === 'unknown'
-          ? 'unknown-result'
-          : outcome === 'corrupt'
-            ? 'corrupt-group-state'
-            : 'manager-failure'
-  return { code, managerId, operation, resource }
+  // Read-route outcomes never legitimately return unlinked / host-owned (the
+  // route resolves ownership first); keep their legacy manager-failure fallback.
+  const mapped: PolicyManagerOutcome = outcome === 'unlinked' || outcome === 'host-owned' ? 'failure' : outcome
+  return outcomeDiagnosticOf(mapped, { managerId, operation, resource })
 }
 
 function failedResolution(
@@ -130,10 +124,7 @@ export function createPolicyManagement(managers: PolicyManagers): PolicyManageme
   const allIn = managers.allIn === true
 
   function declarationOf(base: GroupSelectionRouteBase): ResourceDeclaration {
-    return {
-      resource: { kind: 'model-prompt-group-selection', key: base.groupKey, scope: base.scope },
-      ...(base.owner === undefined ? {} : { owner: base.owner }),
-    }
+    return groupSelectionDeclarationOf(base.groupKey, base.scope, base.owner)
   }
 
   async function routeWrite(

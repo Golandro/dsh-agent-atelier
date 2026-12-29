@@ -30,8 +30,8 @@ import type { PolicyManager } from '../src/contract/index.ts'
 function model(overrides: Partial<ModelDefinition> = {}): ModelDefinition {
   return {
     modelName: 'chat',
-    provider: 'openai',
-    model: 'gpt-5',
+    provider: 'acme',
+    model: 'chat',
     available: true,
     source: 'project-dsh',
     path: '/proj/.dsh/agents/registry.yaml',
@@ -42,8 +42,8 @@ function model(overrides: Partial<ModelDefinition> = {}): ModelDefinition {
 function declaration(overrides: Partial<ModelDeclaration> = {}): ModelDeclaration {
   return {
     modelName: 'chat',
-    provider: 'openai',
-    model: 'gpt-5',
+    provider: 'acme',
+    model: 'chat',
     available: true,
     ...overrides,
   }

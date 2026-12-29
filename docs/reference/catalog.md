@@ -63,8 +63,8 @@
 
 ### 2. 定义 / 入口
 
-- **定义与入口**：`src/catalog/alias-registry.ts` 的 `modelGroupOf`；经 `src/catalog/index.ts`（域公共入口）导出，供目录装载期折叠与 control 关系投影共用。
-- **消费方**：`src/catalog/alias-registry.ts` 的组折叠与混合组检查、`src/control/registry-view.ts` 的生效组键计算；浏览器侧不运行期 import 该函数，未来只消费投影 DTO 的 `group` 字段。
+- **定义与入口**：`src/catalog/alias-registry.ts` 的 `modelGroupOf`；经 `src/catalog/index.ts`（域公共入口）导出，供目录装载期折叠与 control 模型组纯核心 / 组写 / 读投影共用。
+- **消费方**：`src/catalog/alias-registry.ts` 的组折叠与混合组检查；`src/control/model-group/group-facts.ts` 的模型行 / 组事实构建（供 `registry-view` 与 `prompt-lineage` 纯投影使用）、`src/control/model-group/group-selection-write.ts` 的有效成员 E 计算与 `src/control/model-group/group-availability-write.ts` 的成员展开；浏览器侧不运行期 import 该函数，只消费投影 DTO 的 `group` 字段。
 
 ### 3. 行为契约
 
@@ -73,7 +73,7 @@
 
 ### 4. 不变量与状态 / 生命周期
 
-- **单源组键**：合并折叠、control 生效组键与后续组级意图共用这一份缺省规则，禁止在 control 或 client 再写 `modelGroup ?? modelName` 副本；原始声明字段 `declaredGroup`（见 [`ModelRow`](./control.md#modelrow)）例外：只取原始 `modelGroup`，未声明时缺席，不经过本缺省。
+- **单源组键**：合并折叠、control 模型组纯核心（组事实 / 有效成员 E / 组可用性成员展开）与后续组级意图共用这一份缺省规则，禁止在 control 或 client 再写 `modelGroup ?? modelName` 副本；原始声明字段 `declaredGroup`（见 [`ModelRow`](./control.md#modelrow)）例外：只取原始 `modelGroup`，未声明时缺席，不经过本缺省。
 - 无状态：不持缓存，不随 `invalidate()` 变化；组键只由声明字段决定。
 
 ### 5. 错误与失败语义
@@ -86,14 +86,94 @@
 
 ### 7. 示例或测试指针
 
-- 调用方：`src/catalog/alias-registry.ts`、`src/control/registry-view.ts`。
-- 测试：`test/alias-registry.test.ts`（折叠与混合组）、`test/control-registry-view.test.ts`（公共导出与模型 / 组事实）、`test/registry-file.test.ts`（声明 schema）。
+- 调用方：`src/catalog/alias-registry.ts`、`src/control/model-group/group-facts.ts`（经模型组纯读窄入口进入 `registry-view` / `prompt-lineage` 投影）、`src/control/model-group/group-selection-write.ts`、`src/control/model-group/group-availability-write.ts`。
+- 测试：`test/alias-registry.test.ts`（折叠与混合组）、`test/model-group-read.test.ts`（纯读入口组事实）、`test/control-group-selection-write.test.ts` 与 `test/control-group-availability.test.ts`（组写成员展开）、`test/control-registry-view.test.ts`（公共导出与模型 / 组事实）、`test/registry-file.test.ts`（声明 schema）。
 
 ### 8. 相关链接
 
 - 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[模型与别名 · 生效声明](../learn/models.md#生效声明)
 - [catalog README](../catalog/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)、[control README](../control/README.md)
+- 同域纯叶子：[modelLandingOf](./control.md#modellandingof)、[isReadOnlyModelEntry](./control.md#isreadonlymodelentry)、[groupKeyProblem](./catalog.md#groupkeyproblem)、[MAX_GROUP_KEY_LENGTH](./catalog.md#maxgroupkeylength)
 - [Catalog 核心接口参考 · createAliasRegistryService](./catalog.md#createaliasregistryservice)、[ADR-0008 领域包布局](../adr/0008-domain-package-layout.md)
+- [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
+## groupKeyProblem
+
+### 1. 一句话职责
+
+判断一个模型组键是否合法并返回稳定的原因码：catalog 组键校验的单源纯叶子，被写内核 registry 规划与模型组组写 / 组可用性共用。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/catalog/group-key.ts` 的 `groupKeyProblem`；经 `src/catalog/index.ts` 公共入口导出。
+- **消费方**：`src/control/write-kernel/registry-edit.ts` 的 `setModelGroup` / `addModel.modelGroup` 组键校验、`src/control/model-group/group-selection-context.ts`（组键拒绝）、`src/control/model-group/group-selection-write.ts`（unlink entry 经 `groupEntryProblem`）、`src/control/model-group/group-availability-write.ts`（组键拒绝）。
+
+### 3. 行为契约
+
+- 输入字符串：长度 `0` 返回 `'empty'`；长度超过 `MAX_GROUP_KEY_LENGTH` 返回 `'tooLong'`；含 NUL（`\0`）返回 `'containsNul'`；否则返回 `undefined`（合法）。按此优先级判定，空串属于 `'empty'` 而非 `'tooLong'` / `'containsNul'`。
+- 任意非空、无 NUL 且在长度上限内的字符串都合法（允许引号、换行等任意字符）；不规范化大小写或空白，不解析 YAML。
+- 纯函数、无 I/O、无时钟、不缓存；不读取层或 registry 状态。
+
+### 4. 不变量与状态 / 生命周期
+
+- **单源校验**：组键与 unlink entry 的合法性判定只此一处；模型组 `groupEntryProblem` 在其上仅补充 `missing`（输入缺席）区分，上限常量与 `MAX_GROUP_KEY_LENGTH` 同源。
+- 无状态：结果只由输入字符串决定，不随 `invalidate()` / 代际变化。
+
+### 5. 错误与失败语义
+
+- 永不抛错；非法输入以原因码返回，由调用方映射为数据化拒绝（如 `invalid-group-key` / `invalid-group-entry`）；信封形状错误（非字符串组键等）由更早的 reader 负责。
+
+### 6. 扩展点
+
+- 若组键形状规则变化，只改本模块与 `MAX_GROUP_KEY_LENGTH`，并同步调用方的拒绝码 / 文案键与测试；不要在 control 子包另写判空 / 长度 / NUL 分支。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-write-kernel-internal.test.ts`（空 / 超长 / NUL / 合法）、`test/control-model-group-edit.test.ts`（`setModelGroup` 拒绝 `invalid-group-key`）、`test/control-group-selection-write.test.ts` 与 `test/control-group-availability.test.ts`（组写 / 可用性组键拒绝）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [MAX_GROUP_KEY_LENGTH](./catalog.md#maxgroupkeylength)、[catalog README](../catalog/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)、[control README](../control/README.md)
+- [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
+## MAX_GROUP_KEY_LENGTH
+
+### 1. 一句话职责
+
+模型组键与 unlink 目标 entry 接受的最大长度（4096 个代码单元）单源常量。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/catalog/group-key.ts` 的 `MAX_GROUP_KEY_LENGTH`；经 `src/catalog/index.ts` 公共入口导出。
+- **消费方**：同模块 `groupKeyProblem` 的上限比较、`src/control/model-group/group-selection-write.ts` 的 `MAX_GROUP_ENTRY_LENGTH`（与该常量同源）、`src/control/model-group/group-selection-context.ts` 的组键校验（经 `groupKeyProblem` 间接使用）、registry 规划器经 `groupKeyProblem` 间接使用。
+
+### 3. 行为契约
+
+- 值为 `4096`；`groupKeyProblem` 对 `length > 4096` 返回 `'tooLong'`，恰好等于上限仍合法（前提是非空且无 NUL）。
+- 长度按 JavaScript 字符串 `length` 计数；常量本身无运行时行为、无 I/O、无状态。
+
+### 4. 不变量与状态 / 生命周期
+
+- **单源上限**：组键 / entry 长度上限只在 catalog `group-key.ts` 定义一次；模型组 `MAX_GROUP_ENTRY_LENGTH` 是同一值的导出别名，禁止其他模块复制 `4096`。
+- 不随读面代际 / `invalidate()` 变化；npm 包版本内冻结。
+
+### 5. 错误与失败语义
+
+- 常量本身永不失败；越界由 `groupKeyProblem` 返回 `'tooLong'`，写面再数据化为拒绝（如 `invalid-group-key` / `invalid-group-entry`）。
+
+### 6. 扩展点
+
+- 调整上限时只改本常量并同步 `groupKeyProblem` 边界测试与组选择 / registry 规划的拒绝文案；不要在调用方写 `4096` 字面量。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-write-kernel-internal.test.ts`（断言常量为 4096 与越界返回 `'tooLong'`）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)
+- [groupKeyProblem](./catalog.md#groupkeyproblem)、[catalog README](../catalog/README.md)、[src/catalog/AGENTS.md](../../src/catalog/AGENTS.md)、[control README](../control/README.md)
 - [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
 
 ## parseAgentDocument

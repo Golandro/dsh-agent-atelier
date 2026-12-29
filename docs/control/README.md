@@ -37,11 +37,11 @@ GLOSSARY 的 `_Owner_` 只写顶层能力域（`control` / `专题`），不新�
 
 | 二级子包 | 承担的领域概念 / 机制 | 公共入口 |
 | --- | --- | --- |
-| `client-contract` | 客户端控制端口、十个可选能力端口、`ResourceWritePort`、`ResourceWritePort` / `AgentReadPort` / `AgentResourceReadPort` / `DiagnosticReadPort`、流帧 `accepted → committed → state` DTO 与共享 helper、共享结果校验、legacy 兼容外层 | `src/control/client-contract/index.ts`（浏览器层只经矩阵授权的精确窄入口） |
+| `client-contract` | 客户端控制端口、十个可选能力端口、`ResourceWritePort` / `AgentReadPort` / `AgentResourceReadPort` / `DiagnosticReadPort`、流帧 `accepted → committed → state` DTO 与共享 helper、共享结果校验、legacy 兼容外层 | `src/control/client-contract/index.ts`（浏览器层只经矩阵授权的精确窄入口） |
 | `document` | 组合文档（ComposedAgentDocument）、块（Block）、`AgentDetailPayload`、块组合 / 同源详情 / 严格三元身份 / v1 单槽 chunk helper、frontmatter 行拼接 | `src/control/document/index.ts` |
 | `write-kernel` | 统一写内核（resource write kernel）、写入计划（WritePlan）、写入报告（WriteReport）、写入拒绝（WriteRejection）、计划基线（plan base / stale-plan）、写报告摘要（WriteReport.digests）、单写锁与写域失效 | `src/control/write-kernel/index.ts` |
 | `policy-management` | 策略管理（policy management）、策略管理器（policy manager）、管理归属（management ownership）、内置通用管理器（generic manager）、ALL IN、管理诊断（management diagnostic）的注册 / 归属 / 能力路由部分 | `src/control/policy-management/index.ts` |
-| `model-group` | 模型组（model group）、组键（group key）、有效条目、组态（selection state）、激活条目、组可用性开关（group availability toggle）、组折叠（group availability fold）、模型组读面与管理归属解析、组选择写面、内置通用管理器的私有 `model-groups.yaml` 存储 | `src/control/model-group/index.ts`；纯读窄入口 `src/control/model-group/read.ts` |
+| `model-group` | 模型组（model group）、组键（group key）、有效条目、组态（selection state）、激活条目、组可用性开关（group availability toggle）、组折叠（group availability fold）、模型组读面与管理归属解析、组选择写面、内置通用管理器的私有 `model-groups.yaml` 存储；内部按职责拆为组写计划 / base / 上下文 / 报告与共享协议 / 诊断 helper，公共入口 `index.ts` 不变 | `src/control/model-group/index.ts`；纯读窄入口 `src/control/model-group/read.ts` |
 | 父 `control` 根层 | 模型关系投影、提示词继承投影、被覆盖声明、可写落点、读资源 / 内容清单令牌 / 缓存失效资源 / 诊断计数、组合会话、双兼容 handler、读面与写面的范围 / 锁 / 权威读取编排 | `src/control/index.ts` |
 
 策略管理相关词条（策略管理器、管理归属、内置通用管理器、ALL IN、管理诊断）的 `_Owner_` 仍为 `专题`；根层 `模型关系投影` 等词条的 `_Owner_` 仍为 `control`。

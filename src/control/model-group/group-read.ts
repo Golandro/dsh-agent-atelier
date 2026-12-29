@@ -10,6 +10,8 @@
 import { GENERIC_MANAGER_ID } from '../../contract/index.ts'
 import { callPolicyManager, resolveResourceOwnership } from '../policy-management/index.ts'
 import { createPolicyManagement } from './group-management.ts'
+import { outcomeDiagnosticOf } from './group-diagnostics.ts'
+import { groupSelectionDeclarationOf } from './group-protocol.ts'
 import { resolveGroupSelection } from './read.ts'
 import type {
   GroupSelectionListEntry,
@@ -21,7 +23,6 @@ import type {
   PolicyManagerContext,
   PolicyManagerOutcome,
   PolicyManagers,
-  ResourceIdentity,
   ResourceOwner,
   ResourceOwnershipResolution,
   ResourceScope,
@@ -47,20 +48,6 @@ export interface GroupReadInput {
 
 interface StoredGroupSelection extends GroupSelectionListEntry {
   readonly managerId: string
-}
-
-function resourceOf(groupKey: string, scope: ResourceScope): ResourceIdentity {
-  return { kind: 'model-prompt-group-selection', key: groupKey, scope }
-}
-
-function declarationOf(groupKey: string, scope: ResourceScope, owner: ResourceOwner | undefined): {
-  readonly resource: ResourceIdentity
-  readonly owner?: ResourceOwner | undefined
-} {
-  return {
-    resource: resourceOf(groupKey, scope),
-    ...(owner === undefined ? {} : { owner }),
-  }
 }
 
 function managementOf(
@@ -96,24 +83,11 @@ function managementOf(
 }
 
 function outcomeDiagnostic(outcome: PolicyManagerOutcome, managerId: string): ManagementDiagnostic {
-  switch (outcome) {
-    case 'capability-missing':
-      return { code: 'capability-missing', managerId, operation: 'read' }
-    case 'read-only':
-      return { code: 'read-only-layer', managerId, operation: 'read' }
-    case 'unavailable':
-      return { code: 'unavailable-layer', managerId, operation: 'read' }
-    case 'corrupt':
-      return { code: 'corrupt-group-state', managerId }
-    case 'unlinked':
-      return { code: 'unlinked-owner', managerId }
-    case 'host-owned':
-      return { code: 'host-resource', managerId }
-    case 'unknown':
-      return { code: 'unknown-result', managerId, operation: 'read' }
-    default:
-      return { code: 'manager-failure', managerId, operation: 'read' }
-  }
+  const withOperation = outcome !== 'corrupt' && outcome !== 'unlinked' && outcome !== 'host-owned'
+  return outcomeDiagnosticOf(outcome, {
+    managerId,
+    ...(withOperation ? { operation: 'read' as const } : {}),
+  })
 }
 
 function diagnosticKey(diagnostic: ManagementDiagnostic): string {
@@ -225,7 +199,7 @@ function unmanagedFacts(
   scope: ResourceScope,
   owner: ResourceOwner | undefined,
 ): GroupReadFacts {
-  const declaration = declarationOf(target.groupKey, scope, owner)
+  const declaration = groupSelectionDeclarationOf(target.groupKey, scope, owner)
   const ownership = resolveResourceOwnership(declaration, undefined)
   const ref = owner?.ownerKind === 'provider' ? owner.ref : undefined
   const state: GroupSelectionState = ownership.state === 'host'
@@ -280,7 +254,7 @@ export async function readGroupFacts(input: GroupReadInput): Promise<RegistryGro
       ...resolution,
       diagnostics: groupDiagnostics(resolution.diagnostics, target.groupKey),
     }
-    const ownership = resolveResourceOwnership(declarationOf(target.groupKey, input.scope, owner), managers)
+    const ownership = resolveResourceOwnership(groupSelectionDeclarationOf(target.groupKey, input.scope, owner), managers)
     facts[target.groupKey] = {
       selection: normalized,
       management: managementOf(ownership, owner, normalized),

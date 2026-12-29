@@ -50,41 +50,49 @@ export type { GroupReadInput, GroupReadTarget } from './group-read.ts'
 export { createGenericPolicyManager, MODEL_GROUP_STATE_FILE_NAME } from './generic-policy-manager.ts'
 export type { GenericPolicyManagerDependencies } from './generic-policy-manager.ts'
 export {
-  buildGroupSelectionWriteContext,
   currentSelectionOf,
   effectiveGroupMembersOf,
   groupEntryProblem,
-  groupSelectionBaseOf,
-  groupSelectionInvalidSelectionRejection,
-  groupSelectionPlanUnchangedReportOf,
   groupSelectionRejection,
-  groupSelectionReportOf,
-  groupSelectionUnavailableRejection,
-  groupSelectionWrittenReportOf,
-  interpretGroupSelectionManagerResult,
   invertSelectionOf,
+  isGroupSelectionStalePlan,
   MAX_GROUP_ENTRY_LENGTH,
   normalizeGroupSelectionRequest,
-  operationKindOf,
   planGroupSelectionTarget,
-  requireAuthoritativeGroupSelectionResolution,
-  resolveSelectionFromState,
   sameSelection,
-  asGroupSelectionRequest,
 } from './group-selection-write.ts'
+export type {
+  GroupSelectionTargetInput,
+  GroupSelectionTargetResult,
+  NormalizedGroupSelectionRequest,
+} from './group-selection-write.ts'
+export { groupSelectionBaseOf } from './group-selection-base.ts'
 export type {
   GroupSelectionBaseManifestInput,
   GroupSelectionLayerFacts,
-  GroupSelectionManagerInterpretation,
-  GroupSelectionManagerResultInput,
-  GroupSelectionReportInput,
-  GroupSelectionTargetInput,
-  GroupSelectionTargetResult,
+} from './group-selection-base.ts'
+export {
+  buildGroupSelectionWriteContext,
+  groupSelectionInvalidSelectionRejection,
+  groupSelectionUnavailableRejection,
+} from './group-selection-context.ts'
+export type {
   GroupSelectionWriteContext,
   GroupSelectionWriteContextInput,
   GroupSelectionWriteScope,
-  NormalizedGroupSelectionRequest,
-} from './group-selection-write.ts'
+} from './group-selection-context.ts'
+export {
+  groupSelectionPlanUnchangedReportOf,
+  groupSelectionReportOf,
+  groupSelectionWrittenReportOf,
+  interpretGroupSelectionManagerResult,
+  requireAuthoritativeGroupSelectionResolution,
+} from './group-selection-report.ts'
+export type {
+  GroupSelectionManagerInterpretation,
+  GroupSelectionManagerResultInput,
+  GroupSelectionReportInput,
+} from './group-selection-report.ts'
 export {
   groupAvailabilityMembersOf,
   groupAvailabilityReportOf,

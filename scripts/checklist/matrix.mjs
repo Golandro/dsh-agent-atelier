@@ -110,8 +110,8 @@ const LEGACY_SNAPSHOT_IMPORTERS = new Set([
   'src/control/client-contract/http-legacy.ts',
   'src/control/client-contract/rpc-legacy.ts',
 ])
-// #306：写内核子包隔离。内核只准依赖所列窄入口 / 子包公共入口；父层与组写
-// 只准经内核 public entry（index.ts）消费；未来 model-group 子层不得被内核引用。
+// #306：写内核子包隔离。内核只准依赖所列窄入口 / 子包公共入口；父层与模型组
+// 只准经内核 public entry（index.ts）消费；model-group 子层不得被内核引用。
 const WRITE_KERNEL_DIR = 'src/control/write-kernel/'
 const WRITE_KERNEL_ENTRY = 'src/control/write-kernel/index.ts'
 const WRITE_KERNEL_ALLOWED_TARGETS = new Set([
@@ -125,24 +125,43 @@ const MODEL_GROUP_INDEX = 'src/control/model-group/index.ts'
 const MODEL_GROUP_READ_ENTRY = 'src/control/model-group/read.ts'
 const POLICY_MANAGEMENT_DIR = 'src/control/policy-management/'
 const POLICY_MANAGEMENT_ENTRY = 'src/control/policy-management/index.ts'
+// #296 / #308 / #310：父层纯关系与投影文件只消费同代输入 / catalog 纯叶子 /
+// 模型组纯读窄入口，不得反向引写内核、策略管理、模型组公共入口或父层写面。
 const RELATION_PROJECTION_FILES = new Set([
   'src/control/registry-relation.ts',
   'src/control/registry-view.ts',
   'src/control/prompt-lineage.ts',
+  'src/control/read-manifest.ts',
+  'src/control/agent-diagnostics.ts',
 ])
-const WRITE_KERNEL_FORBIDDEN_NAMES = new Set([
+// 父层写面 / 写编排文件；纯投影只能读取同代输入，不能反向依赖写面实现。
+const PARENT_WRITE_FACE_FILES = new Set([
   'src/control/core.ts',
   'src/control/legacy-writes.ts',
-  'src/control/policy-managers.ts',
-  'src/control/group-selection.ts',
-  'src/control/group-selection-write.ts',
-  'src/control/group-availability-write.ts',
-  'src/control/group-read.ts',
-  'src/control/group-state-file.ts',
-  'src/control/group-operation.ts',
-  'src/control/generic-policy-manager.ts',
+  'src/control/resource-projection.ts',
+  'src/control/limits.ts',
+  'src/control/client.ts',
+  'src/control/endpoint.ts',
+])
+// 写内核禁止引用的父层运行期模块（白名单 limits.ts 是唯一允许的父层窄入口）。
+const WRITE_KERNEL_FORBIDDEN_NAMES = new Set([
+  'src/control/index.ts',
+  'src/control/core.ts',
+  'src/control/endpoint.ts',
+  'src/control/client.ts',
+  'src/control/legacy-writes.ts',
+  'src/control/resource-projection.ts',
   'src/control/registry-relation.ts',
   'src/control/registry-view.ts',
+  'src/control/prompt-lineage.ts',
+  'src/control/read-manifest.ts',
+  'src/control/agent-diagnostics.ts',
+  'src/control/health-observation.ts',
+  'src/control/resolve.ts',
+  'src/control/session.ts',
+  'src/control/session-agent.ts',
+  'src/control/summon.ts',
+  'src/control/failures.ts',
 ])
 // #310：control 根目录责任制（#297）：根层只允许 18 个明确责任文件，直属
 // 子包目录与文档不在扫描面；新能力一律进 src/control/<domain>/ 子包目录。
@@ -641,9 +660,9 @@ function controlPortProblems(root, layers, sourceFiles, scannedImports) {
 /**
  * #306：写内核子包隔离守卫。
  * - 内核只准依赖同层、授权窄入口（limits / document public entry / client-errors）与
- *   其它层已授权入口；绝不 import 父层运行期业务、任何 group-* / policy-managers /
- *   generic-policy-manager / group-read / registry-relation / registry-view 或未来 model-group 子层。
- * - 父层组写模块只准经 `src/control/write-kernel/index.ts` 公共入口消费内核。
+ *   其它层已授权入口；绝不 import 父层运行期业务、策略管理子层或任何 model-group 子层。
+ * - 父层模型组组写模块只准经 `src/control/write-kernel/index.ts` 公共入口消费内核
+ *   （`model-group/group-write-contract.ts` 仅允许纯类型引用内核契约叶子）。
  */
 function writeKernelProblems(root, layers, sourceFiles, scannedImports) {
   const problems = []
@@ -670,14 +689,18 @@ function writeKernelProblems(root, layers, sourceFiles, scannedImports) {
         const target = resolveRelativeTarget(root, rel, imp.source)
         if (target.startsWith(WRITE_KERNEL_DIR)) continue
         const where = rel + ':' + imp.line
-        if (target === 'src/control/model-group' || target.startsWith('src/control/model-group/')) {
-          problems.push('写内核隔离：' + where + ' 不得引用模型组子层 "' + imp.source + '"（未来 model-group 子层只能单向依赖内核）')
+        if (target === 'src/control/model-group' || target.startsWith(MODEL_GROUP_DIR)) {
+          problems.push('写内核隔离：' + where + ' 不得引用模型组子层 "' + imp.source + '"（model-group 子层只能单向依赖内核）')
+          continue
+        }
+        if (target.startsWith(POLICY_MANAGEMENT_DIR)) {
+          problems.push('写内核隔离：' + where + ' 不得引用策略管理子层 "' + imp.source + '"')
           continue
         }
         if (!imp.runtime && target === 'src/control/document/types.ts') continue
         if (!imp.runtime && target === 'src/control/client-contract/read-resources.ts') continue
         if (WRITE_KERNEL_ALLOWED_TARGETS.has(target) || relEntries.has(target) || (!imp.runtime && relTypeEntries.has(target))) continue
-        if (WRITE_KERNEL_FORBIDDEN_NAMES.has(target) || target.startsWith('src/control/group-')) {
+        if (WRITE_KERNEL_FORBIDDEN_NAMES.has(target)) {
           problems.push('写内核隔离：' + where + ' 不得引用父层业务/组/策略管理器模块 "' + imp.source + '"')
           continue
         }
@@ -692,13 +715,16 @@ function writeKernelProblems(root, layers, sourceFiles, scannedImports) {
         problems.push('写内核隔离：' + where + ' 引用了未授权目标 "' + imp.source + '"')
       }
     }
-    if (/^src\/control\/group-[^/]+\.ts$/.test(rel) && rel !== 'src/control/group-write-contract.ts') {
+    if (rel.startsWith(MODEL_GROUP_DIR)) {
       for (const imp of imports) {
         if (!imp.source.startsWith('.')) continue
         const target = resolveRelativeTarget(root, rel, imp.source)
-        if (target.startsWith(WRITE_KERNEL_DIR) && target !== WRITE_KERNEL_ENTRY) {
-          problems.push('写内核隔离：' + rel + ':' + imp.line + ' 组写只准经内核公共入口 "' + imp.source + '" 消费内核')
-        }
+        if (!target.startsWith(WRITE_KERNEL_DIR) || target === WRITE_KERNEL_ENTRY) continue
+        const pureContractLeaf = rel === 'src/control/model-group/group-write-contract.ts'
+          && !imp.runtime
+          && target === 'src/control/write-kernel/write-contract.ts'
+        if (pureContractLeaf) continue
+        problems.push('写内核隔离：' + rel + ':' + imp.line + ' 模型组组写只准经内核公共入口 "' + imp.source + '" 消费内核')
       }
     }
   }
@@ -710,9 +736,10 @@ function writeKernelProblems(root, layers, sourceFiles, scannedImports) {
  * - 真实仓库必须存在两子包公共入口与模型组纯读窄入口；
  * - 策略管理子包不得引模型组、不得反向引父层；
  * - 模型组子包不得反向引父层；
- * - 关系 / 投影层（registry-relation / registry-view / prompt-lineage）只可消费模型组纯读
- *   窄入口，不得引用 write-kernel / policy-management 子层；
- * - 写内核不得引用策略管理子层（模型组边界已有 writeKernelProblems 拒绝）。
+ * - 关系 / 投影层（registry-relation / registry-view / prompt-lineage / read-manifest /
+ *   agent-diagnostics）只可消费模型组纯读窄入口，不得引用 write-kernel /
+ *   policy-management 子层或父层写面；
+ * - 写内核不得引用策略管理子层（已在 writeKernelProblems 拒绝）。
  */
 function modelGroupProblems(root, layers, sourceFiles, scannedImports) {
   const problems = []
@@ -743,6 +770,10 @@ function modelGroupProblems(root, layers, sourceFiles, scannedImports) {
           problems.push('模型组隔离：' + where + ' 关系/投影层不得引用写内核/策略管理子层 "' + imp.source + '"')
           continue
         }
+        if (PARENT_WRITE_FACE_FILES.has(target)) {
+          problems.push('模型组隔离：' + where + ' 关系/投影层不得运行期引用父层写面 "' + imp.source + '"')
+          continue
+        }
       }
       if (rel.startsWith(POLICY_MANAGEMENT_DIR)) {
         if (target.startsWith(MODEL_GROUP_DIR)) {
@@ -757,9 +788,6 @@ function modelGroupProblems(root, layers, sourceFiles, scannedImports) {
       if (rel.startsWith(MODEL_GROUP_DIR) && isParentControl(target)) {
         problems.push('模型组隔离：' + where + ' 不得反向引用父层 "' + imp.source + '"')
         continue
-      }
-      if (rel.startsWith(WRITE_KERNEL_DIR) && target.startsWith(POLICY_MANAGEMENT_DIR)) {
-        problems.push('写内核隔离：' + where + ' 不得引用策略管理子层 "' + imp.source + '"')
       }
     }
   }

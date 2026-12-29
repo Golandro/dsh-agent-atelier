@@ -267,7 +267,6 @@ function selfTest() {
       put('src/control/client-contract/client-errors.ts', 'export const e = 1\nexport function errorMessage(): string { return \'e\' }\n')
       put('src/control/index.ts', 'export const e = 1\n')
       put('src/control/client-contract/query.ts', 'export function evaluateAgentQuery(): string { return \'q\' }\nexport function layerRankOf(): number { return 1 }\n')
-      put('src/control/write-kernel/model-entry.ts', 'export function isReadOnlyModelEntry(): boolean { return false }\n')
       put('src/control/client-contract/diagnostic-text.ts', 'export function diagnosticText(): string { return \'d\' }\n')
       put('src/dsh/client/chunk-contracts.ts', 'export interface ChunkProps { readonly p: string }\n')
       put('src/dsh/client/chunk-loader.ts', 'export function load(): Promise<unknown> { return Promise.resolve(1) }\n')
@@ -684,7 +683,7 @@ function selfTest() {
         { name: 'control/document', dir: 'src/control/document/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts'], typeEntries: ['src/control/client-contract/client-errors.ts', 'src/control/document/types.ts'], node: [], cordis: false },
         { name: 'control/write-kernel', dir: 'src/control/write-kernel/', entries: ['src/contract/index.ts', 'src/yaml/index.ts', 'src/catalog/index.ts', 'src/control/document/index.ts', 'src/control/client-contract/client-errors.ts', 'src/control/limits.ts'], typeEntries: ['src/control/document/types.ts', 'src/control/client-contract/read-resources.ts'], node: ['node:path'], cordis: false },
         { name: 'control/model-group', dir: 'src/control/model-group/', entries: ['src/control/write-kernel/index.ts'], typeEntries: [], node: [], cordis: false },
-        { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts', 'src/control/write-kernel/index.ts', 'src/control/document/index.ts', 'src/control/client-contract/client-errors.ts', 'src/control/limits.ts'], typeEntries: ['src/control/write-kernel/write-contract.ts', 'src/control/write-kernel/model-entry.ts'], node: ['node:path'], cordis: false },
+        { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts', 'src/control/write-kernel/index.ts', 'src/control/document/index.ts', 'src/control/client-contract/client-errors.ts', 'src/control/limits.ts'], typeEntries: ['src/control/write-kernel/write-contract.ts'], node: ['node:path'], cordis: false },
         { name: 'entry', dir: null, entries: ['src/control/index.ts'], typeEntries: [], node: [], cordis: false },
       ]
       kput('src/index.ts', 'export const top = 1\n')
@@ -699,7 +698,6 @@ function selfTest() {
       kput('src/control/client-contract/read-resources.ts', 'export interface ReadType { readonly r: string }\nexport const readValue = 1\n')
       kput('src/control/write-kernel/write-contract.ts', "import type { ReadType } from '../client-contract/read-resources.ts'\nexport interface WriteType { readonly w: string; readonly r?: ReadType }\n")
       kput('src/control/write-kernel/registry-edit-contract.ts', 'export interface EditType { readonly e: string }\n')
-      kput('src/control/write-kernel/model-entry.ts', 'export interface EntryType { readonly m: string }\n')
       kput('src/control/write-kernel/private.ts', 'export const privateValue = 1\n')
       kput('src/control/write-kernel/index.ts', "import { join } from 'node:path'\nimport type { Contract } from '../../contract/index.ts'\nimport { yamlValue } from '../../yaml/index.ts'\nimport { catalogValue } from '../../catalog/index.ts'\nimport { documentValue } from '../document/index.ts'\nimport type { DocType } from '../document/types.ts'\nimport { InvalidWriteRequestError } from '../client-contract/client-errors.ts'\nimport { MAX_EDITS } from '../limits.ts'\nexport const kernelValue = [join('a', 'b'), yamlValue, catalogValue, documentValue, MAX_EDITS, InvalidWriteRequestError]\nexport type KernelType = Contract & DocType\n")
       kput('src/control/model-group/index.ts', "import { kernelValue } from '../write-kernel/index.ts'\nexport const modelGroupValue = kernelValue\n")
@@ -710,20 +708,19 @@ function selfTest() {
 
       kput('src/control/write-kernel/bad-parent.ts', "import { coreValue } from '../core.ts'\nexport const leaked = coreValue\n")
       check('matrix 写内核：引父层运行期业务报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-parent.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
-      kput('src/control/group-selection.ts', 'export const groupValue = 1\n')
-      kput('src/control/write-kernel/bad-group.ts', "import { groupValue } from '../group-selection.ts'\nexport const leaked = groupValue\n")
-      check('matrix 写内核：引 group-* 报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-group.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
+      kput('src/control/read-manifest.ts', 'export const manifestValue = 1\n')
+      kput('src/control/write-kernel/bad-group.ts', "import { manifestValue } from '../read-manifest.ts'\nexport const leaked = manifestValue\n")
+      check('matrix 写内核：引父层投影模块报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-group.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
       kput('src/control/write-kernel/bad-model-group.ts', "import { modelGroupValue } from '../model-group/index.ts'\nexport const leaked = modelGroupValue\n")
-      check('matrix 写内核：引合成 model-group 子层报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-model-group.ts') && p.includes('不得引用模型组子层')))
-      kput('src/control/policy-managers.ts', 'export const policyValue = 1\n')
-      kput('src/control/write-kernel/bad-policy.ts', "import { policyValue } from '../policy-managers.ts'\nexport const leaked = policyValue\n")
-      check('matrix 写内核：引 policy-managers 报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-policy.ts') && p.includes('不得引用父层业务/组/策略管理器模块')))
+      check('matrix 写内核：引 model-group 子层报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-model-group.ts') && p.includes('不得引用模型组子层')))
+      kput('src/control/write-kernel/bad-policy.ts', "import { policyValue } from '../policy-management/index.ts'\nexport const leaked = policyValue\n")
+      check('matrix 写内核：引 policy-management 子层报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-policy.ts') && p.includes('不得引用策略管理子层')))
       kput('src/control/write-kernel/bad-document.ts', "import { docInternal } from '../document/internal.ts'\nexport const leaked = docInternal\n")
       check('matrix 写内核：深引 document 子层内部报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-document.ts') && p.includes('不得深引')))
       kput('src/control/write-kernel/bad-resources-runtime.ts', "import { readValue } from '../client-contract/read-resources.ts'\nexport const leaked = readValue\n")
       check('matrix 写内核：运行期引资源 DTO 子层报隔离违规', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('写内核隔离') && p.includes('bad-resources-runtime.ts') && p.includes('不得深引')))
       kput('src/control/model-group/group-selection-write.ts', "import { privateValue } from '../write-kernel/private.ts'\nexport const groupWriteValue = privateValue\n")
-      check('matrix 写内核：模型组组写引内核私有文件报越层隔离', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('src/control/model-group/group-selection-write.ts') && p.includes('write-kernel/private.ts') && (p.includes('越层') || p.includes('写内核隔离'))))
+      check('matrix 写内核：模型组组写引内核私有文件报越层隔离', analyzeImportMatrix(ktmp, { layers: kernelLayers }).problems.some((p) => p.includes('模型组组写只准经内核公共入口') && p.includes('src/control/model-group/group-selection-write.ts') && p.includes('write-kernel/private.ts')))
     } finally {
       rmSync(ktmp, { recursive: true, force: true })
     }
@@ -757,6 +754,7 @@ function selfTest() {
       nput('src/control/registry-relation.ts', "import { groupReadValue } from './model-group/read.ts'\nexport const relationValue = groupReadValue\n")
       nput('src/control/registry-view.ts', "import { groupReadValue } from './model-group/read.ts'\nexport const viewValue = groupReadValue\n")
       nput('src/control/prompt-lineage.ts', "import { groupReadValue } from './model-group/read.ts'\nexport const lineageValue = groupReadValue\n")
+      nput('src/control/read-manifest.ts', "import { catalogValue } from '../catalog/index.ts'\nexport const manifestValue = catalogValue\n")
       nput('src/control/index.ts', 'export const controlValue = 1\n')
       nput('src/control/core.ts', 'export const coreValue = 1\n')
       nput('src/control/client-contract/type-reader.ts', "import type { Contract } from '../../contract/index.ts'\nimport type { GroupFacts } from '../model-group/read.ts'\nimport type { GroupSelectionOperationKind } from '../model-group/group-operation.ts'\nimport type { GroupSelectionRequest } from '../model-group/group-write-contract.ts'\nexport type Reader = Contract & GroupFacts & { readonly operation: GroupSelectionOperationKind; readonly request: GroupSelectionRequest }\n")
@@ -781,6 +779,15 @@ function selfTest() {
       nput('src/control/prompt-lineage.ts', "import { groupReadValue } from './model-group/read.ts'\nimport { kernelValue } from './write-kernel/index.ts'\nexport const lineageValue = groupReadValue + kernelValue\n")
       check('matrix 关系投影：引 write-kernel 报隔离违规', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.some((p) => p.includes('模型组隔离') && p.includes('src/control/prompt-lineage.ts:2') && p.includes('关系/投影层不得引用写内核/策略管理子层')))
       nput('src/control/prompt-lineage.ts', "import { groupReadValue } from './model-group/read.ts'\nexport const lineageValue = groupReadValue\n")
+      nput('src/control/read-manifest.ts', "import { kernelValue } from './write-kernel/index.ts'\nexport const manifestValue = kernelValue\n")
+      check('matrix 关系投影：read-manifest 引 write-kernel 报隔离违规', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.some((p) => p.includes('模型组隔离') && p.includes('src/control/read-manifest.ts:1') && p.includes('关系/投影层不得引用写内核/策略管理子层')))
+      nput('src/control/read-manifest.ts', "import { policyValue } from './policy-management/index.ts'\nexport const manifestValue = policyValue\n")
+      check('matrix 关系投影：read-manifest 引 policy-management 报隔离违规', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.some((p) => p.includes('模型组隔离') && p.includes('src/control/read-manifest.ts:1') && p.includes('关系/投影层不得引用写内核/策略管理子层')))
+      nput('src/control/read-manifest.ts', "import { coreValue } from './core.ts'\nexport const manifestValue = coreValue\n")
+      check('matrix 关系投影：read-manifest 引父层写面报隔离违规', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.some((p) => p.includes('模型组隔离') && p.includes('src/control/read-manifest.ts:1') && p.includes('关系/投影层不得运行期引用父层写面')))
+      nput('src/control/read-manifest.ts', "import { groupReadValue } from './model-group/group-read.ts'\nexport const manifestValue = groupReadValue\n")
+      check('matrix 关系投影：read-manifest 引模型组非纯读入口报隔离违规', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.some((p) => p.includes('模型组隔离') && p.includes('src/control/read-manifest.ts:1') && p.includes('关系/投影层只可消费模型组纯读窄入口')))
+      nput('src/control/read-manifest.ts', "import { groupReadValue } from './model-group/read.ts'\nexport const manifestValue = groupReadValue\n")
       nput('src/control/registry-view.ts', "import { modelGroupValue } from './model-group/index.ts'\nexport const viewValue = modelGroupValue\n")
       check('matrix 关系投影：只可消费模型组纯读窄入口（引公共入口报错）', analyzeImportMatrix(ngtmp, { layers: modelGroupLayers }).problems.some((p) => p.includes('模型组隔离') && p.includes('src/control/registry-view.ts:1') && p.includes('关系/投影层只可消费模型组纯读窄入口')))
       nput('src/control/registry-view.ts', "import { groupReadValue } from './model-group/read.ts'\nexport const viewValue = groupReadValue\n")

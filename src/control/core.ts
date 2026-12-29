@@ -71,6 +71,7 @@ import {
   groupSelectionUnavailableRejection,
   groupSelectionWrittenReportOf,
   interpretGroupSelectionManagerResult,
+  isGroupSelectionStalePlan,
   normalizeGroupAvailabilityRequest,
   normalizeGroupSelectionRequest,
   planGroupAvailability,
@@ -431,10 +432,6 @@ async function readControlInputs(
   return { scope, agents, aliasSnapshot, aliasLayers, agentDiagnostics, aliasDiagnostics }
 }
 
-function scopeViewOf(scope: ResolvedScope): { readonly cwd: string | null; readonly projectRoot: string | null } {
-  return { cwd: scope.requestedCwd, projectRoot: scope.projectRoot }
-}
-
 async function registryViewOf(
   dependencies: ControlDependencies,
   query: RegistryViewQuery,
@@ -451,7 +448,7 @@ async function registryViewOf(
     registryLayers: inputs.aliasLayers,
     aliasDiagnostics: inputs.aliasDiagnostics,
     ...(groupReads === undefined ? {} : { groupReads }),
-    scope: scopeViewOf(inputs.scope),
+    scope: scopeSnapshotOf(inputs.scope),
     cwd: inputs.scope.requestedCwd,
   }, query, observation)
 }
@@ -493,7 +490,7 @@ async function promptLineageOf(
     aliasSnapshot: inputs.aliasSnapshot,
     registryLayers: inputs.aliasLayers,
     aliasDiagnostics: inputs.aliasDiagnostics,
-    scope: scopeViewOf(inputs.scope),
+    scope: scopeSnapshotOf(inputs.scope),
     cwd: inputs.scope.requestedCwd,
   })
 }
@@ -574,7 +571,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         assemblies: await projectAssemblies(dependencies, agents, cwd),
         // What the answer was read against: the UI needs it to say "fell back to
         // user-global" and "this directory's project root is X" honestly.
-        scope: scopeViewOf(scope),
+        scope: scopeSnapshotOf(scope),
       }
     },
 
@@ -624,11 +621,11 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         const requestScope = await resolveScope(dependencies, { cwd: effectiveCwd })
         kernel.invalidateScope(scopeSnapshotOf(requestScope))
         throwIfAborted(options?.signal)
-        if (normalized.operation === 'invert' && (normalized.base === undefined || normalized.base.length === 0)) {
+        if (isGroupSelectionStalePlan(normalized)) {
           return { kind: 'stale-plan' }
         }
         const built = await readGroupSelectionWriteContext(normalized, effectiveCwd)
-        if (normalized.base !== undefined && normalized.base !== built.plan.base) {
+        if (isGroupSelectionStalePlan(normalized, built.plan.base)) {
           return { kind: 'stale-plan' }
         }
         if (built.plan.rejections.length > 0) {
@@ -670,15 +667,8 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         }
 
         // Any manager invocation may have touched disk (failure/unknown after
-        // rename stays truthful); drop the scopes its target path can affect.
-        const affectedPaths = new Set<string>()
-        if (built.layer?.path !== undefined) affectedPaths.add(built.layer.path)
-        const managedValue: unknown = managerResult.value
-        if (typeof managedValue === 'object' && managedValue !== null
-          && typeof (managedValue as { path?: unknown }).path === 'string') {
-          affectedPaths.add((managedValue as { path: string }).path)
-        }
-        kernel.invalidateWriteScope(scopeSnapshotOf(built.scope), [...affectedPaths])
+        // rename stays truthful); the model-group helper returns the target
+        // paths its interpretation saw, and core only applies scope invalidation.
         const interpreted = interpretGroupSelectionManagerResult({
           result: managerResult,
           normalized,
@@ -688,7 +678,9 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
           effectiveMembers: built.plan.effectiveMembers,
           hasTargetSelection: built.target.selection !== undefined,
           ...(built.resolution === undefined ? {} : { resolution: built.resolution }),
+          ...(built.layer?.path === undefined ? {} : { layerPath: built.layer.path }),
         })
+        kernel.invalidateWriteScope(scopeSnapshotOf(built.scope), interpreted.affectedPaths)
         if (interpreted.kind === 'report') {
           return { kind: 'report', report: interpreted.report }
         }
@@ -802,7 +794,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
 
     async readState(options) {
       const scope = await resolveScope(dependencies, options)
-      const value: ControlStatePayload = { cwd: scope.requestedCwd, scope: scopeViewOf(scope) }
+      const value: ControlStatePayload = { cwd: scope.requestedCwd, scope: scopeSnapshotOf(scope) }
       return { value, token: manifestTokenOfState(value) }
     },
 
@@ -818,7 +810,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
         aliasSnapshot: inputs.aliasSnapshot,
         registryLayers: inputs.aliasLayers,
         aliasDiagnostics: inputs.aliasDiagnostics,
-        scope: scopeViewOf(inputs.scope),
+        scope: scopeSnapshotOf(inputs.scope),
         cwd: inputs.scope.requestedCwd,
       })
       const promptEntryEtags = promptEntryEtagMap(inputs.aliasSnapshot.models)
@@ -830,7 +822,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const { agents, counts } = await readAgentResourceInputs(dependencies, scope.projectRoot)
       return {
         cwd: scope.requestedCwd,
-        scope: scopeViewOf(scope),
+        scope: scopeSnapshotOf(scope),
         agents: agents.map((agent) => agentResourceOf(agent, counts.get(agent.agentName) ?? ZERO_AGENT_DIAGNOSTICS)),
       }
     },
@@ -840,7 +832,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const snapshot = await dependencies.aliasRegistry.snapshot({ cwd: scope.projectRoot ?? undefined })
       return {
         cwd: scope.requestedCwd,
-        scope: scopeViewOf(scope),
+        scope: scopeSnapshotOf(scope),
         models: snapshot.models.map(modelResourceOf),
       }
     },
@@ -850,7 +842,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const snapshot = await dependencies.aliasRegistry.snapshot({ cwd: scope.projectRoot ?? undefined })
       return {
         cwd: scope.requestedCwd,
-        scope: scopeViewOf(scope),
+        scope: scopeSnapshotOf(scope),
         aliases: snapshot.aliases,
       }
     },
@@ -859,7 +851,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const scope = await resolveScope(dependencies, options)
       return await readAgentDetail({ providerId, origin, agentName }, {
         cwd: scope.requestedCwd,
-        scope: scopeViewOf(scope),
+        scope: scopeSnapshotOf(scope),
         fileSystem: dependencies.fileSystem,
         readInputs: () => readAgentResourceInputs(dependencies, scope.projectRoot),
         invalidateScope: () => kernel.invalidateScope(scopeSnapshotOf(scope)),
@@ -877,7 +869,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const model = await findModelDefinition(dependencies, scope, modelName)
       return {
         cwd: scope.requestedCwd,
-        scope: scopeViewOf(scope),
+        scope: scopeSnapshotOf(scope),
         ...modelResourceOf(model),
       }
     },
@@ -922,7 +914,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const { scope, agents, aliasSnapshot, agentDiagnostics, aliasDiagnostics } = await readControlInputs(dependencies, options)
       return {
         cwd: scope.requestedCwd,
-        scope: scopeViewOf(scope),
+        scope: scopeSnapshotOf(scope),
         agentDiagnostics,
         aliasDiagnostics,
         findings: controlFindingsOf(agents, aliasSnapshot, agentDiagnostics, aliasDiagnostics),
@@ -933,7 +925,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const { scope, agents } = await readControlInputs(dependencies, options)
       return {
         cwd: scope.requestedCwd,
-        scope: scopeViewOf(scope),
+        scope: scopeSnapshotOf(scope),
         assemblies: await projectAssemblies(dependencies, agents, scope.projectRoot ?? undefined),
       }
     },
@@ -942,7 +934,7 @@ export function createControlCore(dependencies: ControlDependencies): ControlCor
       const { scope, aliasLayers } = await readControlInputs(dependencies, options)
       return {
         cwd: scope.requestedCwd,
-        scope: scopeViewOf(scope),
+        scope: scopeSnapshotOf(scope),
         registryLayers: aliasLayers,
       }
     },

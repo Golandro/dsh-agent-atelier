@@ -5,7 +5,7 @@
  * error-to-terminal-result conversion, stream state / accepted / committed
  * frame assembly, and report-shape predicates. Server-side request
  * normalization, planning, selection evaluation and write-kernel logic stay in
- * `src/control/group-*.ts`; transport error codes and requests stay in each
+ * `src/control/model-group/`; transport error codes and requests stay in each
  * adapter.
  */
 import { groupSelectionResultError } from './client-errors.ts'

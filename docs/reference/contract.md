@@ -1849,6 +1849,45 @@ Cordis 宿主服务查找用的字符串 key；把宿主行的服务名冻结为
 - 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
 - [contract README](../contract/README.md)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
 
+## PolicyManagerOutcome
+
+### 1. 一句话职责
+
+策略管理器一次操作的结果判别联合：成功或结构化的失败 / 未知分类，供协议与路由层数据化处理。
+
+### 2. 定义 / 入口
+
+- **定义**：`src/contract/management.ts` 的 `PolicyManagerOutcome`；经 `src/contract/index.ts` 导出。
+- **消费方**：`PolicyManagerResult` / `PolicyManager`、`src/control/policy-management/` 的调用路由、`src/control/model-group/group-diagnostics.ts` 的诊断码映射。
+
+### 3. 行为契约
+
+- 取值集合：`ok` / `capability-missing` / `unlinked` / `host-owned` / `read-only` / `unavailable` / `corrupt` / `not-found` / `invalid-input` / `failure` / `unknown`；是闭合字符串联合，不含扩展 open 字段。
+- 只有 `ok` 携带有效结果；其余 outcome 由调用方映射为数据化拒绝、诊断或报告行，不伪装成功、不回落本地副本或通用管理器。
+- `unknown` 表示管理器返回形状非法或调用结果不可判定；`capability-missing` 由显式能力表前置校验产生；`unlinked` 表示归属无法路由到可用管理器。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯类型合同，无运行时状态、无 I/O、无注册生命周期；新值必须同步调用方的诊断 / 拒绝映射与文档。
+
+### 5. 错误与失败语义
+
+- 类型本身不抛错；管理器终止结果与非法形状在运行期被路由层折为对应的 outcome / 诊断；`ok` 之外的 outcome 不产生成功报告。
+
+### 6. 扩展点
+
+- 新增 outcome 时同步 `src/control/model-group/group-diagnostics.ts` 的码映射、路由 / 写面拒绝文案与策略管理器协议文档；不要在别处重建字符串字面量联合。
+
+### 7. 示例或测试指针
+
+- 测试：`test/policy-management.test.ts`、`test/policy-managers.test.ts`（各 outcome 的路由 / 诊断）、`test/control-group-selection-write.test.ts`（写面 manager-failure / manager-unknown 映射）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 宿主插件行](../learn/host-and-panel.md#宿主插件行)
+- [PolicyManager](./contract.md#policymanager)、[PolicyManagers](./contract.md#policymanagers)、[contract README](../contract/README.md)、[control README](../control/README.md)
+- [GLOSSARY](../../GLOSSARY.md)、[docs/README.md](../README.md)
+
 ## PolicyManagers
 
 ### 1. 一句话职责

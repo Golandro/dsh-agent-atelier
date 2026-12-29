@@ -16,7 +16,9 @@ import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE } from '../src/control/client-contract/client-errors.ts'
 import {
+  groupSelectionInvalidSelectionRejection,
   groupSelectionReportOf,
+  groupSelectionUnavailableRejection,
   normalizeGroupSelectionRequest,
   planGroupSelectionTarget,
   resolveGroupSelection,
@@ -951,5 +953,25 @@ describe('model-group public write entry (#309)', () => {
       operation: 'clear',
       groups: ['g'],
     })).toThrow(InvalidWriteRequestError)
+  })
+
+  it('keeps baseline params on the apply-level rejection helpers', () => {
+    const normalized = normalizeGroupSelectionRequest({
+      group: 'team',
+      layer: 'project-dsh',
+      operation: 'invert',
+      base: 'stale-base',
+    })
+    expect(groupSelectionUnavailableRejection(normalized)).toMatchObject({
+      code: 'unlinked',
+      messageKey: 'diagnostic.write.unlinked',
+      outcome: 'unlinked',
+      params: { group: 'team', layer: 'project-dsh', operation: 'invert' },
+    })
+    expect(groupSelectionInvalidSelectionRejection(normalized)).toMatchObject({
+      code: 'invalid-selection',
+      messageKey: 'diagnostic.write.invalidSelection',
+      params: { group: 'team', layer: 'project-dsh', operation: 'invert' },
+    })
   })
 })

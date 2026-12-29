@@ -2941,7 +2941,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ## GroupSelectionStreamFrame
 
-RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committed → state`；传输协议 DTO 与共享定序常量 `GROUP_SELECTION_STREAM_FRAME_ORDER` / `GroupSelectionStreamFrameKind` 定义在 `src/control/client-contract/group-selection-frames.ts`（browser-safe，不进模型组领域入口），经 `client-contract/index.ts` 与 `src/control/index.ts` type-only 导出；领域请求 / 计划 / 报告 / apply 结果来自模型组纯类型模块。
+RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committed → state`；传输协议 DTO 定义为 `GroupSelectionAcceptedFrame` / `GroupSelectionCommittedFrame` / `GroupSelectionStateFrame` / `GroupSelectionStreamFrame` / `GroupSelectionTerminalResult`，与共享定序常量 `GROUP_SELECTION_STREAM_FRAME_ORDER`、`GroupSelectionStreamFrameKind` 同住 `src/control/client-contract/group-selection-frames.ts`（browser-safe，不进模型组领域入口）。导出面：五个帧 / 终态类型经 `src/control/index.ts` type-only 导出；`GROUP_SELECTION_STREAM_FRAME_ORDER` 与 `GroupSelectionStreamFrameKind` 由 `src/control/client-contract/index.ts` 的 `export *` 运行期 / 类型导出（`src/control/index.ts` 不导出该常量）；帧组装 helper（`groupSelectionAcceptedFrameOf` / `groupSelectionCommittedFrameOf` / `groupSelectionStateFrameOf`）定义在 `src/control/client-contract/group-selection-client.ts` 并由内存 / HTTP / RPC 三个适配器（`src/control/client.ts`、`client-contract/http-client.ts`、`client-contract/rpc-client.ts`）消费，常量 `GROUP_SELECTION_STREAM_FRAME_ORDER` 目前由 `test/group-selection-client.test.ts` 直接导入断言；领域请求 / 计划 / 报告 / apply 结果来自模型组纯类型模块。
 
 - `accepted` 在归一化后写前发送；`committed` 仅在原子写成功且写后权威读取成功后才发送；`state` 是唯一终态帧（含拒绝 / 失败 / 内部错误）。
 - 一元 RPC 与 REST 接受一元终态降级；单代流不续接；断线按结果未知处理并提示回读；客户端经可选 `GroupSelectionPort`（不扩冻结 `ControlClient`）消费。
