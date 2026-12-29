@@ -55,7 +55,7 @@
 
 跨域边界容易放错的几组 DTO：
 
-- **写面与客户端**：`ControlCore` 在 `src/control/core.ts`，`ControlClient` 在 `src/control/client.ts`，`DocumentEdit` / `RegistryEdit` / `WriteReport` 在 `src/control/types.ts`；它们经 `src/control/index.ts` 导出，由 control 域拥有。
+- **写面与客户端**：`ControlCore` 在 `src/control/core.ts`，`ControlClient` 在 `src/control/client-contract/call-contract.ts`，`DocumentEdit` 在 `src/control/document/types.ts`，`RegistryEdit` 在 `src/control/registry-edit-contract.ts`，`WriteReport` 在 `src/control/write-contract.ts`；它们经 `src/control/index.ts` 导出，由 control 域拥有。
 - **文件系统端口**：`AgentFileSystem`、`AgentDirEntry`、`ControlFileSystem`、`FileSystemDependencies` 在 `src/catalog/ports.ts`；这是 catalog 的窄子入口，不是 contract 的形状。
 - **服务实现对象**：`AgentProviders` 的实例由 providers 域构造，contract 只冻结接口；provider 行通过 plain object 注入，不需要 Cordis `Service` 目录。
 - **宿主形状的结构镜像**：`AssembledSection` / `AssembledContext` / `ToolDeclaration` / `HostPromptAssembly` 在 `src/assembly/segments.ts`，是宿主装配产物的镜像（名字带 `Host` 前缀以免与契约同名），不是契约。镜像只服务投影函数的入参，谁要命名宿主产物就自己镜像，不要把它提升成跨域 DTO。

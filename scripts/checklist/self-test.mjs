@@ -534,6 +534,73 @@ function selfTest() {
       rmSync(ltmp, { recursive: true, force: true })
     }
 
+    // #302 / #288：零类型环、调用合同叶子方向与反向依赖守卫的合成正负例。
+    const ctmp = mkdtempSync(join(tmpdir(), 'check-matrix-contract-'))
+    try {
+      const cput = (file, content) => {
+        mkdirSync(dirname(join(ctmp, file)), { recursive: true })
+        writeFileSync(join(ctmp, file), content)
+      }
+      const contractLayers = [
+        { name: 'contract', dir: 'src/contract/', entries: [], typeEntries: [], node: [], cordis: false, browserSafe: true },
+        { name: 'control', dir: 'src/control/', entries: ['src/contract/index.ts'], typeEntries: ['src/contract/index.ts', 'src/control/client-contract/call-contract.ts', 'src/control/document/types.ts'], node: [], cordis: false },
+        { name: 'control/client-contract', dir: 'src/control/client-contract/', entries: [], typeEntries: ['src/contract/index.ts', 'src/control/document/types.ts', 'src/control/write-contract.ts', 'src/control/registry-edit-contract.ts', 'src/control/session.ts'], node: [], cordis: false, browserSafe: true },
+        { name: 'control/document', dir: 'src/control/document/', entries: [], typeEntries: ['src/contract/index.ts', 'src/control/client-contract/read-contract.ts'], node: [], cordis: false },
+        { name: 'entry', dir: null, entries: ['src/contract/index.ts'], typeEntries: [], node: [], cordis: false },
+      ]
+      const leafSource = "import type { DocType } from '../document/types.ts'\nimport type { WriteType } from '../write-contract.ts'\nimport type { EditType } from '../registry-edit-contract.ts'\nimport type { ReadType } from './read-contract.ts'\nimport type { SessionType } from '../session.ts'\nexport interface PortLeaf { readonly a: DocType; readonly b: WriteType; readonly c: EditType; readonly d: ReadType; readonly e: SessionType }\n"
+      const writeSource = "import type { DocType } from './document/types.ts'\nexport interface WriteType { readonly write: DocType }\n"
+      cput('src/contract/index.ts', 'export interface ContractValue { readonly value: string }\n')
+      cput('src/control/document/types.ts', "import type { ContractValue } from '../../contract/index.ts'\nexport interface DocType { readonly doc: ContractValue }\n")
+      cput('src/control/write-contract.ts', writeSource)
+      cput('src/control/registry-edit-contract.ts', "import type { ContractValue } from '../contract/index.ts'\nexport interface EditType { readonly edit: ContractValue }\n")
+      cput('src/control/client-contract/read-contract.ts', "import type { ContractValue } from '../../contract/index.ts'\nexport interface ReadType { readonly read: ContractValue }\n")
+      cput('src/control/session.ts', "import type { ContractValue } from '../contract/index.ts'\nexport interface SessionType { readonly session: ContractValue }\n")
+      cput('src/control/client-contract/call-contract.ts', leafSource)
+      cput('src/control/client-contract/client-errors.ts', 'export interface ErrorShape { readonly message: string }\n')
+      cput('src/control/agent-read-port.ts', "import type { PortLeaf } from './client-contract/call-contract.ts'\nexport interface AgentReadPort { readonly leaf?: PortLeaf }\n")
+      cput('src/control/group-availability-port.ts', "import type { PortLeaf } from './client-contract/call-contract.ts'\nexport interface GroupAvailabilityPort { readonly leaf?: PortLeaf }\n")
+      cput('src/control/client.ts', "import type { PortLeaf } from './client-contract/call-contract.ts'\nexport function createMemory(leaf?: PortLeaf): PortLeaf | undefined { return leaf }\n")
+      cput('src/control/client-contract/http-client.ts', "import type { PortLeaf } from './call-contract.ts'\nexport function createHttp(leaf?: PortLeaf): PortLeaf | undefined { return leaf }\n")
+      cput('src/control/client-contract/rpc-client.ts', "import type { PortLeaf } from './call-contract.ts'\nexport function createRpc(leaf?: PortLeaf): PortLeaf | undefined { return leaf }\n")
+      cput('src/control/client-contract/index.ts', "export type { PortLeaf } from './call-contract.ts'\n")
+      cput('src/control/index.ts', "export type { PortLeaf } from './client-contract/call-contract.ts'\n")
+      const cleanContract = analyzeImportMatrix(ctmp, { layers: contractLayers })
+      check('matrix 合同守卫：端口 / 三适配器 / 聚合入口导入调用合同叶子放行（正例零违规）', cleanContract.problems.length === 0)
+
+      // 合成负例 1：叶子运行期导出 / 运行期导入 / 非领域类型目标。
+      cput('src/control/client-contract/call-contract.ts', "import type { DocType } from '../document/types.ts'\nimport type { WriteType } from '../write-contract.ts'\nimport type { EditType } from '../registry-edit-contract.ts'\nimport type { ReadType } from './read-contract.ts'\nimport type { SessionType } from '../session.ts'\nimport type { ErrorShape } from './client-errors.ts'\nexport interface PortLeaf { readonly a: DocType; readonly b: WriteType; readonly c: EditType; readonly d: ReadType; readonly e: SessionType; readonly f?: ErrorShape }\n")
+      const leafTarget = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix 合同守卫：叶子导入非领域类型模块报错', leafTarget.some((p) => p.includes('调用合同叶子') && p.includes('./client-errors.ts')))
+      cput('src/control/client-contract/call-contract.ts', "import { WriteType } from '../write-contract.ts'\nexport interface PortLeaf { readonly b: WriteType }\n")
+      const leafRuntime = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix 合同守卫：叶子运行期导入报错', leafRuntime.some((p) => p.includes('调用合同叶子') && p.includes('运行期出边') && p.includes('../write-contract.ts')))
+      cput('src/control/client-contract/call-contract.ts', leafSource + 'export const leaked = 1\n')
+      const leafExport = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix 合同守卫：叶子运行期导出报错', leafExport.some((p) => p.includes('调用合同叶子') && p.includes('必须零运行期导出')))
+      cput('src/control/client-contract/call-contract.ts', leafSource)
+
+      // 合成负例 2：领域类型模块反向导入调用合同叶子，与叶子出边构成类型环，并报反向依赖。
+      cput('src/control/write-contract.ts', "import type { DocType } from './document/types.ts'\nimport type { PortLeaf } from './client-contract/call-contract.ts'\nexport interface WriteType { readonly write: DocType; readonly leaf?: PortLeaf }\n")
+      const reverseProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix 合同守卫：领域类型模块反向导入叶子构成类型环并报出', reverseProblems.some((p) => p.includes('控制类型环') && p.includes('src/control/write-contract.ts') && p.includes('src/control/client-contract/call-contract.ts')) && reverseProblems.some((p) => p.includes('控制合同反向依赖') && p.includes('src/control/write-contract.ts')))
+      cput('src/control/write-contract.ts', writeSource)
+
+      // 合成负例 3：领域类型模块反向导入端口定义文件。
+      cput('src/control/write-contract.ts', "import type { DocType } from './document/types.ts'\nimport type { AgentReadPort } from './agent-read-port.ts'\nexport interface WriteType { readonly write: DocType; readonly port?: AgentReadPort }\n")
+      check('matrix 合同守卫：领域类型模块导入端口定义文件报反向依赖', analyzeImportMatrix(ctmp, { layers: contractLayers }).problems.some((p) => p.includes('控制合同反向依赖') && p.includes('src/control/write-contract.ts') && p.includes('./agent-read-port.ts')))
+      cput('src/control/write-contract.ts', writeSource)
+
+      // 合成负例 4：与调用合同无关的纯类型双向环也由零 SCC 守卫报出。
+      cput('src/control/cycle-a.ts', "import type { CycleB } from './cycle-b.ts'\nexport interface CycleA { readonly b?: CycleB }\n")
+      cput('src/control/cycle-b.ts', "import type { CycleA } from './cycle-a.ts'\nexport interface CycleB { readonly a?: CycleA }\n")
+      const cycleProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix 零类型环：类型含边双向环报错并点出链', cycleProblems.some((p) => p.includes('控制类型环') && p.includes('src/control/cycle-a.ts') && p.includes('src/control/cycle-b.ts')))
+    } finally {
+      rmSync(ctmp, { recursive: true, force: true })
+    }
+    check('matrix 真实仓库：control 零类型环与调用合同方向守卫关闭发现面空转', analyzeImportMatrix().problems.length === 0)
+
     // ui-copy 守卫（票 96）：输出位的字面量必须键化，中英文一视同仁；
     // 判据与键提取器共用一次遍历，闸门是计数棘轮，发现面空转必须报错。
     const utmp = mkdtempSync(join(tmpdir(), 'check-ui-copy-'))

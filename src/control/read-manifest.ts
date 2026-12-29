@@ -9,7 +9,7 @@ import { contentTokenOf } from '../catalog/index.ts'
 import type { RegistryView } from './registry-view.ts'
 import type { PromptLineageView } from './prompt-lineage.ts'
 import type { ModelDetailPayload } from './client-contract/read-resources.ts'
-import type { ControlStatePayload } from './types.ts'
+import type { ControlStatePayload } from './client-contract/read-contract.ts'
 
 /** Raised when a read-face response carries a field with no manifest classification. */
 export class ManifestFieldClassificationError extends Error {

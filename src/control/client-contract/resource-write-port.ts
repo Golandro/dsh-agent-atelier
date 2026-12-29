@@ -17,9 +17,11 @@
  * edit kinds so all three adapters expose the same write semantics.
  */
 import type { AliasDefinition } from '../../contract/index.ts'
-import type { ControlClient, ControlClientOptions } from '../client.ts'
+import type { ControlClient, ControlClientOptions } from './call-contract.ts'
 import type { AgentResource, AgentResourceIdentity, ModelResource } from './read-resources.ts'
-import type { DocumentEdit, RegistryEdit, WritePlan, WriteReport } from '../types.ts'
+import type { DocumentEdit } from '../document/types.ts'
+import type { RegistryEdit } from '../registry-edit-contract.ts'
+import type { WritePlan, WriteReport } from '../write-contract.ts'
 
 /** Split path segment encoder used by the HTTP adapter for resource identities. */
 export function encodeResourcePathSegment(segment: string): string {

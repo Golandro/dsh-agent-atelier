@@ -28,10 +28,11 @@ import type {
 import type {
   GroupSelectionOperation,
   GroupSelectionOperationKind,
+} from './group-operation.ts'
+import type {
   GroupSelectionRequest,
-  WriteRejection,
-  WriteRejectionCode,
-} from './types.ts'
+} from './group-write-contract.ts'
+import type { WriteRejection, WriteRejectionCode } from './write-contract.ts'
 
 /** Maximum accepted unlink target entry length. */
 export const MAX_GROUP_ENTRY_LENGTH = 4096

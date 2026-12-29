@@ -11,7 +11,7 @@
 import type { AgentDiagnostic, AliasDiagnostic, AliasFinding } from '../../../src/contract/types.ts'
 import type { PromptSegmentDiagnostic } from '../../../src/contract/prompt-preview.ts'
 import type { PromptPreviewDegradation, PromptPreviewMissing } from '../../../src/contract/prompt-preview-route.ts'
-import type { WriteRejection, WriteResult } from '../../../src/control/types.ts'
+import type { WriteRejection, WriteResult } from '../../../src/control/write-contract.ts'
 
 /** 1:1 族：code 机械推出键，不带 slot。 */
 export const agentDiagnostic: AgentDiagnostic = {

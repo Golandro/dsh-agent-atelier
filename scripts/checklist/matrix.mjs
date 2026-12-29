@@ -37,8 +37,14 @@ const ENTRY_AUTHORIZATION = {
   // 浏览器各层只准 type-only 引 control barrel（运行期值走授权表里的浏览器安全目标）。
   'src/control/index.ts': { runtime: ['dsh/host', 'entry'], typeOnly: ['client', 'client/chunk-editor', 'client/chunk-list', 'client/chunk-registry', 'dsh/client'] },
   // 浏览器安全子层对下列父 control 文件只作纯类型引用（子层 typeEntries 精确授权）。
-  'src/control/types.ts': { runtime: [], typeOnly: ['control/client-contract'] },
-  'src/control/client.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  // #302：调用合同 / 读契约 / 写契约 / registry 编辑契约 / 组操作与组写契约的纯类型模块。
+  'src/control/client-contract/call-contract.ts': { runtime: [], typeOnly: ['control'] },
+  'src/control/client-contract/read-contract.ts': { runtime: [], typeOnly: ['control'] },
+  'src/control/write-contract.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/registry-edit-contract.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/group-operation.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/group-write-contract.ts': { runtime: [], typeOnly: ['control/client-contract'] },
+  'src/control/document/types.ts': { runtime: [], typeOnly: ['control', 'control/client-contract'] },
   'src/control/endpoint.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/session.ts': { runtime: [], typeOnly: ['control/client-contract'] },
   'src/control/health-observation.ts': { runtime: [], typeOnly: ['control/client-contract'] },
@@ -70,6 +76,39 @@ const ENTRY_AUTHORIZATION = {
 }
 
 const CHUNK_LAYER_NAMES = ['client/chunk-editor', 'client/chunk-list', 'client/chunk-registry']
+
+// #302 / #288：control 源码的运行期 + 纯类型导入图必须零强连通分量；
+// 调用合同叶子只准 type-import 下列领域类型模块，反向禁止领域模块导入叶子与端口定义。
+const CONTROL_SOURCE_PREFIX = 'src/control/'
+const CALL_CONTRACT_FILE = 'src/control/client-contract/call-contract.ts'
+const CALL_CONTRACT_ALLOWED_TARGETS = new Set([
+  'src/control/document/types.ts',
+  'src/control/write-contract.ts',
+  'src/control/registry-edit-contract.ts',
+  'src/control/client-contract/read-contract.ts',
+  'src/control/session.ts',
+])
+const CONTROL_PORT_FILES = new Set([
+  'src/control/agent-read-port.ts',
+  'src/control/agent-resource-read-port.ts',
+  'src/control/diagnostic-read-port.ts',
+  'src/control/group-availability-port.ts',
+  'src/control/group-selection-port.ts',
+  'src/control/prompt-lineage-port.ts',
+  'src/control/read-token-port.ts',
+  'src/control/registry-view-port.ts',
+  'src/control/client-contract/preview.ts',
+  'src/control/client-contract/resource-write-port.ts',
+])
+// 只有端口定义自身、三适配器与聚合入口可以导入调用合同叶子或端口定义文件。
+const CONTRACT_IMPORTERS = new Set([
+  ...CONTROL_PORT_FILES,
+  'src/control/client.ts',
+  'src/control/client-contract/http-client.ts',
+  'src/control/client-contract/rpc-client.ts',
+  'src/control/index.ts',
+  'src/control/client-contract/index.ts',
+])
 
 function targetsForLayer(layerName, kind) {
   return Object.entries(ENTRY_AUTHORIZATION)
@@ -248,6 +287,133 @@ function browserSafeClosureProblems(root, layers, sourceFiles) {
 }
 
 /**
+ * #302 / #288：control 源码的运行期 + 纯类型导入图必须零强连通分量。
+ * edges 是文件 → 相对导入目标集合（含类型边与运行期边）；只保留 control 目录内的节点。
+ */
+function controlImportCycleProblems(edges, sourceFiles) {
+  const controlFiles = sourceFiles.filter((file) => file.startsWith(CONTROL_SOURCE_PREFIX))
+  const controlSet = new Set(controlFiles)
+  const graph = new Map(controlFiles.map((file) => [file, [...(edges.get(file) ?? [])].filter((target) => controlSet.has(target) && target !== file)]))
+  let nextIndex = 0
+  const indexes = new Map()
+  const low = new Map()
+  const onStack = new Set()
+  const stack = []
+  const problems = []
+  const strong = (node) => {
+    indexes.set(node, nextIndex)
+    low.set(node, nextIndex)
+    nextIndex += 1
+    stack.push(node)
+    onStack.add(node)
+    for (const next of graph.get(node) ?? []) {
+      if (!indexes.has(next)) {
+        strong(next)
+        low.set(node, Math.min(low.get(node), low.get(next)))
+      } else if (onStack.has(next)) {
+        low.set(node, Math.min(low.get(node), indexes.get(next)))
+      }
+    }
+    if (low.get(node) !== indexes.get(node)) return
+    const component = []
+    while (true) {
+      const member = stack.pop()
+      onStack.delete(member)
+      component.push(member)
+      if (member === node) break
+    }
+    if (component.length > 1) {
+      const members = [...component].sort()
+      problems.push('控制类型环：' + members.join(' -> ') + '（control 运行期 + 纯类型导入图必须零强连通分量）')
+    }
+  }
+  for (const file of controlFiles) if (!indexes.has(file)) strong(file)
+  for (const file of controlFiles) {
+    if ([...(edges.get(file) ?? [])].includes(file)) {
+      problems.push('控制类型环：' + file + ' -> ' + file + '（文件不得导入自身）')
+    }
+  }
+  return problems
+}
+
+/** 节点带 export 修饰符且不是 declare 时算运行期导出（interface / type 不列入）。 */
+function runtimeExportLines(fileName, text) {
+  const sourceFile = parseSourceFile(fileName, text)
+  const lineOf = (node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
+  const hasExport = (node) => {
+    const modifiers = (typeof ts.canHaveModifiers === 'function' && ts.canHaveModifiers(node) ? ts.getModifiers(node) : node.modifiers) ?? []
+    return modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) && !modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.DeclareKeyword)
+  }
+  const lines = []
+  const visit = (node) => {
+    if (ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier !== undefined) return // export-from 由 scanImports 判运行期
+      if (node.isTypeOnly) return
+      const clause = node.exportClause
+      if (clause !== undefined && ts.isNamedExports(clause) && (clause.elements.length === 0 || clause.elements.every((element) => element.isTypeOnly))) return
+      lines.push(lineOf(node))
+      return
+    }
+    if (ts.isExportAssignment(node)) {
+      lines.push(lineOf(node))
+      return
+    }
+    if ((ts.isVariableStatement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isEnumDeclaration(node) || ts.isModuleDeclaration(node)) && hasExport(node)) {
+      lines.push(lineOf(node))
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  return lines
+}
+
+/**
+ * #302 / #288：调用合同叶子出边与反向依赖守卫。
+ * - 叶子（若存在；真实仓库必须存在且非空）只能 type-import 领域类型模块、零运行期导出；
+ * - 只有端口定义、三适配器与聚合入口可导入调用合同叶子或端口定义文件。
+ */
+function callContractProblems(root, sourceFiles, scannedImports) {
+  const problems = []
+  const fileSet = new Set(sourceFiles)
+  const realRepo = root === ROOT
+  if (!fileSet.has(CALL_CONTRACT_FILE)) {
+    if (realRepo) problems.push('调用合同叶子：缺少 ' + CALL_CONTRACT_FILE + '（真实仓库必须存在该纯类型叶子）')
+  } else {
+    const text = readFileSync(join(root, CALL_CONTRACT_FILE), 'utf8')
+    const imports = scannedImports.get(CALL_CONTRACT_FILE) ?? scanImports(CALL_CONTRACT_FILE, text)
+    for (const imp of imports) {
+      const where = CALL_CONTRACT_FILE + ':' + imp.line
+      const target = imp.source.startsWith('.')
+        ? resolveRelativeTarget(root, CALL_CONTRACT_FILE, imp.source)
+        : imp.source
+      if (imp.runtime) {
+        problems.push('调用合同叶子：' + where + ' 运行期出边 "' + imp.source + '"（叶子只准 import type，零运行期导出/导入）')
+      }
+      if (!CALL_CONTRACT_ALLOWED_TARGETS.has(target)) {
+        problems.push('调用合同叶子：' + where + ' 出边 "' + imp.source + '" 不是领域类型模块（只准 ' + [...CALL_CONTRACT_ALLOWED_TARGETS].join(' / ') + '）')
+      }
+    }
+    for (const line of runtimeExportLines(CALL_CONTRACT_FILE, text)) {
+      problems.push('调用合同叶子：' + CALL_CONTRACT_FILE + ':' + line + ' 必须零运行期导出（叶子只放 interface / type）')
+    }
+    if (realRepo && imports.length === 0) {
+      problems.push('调用合同叶子：' + CALL_CONTRACT_FILE + ' 没有指向领域类型的出边（发现面空转）')
+    }
+  }
+  for (const rel of sourceFiles) {
+    if (!rel.startsWith(CONTROL_SOURCE_PREFIX)) continue
+    for (const imp of scannedImports.get(rel) ?? []) {
+      if (!imp.source.startsWith('.')) continue
+      const target = resolveRelativeTarget(root, rel, imp.source)
+      if (target !== CALL_CONTRACT_FILE && !CONTROL_PORT_FILES.has(target)) continue
+      if (CONTRACT_IMPORTERS.has(rel)) continue
+      problems.push('控制合同反向依赖：' + rel + ':' + imp.line + ' 导入 "' + imp.source + '"（只有端口定义、三适配器与聚合入口可导入调用合同叶子或端口定义文件）')
+    }
+  }
+  return problems
+}
+
+/**
  * 用 TypeScript AST 扫一个模块的 import/export-from：静态、副作用、动态，
  * 以及类型查询 `import('…')`（`ImportTypeNode`，含 `typeof import('…')`）。
  * 不依赖 `lib/`，也不做类型检查——`pnpm run typecheck` 负责那一层。
@@ -385,6 +551,8 @@ export function analyzeImportMatrix(root = ROOT, options = {}) {
   const sourceFiles = MATRIX_ROOTS
     .flatMap((base) => listFiles(join(root, base), join(root, base)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${base}/${f}`))
     .sort()
+  const scannedImports = new Map()
+  const relativeEdges = new Map()
   for (const rel of sourceFiles) {
     const layer = layerOf(rel, layers)
     if (layer === undefined) {
@@ -393,12 +561,16 @@ export function analyzeImportMatrix(root = ROOT, options = {}) {
     }
     files += 1
     byLayer[layer.name] += 1
-    for (const imp of scanImports(rel, readFileSync(join(root, rel), 'utf8'))) {
+    const fileImports = scanImports(rel, readFileSync(join(root, rel), 'utf8'))
+    scannedImports.set(rel, fileImports)
+    const relativeTargets = new Set()
+    for (const imp of fileImports) {
       imports += 1
       const where = `${rel}:${imp.line}`
       const source = imp.source
       if (source.startsWith('.')) {
         const target = resolveRelativeTarget(root, rel, source)
+        relativeTargets.add(target)
         const targetLayer = layerOf(target, layers)
         const within = targetLayer === layer
         if (within) continue
@@ -444,8 +616,11 @@ export function analyzeImportMatrix(root = ROOT, options = {}) {
         problems.push(`矩阵：${where} 引用外部包 "${source}"（${layer.name} 层不准依赖任何包）`)
       }
     }
+    relativeEdges.set(rel, relativeTargets)
   }
   problems.push(...browserSafeClosureProblems(root, layers, sourceFiles))
+  problems.push(...controlImportCycleProblems(relativeEdges, sourceFiles))
+  problems.push(...callContractProblems(root, sourceFiles, scannedImports))
   return { problems, files, imports, byLayer }
 }
 

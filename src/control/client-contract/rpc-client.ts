@@ -28,7 +28,7 @@ import {
   resourceWriteUnchanged,
 } from './resource-write-port.ts'
 
-import type { ControlClientOptions } from '../client.ts'
+import type { ControlClientOptions } from './call-contract.ts'
 import type {
   EndpointChainPayload,
   EndpointComposePayload,
@@ -60,22 +60,23 @@ import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } f
 import type { ResourceWriteOptions } from './resource-write-port.ts'
 import type { RegistryView, RegistryViewQuery } from '../registry-view.ts'
 import type { AgentDetailPayload } from '../document/index.ts'
+import type { DocumentEdit } from '../document/types.ts'
 import type {
   ControlSnapshot,
   ControlStatePayload,
-  DocumentEdit,
+} from './read-contract.ts'
+import type {
   GroupAvailabilityRequest,
   GroupAvailabilityWriteReport,
   GroupSelectionApplyResult,
-  GroupSelectionOperationKind,
   GroupSelectionPlan,
   GroupSelectionRequest,
   GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
-  RegistryEdit,
-  WriteRejection,
-  WriteReport,
-} from '../types.ts'
+} from '../group-write-contract.ts'
+import type { GroupSelectionOperationKind } from '../group-operation.ts'
+import type { RegistryEdit } from '../registry-edit-contract.ts'
+import type { WriteRejection, WriteReport } from '../write-contract.ts'
 import type { AliasDefinition, PromptPreviewResponse } from '../../contract/index.ts'
 
 /** npm package owning the agent-atelier Remote methods. */

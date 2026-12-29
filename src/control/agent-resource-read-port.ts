@@ -11,7 +11,7 @@
  * origins could carry the same name.
  */
 import type { PromptPreviewView } from '../contract/index.ts'
-import type { ControlClientOptions } from './client.ts'
+import type { ControlClientOptions } from './client-contract/call-contract.ts'
 import type { AgentDetailPayload } from './document/index.ts'
 import type { AgentResourceIdentity } from './client-contract/read-resources.ts'
 import type { AgentChainReport } from './session.ts'

@@ -27,7 +27,8 @@ import { InvalidWriteRequestError } from './client-contract/client-errors.ts'
 import { groupKeyProblem } from './group-selection.ts'
 import { modelLandingOf } from './model-entry.ts'
 import { serializeFrontmatterScalar } from './frontmatter-edit.ts'
-import type { RegistryEdit, WritePlanEntry, WriteRejection, WriteRejectionCode } from './types.ts'
+import type { RegistryEdit } from './registry-edit-contract.ts'
+import type { WritePlanEntry, WriteRejection, WriteRejectionCode } from './write-contract.ts'
 
 /** One registry layer as the read step saw it (raw bytes, not parsed declarations). */
 export interface RegistryLayerReadState {

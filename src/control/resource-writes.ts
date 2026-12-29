@@ -26,7 +26,8 @@ import { planDocumentEdits } from './writes.ts'
 import { registryEditDigestTargets, type WriteDigestTarget } from './write-digests.ts'
 import type {
   DocumentEdit,
-  RegistryEdit,
+} from './document/types.ts'
+import type {
   ResourceWriteEdit,
   ResourceWriteRequest,
   WritePlan,
@@ -34,7 +35,8 @@ import type {
   WriteRejection,
   WriteResourceKind,
   WriteResourceTarget,
-} from './types.ts'
+} from './write-contract.ts'
+import type { RegistryEdit } from './registry-edit-contract.ts'
 import type { ComposedAgentDocument } from './document/index.ts'
 
 /** Scope snapshot the read set was captured in (#227: part of the base). */

@@ -3,6 +3,10 @@
  * consumes, projected as edits-in / reports-out instead of the host-side
  * `plan(doc, edits)` / `commit(plan)` pair a server holds.
  *
+ * The port declaration itself lives in the browser-safe pure-type leaf
+ * `client-contract/call-contract.ts` since #302; this module keeps the
+ * memory adapter implementation and its construction options.
+ *
  * Three adapters implement this one interface — the in-memory adapter over the
  * control core (tests, demos), the browser HTTP adapter and the RPC adapter —
  * so ticket 13's adapter contract suite can run the same spec against all
@@ -34,7 +38,6 @@ import {
   type ResourceWriteMethod,
 } from './client-contract/resource-write-port.ts'
 
-import type { AgentChainReport } from './session.ts'
 import type { AliasDefinition, PromptPreviewView } from '../contract/index.ts'
 import type { PromptPreviewPort } from './client-contract/preview.ts'
 import type { ReadTokenCapableControlClient } from './read-token-port.ts'
@@ -45,50 +48,17 @@ import type {
   AgentResourceIdentity,
   ModelResource,
 } from './client-contract/read-resources.ts'
+import type { ControlClientOptions } from './client-contract/call-contract.ts'
+import type { DocumentEdit } from './document/types.ts'
+import type { GroupSelectionOperationKind } from './group-operation.ts'
 import type {
-  ControlSnapshot,
-  DocumentEdit,
-  GroupSelectionOperationKind,
   GroupSelectionRequest,
   GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
-  RegistryEdit,
-  ResourceApplyResult,
-  WritePlan,
-  WriteReport,
-} from './types.ts'
-import type { AgentDetailPayload, ComposedAgentDocument } from './document/index.ts'
-
-/** Per-call options shared by both control client adapters. */
-export interface ControlClientOptions {
-  /** Workspace root the host should scan; the host default applies when omitted. */
-  readonly cwd?: string | undefined
-  /** Cancels an in-flight call (switching agents, closing the page, etc.). */
-  readonly signal?: AbortSignal | undefined
-}
-
-/** The operations a settings view needs; implemented by memory and HTTP. */
-export interface ControlClient {
-  snapshot(options?: ControlClientOptions): Promise<ControlSnapshot>
-  compose(agentName: string, options?: ControlClientOptions): Promise<ComposedAgentDocument>
-  /** One agent's resolution report (ticket 58); a chain that ran out is data, never a 404. */
-  chainReport(agentName: string, options?: ControlClientOptions): Promise<AgentChainReport>
-  /**
-   * Preview: the plan (including per-edit rejections) is data, never a write.
-   * The target documents are chosen solely by `edits[].agentName`, through the
-   * same shared `planDirtyEdits` projection `commit` uses (edits may span
-   * agents); an edit for an unknown agent comes back as a `WritePlan.rejections`
-   * entry, never as a 404 rejection.
-   *
-   * `agentName` is a compatibility placeholder retained for the frozen member
-   * signature: adapters ignore it and it is slated for removal.
-   */
-  plan(agentName: string, edits: readonly DocumentEdit[], options?: ControlClientOptions): Promise<WritePlan>
-  /** Commit dirty edits; rejects with `edit-rejected` when the plan refuses any edit. */
-  commit(edits: readonly DocumentEdit[], options?: ControlClientOptions): Promise<WriteReport>
-  applyRegistryEdit(edit: RegistryEdit, options?: ControlClientOptions): Promise<WriteReport>
-  invalidate(options?: ControlClientOptions): Promise<void>
-}
+} from './group-write-contract.ts'
+import type { RegistryEdit } from './registry-edit-contract.ts'
+import type { ResourceApplyResult, WritePlan, WriteReport } from './write-contract.ts'
+import type { AgentDetailPayload } from './document/index.ts'
 
 /**
  * Construction options of the in-memory adapter; mirrors the HTTP adapter's

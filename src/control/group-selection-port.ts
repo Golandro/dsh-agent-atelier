@@ -10,13 +10,13 @@
  * `accepted → committed → state` frames through the optional `onFrame`
  * callback. Errors use the shared control-client status/code mapping.
  */
-import type { ControlClient, ControlClientOptions } from './client.ts'
+import type { ControlClient, ControlClientOptions } from './client-contract/call-contract.ts'
 import type {
   GroupSelectionPlan,
   GroupSelectionRequest,
   GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
-} from './types.ts'
+} from './group-write-contract.ts'
 
 /** Per-call options of a group-selection apply. */
 export interface GroupSelectionApplyOptions extends ControlClientOptions {

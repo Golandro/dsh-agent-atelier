@@ -20,7 +20,8 @@ import {
 } from '../yaml/index.ts'
 
 import type { DiagnosticParams, WriteDiagnosticKey } from '../contract/index.ts'
-import type { FrontmatterField, FrontmatterFieldValue } from './types.ts'
+import type { FrontmatterField } from '../contract/index.ts'
+import type { FrontmatterFieldValue } from './document/types.ts'
 
 /**
  * 一条字段拒绝：`reason` 与键、参数**同源**。

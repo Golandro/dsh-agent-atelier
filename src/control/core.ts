@@ -107,15 +107,19 @@ import { createPolicyManagement, type PolicyManagement } from './policy-managers
 import type {
   ControlSnapshot,
   ControlStatePayload,
-  DocumentEdit,
+} from './client-contract/read-contract.ts'
+import type { DocumentEdit } from './document/types.ts'
+import type {
   GroupAvailabilityApplyResult,
   GroupAvailabilityRequest,
   GroupSelectionApplyResult,
-  GroupSelectionOperationKind,
   GroupSelectionPlan,
   GroupSelectionRequest,
   GroupSelectionWriteReport,
-  RegistryEdit,
+} from './group-write-contract.ts'
+import type { GroupSelectionOperationKind } from './group-operation.ts'
+import type { RegistryEdit } from './registry-edit-contract.ts'
+import type {
   ResourceApplyResult,
   ResourceWriteRequest,
   WritePlan,
@@ -125,7 +129,7 @@ import type {
   WriteRejectionCode,
   WriteResult,
   WriteFailureCode,
-} from './types.ts'
+} from './write-contract.ts'
 import type {
   AgentCollectionPayload,
   AliasCollectionPayload,

@@ -14,7 +14,7 @@ import { encodeResourcePathSegment, resourceWriteMethodOf, resourceWriteStatusOf
 import { composeControlSnapshot } from './read-resources.ts'
 import { AGENT_SOURCE_RANK } from '../../contract/index.ts'
 
-import type { ControlClientOptions } from '../client.ts'
+import type { ControlClientOptions } from './call-contract.ts'
 import type { PromptLineageView } from '../prompt-lineage.ts'
 import type {
   AgentCollectionPayload,
@@ -33,20 +33,20 @@ import type { AgentChainReport } from '../session.ts'
 import type { HealthObservation } from '../health-observation.ts'
 import type { RegistryView, RegistryViewQuery } from '../registry-view.ts'
 import type { AgentDetailPayload, ComposedAgentDocument } from '../document/index.ts'
+import type { DocumentEdit } from '../document/types.ts'
 import type {
   ControlSnapshot,
   ControlStatePayload,
-  DocumentEdit,
+} from './read-contract.ts'
+import type {
   GroupAvailabilityWriteReport,
   GroupSelectionPlan,
-  GroupSelectionOperationKind,
   GroupSelectionRequest,
   GroupSelectionWriteReport,
-  RegistryEdit,
-  WritePlan,
-  WriteRejection,
-  WriteReport,
-} from '../types.ts'
+} from '../group-write-contract.ts'
+import type { GroupSelectionOperationKind } from '../group-operation.ts'
+import type { RegistryEdit } from '../registry-edit-contract.ts'
+import type { WritePlan, WriteRejection, WriteReport } from '../write-contract.ts'
 import type { GroupAvailabilityCapableControlClient } from '../group-availability-port.ts'
 import type { GroupSelectionApplyOptions, GroupSelectionCapableControlClient } from '../group-selection-port.ts'
 import type { ResourceWriteCapableControlClient } from './resource-write-port.ts'

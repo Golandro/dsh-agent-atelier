@@ -12,7 +12,7 @@
  */
 import type { AgentReadPort } from './agent-read-port.ts'
 import type { AgentResourceReadPort } from './agent-resource-read-port.ts'
-import type { ControlClientOptions } from './client.ts'
+import type { ControlClientOptions } from './client-contract/call-contract.ts'
 import type { DiagnosticReadPort } from './diagnostic-read-port.ts'
 import type { GroupAvailabilityPort } from './group-availability-port.ts'
 import type { PreviewCapableControlClient } from './client-contract/preview.ts'
@@ -21,7 +21,7 @@ import type { PromptLineageView } from './prompt-lineage.ts'
 import type { RegistryViewPort } from './registry-view-port.ts'
 import type { ResourceWritePort } from './client-contract/resource-write-port.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
-import type { ControlStatePayload } from './types.ts'
+import type { ControlStatePayload } from './client-contract/read-contract.ts'
 
 /** Per-call options of a token-aware read. */
 export interface ReadTokenOptions extends ControlClientOptions {

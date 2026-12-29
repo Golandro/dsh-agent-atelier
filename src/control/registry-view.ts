@@ -49,8 +49,8 @@ import type {
   RegistryGroupReads,
   RegistryRelationContext,
 } from './registry-relation.ts'
-import type { ControlScope } from './types.ts'
-import type { SnapshotAgent } from './types.ts'
+import type { ControlScope } from './client-contract/read-contract.ts'
+import type { SnapshotAgent } from './client-contract/read-contract.ts'
 
 export type {
   GroupFacts,

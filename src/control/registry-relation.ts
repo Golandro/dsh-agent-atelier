@@ -33,7 +33,7 @@ import type {
   UnlinkedCause,
 } from '../contract/index.ts'
 import { isReadOnlyModelEntry } from './model-entry.ts'
-import type { SnapshotAgent } from './types.ts'
+import type { SnapshotAgent } from './client-contract/read-contract.ts'
 
 /** How one effective model entry lost availability: its own switch, group fold, or not at all. */
 export type ModelEffectiveDisabledBy = 'declaration' | 'group' | null

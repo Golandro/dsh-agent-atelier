@@ -9,7 +9,7 @@
  * in-memory adapter delegates to the control core. The `/registry-layers` read
  * is intentionally not part of this port: no client view consumes it.
  */
-import type { ControlClient, ControlClientOptions } from './client.ts'
+import type { ControlClient, ControlClientOptions } from './client-contract/call-contract.ts'
 import type {
   AliasCollectionPayload,
   AssembliesPayload,

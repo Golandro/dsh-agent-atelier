@@ -7,7 +7,7 @@
  * owned by `read-resources.ts` and is only type-re-exported through the
  * control public entry.
  */
-import type { ControlClient, ControlClientOptions } from './client.ts'
+import type { ControlClient, ControlClientOptions } from './client-contract/call-contract.ts'
 import type { AgentCollectionPayload } from './client-contract/read-resources.ts'
 
 /** Optional agent-collection read capability on a `ControlClient`. */

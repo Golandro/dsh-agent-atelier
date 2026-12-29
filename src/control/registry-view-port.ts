@@ -5,7 +5,7 @@
  * the relation-projection read is added as an intersecting optional capability
  * rather than a new member on the frozen interface.
  */
-import type { ControlClient, ControlClientOptions } from './client.ts'
+import type { ControlClient, ControlClientOptions } from './client-contract/call-contract.ts'
 import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 
 /** One projected registry read over the control client seam. */

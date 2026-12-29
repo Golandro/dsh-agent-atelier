@@ -138,7 +138,8 @@ export type {
 } from './resolve.ts'
 export type { AgentChainReport, ChainReportOptions, ComposeSessionOptions, ComposedAgentSession, SessionStartParameters } from './session.ts'
 export { createMemoryControlClient } from './client.ts'
-export type { ControlClient, ControlClientOptions, MemoryControlClientOptions } from './client.ts'
+export type { MemoryControlClientOptions } from './client.ts'
+export type { ControlClient, ControlClientOptions } from './client-contract/call-contract.ts'
 export { createHttpControlClient } from './client-contract/index.ts'
 export {
   AGENT_ATELIER_RPC_NAMESPACE,
@@ -194,6 +195,8 @@ export type {
   ReadTokenResultBase,
 } from './read-token-port.ts'
 export type {
+  AgentListQuery,
+  AgentRow,
   AgentCollectionPayload,
   AgentDiagnosticsCounts,
   AgentResource,
@@ -207,6 +210,18 @@ export type {
   ModelResource,
   RegistryLayersPayload,
 } from './client-contract/index.ts'
+export type {
+  AgentScanFinding,
+  ControlFinding,
+  ControlFindingBase,
+  ControlFindingOrigin,
+  ControlScope,
+  ControlSnapshot,
+  ControlStatePayload,
+  CrossLayerFinding,
+  RegistryLayerFinding,
+  SnapshotAgent,
+} from './client-contract/read-contract.ts'
 export type { AgentReadCapableControlClient, AgentReadPort } from './agent-read-port.ts'
 export type { AgentResourceReadPort } from './agent-resource-read-port.ts'
 export { isDiagnosticReadCapable } from './diagnostic-read-port.ts'
@@ -232,62 +247,49 @@ export {
 export type { WriteReportFold } from './client-contract/index.ts'
 export { diagnosticText } from './client-contract/index.ts'
 export { evaluateAgentQuery, layerRankOf } from './client-contract/index.ts'
-export type { AliasRegistryLayerSource, AliasRegistrySource } from '../contract/index.ts'
+export type { AliasRegistryLayerSource, AliasRegistrySource, FrontmatterField } from '../contract/index.ts'
 export type {
-  AgentListQuery,
-  AgentRow,
-  AgentScanFinding,
-  AliasRegistryEditBase,
-  ControlFinding,
-  ControlFindingBase,
-  ControlFindingOrigin,
-  ControlScope,
-  ControlSnapshot,
-  ControlStatePayload,
-  CrossLayerFinding,
-  DeleteAliasRegistryEdit,
-  DeleteModelRegistryEdit,
-  DocumentEdit,
-  DocumentEditBase,
-  DocumentEditKind,
-  FrontmatterField,
-  FrontmatterFieldValue,
-  GroupSelectionAcceptedFrame,
-  GroupSelectionApplyResult,
   GroupAvailabilityAction,
+  GroupSelectionOperation,
+  GroupSelectionOperationKind,
+} from './group-operation.ts'
+export type {
   GroupAvailabilityApplyResult,
   GroupAvailabilityRequest,
   GroupAvailabilitySkipped,
   GroupAvailabilityWriteReport,
+  GroupSelectionAcceptedFrame,
+  GroupSelectionApplyResult,
   GroupSelectionCommittedFrame,
-  GroupSelectionOperation,
-  GroupSelectionOperationKind,
   GroupSelectionPlan,
   GroupSelectionRequest,
   GroupSelectionStateFrame,
   GroupSelectionStreamFrame,
   GroupSelectionTerminalResult,
   GroupSelectionWriteReport,
+} from './group-write-contract.ts'
+export type {
+  AddAliasRegistryEdit,
+  AddModelRegistryEdit,
+  AliasRegistryEditBase,
+  DeleteAliasRegistryEdit,
+  DeleteModelRegistryEdit,
   ModelRegistryEditBase,
+  RegistryAddEditBase,
   RegistryEdit,
   RegistryEditBase,
   RegistryEditKind,
-  RegistryLayerFinding,
-  RegistryAddEditBase,
+  RemapAliasRegistryEdit,
+  SetAvailableRegistryEdit,
+  SetModelGroupRegistryEdit,
+  SetSysPromptRegistryEdit,
+} from './registry-edit-contract.ts'
+export type {
   ResourceApplyResult,
   ResourceWriteEdit,
   ResourceWriteRequest,
-  SetAvailableRegistryEdit,
-  SetBlockTextEdit,
-  SetFrontmatterFieldEdit,
-  SetModelGroupRegistryEdit,
-  SetSysPromptRegistryEdit,
-  SnapshotAgent,
-  AddAliasRegistryEdit,
-  AddModelRegistryEdit,
-  RemapAliasRegistryEdit,
-  WriteFailureCode,
   WriteFailure,
+  WriteFailureCode,
   WritePlan,
   WritePlanEntry,
   WriteRejection,
@@ -298,15 +300,21 @@ export type {
   WriteResult,
   WriteResultBase,
   WriteSuccess,
-} from './types.ts'
+} from './write-contract.ts'
 export type {
   AgentDetailPayload,
   BlockId,
   ComposedAgentDocument,
   ComposedBlock,
+  DocumentEdit,
+  DocumentEditBase,
+  DocumentEditKind,
   DocumentFraming,
   DocumentFramingBase,
   DocumentFramingKind,
   FencedDocumentFraming,
+  FrontmatterFieldValue,
   PlainDocumentFraming,
+  SetBlockTextEdit,
+  SetFrontmatterFieldEdit,
 } from './document/index.ts'

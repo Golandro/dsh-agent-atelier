@@ -22,11 +22,12 @@ import type { AliasRegistryLayerSnapshot, ModelDefinition } from '../contract/in
 import type { ModelLandingReadOnlyReason } from './model-entry.ts'
 import type {
   GroupAvailabilityAction,
+} from './group-operation.ts'
+import type {
   GroupAvailabilitySkipped,
-  RegistryEdit,
-  WriteRejection,
-  WriteRejectionCode,
-} from './types.ts'
+} from './group-write-contract.ts'
+import type { RegistryEdit } from './registry-edit-contract.ts'
+import type { WriteRejection, WriteRejectionCode } from './write-contract.ts'
 
 /** Envelope-normalized group-availability request. */
 export interface NormalizedGroupAvailabilityRequest {

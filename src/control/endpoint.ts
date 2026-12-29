@@ -37,6 +37,8 @@ import type { RegistryView, RegistryViewQuery } from './registry-view.ts'
 import type { AgentChainReport } from './session.ts'
 import type {
   DocumentEdit,
+} from './document/types.ts'
+import type {
   GroupAvailabilityApplyResult,
   GroupAvailabilityRequest,
   GroupAvailabilityWriteReport,
@@ -45,12 +47,14 @@ import type {
   GroupSelectionRequest,
   GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
-  RegistryEdit,
-  ControlStatePayload,
+} from './group-write-contract.ts'
+import type { RegistryEdit } from './registry-edit-contract.ts'
+import type { ControlStatePayload } from './client-contract/read-contract.ts'
+import type {
   WritePlan,
   WriteRejection,
   WriteReport,
-} from './types.ts'
+} from './write-contract.ts'
 import type { AgentDetailPayload, ComposedAgentDocument } from './document/index.ts'
 
 /** Largest cwd accepted by the soft workspace scope boundary. */

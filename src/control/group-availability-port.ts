@@ -10,8 +10,8 @@
  * rejections and write failures reject with `ControlClientError`; abort is the
  * shared `AbortError`.
  */
-import type { ControlClient, ControlClientOptions } from './client.ts'
-import type { GroupAvailabilityRequest, GroupAvailabilityWriteReport } from './types.ts'
+import type { ControlClient, ControlClientOptions } from './client-contract/call-contract.ts'
+import type { GroupAvailabilityRequest, GroupAvailabilityWriteReport } from './group-write-contract.ts'
 
 /** Optional group-availability write capability carried by a control client. */
 export interface GroupAvailabilityPort {

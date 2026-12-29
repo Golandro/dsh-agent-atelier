@@ -1,19 +1,21 @@
 /**
- * Document content shapes of the control domain (split out of the parent
- * control types in #300):
+ * Document content and edit shapes of the control domain (the content types
+ * split out of the parent control types in #300; the edit family joined them
+ * in #302):
  *
  * - the composed document an editor reads, with byte-exact raw blocks and
  *   framing bytes (D14);
+ * - the edits the editor produces (block text and frontmatter field edits);
  * - the parent-detail DTO that combines a resource metadata projection with
  *   the editor document view.
  *
  * Direct type dependency is one-way: this module only type-references the
  * shared read-resource DTOs (document -> client-contract/read-resources), and
- * the shared DTO module does not directly import this module. The shared DTO
- * module reaches the parent `control/types` module, which references this
- * module, so transitive type edges still exist and no acyclicity is claimed.
+ * the shared DTO module does not directly import this module. The #302
+ * type-contract split removes the old parent `types.ts` back edge, so the
+ * control type-inclusive import graph is acyclic (enforced by the matrix).
  */
-import type { AgentOrigin, AgentSource } from '../../contract/index.ts'
+import type { AgentOrigin, AgentSource, FrontmatterField } from '../../contract/index.ts'
 import type { AgentResource } from '../client-contract/read-resources.ts'
 
 /** The two editable parts of a v1 document (single file, no clips — Q1 ruling). */
@@ -90,3 +92,32 @@ export interface AgentDetailPayload extends AgentResource {
   /** Raw editable blocks (frontmatter / prose) in file order, byte-exact. */
   readonly blocks: readonly ComposedBlock[]
 }
+
+/** Value of one field edit: a scalar, a list, or a removal. */
+export type FrontmatterFieldValue = string | readonly string[] | undefined
+
+/** Discriminant of every document edit. */
+export type DocumentEditKind = 'setBlockText' | 'setFrontmatterField'
+
+/** Shared base of every document edit: the target agent and the discriminant. */
+export interface DocumentEditBase {
+  readonly kind: DocumentEditKind
+  readonly agentName: string
+}
+
+/** Replace one block's raw text. */
+export interface SetBlockTextEdit extends DocumentEditBase {
+  readonly kind: 'setBlockText'
+  readonly blockId: BlockId
+  readonly text: string
+}
+
+/** Set or remove one frontmatter field. */
+export interface SetFrontmatterFieldEdit extends DocumentEditBase {
+  readonly kind: 'setFrontmatterField'
+  readonly field: FrontmatterField
+  readonly value: FrontmatterFieldValue
+}
+
+/** One edit to a composed document. */
+export type DocumentEdit = SetBlockTextEdit | SetFrontmatterFieldEdit

@@ -21,12 +21,14 @@ import { applyFrontmatterField } from './frontmatter-edit.ts'
 import type { DiagnosticParams, WriteDiagnosticKey } from '../contract/index.ts'
 import type {
   DocumentEdit,
+} from './document/types.ts'
+import type {
   WritePlan,
   WritePlanEntry,
   WriteRejection,
   WriteRejectionCode,
   WriteResult,
-} from './types.ts'
+} from './write-contract.ts'
 import type { BlockId, ComposedAgentDocument } from './document/index.ts'
 
 /**

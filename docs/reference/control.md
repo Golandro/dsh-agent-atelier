@@ -2,7 +2,7 @@
 
 状态：**现行专题（2026-12-17）**。本页是「核心 API reference」的首篇样板：以 `ControlSnapshot` 为第一条例题示范写法，条目模板见 [docs/README.md](../README.md) 的「reference 条目模板」。**签名与字段类型以源码为准，本页只写契约与行为**，不复制签名、不写教程、不写 `path:line` 锚点；反引号里的源码路径必须真实存在。
 
-> 权威顺序：类型与字段形状以 [src/control/types.ts](../../src/control/types.ts) 与 [src/contract/types.ts](../../src/contract/types.ts) 为准；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
+> 权威顺序：类型与字段形状以 control 各领域类型模块（`src/control/document/types.ts`、`src/control/client-contract/read-contract.ts`、`src/control/client-contract/call-contract.ts`、`src/control/client-contract/query.ts`、`src/control/write-contract.ts`、`src/control/registry-edit-contract.ts`、`src/control/group-operation.ts`、`src/control/group-write-contract.ts`）与 [src/contract/types.ts](../../src/contract/types.ts) 为准；范围语义以 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 为准；诊断跨 wire 约定以 [ADR-0010](../adr/0010-diagnostic-wire-keys.md) 为准；文档组织约定见 [ADR-0011](../adr/0011-document-organization-and-reader-split.md)。
 
 ## ControlSnapshot
 
@@ -12,9 +12,9 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（`ControlSnapshot`、`SnapshotAgent`、`ControlScope`、`ControlFinding`、`ControlFindingBase`、`AgentScanFinding`、`RegistryLayerFinding`、`CrossLayerFinding`）；经 `src/control/index.ts`（域公共入口）导出，`ControlSnapshot` 也经 `src/index.ts`（bundle 兼容入口）导出。`SnapshotAgent` 是不带必需 `body` 的 agent 元数据（memory 快照仍可携带 `body`；HTTP/RPC 组合不携带）。
+- **类型定义**：`src/control/client-contract/read-contract.ts`（`ControlSnapshot`、`SnapshotAgent`、`ControlScope`、`ControlFinding`、`ControlFindingBase`、`AgentScanFinding`、`RegistryLayerFinding`、`CrossLayerFinding`）；经 `src/control/index.ts`（域公共入口）导出，`ControlSnapshot` 也经 `src/index.ts`（bundle 兼容入口）导出。`SnapshotAgent` 是不带必需 `body` 的 agent 元数据（memory 快照仍可携带 `body`；HTTP/RPC 组合不携带）。
 - **宿主生产**：`ControlCore.snapshot()`（接口定义在 `src/control/core.ts`，实现由 `createControlCore` 返回）；`ControlDependencies` 在同一文件。
-- **客户端消费**：`ControlClient.snapshot()`（`src/control/client.ts`），三个适配器：内存版 `createMemoryControlClient`（`src/control/client.ts`）、HTTP 版 `createHttpControlClient`（`src/control/client-contract/http-client.ts`）与 RPC 版 `createRpcControlClient`（`src/control/client-contract/rpc-client.ts`）。调用选项是 `ControlClientOptions`（`cwd?`、`signal?`）。
+- **客户端消费**：`ControlClient.snapshot()`（`src/control/client-contract/call-contract.ts`），三个适配器：内存版 `createMemoryControlClient`（`src/control/client.ts`）、HTTP 版 `createHttpControlClient`（`src/control/client-contract/http-client.ts`）与 RPC 版 `createRpcControlClient`（`src/control/client-contract/rpc-client.ts`）。调用选项是 `ControlClientOptions`（`cwd?`、`signal?`）。
 - **wire 入口**：`GET /agent-atelier/state?cwd=…` 只返回 `{cwd, scope}` 与内容清单 `ETag`（不再返回 snapshot）；HTTP/RPC 的 `snapshot()` 组合 `GET /state`、`/agents`、`/models`、`/aliases`、`/findings`、`/assemblies`、`/registry-layers`、`/prompt-lineage`（RPC 对应方法；`src/control/client-contract/read-resources.ts` 的 `composeControlSnapshot`）。路由由 `dispatchControlRequest`（`src/dsh/host/wire.ts`）处理并经 `src/dsh/host/ui-host.ts` 注册；路径清单常量 `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` 在同文件。
 - **数据来源**：agent 列表与诊断来自 `AgentRegistry`，模型/别名合并、层投影与诊断来自 `AliasRegistry`（catalog 域，入口 `src/catalog/index.ts`）；跨层 findings 由 `inspectAliasRegistry`（`src/catalog/alias-registry.ts`）计算。
 
@@ -71,7 +71,7 @@
 - `ControlDependencies.resolveProjectRootFor`：宿主注入的「请求目录 → 项目根」向上查找并核对目录存在，必须与 registry 实际扫描使用同一规则（宿主直接委托 `findProjectRoot`）；缺席时退回「请求目录即项目根」。
 - `ControlDependencies.resolveProjectRoot`：宿主默认工作空间，按调用时读取；返回 `undefined` 表示只有用户层。
 - `ControlDependencies.resolveAssembly`：按**读时**解析 assembly 服务（服务可能晚于本行挂载）；只提供 `plan(session)` 投影，不允许另起第二条规划路径。
-- `AgentRegistry` / `AliasRegistry`：数据与合并规则的上游来源；新增快照字段须先在 `src/control/types.ts` / contract 落类型，再同步 wire 与两个客户端适配器，wire 只做信封校验与序列化、不重写领域规则。
+- `AgentRegistry` / `AliasRegistry`：数据与合并规则的上游来源；新增快照字段须先在 `src/control/client-contract/read-contract.ts` / contract 落类型，再同步 wire 与两个客户端适配器，wire 只做信封校验与序列化、不重写领域规则。
 
 ### 7. 示例或测试指针
 
@@ -138,7 +138,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（`RegistryEdit`、`RegistryEditBase`、`ModelRegistryEditBase`、`AliasRegistryEditBase`、`RegistryAddEditBase` 与八个具名变体接口）；经 `src/control/index.ts` 导出，`RegistryEdit` 也经 `src/index.ts`（bundle 兼容入口）导出。
+- **类型定义**：`src/control/registry-edit-contract.ts`（`RegistryEdit`、`RegistryEditBase`、`ModelRegistryEditBase`、`AliasRegistryEditBase`、`RegistryAddEditBase` 与八个具名变体接口）；经 `src/control/index.ts` 导出，`RegistryEdit` 也经 `src/index.ts`（bundle 兼容入口）导出。
  - **执行入口**：统一写内核（`src/control/resource-writes.ts` 与 `src/control/registry-edit.ts` 的纯虚拟状态规划）按单实体资源 adapter 组织；旧兼容 `ControlCore.applyRegistryEdit()`（`src/control/core.ts`）+ `ControlClient.applyRegistryEdit()` + wire `POST /agent-atelier/registry` 委托同一内核并投影回单行 `WriteReport`（旧响应形状与状态语义不回退）；模型 / 别名资源分别只收 `setSysPrompt` / `setModelGroup` / `setAvailable` / `addModel` / `deleteModel` 与 `remapAlias` / `addAlias` / `deleteAlias`。
  - **关联形状**：结果为单行 `WriteReport`（旧）或资源写报告；层解析依赖 `AliasRegistry` 与 `aliasRegistryLayers`（catalog 域）。
 
@@ -178,7 +178,7 @@
 
 ### 6. 扩展点
 
-- 新增 `kind` 需同步四处：`src/control/types.ts` 的联合、`src/control/registry-edit.ts` 的 splice 分支、`src/dsh/host/wire.ts` 按 `kind` 键控的 reader 表（缺 reader 会编译失败），以及模型资源允许表 `src/control/resource-writes.ts` 的 `RESOURCE_EDIT_KINDS` 与提示词摘要枚举 `src/control/write-digests.ts` 的 `PROMPT_AFFECTING_EDIT_KINDS`（`resourceDigestTargets` 复用 `registryEditDigestTargets` 单一来源）。
+- 新增 `kind` 需同步四处：`src/control/registry-edit-contract.ts` 的联合、`src/control/registry-edit.ts` 的 splice 分支、`src/dsh/host/wire.ts` 按 `kind` 键控的 reader 表（缺 reader 会编译失败），以及模型资源允许表 `src/control/resource-writes.ts` 的 `RESOURCE_EDIT_KINDS` 与提示词摘要枚举 `src/control/write-digests.ts` 的 `PROMPT_AFFECTING_EDIT_KINDS`（`resourceDigestTargets` 复用 `registryEditDigestTargets` 单一来源）。
 - 新诊断文案需加 `DiagnosticKey` 闭集与 i18n 字典条目。
 - 不要绕过 `aliasRegistryLayers` 直接拼层文件路径；层优先级只由 catalog 决定。
 
@@ -203,7 +203,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **类型定义**：`src/control/write-contract.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
  - **生产者**：`ControlCore.commit()` 与 `applyRegistryEdit()`（旧兼容 adapter；实际规划与落盘经 `src/control/resource-writes.ts` 的统一写内核 / `src/control/writes.ts` 的条目提交）、`ControlCore.applyResourcePlan()`（单实体资源写内核，成功后返回含归属下标的报告）、`src/control/write-digests.ts`（成功目标到摘要条目的权威投影与排序）、客户端适配器（`src/control/client.ts`、`src/control/client-contract/http-client.ts`、`src/control/client-contract/rpc-client.ts`）、wire `POST /agent-atelier/commit` 与 `/registry`。
 - **消费方**：客户端写路径、`src/client` 设置页与测试。
 
@@ -230,7 +230,7 @@
 
 ### 6. 扩展点
 
- - 新增 `WriteFailureCode` 需同步 `src/control/types.ts`、`foldWriteReport`（`src/control/client-contract/client-errors.ts`）、wire `reportResult`、RPC `assertWriteReport` 与 HTTP 客户端的默认码映射；摘要条目形状在 `src/contract/digests.ts` 的 `WriteReportDigest`，目标映射与权威读取在 `src/control/write-digests.ts`，RPC strict result codec（宿主 `encode` 路径实际执行）的 `expectReportDigests` 与 HTTP 客户端的 `readWriteReport` 同票更新。
+ - 新增 `WriteFailureCode` 需同步 `src/control/write-contract.ts`、`foldWriteReport`（`src/control/client-contract/client-errors.ts`）、wire `reportResult`、RPC `assertWriteReport` 与 HTTP 客户端的默认码映射；摘要条目形状在 `src/contract/digests.ts` 的 `WriteReportDigest`，目标映射与权威读取在 `src/control/write-digests.ts`，RPC strict result codec（宿主 `encode` 路径实际执行）的 `expectReportDigests` 与 HTTP 客户端的 `readWriteReport` 同票更新。
 - 新失败行应携带 `messageKey` / `params`（ADR-0010）而不是只给自由文本；不可键化的拼接文案保留显式 `message`。
 - 不要在 `commit` / registry 写路径上改为抛异常。
 
@@ -296,7 +296,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（`DocumentEdit`、`DocumentEditBase`、`SetBlockTextEdit`、`SetFrontmatterFieldEdit`）；经 `src/control/index.ts` 导出，`DocumentEdit` 也经 `src/index.ts`（bundle 兼容入口）导出。
+- **类型定义**：`src/control/document/types.ts`（`DocumentEdit`、`DocumentEditBase`、`SetBlockTextEdit`、`SetFrontmatterFieldEdit`）；经 `src/control/index.ts` 导出，`DocumentEdit` 也经 `src/index.ts`（bundle 兼容入口）导出。
 - **消费路径**：`ControlCore.plan()` / `planDocumentEdits()`（`src/control/writes.ts`）、`planDirtyEdits()`（`src/control/core.ts`）、`ControlClient.plan()` / `commit()`、wire `POST /agent-atelier/plan` 与 `/commit`（`src/dsh/host/wire.ts` 的 `readEdit` 校验）。
 - **配套类型**：`BlockId`（`src/control/document/types.ts`，`frontmatter` / `prose`）、`FrontmatterFieldValue`（字符串、字符串数组或 `undefined`）、`FrontmatterField` 来自 contract。
 
@@ -349,7 +349,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **类型定义**：`src/control/write-contract.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
  - **生产者**：`ControlCore.plan()`（旧兼容：同步纯函数 `planDocumentEdits`，`src/control/writes.ts`，经 legacy 投影）、`planDirtyEdits()`（`src/control/core.ts`，按 agent 分组先 compose 再 plan）、`ControlCore.planResource()`（单实体资源内核，读集捕获后调用 `src/control/resource-writes.ts` 的纯 `planResourceEdits`）、客户端 `ControlClient.plan()`、wire `POST /agent-atelier/plan`（`handlePlan` 调 `planDirtyEdits`）。
  - **条目形状**：`WritePlanEntry`（`file`、`content`、`blockIds`、`baseText`，文档条目带 `agentName`，资源条目带 `resourceKind` / `resourceName` 与 `editIndices` / 可选 `createFile`）在同一文件；`agentName` 是计划文件的 agent 身份映射，供 commit 在成功写后回读该 agent 的摘要；计划不携带摘要元数据（`/plan` 无 `digests`）。资源内核计划另带 `base`（不透明读集 base，`wbase:v1:` 前缀），旧 `/plan` 经 legacy 投影不带 `base` / `editIndices` / `file`。
 
@@ -376,7 +376,7 @@
 
 ### 6. 扩展点
 
-- 新拒绝码需同步 `WriteRejectionCode`、发射站点与 wire / 客户端行为；plan 的条目 / 拒绝结构由 `src/control/types.ts` 唯一管辖；新增字段不得把摘要元数据塞进计划（`/plan` 保持无摘要）。
+- 新拒绝码需同步 `WriteRejectionCode`、发射站点与 wire / 客户端行为；plan 的条目 / 拒绝结构由 `src/control/write-contract.ts` 唯一管辖；新增字段不得把摘要元数据塞进计划（`/plan` 保持无摘要）。
 - 不得由调用方绕过计划直接把 edits 交给文件系统；`commit` 必须消费 `WritePlan` 并保留 `baseText` 冲突语义。
 - 新编辑种类与分组策略落在 `planDocumentEdits` / `planDirtyEdits`，不在 wire 或 UI 重写。
 
@@ -530,7 +530,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/document/types.ts`（含 `ComposedBlock`、`DocumentFraming`、`PlainDocumentFraming`、`FencedDocumentFraming`、`BlockId`；子层入口 `src/control/document/index.ts` 聚合）；经 `src/control/index.ts` 保持原导出名，`ComposedAgentDocument` 也经 `src/index.ts`（bundle 兼容入口）导出；`types.ts` 不保留重复定义或转发壳。
+- **类型定义**：`src/control/document/types.ts`（含 `ComposedBlock`、`DocumentFraming`、`PlainDocumentFraming`、`FencedDocumentFraming`、`BlockId` 与编辑族 `DocumentEdit` / `DocumentEditBase` / `SetBlockTextEdit` / `SetFrontmatterFieldEdit`；子层入口 `src/control/document/index.ts` 聚合）；经 `src/control/index.ts` 保持原导出名，`ComposedAgentDocument` 也经 `src/index.ts`（bundle 兼容入口）导出；父层旧聚合 `types.ts` 已删除，不留重复定义或转发壳。
 - **生产者**：`composeAgentDocument()`（`src/control/document/compose.ts`，内部实现；经 `src/control/document/index.ts` 出口）是唯一块切分实现，由 `ControlCore.compose()`、`composeStoredAgentDocument()` 与 `ControlCore.agentDetail()` 共用；对应出口 `ControlClient.compose()` 与旧兼容 `POST /agent-atelier/compose`（`.../document` 资源已删除；编辑器改读父详情 `GET /agent-atelier/agents/<provider>/<origin>/<name>` 的 `framing` / `blocks`）。
 - **消费方**：`planDocumentEdits()` 与 `assembleAgentDocument()`（`src/control/writes.ts`、`src/control/document/compose.ts`）、`src/client` 编辑器。
 
@@ -683,7 +683,7 @@
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（含 `WriteFailureCode`、`WriteResultBase`、`WriteSuccess`、`WriteFailure`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **类型定义**：`src/control/write-contract.ts`（含 `WriteFailureCode`、`WriteResultBase`、`WriteSuccess`、`WriteFailure`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
  - **生产者**：`commitEntry` / `atomicWriteFile`（`src/control/writes.ts`）、`planResourceEditsInternal` + `commitResourceRows`（`src/control/resource-writes.ts` / `core.ts`）；汇总进 `WriteReport`。
  - **消费方**：`foldWriteReport`（`src/control/client-contract/client-errors.ts`）、wire `reportResult`、RPC `assertWriteReport`、客户端 `reportOrThrow`。
 
@@ -1108,7 +1108,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/document/types.ts`（`AgentDetailPayload`；共享 `AgentResource` / `AgentDiagnosticsCounts` 等 DTO 仍在 `src/control/client-contract/read-resources.ts`，两模块直接 type-only 引用且单向：共享 DTO 不直接引 `document`，但经父 `control/types` 的传递类型边仍存在）；经 `src/control/index.ts` 以原导出名 type-only 导出；子层入口 `src/control/document/index.ts` 聚合。
+- **类型定义**：`src/control/document/types.ts`（`AgentDetailPayload`；共享 `AgentResource` / `AgentDiagnosticsCounts` 等 DTO 仍在 `src/control/client-contract/read-resources.ts`，两模块直接 type-only 引用且单向：共享 DTO 不直接引 `document`；control 的运行期 + 纯类型导入图零强连通分量由矩阵守卫保证）；经 `src/control/index.ts` 以原导出名 type-only 导出；子层入口 `src/control/document/index.ts` 聚合。
 - **服务端入口**：`ControlCore.agentDetail`、`ControlHandler.agentDetail`；REST `GET /agent-atelier/agents/<provider>/<origin>/<name>` 与 RPC `agent-atelier/agentDetail(providerId, origin, agentName, cwd?, signal?)`。
 - **客户端消费**：三适配器经可选 `AgentResourceReadPort.readAgentDetail` 读取（#286 收窄后端口只保留 `readAgentDetail` / `readAgentChainReport` / `readAgentPromptPreview`）；编辑器 `use-agent-editor` 激活后只发一次 `readAgentDetail`，用 `framing` / `blocks` 组合文档、不再读 chunks、保存只消费 `doc.blocks`；chunk 端点失败不影响文档 ready 与编辑；资源写响应仍只返回不含 `framing` / `blocks` 的 `AgentResource` 表示。
 
@@ -1403,7 +1403,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **接口定义**：`src/control/client.ts`（含 `ControlClientOptions`、`MemoryControlClientOptions`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **接口定义**：`src/control/client-contract/call-contract.ts`（含 `ControlClientOptions`；`MemoryControlClientOptions` 仍在 `src/control/client.ts`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
 - **实现**：内存适配器 `createMemoryControlClient()`（`src/control/client.ts`）；HTTP 适配器 `createHttpControlClient()`（`src/control/client-contract/http-client.ts`）；RPC 适配器 `createRpcControlClient()`（`src/control/client-contract/rpc-client.ts`，浏览器安全、运行期零宿主包，消费连接器传入的 Remote 实例）。
 - **可选预览能力**：`PreviewCapableControlClient = ControlClient & PromptPreviewPort`（`src/control/client-contract/preview.ts`），以交叉类型补充，不改冻结的 `ControlClient` 成员表。
 - **可选关系投影能力**：`RegistryViewPort`（`registryView(query, options?)`）与交叉类型 `RegistryViewCapableControlClient = ControlClient & RegistryViewPort`（`src/control/registry-view-port.ts`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
@@ -1479,7 +1479,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ## WriteRejectionCode
 
-规划拒绝码联合：`unknown-agent`、`unknown-block`、`invalid-field`、`unparseable-frontmatter`、`invalid-edit`、`not-found`、`read-only`、`invalid-content`、`io-error`，以及组选择 / 组可用性扩展码 `invalid-group-key`、`invalid-group-entry`、`unknown-group`、`orphan-group-record`、`unknown-layer`、`unlinked`、`host-owned`、`capability-missing`、`manager-failure`、`manager-unknown`、`corrupt-group-state`、`unavailable-layer`、`invalid-selection`；定义在 `src/control/types.ts`，经 `src/control/index.ts` 导出。
+规划拒绝码联合：`unknown-agent`、`unknown-block`、`invalid-field`、`unparseable-frontmatter`、`invalid-edit`、`not-found`、`read-only`、`invalid-content`、`io-error`，以及组选择 / 组可用性扩展码 `invalid-group-key`、`invalid-group-entry`、`unknown-group`、`orphan-group-record`、`unknown-layer`、`unlinked`、`host-owned`、`capability-missing`、`manager-failure`、`manager-unknown`、`corrupt-group-state`、`unavailable-layer`、`invalid-selection`；定义在 `src/control/write-contract.ts`，经 `src/control/index.ts` 导出。
 
 - #266 组可用性写面复用既有 `invalid-group-key` / `not-found` / `read-only`，不新增拒绝码；`conflict` 只属于提交失败（`WriteFailureCode`）。
 
@@ -1493,7 +1493,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`（含 `WriteRejectionCode`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
+- **类型定义**：`src/control/write-contract.ts`（含 `WriteRejectionCode`）；经 `src/control/index.ts` 导出（不进入 `src/index.ts`）。
  - **生产者**：`planDocumentEdits()`（`src/control/writes.ts`）、`planRegistryResource()`（`src/control/registry-edit.ts`，经 `planResourceEdits` 暴露）、`planDirtyEdits()`（`src/control/core.ts`）、`ControlCore.planResource` / `applyResourcePlan`。
  - **承载与消费**：`WritePlan.rejections`；资源 `applyResourcePlan` 的 `plan-rejected` 结果；wire `POST /commit` 的 400 `rejections` 字段与旧 `/registry` 的单行报告投影；客户端 `commit` 的 `ControlClientError.rejections`；UI 按 `editIndex` 对应回编辑。
 
@@ -1547,7 +1547,7 @@ agent 列表的一行数据：`/agents` 集合的 `AgentResource` 与它携带�
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **类型定义**：`src/control/client-contract/query.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
 - **生产 / 消费**：列表 UI 由 `/agents` 集合行直接投影（`src/client/chunks/list/rows.ts` 的 `deriveRows` 取每行 `diagnostics`，客户端不再扫描 findings）；`evaluateAgentQuery()`（`src/control/client-contract/query.ts`）过滤与排序；设置面板列表渲染。
 
 ### 3. 行为契约
@@ -1814,7 +1814,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 2. 定义 / 入口
 
-- **类型定义**：`src/control/types.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
+- **类型定义**：`src/control/client-contract/query.ts`；经 `src/control/index.ts` 与 `src/index.ts` 导出。
 - **解释器**：`evaluateAgentQuery()`（`src/control/client-contract/query.ts`）；`layerRankOf()` 暴露 contract 的 `AGENT_SOURCE_RANK`；列表 UI 编译查询并消费结果。
 
 ### 3. 行为契约
@@ -2632,7 +2632,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/control/types.ts`；经 `src/control/index.ts` type-only 导出，`EndpointStatePayload`（`src/control/endpoint.ts`）是同一形状的端点别名。
+- **定义**：`src/control/client-contract/read-contract.ts`；经 `src/control/index.ts` type-only 导出，`EndpointStatePayload`（`src/control/endpoint.ts`）是同一形状的端点别名。
 - **生产者**：`ControlCore.readState()`（`src/control/core.ts`）与 `ControlHandler.state()`（`src/control/endpoint.ts`）；REST `GET /agent-atelier/state`、RPC `snapshot` 结果值、`ReadTokenPort.readSnapshot` 的 fresh 值。
 - **消费者**：HTTP / RPC 适配器用 `{cwd, scope}` 作为组合 `ControlSnapshot` 的范围来源；`ReadTokenPort` 调用方取得该值及其内容清单令牌。
 
@@ -2787,7 +2787,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/control/types.ts`；经 `src/control/index.ts` type-only 导出；配套 `ControlCore.planResource` / `applyResourcePlan`。
+- **定义**：`src/control/write-contract.ts`；经 `src/control/index.ts` type-only 导出；配套 `ControlCore.planResource` / `applyResourcePlan`。
 - **消费者**：`src/control/resource-writes.ts` 的 reader / 纯计划器、`src/control/core.ts`、`src/control/endpoint.ts` 的写 handler、`src/control/client.ts` / `src/control/client-contract/http-client.ts` / `src/control/client-contract/rpc-client.ts` 与 `src/dsh/host/wire.ts` / `endpoint.ts` 的新 REST/RPC 资源写面（#261）。
 
 ### 3. 行为契约
@@ -2828,7 +2828,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/control/types.ts`；经 `src/control/index.ts` type-only 导出。
+- **定义**：`src/control/write-contract.ts`；经 `src/control/index.ts` type-only 导出。
 - **生产者**：`ControlCore.applyResourcePlan`（`src/control/core.ts`）；`src/control/endpoint.ts` 的 `ResourceWriteEndpointResult` 与 `src/dsh/host/wire.ts`（REST 资源表示 / 写阶段 report / stale-plan）及 `src/dsh/host/endpoint.ts`（RPC `{cwd, report}` / RemoteError）消费并映射（#261）。
 
 ### 3. 行为契约
@@ -2860,7 +2860,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 - [ResourceWriteRequest 参考](./control.md#resourcewriterequest)、[WriteReport 参考](./control.md#writereport)、[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)、[GLOSSARY](../../GLOSSARY.md)
 ## GroupSelectionOperationKind
 
-组选择写面五值操作联合：`selectAll` / `clear` / `invert` / `unlink` / `deleteGroupState`；定义在 `src/control/types.ts`，经 `src/control/index.ts` type-only 导出。
+组选择写面五值操作联合：`selectAll` / `clear` / `invert` / `unlink` / `deleteGroupState`；定义在 `src/control/group-operation.ts`，经 `src/control/index.ts` type-only 导出。
 
 - 单组作用域只收 `group`（任意字符串放 body、不进路径段）与 `layer`；跨组 / 全局 / 当前配置 ALL 形状为信封错误 400 `invalid-request`。
 - `invert` 要求匹配的独立 `base`（缺失或不符 409 `stale-plan`，优先于计划拒绝且零写）；`unlink` 只摘除一条显式选择，`deleteGroupState` 显式删除记录（含孤儿），不自动清理。
@@ -2871,7 +2871,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ## GroupSelectionRequest
 
-组选择写面的单组请求形状：`{ cwd?, group, layer, operation, entry?, base?, mode? }`；定义在 `src/control/types.ts`，经 `src/control/index.ts` type-only 导出。
+组选择写面的单组请求形状：`{ cwd?, group, layer, operation, entry?, base?, mode? }`；定义在 `src/control/group-write-contract.ts`，经 `src/control/index.ts` type-only 导出。
 
 - 入口：REST `PATCH /agent-atelier/model-groups/selection`（一元终态结果）与 `POST /agent-atelier/model-groups/selection/plan`（预览）；RPC `planGroupSelection` / `applyGroupSelection`（可选 `mode: 'stream'`）。
 - `cwd` 软边界非法归一为用户全局；`group` 为任意非空字符串（长度上限 4096，NUL 非法）；未知字段与跨组字段 400 `invalid-request`；不存 plan token、不用 `If-Match` 或通用幂等键。
@@ -2881,7 +2881,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ## GroupSelectionPlan
 
-组选择 plan / preview 的纯数据回答：规范选择、E、数据化拒绝与独立不透明 base；定义在 `src/control/types.ts`。
+组选择 plan / preview 的纯数据回答：规范选择、E、数据化拒绝与独立不透明 base；定义在 `src/control/group-write-contract.ts`。
 
 - 字段：`group`、`layer`、规范 `operation`、`entry?`、`effectiveMembers`（E 按 codepoint 排序）、`selection?`（`deleteGroupState` 时缺省）、`rejections`、`base`、`unchanged`、`managerId?`。
 - `base` 为 `wbase:v1:…`，只覆盖读集（作用域、层声明、E、解析后组态与所有权 / 诊断），不复用读面令牌 / entry / chunk ETag / scanId；同读集同结果；有拒绝仍返回预览数据。
@@ -2890,7 +2890,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ## GroupSelectionWriteReport
 
-组选择 apply 报告：继承 `WriteReport` 外壳，区分本地逐文件行与策略管理器结果词汇；定义在 `src/control/types.ts`。
+组选择 apply 报告：继承 `WriteReport` 外壳，区分本地逐文件行与策略管理器结果词汇；定义在 `src/control/group-write-contract.ts`。
 
 - `results` 只含真实本地逐文件行（不伪造本地 `file` 行）；`digests` 恒为 `[]`；管理器词汇为 `outcome` / `managerId?` / `diagnostics` / `changed` / `writeState`（`written` / `unchanged` / `not-written` / `unknown`）/ `selection?` / `resolution?` / `effectiveMembers?`。
 - `foldGroupSelectionReport` 与 `foldWriteReport` 共用优先级（409 conflict / read-only > 404 not-found > 500 internal）；非 2xx 带 report 仅限已进入管理器写调用；写后读取失败显式内部错误。测试：`test/control-group-selection-write.test.ts`。
@@ -2899,7 +2899,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ## GroupSelectionStreamFrame
 
-RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committed → state`；定义在 `src/control/types.ts`。
+RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committed → state`；定义在 `src/control/group-write-contract.ts`。
 
 - `accepted` 在归一化后写前发送；`committed` 仅在原子写成功且写后权威读取成功后才发送；`state` 是唯一终态帧（含拒绝 / 失败 / 内部错误）。
 - 一元 RPC 与 REST 接受一元终态降级；单代流不续接；断线按结果未知处理并提示回读；客户端经可选 `GroupSelectionPort`（不扩冻结 `ControlClient`）消费。
@@ -2908,14 +2908,14 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ## GroupAvailabilityAction
 
-组可用性开关动作（#266）：`'open' | 'close'`；定义在 `src/control/types.ts`，经 `src/control/index.ts` 导出。
+组可用性开关动作（#266）：`'open' | 'close'`；定义在 `src/control/group-operation.ts`，经 `src/control/index.ts` 导出。
 
 - `open` 只消除声明 `available: false` 的触发者；`close` 给全部可写且声明 true 的成员写 `available: false`。
 - 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[control README](../control/README.md)
 
 ## GroupAvailabilityRequest
 
-独立组可用性写面的请求（#266）：`{ cwd?: string | null; group: string; action: GroupAvailabilityAction }`；定义在 `src/control/types.ts`，经 `src/control/index.ts` 导出。
+独立组可用性写面的请求（#266）：`{ cwd?: string | null; group: string; action: GroupAvailabilityAction }`；定义在 `src/control/group-write-contract.ts`，经 `src/control/index.ts` 导出。
 
 - 组键是任意字符串，只放 body、不进路径段；信封只接受 `cwd` / `group` / `action` 三键，未知字段、非字符串 `group` 或非法 `action` 归 400 `invalid-request`；`cwd` 为软边界，无 `base` / `mode` / `members` / `edits`。
 - 入口：REST `PATCH /agent-atelier/model-groups/availability`（一元）与 RPC `applyGroupAvailability(request, cwd?, signal?)`（unary）；无计划读面、无 stream。
@@ -2923,21 +2923,21 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 ## GroupAvailabilitySkipped
 
-组可用性 `close` 被跳过的只读成员（#266）：`{ name: string; reason: 'built-in' | 'missing-path' }`，`reason` 复用模型条目只读原因；定义在 `src/control/types.ts`。
+组可用性 `close` 被跳过的只读成员（#266）：`{ name: string; reason: 'built-in' | 'missing-path' }`，`reason` 复用模型条目只读原因；定义在 `src/control/group-write-contract.ts`。
 
 - 出现在成功报告顶层 `skipped`（空时为 `[]`），不生成被拒编辑；内置 / 合成无层声明条目不生成编辑也不计 `skipped`。
 - 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[GroupAvailabilityWriteReport 参考](./control.md#groupavailabilitywritereport)、[control README](../control/README.md)
 
 ## GroupAvailabilityApplyResult
 
-`ControlCore.applyGroupAvailability` 的领域答案（#266）：`{ kind: 'plan-rejected'; rejections }` 或 `{ kind: 'report'; report: GroupAvailabilityWriteReport }`；无 `stale-plan`。定义在 `src/control/types.ts`。
+`ControlCore.applyGroupAvailability` 的领域答案（#266）：`{ kind: 'plan-rejected'; rejections }` 或 `{ kind: 'report'; report: GroupAvailabilityWriteReport }`；无 `stale-plan`。定义在 `src/control/group-write-contract.ts`。
 
 - 计划拒绝是数据（`not-found` / `read-only` / `invalid-group-key`）；写阶段失败仍返回 report 逐文件结果，由 `foldWriteReport` 决定状态码。
 - 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[ControlCore 参考](./control.md#controlcore)、[control README](../control/README.md)
 
 ## GroupAvailabilityWriteReport
 
-组可用性写面的成功报告（#266）：继承 `WriteReport`，增加 `group` / `action`、恒空 `digests`、顶层 `skipped: GroupAvailabilitySkipped[]` 与可选 `unchanged: true`（仅零写幂等成功）；`results` 为真实逐文件写入结果（零写时为 `[]`）。定义在 `src/control/types.ts`，经 `src/control/index.ts` 导出。
+组可用性写面的成功报告（#266）：继承 `WriteReport`，增加 `group` / `action`、恒空 `digests`、顶层 `skipped: GroupAvailabilitySkipped[]` 与可选 `unchanged: true`（仅零写幂等成功）；`results` 为真实逐文件写入结果（零写时为 `[]`）。定义在 `src/control/group-write-contract.ts`，经 `src/control/index.ts` 导出。
 
 - 成功响应 `{ cwd, report }`；写阶段失败非 2xx 仍带完整 report（经 `foldWriteReport` 折叠），计划拒绝 400 `edit-rejected` + `rejections` 且零写无 report；`skipped` / `unchanged` 必须在报告顶层，不藏在 `results` 行或译文 note。
 - 概念：[编辑与写回 · 写入计划](../learn/writing.md#写入计划)；[WriteReport 参考](./control.md#writereport)、[GroupAvailabilityRequest 参考](./control.md#groupavailabilityrequest)、[control README](../control/README.md)

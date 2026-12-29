@@ -36,7 +36,7 @@ import type {
   RegistryRelationContext,
   RegistryRelationInput,
 } from './registry-relation.ts'
-import type { ControlScope } from './types.ts'
+import type { ControlScope } from './client-contract/read-contract.ts'
 
 /** One file layer's state in this generation: never scanned, missing, empty, declaring, or dropped. */
 export type PromptLineageLayerState = 'not-scanned' | 'missing' | 'empty' | 'declared' | 'dropped'

@@ -64,7 +64,7 @@
 
 ### 2. 定义 / 入口
 
-- **定义**：`src/contract/types.ts`；经 contract 域公共入口 `src/contract/index.ts` 导出；`src/control/types.ts` 继续 re-export，`src/control/index.ts` 也导出，以保持 control 公开面不变。
+- **定义**：`src/contract/types.ts`；经 contract 域公共入口 `src/contract/index.ts` 导出；`src/control/index.ts` 直接从 contract type re-export，以保持 control 公开面不变（旧聚合 types 模块已删除，不留第二处投影或转发壳）。
 - **运行时配套**：`FRONTMATTER_FIELDS` 与 `FRONTMATTER_FIELD_KEYS` 在 `src/yaml/frontmatter-fields.ts` 中以本联合为约束；`FrontmatterFieldSpec.key` 也使用该类型。
 - **消费方**：frontmatter 读器、control 字段编译器、host wire、discovery 投影都以它为字段名类型；`src/catalog/registry-file.ts` 不消费它。
 
@@ -79,7 +79,7 @@
 
 - 作为 contract 类型，它是字段名的静态唯一真相；任何新增/删除字段都必须先改这里，再同步运行时表与各消费者。
 - 无运行时状态、无 I/O、无缓存；只在编译期提供穷尽检查和类型收窄。
-- `src/control/types.ts` 的 re-export 是兼容公开面的镜像，不是第二份定义；不要在两个文件各自新增成员。
+- `src/control/index.ts` 对 contract 的 type re-export 是兼容公开面的投影，不是第二份定义；不要在 control 各领域类型模块各自新增成员。
 - 运行时表通过类型约束保证 `key` 只能取本联合成员，但不会在编译期证明联合中的每个成员都已出现在表里；这一点由消费者测试和代码审查保证。
 
 ### 5. 错误与失败语义
@@ -90,7 +90,7 @@
 
 ### 6. 扩展点
 
-- 新增字段以本联合为第一步，随后按 `FRONTMATTER_FIELDS` 的检查清单同步运行时表、读器/编译器/wire/discovery；若要暴露到 control 公开面，`src/control/types.ts` 的 re-export 会自动覆盖新成员。
+- 新增字段以本联合为第一步，随后按 `FRONTMATTER_FIELDS` 的检查清单同步运行时表、读器/编译器/wire/discovery；若要暴露到 control 公开面，`src/control/index.ts` 对 contract 的 type re-export 会自动覆盖新成员。
 - 不要在 yaml、control、wire 各自复制字符串联合；所有字段名类型都从 contract 引入。
 - 值类型约束和字段可编辑性的业务规则不放在本联合中，分别留在 control 类型、编译器与 wire。
 

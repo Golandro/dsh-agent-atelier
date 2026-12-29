@@ -8,6 +8,8 @@
 - **读资源与 chunk 分面**：不新增 `GET .../document` 端点和 RPC `agentDocument`；agent 父详情保持自包含（元数据、`diagnostics`、`entryETag` / `chunks` 摘要索引仅 `slot` + `etag`、`framing`、`blocks`），不重复携带槽位正文；旧 `POST /compose` 与 RPC `compose` 继续是兼容 alias 并共用领域实现。REST 只保留单槽 `GET .../agents/<provider>/<origin>/<name>/chunks/<slot>` 与模型槽位路由（`text/plain; charset=utf-8`、带引号强 `b3s:` ETag、精确 `If-None-Match` 304、`Cache-Control: no-store`、未知令牌 200、不存在 404），移除集合式 `GET .../chunks` 裸数组路由；RPC 保留 `agentChunk` / `agentChunks` / `modelChunk` / `modelChunks`（31 个 RPC 方法不增删），条件判断由调用方基于返回的 etag / token 数据自行实现。所有 chunk 路径继续共用 v1 单槽校验。
 - **模型详情内容清单令牌**：模型详情新增内容清单令牌（catalog `contentTokenOf` + 显式字段分类，`entryETag` / `chunks` 作为 catalog 摘要归属的服务器数据显式入清单）；REST 以带引号强 `ETag` 头承载并支持精确 `If-None-Match` 304（304 仍重算清单，仅省略 body），RPC 以 `{ value, etag }` 数据承载、不新增条件参数。Agent 父详情仍无 HTTP ETag / 304；集合列表 / chunks 数组 / `chain-report` / `prompt-previews` 仍无 HTTP ETag；`/state` / `/registry-view` / `/prompt-lineage` 三读面令牌不变；软 `cwd`、400 / 404 / 405 / `Allow` 与信封语义不变。预览继续走有副作用的物化 / 装配面（`prompt-previews` / 旧 `/prompt-preview`），不并入纯读资源、不作文档端点或缓存单位。
 
+**修订（#302 / #288）**：客户端调用合同类型与冻结端口 `ControlClient` / `ControlClientOptions` 迁入 browser-safe 纯类型叶子 `src/control/client-contract/call-contract.ts`；旧聚合 types 模块 按领域归还到 `read-contract` / `query` / `write-contract` / `registry-edit-contract` / `group-operation` / `group-write-contract` / `document` 并整体删除、不留转发壳；`src/control/index.ts` 与 `src/index.ts` 保持既有导出名。control 源码运行期 + 纯类型导入图零强连通分量、调用合同叶子出边只指领域类型模块（零运行期导入 / 导出）且只有端口 / 三适配器 / 聚合入口可导入合同与端口，由 `scripts/checklist/matrix.mjs` 与 `scripts/checklist/self-test.mjs` 强制；`ControlClient` 7 成员、RPC / REST 方法与读面语义不变。
+
 **修订（#209）**：REST 固定路由清单由九条增至十条——新增只读 `GET /agent-atelier/prompt-lineage`，作为第 10 个 `ControlHandler` 操作 `promptLineage` 与 RPC 双面暴露；RPC 主面、两面入口形状不同与不互相派生的决定不变。
 
 **修订（#212）**：RPC 方法名与业务参数元数据（顺序、可选性、参数种类、参数 `typeSymbol`）、`cancellation` 与结果 codec 键收敛到浏览器安全的纯数据表，宿主 strict descriptor 与客户端手写 contribution 由同一张表派生；REST exact 路由与显式只读围栏仍由 `wire.ts` 本地声明（#258 起扩展为按具体路径 / 子资源的信封策略）、不从 RPC 派生，也不建跨面 endpoint ↔ path 映射表；`ControlHandler`、宿主 service 薄方法与三适配器保留显式实现，「零抽象」不变。
@@ -25,7 +27,7 @@
 
 - 本仓要把「写与同步」从 exact HTTP 路由迁到宿主托管的 RPC，必须先回答树外 bundle 能不能挂上 Typert。宿主侧事实已核对：浏览器翼必然有 `ctx.remote`；树外可以手写 strict contribution（zod 非必需，客户端只查 `mode` 与 `result.decode`）；`readBinding` 只比 `service` / `serviceKey` / `namespace` 三项，strict 路径不需要原型 marker。
 - 生成器绑死 DSH 式工作区（要求祖先目录同时有 `tsconfig.host.json` 与 `packages/`），树外单包用不了；树内四处先例全是生成产物，手写先例只在测试里。
-- 现有 REST 面是九条 exact 路由（`src/dsh/host/wire.ts`），只做信封校验再调 control core；`ControlClient`（`src/control/client.ts`）是冻结端口，内存与 HTTP 两适配器实现它。
+- 现有 REST 面是九条 exact 路由（`src/dsh/host/wire.ts`），只做信封校验再调 control core；`ControlClient`（`src/control/client-contract/call-contract.ts`，由 #302 从 `src/control/client.ts` 迁入）是冻结端口，内存与 HTTP 两适配器实现它。
 
 ## 决策
 

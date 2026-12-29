@@ -91,8 +91,8 @@
 - `isFrontmatterField(value)`：字符串是否为可编辑字段。
 - `frontmatterFieldKind(field)`：该字段是标量还是数组；字段不在表里时 throw。
 - 类型层的唯一真相是 `src/contract/types.ts` 的 `FrontmatterField` 联合；本表只补
-  运行时事实（scalar / array）与顺序，并 import 该类型。`src/control/types.ts` 继续
-  re-export，保持 control 公开面不变。
+  运行时事实（scalar / array）与顺序，并 import 该类型。`src/control/index.ts` 直接
+  从 contract type re-export，保持 control 公开面不变（旧聚合 types 模块已删除）。
 - `model`（legacy provider/model 链）是读器独有的键，**不在**可编辑字段表里；它不参与
   字段表单，也不从 wire 写入。
 

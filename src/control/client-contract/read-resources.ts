@@ -24,7 +24,7 @@ import type {
   ControlScope,
   ControlSnapshot,
   SnapshotAgent,
-} from '../types.ts'
+} from './read-contract.ts'
 import type { PromptLineageView } from '../prompt-lineage.ts'
 
 /** Lightweight per-agent diagnostics counts carried by every agent resource (#278). */

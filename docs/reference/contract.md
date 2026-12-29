@@ -325,7 +325,7 @@ agent 的 `modelOrder` 引用的别名指针；`targets` 是按优先级排列�
 
 - **类型定义**：`src/contract/types.ts`（`AgentDiagnostic`、`AgentDiagnosticCode`）；键闭集在 `src/contract/diagnostics.ts` 的 `agent` 族；经 `src/contract/index.ts`（域公共入口）导出。
 - **实现**：`src/catalog/discovery.ts`。
-- **消费者**：`src/dsh/host/catalog.ts`、`src/control/types.ts` / `src/control/client-contract/query.ts`、`src/client/chunks/list/rows.ts`（经 `src/control/client-contract/diagnostic-text.ts` 渲染）。
+- **消费者**：`src/dsh/host/catalog.ts`、`src/control/client-contract/read-contract.ts` / `src/control/client-contract/query.ts`、`src/client/chunks/list/rows.ts`（经 `src/control/client-contract/diagnostic-text.ts` 渲染）。
 
 ### 3. 行为契约
 

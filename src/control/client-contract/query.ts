@@ -4,13 +4,36 @@
  * is the only place that interprets it — the same rows a test asserts are the
  * rows the table renders.
  *
+ * Since #302 the query options and the list row model live here with their
+ * evaluator; the old parent aggregate types module no longer owns them.
+ *
  * Issue weights follow the prototype's formula (`errors * 10 + hints`), which
  * used to be rewritten inline by the list it now serves.
  */
 import { AGENT_SOURCE_RANK } from '../../contract/index.ts'
 import type { AgentSource } from '../../contract/index.ts'
-import type { AgentListQuery, AgentRow } from '../types.ts'
-import type { AgentResource } from './read-resources.ts'
+import type { AgentDiagnosticsCounts, AgentResource } from './read-resources.ts'
+
+/** Query options of the agent list; the view's filter/sort config compiles into it. */
+export interface AgentListQuery {
+  /** Which discovery root layer to show; `undefined` shows all. */
+  readonly layer?: 'project' | 'user' | 'bundled' | undefined
+  /** Case-insensitive haystack over agent name, display name and description. */
+  readonly text?: string | undefined
+  /** Only rows with at least one error or hint. */
+  readonly onlyIssues?: boolean | undefined
+  /** Row order; `undefined` sorts by name. */
+  readonly sort?: 'name' | 'layer' | 'issues' | 'models' | undefined
+  /** Sort direction; `undefined` is ascending. */
+  readonly direction?: 'asc' | 'desc' | undefined
+}
+
+/** One list row: the agent plus its issue counts (hints weigh less than errors). */
+export interface AgentRow {
+  readonly agent: AgentResource
+  /** Server-side lightweight counts taken straight from `agent.diagnostics` (#275). */
+  readonly diagnostics: AgentDiagnosticsCounts
+}
 
 /**
  * The layer rank the `layer` axis sorts by: the one contract table (簇 F),
