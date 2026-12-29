@@ -373,6 +373,8 @@ ADR 只新增、不重写；失效由新 ADR 取代并在旧 ADR 标 Superseded�
 
 - 2026-12-29：control 端口迁入 client-contract、别名收口与守卫统一（W2-端口收敛 / #303）——8 个可选能力端口迁入浏览器安全 `client-contract` 子层，删除 8 个 `*CapableControlClient` 转发别名并新增唯一全能力聚合 `ControlClientWithCapabilities`（含 `GroupSelectionPort`）用于三适配器 / 连接器 / 契约夹具；10 个端口各补全唯一全方法 `is<Capability>Capable` 结构守卫与共享结构切片 helper `methodSliceOf`，页面 binder 经精确窄入口消费规范守卫与 `Pick` 切片并删除本地重复接口 / 守卫；矩阵与 self-test 新增端口 browser-safe 归属、运行期 / 类型方向、聚合完整性、共享切片零依赖与反向依赖守卫；文档、GLOSSARY、Reference、ADR-0008 修订、模块 AGENTS 与基线同步。
 
+- 2026-12-29：适配器薄化与 legacy 兼容外层隔离（W2-适配器薄化与兼容外层 / #305）——browser-safe `client-contract` 新增共享纯模块 `call-scope.ts`（调用级 cwd 优先级 `call.cwd` > 构造默认 > 组请求 cwd）、`group-selection-client.ts`（请求元数据提取、错误→终态结果、流式 accepted / committed / state 帧组装与组选 / 组可用性报告形状判定）、`resource-write-port.ts` 的 `resourceWriteOutcomeOf` 与 `client-errors.ts` 的 `writeInternalError` / `resourceWriteError`；HTTP 只保留 URL / 方法 / 头 / marker / cwd 放置 / ETag 引号与 304 / HTTP 错误映射，RPC 只保留命名空间 / 结果信封 / stream 帧 / RemoteError 翻译，内存适配器留在父层 `control/client.ts`；冻结 `ControlClient` 七成员（`snapshot` / `compose` / `chainReport` / `plan` / `commit` / `applyRegistryEdit` / `invalidate`）在 HTTP / RPC 上隔离为显式外层兼容模块 `http-legacy.ts` / `rpc-legacy.ts`，legacy 路由 / 响应不变、新能力路径不调用 legacy 成员、不建跨传输 legacy 抽象；`composeControlSnapshot` / `SnapshotReadInput` 从 `read-resources.ts` 迁入 browser-safe `legacy-snapshot.ts`，只准 legacy `snapshot()` 与兼容测试导入（矩阵与 self-test 新增导入隔离守卫，含新能力模块与后续 W3/W4 子模块负例）；测试按新能力契约（`test/control-client.test.ts`）、legacy 七成员兼容组（`test/control-client-legacy.test.ts`）、legacy 快照（`test/legacy-snapshot.test.ts`）与共享纯 helper 单测分组；ADR-0013、GLOSSARY、Reference、control/dsh README、模块 AGENTS 与守卫基线同步。
+
 ## 本页不做的事
 
 - 不复制各域的内部模块清单、符号签名与测试用例；细节读分页。

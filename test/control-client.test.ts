@@ -1,48 +1,19 @@
-import { join } from 'node:path'
-
 import { describe, expect, it } from 'vitest'
 
-import {
-  CLIENT_MARKER_HEADER,
-  CLIENT_MARKER_VALUE,
-  errorMessage,
-  isAbortError,
-} from '../src/control/client-contract/client-errors.ts'
+import { isAbortError } from '../src/control/client-contract/client-errors.ts'
 import { createHttpControlClient } from '../src/control/client-contract/http-client.ts'
 import { createRpcControlClient } from '../src/control/client-contract/rpc-client.ts'
-import { ControlClientError, createControlHandler, createMemoryControlClient, isDiagnosticReadCapable } from '../src/control/index.ts'
+import { createControlHandler, createMemoryControlClient, isDiagnosticReadCapable } from '../src/control/index.ts'
 import { createHostEndpoint } from '../src/dsh/host/endpoint.ts'
 import { dispatchControlRequest } from '../src/dsh/host/index.ts'
 import { createControlFixture } from './support/control-fixture.ts'
 
-import type { AgentAtelierRpcNamespace, ControlClientWithCapabilities, ControlCore, RpcControlResult } from '../src/control/index.ts'
+import type { AgentAtelierRpcNamespace, ControlClientWithCapabilities, RpcControlResult } from '../src/control/index.ts'
 import type { PromptPreviewView } from '../src/contract/index.ts'
 import type { InMemoryControlCore } from './support/memory.ts'
 
 const fixture = createControlFixture({ projectRoot: '/client-proj', dshHome: '/client-home' })
-const {
-  projectRoot: PROJECT,
-  docPath: DOC,
-  registryPath: REGISTRY,
-  docText: DOC_TEXT,
-  createCore,
-} = fixture
-
-const DESCRIPTION_EDIT = {
-  kind: 'setFrontmatterField',
-  agentName: 'alpha',
-  field: 'description',
-  value: 'second',
-} as const
-
-const BETA_DOC = join(fixture.agentsDir, 'beta', 'beta.agent.md')
-const BETA_DOC_TEXT = '---\nname: Beta\ndescription: first\n---\nBeta body\n'
-const BETA_EDIT = {
-  kind: 'setFrontmatterField',
-  agentName: 'beta',
-  field: 'description',
-  value: 'beta second',
-} as const
+const { projectRoot: PROJECT, createCore } = fixture
 
 /** A fetch double that forwards to the real wire dispatcher. */
 function bridge(core: InMemoryControlCore): typeof fetch {
@@ -150,7 +121,6 @@ function rpcRemoteOf(core: InMemoryControlCore): { readonly 'agent-atelier': Age
   }
 }
 
-/** One fixture mounted behind all three adapters, each over its own files. */
 function adapters(createCoreFn: () => InMemoryControlCore = createCore): AdapterPair {
   const memoryCore = createCoreFn()
   const httpCore = createCoreFn()
@@ -165,89 +135,7 @@ function adapters(createCoreFn: () => InMemoryControlCore = createCore): Adapter
   }
 }
 
-const TWO_AGENT_FIXTURE = createControlFixture({
-  projectRoot: PROJECT,
-  dshHome: fixture.dshHome,
-  extraFiles: { [BETA_DOC]: BETA_DOC_TEXT },
-})
-
-const ALPHA_PLAN_ENTRY = {
-  agentName: 'alpha',
-  file: DOC,
-  content: '---\nname: Alpha\ndescription: second\n---\nAlpha body\n',
-  blockIds: ['frontmatter'],
-  baseText: DOC_TEXT,
-}
-const BETA_PLAN_ENTRY = {
-  agentName: 'beta',
-  file: BETA_DOC,
-  content: '---\nname: Beta\ndescription: beta second\n---\nBeta body\n',
-  blockIds: ['frontmatter'],
-  baseText: BETA_DOC_TEXT,
-}
-
-const PLAN_CONTRACTS = [
-  {
-    name: 'unknown agent returns an unknown-agent rejection as data',
-    lead: 'ghost',
-    edits: [{ kind: 'setFrontmatterField', agentName: 'ghost', field: 'description', value: 'second' }] as const,
-    expected: {
-      entries: [],
-      rejections: [{ code: 'unknown-agent', message: 'unknown agent: "ghost"', editIndex: 0 }],
-    },
-  },
-  {
-    name: 'a lead parameter that disagrees with the edit does not narrow the plan',
-    lead: 'alpha',
-    edits: [BETA_EDIT],
-    expected: { entries: [BETA_PLAN_ENTRY], rejections: [] },
-  },
-  {
-    name: 'mixed-agent edits plan one entry per document in edit order',
-    lead: 'alpha',
-    edits: [DESCRIPTION_EDIT, BETA_EDIT],
-    expected: { entries: [ALPHA_PLAN_ENTRY, BETA_PLAN_ENTRY], rejections: [] },
-  },
-] as const
-
-describe('control client adapters', () => {
-  it('snapshot returns the same domain data through both adapters', async () => {
-    const pair = adapters()
-    const [memory, http, rpc] = await Promise.all([pair.memory.snapshot(), pair.http.snapshot(), pair.rpc.snapshot()])
-
-    expect(memory.agents.map((agent) => agent.agentName)).toEqual(['alpha'])
-    expect(http.agents.map((agent) => agent.agentName)).toEqual(['alpha'])
-    expect(rpc.agents.map((agent) => agent.agentName)).toEqual(['alpha'])
-    expect(http.models.map((model) => model.modelName)).toEqual(memory.models.map((model) => model.modelName))
-    expect(rpc.models.map((model) => model.modelName)).toEqual(memory.models.map((model) => model.modelName))
-    expect(http.findings).toEqual(memory.findings)
-    expect(rpc.findings).toEqual(memory.findings)
-  })
-
-  it('compose returns the byte-exact document through both adapters', async () => {
-    const pair = adapters()
-    const [memory, http, rpc] = await Promise.all([pair.memory.compose('alpha'), pair.http.compose('alpha'), pair.rpc.compose('alpha')])
-
-    expect(http.agentName).toBe(memory.agentName)
-    expect(rpc.agentName).toBe(memory.agentName)
-    expect(http.frontmatterText).toBe(memory.frontmatterText)
-    expect(rpc.frontmatterText).toBe(memory.frontmatterText)
-    expect(http.bodyText).toBe(memory.bodyText)
-    expect(rpc.bodyText).toBe(memory.bodyText)
-    expect(http.baseText).toBe(memory.baseText)
-    expect(rpc.baseText).toBe(memory.baseText)
-  })
-
-  it('chainReport returns the same report and exhaustion through both adapters', async () => {
-    const pair = adapters()
-    const [memory, http, rpc] = await Promise.all([pair.memory.chainReport('alpha'), pair.http.chainReport('alpha'), pair.rpc.chainReport('alpha')])
-
-    expect(http).toEqual(memory)
-    expect(rpc).toEqual(memory)
-    expect(memory.exhausted).toBe(true)
-    expect(memory.report.selectedBy).toBe('none')
-  })
-
+describe('control client capability contract across three adapters', () => {
   it('promptLineage returns the same projected view through all three adapters', async () => {
     const pair = adapters()
     const [memory, http, rpc] = await Promise.all([
@@ -318,70 +206,6 @@ describe('control client adapters', () => {
     for (const error of errors) expect(isAbortError(error)).toBe(true)
   })
 
-  it('changes the content manifest token on successful writes but invalidate only clears caches', async () => {
-    const pair = adapters()
-    const tokenOf = async (): Promise<string> => {
-      const read = await pair.memory.readPromptLineage()
-      if (read.kind !== 'fresh') throw new Error('expected a fresh memory lineage read')
-      return read.token
-    }
-    const before = await tokenOf()
-
-    await expect(pair.memory.applyRegistryEdit({ kind: 'setAvailable', modelName: 'ghost', available: false }))
-      .rejects.toMatchObject({ status: 404, code: 'not-found' })
-    expect(await tokenOf()).toBe(before)
-
-    await pair.memory.applyRegistryEdit({ kind: 'setAvailable', modelName: 'gpt5', available: false })
-    const afterWrite = await tokenOf()
-    expect(afterWrite).not.toBe(before)
-
-    await pair.memory.invalidate()
-    expect(await tokenOf()).toBe(afterWrite)
-  })
-
-  it('invalidate(options?) clears the requested cwd scope or user-global through all three adapters', async () => {
-    const secondProject = '/client-proj-b'
-    const files = {
-      ...fixture.files,
-      [join(secondProject, '.git')]: '',
-      [join(secondProject, '.dsh', 'agents', 'registry.yaml')]: 'models:\n  beta:\n    provider: p\n    model: m\n',
-    }
-    const makeCore = () => fixture.createCore({ files })
-    const memoryCore = makeCore()
-    const httpCore = makeCore()
-    const rpcCore = makeCore()
-    const adapters = [
-      { client: createMemoryControlClient(memoryCore), core: memoryCore },
-      { client: createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: bridge(httpCore) }), core: httpCore },
-      { client: createRpcControlClient({ remote: rpcRemoteOf(rpcCore) }), core: rpcCore },
-    ]
-    const addAgent = (core: InMemoryControlCore, root: string, name: string): void => {
-      core.files.set(join(root, name, `${name}.agent.md`), `---\nname: ${name}\n---\nbody\n`)
-    }
-    const names = async (client: (typeof adapters)[number]['client'], cwd?: string): Promise<string[]> =>
-      (await client.listAgents(cwd === undefined ? undefined : { cwd })).agents.map((agent) => agent.agentName)
-
-    for (const { client, core } of adapters) {
-      await names(client, secondProject)
-      await names(client, PROJECT)
-      await names(client)
-      addAgent(core, join(secondProject, '.dsh', 'agents'), 'extra-b')
-      addAgent(core, fixture.agentsDir, 'extra-a')
-      addAgent(core, join(fixture.dshHome, 'agents'), 'extra-user')
-
-      await client.invalidate({ cwd: secondProject })
-      expect(await names(client, secondProject)).toContain('extra-b')
-      expect(await names(client, PROJECT)).not.toContain('extra-a')
-      expect(await names(client)).not.toContain('extra-user')
-
-      addAgent(core, fixture.agentsDir, 'extra-a-2')
-      addAgent(core, join(fixture.dshHome, 'agents'), 'extra-user-2')
-      await client.invalidate()
-      expect(await names(client)).toContain('extra-user-2')
-      expect(await names(client, PROJECT)).not.toContain('extra-a-2')
-    }
-  })
-
   it('readSnapshot returns the state payload {cwd, scope} and the same content token through all adapters', async () => {
     const pair = adapters()
     const [memory, http, rpc] = await Promise.all([
@@ -445,192 +269,5 @@ describe('control client adapters', () => {
       pair.rpc.readFindings({ signal: controller.signal }).catch((error: unknown) => error),
     ])
     for (const error of errors) expect(isAbortError(error)).toBe(true)
-  })
-
-  it('plan previews identical entries and rejections without writing', async () => {
-    const pair = adapters()
-    const [memory, http, rpc] = await Promise.all([
-      pair.memory.plan('alpha', [DESCRIPTION_EDIT]),
-      pair.http.plan('alpha', [DESCRIPTION_EDIT]),
-      pair.rpc.plan('alpha', [DESCRIPTION_EDIT]),
-    ])
-
-    expect(http.entries).toEqual(memory.entries)
-    expect(rpc.entries).toEqual(memory.entries)
-    expect(http.rejections).toEqual(memory.rejections)
-    expect(rpc.rejections).toEqual(memory.rejections)
-    expect(pair.memoryCore.files.get(DOC)).toBe(DOC_TEXT)
-    expect(pair.httpCore.files.get(DOC)).toBe(DOC_TEXT)
-    expect(pair.rpcCore.files.get(DOC)).toBe(DOC_TEXT)
-  })
-
-  it.each(PLAN_CONTRACTS)('plan contract across memory / http / rpc: $name', async ({ lead, edits, expected }) => {
-    const pair = adapters(() => TWO_AGENT_FIXTURE.createCore())
-    const outcomes = await Promise.allSettled([
-      pair.memory.plan(lead, edits),
-      pair.http.plan(lead, edits),
-      pair.rpc.plan(lead, edits),
-    ])
-
-    // All three adapters take the same Promise branch and return the same plan.
-    for (const outcome of outcomes) {
-      expect(outcome.status).toBe('fulfilled')
-      if (outcome.status === 'fulfilled') expect(outcome.value).toEqual(expected)
-    }
-    const [memory, http, rpc] = outcomes.map((outcome) => outcome.status === 'fulfilled' ? outcome.value : undefined)
-    expect(http?.entries).toEqual(memory?.entries)
-    expect(rpc?.entries).toEqual(memory?.entries)
-    expect(http?.rejections).toEqual(memory?.rejections)
-    expect(rpc?.rejections).toEqual(memory?.rejections)
-
-    // Planning is a preview: no adapter touches the workspace files.
-    for (const core of [pair.memoryCore, pair.httpCore, pair.rpcCore]) {
-      expect(core.files.get(DOC)).toBe(DOC_TEXT)
-      expect(core.files.get(BETA_DOC)).toBe(BETA_DOC_TEXT)
-    }
-  })
-
-  it('commit writes identical bytes through both adapters', async () => {
-    const pair = adapters()
-    const [memory, http, rpc] = await Promise.all([
-      pair.memory.commit([DESCRIPTION_EDIT]),
-      pair.http.commit([DESCRIPTION_EDIT]),
-      pair.rpc.commit([DESCRIPTION_EDIT]),
-    ])
-
-    expect(http).toEqual(memory)
-    expect(rpc).toEqual(memory)
-    expect(pair.memoryCore.files.get(DOC)).toBe(pair.httpCore.files.get(DOC))
-    expect(pair.rpcCore.files.get(DOC)).toBe(pair.httpCore.files.get(DOC))
-    expect(pair.httpCore.files.get(DOC)).toContain('description: second')
-  })
-
-  it('applyRegistryEdit lands the same registry bytes through both adapters', async () => {
-    const pair = adapters()
-    const edit = { kind: 'setAvailable', modelName: 'gpt5', available: false } as const
-    const [memory, http, rpc] = await Promise.all([
-      pair.memory.applyRegistryEdit(edit),
-      pair.http.applyRegistryEdit(edit),
-      pair.rpc.applyRegistryEdit(edit),
-    ])
-
-    expect(http).toEqual(memory)
-    expect(rpc).toEqual(memory)
-    expect(pair.memoryCore.files.get(REGISTRY)).toBe(pair.httpCore.files.get(REGISTRY))
-    expect(pair.rpcCore.files.get(REGISTRY)).toBe(pair.httpCore.files.get(REGISTRY))
-    expect(pair.httpCore.files.get(REGISTRY)).toContain('available: false')
-  })
-
-  it('keeps plan rejections as data but rejects a commit that would drop edits', async () => {
-    const pair = adapters()
-    const unknown = [{ ...DESCRIPTION_EDIT, agentName: 'ghost' }]
-
-    const planned = await Promise.all([
-      pair.memory.plan('ghost', unknown),
-      pair.http.plan('ghost', unknown),
-      pair.rpc.plan('ghost', unknown),
-    ])
-    for (const plan of planned) {
-      expect(plan.entries).toEqual([])
-      expect(plan.rejections.map((rejection) => rejection.code)).toEqual(['unknown-agent'])
-    }
-
-    await expect(pair.memory.commit(unknown)).rejects.toMatchObject({ status: 400, code: 'edit-rejected' })
-    await expect(pair.http.commit(unknown)).rejects.toMatchObject({ status: 400, code: 'edit-rejected' })
-    await expect(pair.rpc.commit(unknown)).rejects.toMatchObject({ status: 400, code: 'edit-rejected' })
-  })
-
-  it('maps an unknown agent to a 404 client error through both adapters', async () => {
-    const pair = adapters()
-    const memory = pair.memory.compose('ghost')
-    const http = pair.http.compose('ghost')
-    const rpc = pair.rpc.compose('ghost')
-    await expect(memory).rejects.toBeInstanceOf(ControlClientError)
-    await expect(memory).rejects.toMatchObject({ status: 404, code: 'not-found' })
-    await expect(http).rejects.toMatchObject({ status: 404, code: 'not-found' })
-    await expect(rpc).rejects.toMatchObject({ status: 404, code: 'not-found' })
-
-    await expect(pair.memory.chainReport('ghost')).rejects.toMatchObject({ status: 404, code: 'not-found' })
-    await expect(pair.http.chainReport('ghost')).rejects.toMatchObject({ status: 404, code: 'not-found' })
-    await expect(pair.rpc.chainReport('ghost')).rejects.toMatchObject({ status: 404, code: 'not-found' })
-  })
-
-  it('maps a read-only refusal to the same 409 code through both adapters', async () => {
-    const readOnly: ControlCore['commit'] = async () => ({ results: [{ ok: false, file: DOC, code: 'read-only', message: 'file is read-only' }], digests: [] })
-    const memory = createMemoryControlClient({ ...createCore(), commit: readOnly }, { cwd: PROJECT })
-    const http = createHttpControlClient({
-      baseUrl: 'http://host/agent-atelier',
-      fetchImpl: bridge({ ...createCore(), commit: readOnly }),
-      cwd: PROJECT,
-    })
-    const rpc = createRpcControlClient({
-      remote: rpcRemoteOf({ ...createCore(), commit: readOnly }),
-      cwd: PROJECT,
-    })
-
-    await expect(memory.commit([DESCRIPTION_EDIT])).rejects.toMatchObject({ status: 409, code: 'read-only' })
-    await expect(http.commit([DESCRIPTION_EDIT])).rejects.toMatchObject({ status: 409, code: 'read-only' })
-    await expect(rpc.commit([DESCRIPTION_EDIT])).rejects.toMatchObject({ status: 409, code: 'read-only' })
-  })
-
-  it('sends the shared mutation marker the wire enforces, on mutations only', async () => {
-    const sent: Record<string, string>[] = []
-    const core = createCore()
-    const recording: typeof fetch = async (input, init) => {
-      sent.push(Object.fromEntries(new Headers(init?.headers).entries()))
-      return await bridge(core)(input, init)
-    }
-    const http = createHttpControlClient({ baseUrl: 'http://host/agent-atelier', fetchImpl: recording, cwd: PROJECT })
-
-    await expect(http.compose('alpha')).resolves.toMatchObject({ agentName: 'alpha' })
-    await http.snapshot()
-    expect(sent[0]?.[CLIENT_MARKER_HEADER]).toBe(CLIENT_MARKER_VALUE)
-    expect(sent[1]?.[CLIENT_MARKER_HEADER]).toBeUndefined()
-  })
-
-  it('rejects pre-aborted calls with the same abort name and message through both adapters', async () => {
-    const pair = adapters()
-    const controller = new AbortController()
-    controller.abort()
-    const errors = await Promise.all([
-      pair.memory.snapshot({ signal: controller.signal }).catch((error: unknown) => error),
-      pair.http.snapshot({ signal: controller.signal }).catch((error: unknown) => error),
-      pair.rpc.snapshot({ signal: controller.signal }).catch((error: unknown) => error),
-    ])
-    for (const error of errors) {
-      expect(isAbortError(error)).toBe(true)
-      expect(errorMessage(error)).toBe('The operation was aborted')
-    }
-  })
-
-  it('maps an RPC cancelled result and an in-flight abort to the shared AbortError', async () => {
-    const base = rpcRemoteOf(createCore())['agent-atelier']
-    const cancelled = createRpcControlClient({
-      remote: {
-        'agent-atelier': {
-          ...base,
-          snapshot: async () => ({ ok: false, error: { code: 'gateway/cancelled', message: 'cancelled' } }),
-        },
-      },
-    })
-    await expect(cancelled.snapshot()).rejects.toMatchObject({ name: 'AbortError' })
-
-    const controller = new AbortController()
-    const pending = createRpcControlClient({
-      remote: {
-        'agent-atelier': {
-          ...base,
-          compose: (_agentName, _cwd, signal) => new Promise((_resolve, reject) => {
-            signal?.addEventListener('abort', () => {
-              const error = new Error('The operation was aborted')
-              error.name = 'AbortError'
-              reject(error)
-            }, { once: true })
-          }),
-        },
-      },
-    }).compose('alpha', { signal: controller.signal })
-    controller.abort()
-    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   })
 })

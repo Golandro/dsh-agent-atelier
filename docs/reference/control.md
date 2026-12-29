@@ -15,7 +15,7 @@
 - **类型定义**：`src/control/client-contract/read-contract.ts`（`ControlSnapshot`、`SnapshotAgent`、`ControlScope`、`ControlFinding`、`ControlFindingBase`、`AgentScanFinding`、`RegistryLayerFinding`、`CrossLayerFinding`）；经 `src/control/index.ts`（域公共入口）导出，`ControlSnapshot` 也经 `src/index.ts`（bundle 兼容入口）导出。`SnapshotAgent` 是不带必需 `body` 的 agent 元数据（memory 快照仍可携带 `body`；HTTP/RPC 组合不携带）。
 - **宿主生产**：`ControlCore.snapshot()`（接口定义在 `src/control/core.ts`，实现由 `createControlCore` 返回）；`ControlDependencies` 在同一文件。
 - **客户端消费**：`ControlClient.snapshot()`（`src/control/client-contract/call-contract.ts`），三个适配器：内存版 `createMemoryControlClient`（`src/control/client.ts`）、HTTP 版 `createHttpControlClient`（`src/control/client-contract/http-client.ts`）与 RPC 版 `createRpcControlClient`（`src/control/client-contract/rpc-client.ts`）。调用选项是 `ControlClientOptions`（`cwd?`、`signal?`）。
-- **wire 入口**：`GET /agent-atelier/state?cwd=…` 只返回 `{cwd, scope}` 与内容清单 `ETag`（不再返回 snapshot）；HTTP/RPC 的 `snapshot()` 组合 `GET /state`、`/agents`、`/models`、`/aliases`、`/findings`、`/assemblies`、`/registry-layers`、`/prompt-lineage`（RPC 对应方法；`src/control/client-contract/read-resources.ts` 的 `composeControlSnapshot`）。路由由 `dispatchControlRequest`（`src/dsh/host/wire.ts`）处理并经 `src/dsh/host/ui-host.ts` 注册；路径清单常量 `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` 在同文件。
+- **wire 入口**：`GET /agent-atelier/state?cwd=…` 只返回 `{cwd, scope}` 与内容清单 `ETag`（不再返回 snapshot）；HTTP/RPC 的 legacy `snapshot()` 组合 `GET /state`、`/agents`、`/models`、`/aliases`、`/findings`、`/assemblies`、`/registry-layers`、`/prompt-lineage`（RPC 对应方法；`src/control/client-contract/legacy-snapshot.ts` 的 `composeControlSnapshot`，仅 legacy `snapshot()` 与兼容测试导入）。路由由 `dispatchControlRequest`（`src/dsh/host/wire.ts`）处理并经 `src/dsh/host/ui-host.ts` 注册；路径清单常量 `CONTROL_ROUTE_PATHS` / `CONTROL_PREFIX_ROUTE_PATHS` 在同文件。
 - **数据来源**：agent 列表与诊断来自 `AgentRegistry`，模型/别名合并、层投影与诊断来自 `AliasRegistry`（catalog 域，入口 `src/catalog/index.ts`）；跨层 findings 由 `inspectAliasRegistry`（`src/catalog/alias-registry.ts`）计算。
 
 ### 3. 行为契约
@@ -42,7 +42,7 @@
 客户端与 wire 的行为：
 
 - **内存适配器**：`cwd` 取「调用参数 → 构造选项 → `null`（user-global）」的第一个已定义值；调用前检查 `signal`，已取消则抛 `AbortError`；`snapshot()` 直接返回 core 快照（含正文）。
-- **HTTP / RPC 适配器**：`snapshot()` 先用 `GET state`（RPC `snapshot`）取 `{cwd, scope}`，再并读 `/agents`、`/models`、`/aliases`、`/findings`、`/assemblies`、`/registry-layers`、`/prompt-lineage`（对应 RPC 方法），用 `composeControlSnapshot` 组合；不计算摘要、不组装 entry。仅当调用参数或构造选项给出了 `cwd` 才附加 `?cwd=` 查询参数。
+- **HTTP / RPC 适配器**：冻结的七个 `ControlClient` 成员位于各自显式隔离的外层兼容模块（`src/control/client-contract/http-legacy.ts` / `rpc-legacy.ts`），legacy 路由、响应与错误映射不变，新能力路径不调用这些成员；legacy `snapshot()` 先用 `GET state`（RPC `snapshot`）取 `{cwd, scope}`，再并读 `/agents`、`/models`、`/aliases`、`/findings`、`/assemblies`、`/registry-layers`、`/prompt-lineage`（对应 RPC 方法），经 `legacy-snapshot.ts` 的 `composeControlSnapshot` 组合；不计算摘要、不组装 entry。仅当调用参数或构造选项给出了 `cwd` 才附加 `?cwd=` 查询参数。
 - **wire 路由**：`GET /agent-atelier/state` 是只读路由，**不要求** mutation marker 头与 `content-type`；成功返回 `{ cwd, scope }` 与带引号的内容清单 `ETag`，响应不含 `scanId` / `snapshot`；`scanId` 只保留在旧 `/invalidate`、旧 `/prompt-preview` 与规范 `.../prompt-previews` 的预览响应。查询参数 `cwd` 重复出现为协议错误（400）；空串、超过上限长度、含 NUL、非绝对路径按 [ADR-0007](../adr/0007-workspace-scope-soft-fallback.md) 降级为 `null`（user-global），不让请求失败（`POST` 路由里非字符串 `cwd` 才按协议错误 400 处理）。
 - **宿主挂载**：`src/dsh/host/ui-host.ts` 注册精确路由并声明宿主 WebServer `auth` 准入（有 `connection` 服务时 `required`、完全缺席时 `anonymous`；handler 接收宿主传入的 Peer）；`webServer` 或 `agentControl` 服务缺席时只记一条 warn，不挂路由、不使插件激活失败。
 
@@ -1405,7 +1405,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 2. 定义 / 入口
 
 - **接口定义**：`src/control/client-contract/call-contract.ts`（含 `ControlClientOptions`；`MemoryControlClientOptions` 仍在 `src/control/client.ts`）；经 `src/control/index.ts` 与 `src/index.ts` 导出。
-- **实现**：内存适配器 `createMemoryControlClient()`（`src/control/client.ts`）；HTTP 适配器 `createHttpControlClient()`（`src/control/client-contract/http-client.ts`）；RPC 适配器 `createRpcControlClient()`（`src/control/client-contract/rpc-client.ts`，浏览器安全、运行期零宿主包，消费连接器传入的 Remote 实例）。
+- **实现**：内存适配器 `createMemoryControlClient()`（`src/control/client.ts`）；HTTP 适配器 `createHttpControlClient()`（`src/control/client-contract/http-client.ts`）；RPC 适配器 `createRpcControlClient()`（`src/control/client-contract/rpc-client.ts`，浏览器安全、运行期零宿主包，消费连接器传入的 Remote 实例）。冻结的七个 legacy 成员在 HTTP / RPC 上由显式兼容外层 `http-legacy.ts` / `rpc-legacy.ts` 承载，legacy 路由与响应不变，新能力路径不调用 legacy 成员，不建跨传输 legacy 抽象；内存适配器留在父层 `src/control/client.ts`。
 - **可选预览能力**：`PromptPreviewPort`（`src/control/client-contract/preview.ts`，规范守卫 `isPromptPreviewCapable`），不改冻结的 `ControlClient` 成员表。
 - **可选关系投影能力**：`RegistryViewPort`（`registryView(query, options?)`）与规范守卫 `isRegistryViewCapable`（`src/control/client-contract/registry-view-port.ts`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
 - **可选提示词继承能力**：`PromptLineagePort`（`promptLineage(options?)`，`src/control/client-contract/prompt-lineage-port.ts`，规范守卫 `isPromptLineageCapable`）；三个适配器都实现它，仍不改 `ControlClient` 成员表。
@@ -1433,24 +1433,24 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 
 可选 `ResourceWritePort`（三适配器共同实现）：`planAgentWrite(target, edits, options?)` / `applyAgentWrite(target, edits, options?)`、`planModelWrite(modelName, edits, options?)` / `applyModelWrite(...)`、`planAliasWrite(alias, edits, options?)` / `applyAliasWrite(...)`；`target` 为 `{ providerId, origin, agentName }`。`plan*` 调只读写计划资源（HTTP `POST .../write-plans`）或 RPC plan 方法，返回带 `base` 的 `WritePlan`，不接收 / 不校验 `base`（options 的 base 被忽略）；`apply*` 校验 `options.base`（由 `ResourceWriteOptions` 携带），成功返回 `ResourceWriteOutcome`。HTTP 适配器按资源与编辑种类派生方法：agent 恒 PATCH；model / alias 含删除编辑走 DELETE、含新增编辑走 POST、否则 PATCH，响应状态与结果一致。
 
-- `ControlClientOptions`：`cwd?`、`signal?`；`ResourceWriteOptions` 追加可选 `base?`。内存适配器 scope 取「调用 `cwd` → 构造选项 `cwd` → `null`（user-global）」；HTTP 适配器取「调用 `cwd` → 构造选项 `cwd`」，`GET state` 仅在 `cwd !== undefined` 时带查询参数，POST 在 `cwd` 已定义时把 `cwd` 合并进 body（未定义则省略，由宿主默认处理）；新的资源写 PATCH / POST / DELETE 与 `.../write-plans` 把 `cwd` 放严格查询、body 只带 `edits[]`（apply 另带可选 `base`）。
+- `ControlClientOptions`：`cwd?`、`signal?`；`ResourceWriteOptions` 追加可选 `base?`。调用级 cwd 优先级由共享纯模块 `src/control/client-contract/call-scope.ts` 的 `resolveCallCwd` 统一为「调用 `cwd` → 构造选项 `cwd` → 组请求 `cwd`」（内存最后按软边界归一为 `null` 即 user-global）；`GET state` 仅在 `cwd !== undefined` 时带查询参数，POST 在 `cwd` 已定义时把 `cwd` 合并进 body（未定义则省略，由宿主默认处理）；新的资源写 PATCH / POST / DELETE 与 `.../write-plans` 把 `cwd` 放严格查询、body 只带 `edits[]`（apply 另带可选 `base`）。
 - 取消：每个方法调用前检查 signal，已取消抛 `abortError()`（`name === 'AbortError'`）；内存适配器在 await 前后重复检查，HTTP 适配器在请求前、fetch 后、读 body 后检查并透传 signal。
-- 内存适配器：`compose` / `chainReport` 捕获 core 错误经 `composeError` 转为 `ControlClientError`（未知 agent 404 `not-found`，其余 500 `internal`）；`plan` 复用 `planDirtyEdits` 按编辑的 `agentName` 分组规划（与 `commit` 同源，忽略首参兼容位）；`commit` 先 `planDirtyEdits`，有拒绝抛 `ControlClientError(400, 'edit-rejected', first.message, { rejections })`，否则以同一 scope 调 `core.commit(plan, scope)` 后 `reportOrThrow`；`applyRegistryEdit` 走 `reportOrThrow`；core 的写后摘要失败显式转为 `ControlClientError(500, 'internal')`（无残缺 report）。
-- HTTP 适配器：方法联合为 `GET` / `POST` / `PATCH` / `DELETE`，全部非 GET 请求带 `content-type: application/json` 与 marker 头；响应体空串按 `{}`；非法 JSON / 非对象 / 缺必需字段都抛 `ControlClientError`；`commit` / `applyRegistryEdit` 的成功响应经 `readWriteReport` 校验 `report.results` 与必填 `report.digests` 形状（缺失/乱序/非法条目为 500 `internal` 协议错误），摘要只作不透明数据透传、不重新计算或重排；资源写路径段用 `encodeURIComponent` 编码，`.../write-plans` 响应返回 `WritePlan` 本体并校验必填 `base` 与 `entries` / `rejections` 数组；非 2xx 由 `errorFromBody` 还原 `status` / `code` / `message` / `rejections` / `report`。
+- 内存适配器：`compose` / `chainReport` 捕获 core 错误经 `composeError` 转为 `ControlClientError`（未知 agent 404 `not-found`，其余 500 `internal`）；`plan` 复用 `planDirtyEdits` 按编辑的 `agentName` 分组规划（与 `commit` 同源，忽略首参兼容位）；`commit` 先 `planDirtyEdits`，有拒绝抛 `ControlClientError(400, 'edit-rejected', first.message, { rejections })`，否则以同一 scope 调 `core.commit(plan, scope)` 后 `reportOrThrow`；`applyRegistryEdit` 走 `reportOrThrow`；core 的写后摘要失败经 `client-errors.ts` 的共享 `writeInternalError` 显式转为 `ControlClientError(500, 'internal')`（无残缺 report）；资源写失败经共享 `resourceWriteError` 归一，结果经 `resourceWriteOutcomeOf` 拼装。
+- HTTP 适配器：方法联合为 `GET` / `POST` / `PATCH` / `DELETE`，全部非 GET 请求带 `content-type: application/json` 与 marker 头；响应体空串按 `{}`；非法 JSON / 非对象 / 缺必需字段都抛 `ControlClientError`；legacy `commit` / `applyRegistryEdit` 的成功响应在 `http-legacy.ts` 经 `readWriteReport` 校验 `report.results` 与必填 `report.digests` 形状（缺失/乱序/非法条目为 500 `internal` 协议错误），摘要只作不透明数据透传、不重新计算或重排；资源写路径段用 `encodeURIComponent` 编码，`.../write-plans` 响应返回 `WritePlan` 本体并校验必填 `base` 与 `entries` / `rejections` 数组；非 2xx 由 `errorFromBody` 还原 `status` / `code` / `message` / `rejections` / `report`。组选择 / 组可用性共享纯转换（元数据提取、错误→终态结果、帧拼装、报告形状判定）来自 `group-selection-client.ts`。
 - 资源写：三个适配器共享同一契约（`test/resource-write-port-contract.test.ts`）；内存适配器把 `InvalidWriteRequestError` 映射为 400 `invalid-request`、把 `stale-plan` 映射为 409 `stale-plan`、把 `plan-rejected` 映射为 400 `edit-rejected` + `rejections`、写阶段失败经 `foldWriteReport` / `reportOrThrow` 映射为带 `report` 的 `ControlClientError`；HTTP 适配器在 204 返回无 resource 的结果，在 200 / 201 解析表示并剥离顶层 `unchanged`，通过 marker / content-type 围栏覆盖 PATCH/DELETE；RPC 适配器调 `plan*/apply*Write`，成功后经 `agentDetail` / `modelDetail` / `listAliases` 读取服务端表示（不计算摘要），`reportOrThrow` 校验成功报告，并映射 `agent-atelier/stale-plan` / `invalid-request` 错误码。
 - 预览：内存适配器仅当注入 `preview` 回调时提供 `promptPreview()`，否则抛 503 `unavailable`；HTTP 适配器走 `POST prompt-preview` 并用 `previewViewOf` 搬入渲染信封。
 - 关系投影：内存适配器调用 `ControlCore.registryView(query, scopeOf(options))`（已预取消检查）；HTTP 适配器走 `GET registry-view`，严格序列化 `cwd` / `space` / `kind` / 可选 `text` / `onlyIssues` / `sort` / `direction` 查询串，不带 mutation marker / content-type / body，回答直接作为 `RegistryView` 返回。
 - 组可用性写：三适配器只提交 `{ group, action }`（不枚举成员、不拼 `edits[]`）；内存把 `InvalidWriteRequestError` 映射为 400 `invalid-request`、`plan-rejected` 映射为 400 `edit-rejected` + `rejections`、写阶段失败经 `foldWriteReport` 映射为带 `report` 的 `ControlClientError`；HTTP 走 `PATCH /agent-atelier/model-groups/availability`（marker + JSON content-type、`cwd` 入 body，响应 `{ cwd, report }` 并校验报告形状）；RPC 调 `applyGroupAvailability(request, cwd, signal)`，服务端把计划拒绝 / 写阶段失败翻成 `RemoteError`。
 - 提示词继承投影：三个适配器都实现 `promptLineage(options?)`；内存适配器直接委托 core，HTTP 适配器走 `GET prompt-lineage`（只附 `cwd`，不带 mutation marker / content-type / body），RPC 适配器调命名空间 `promptLineage(cwd, signal)`；令牌读统一走 `readPromptLineage`。
-- 读资源组合：HTTP 走 `GET /agents`、`/models`、`/aliases`、`/findings`、`/assemblies`、`/registry-layers`；RPC 调同名命名空间方法；`composeControlSnapshot` 用服务端 `entryETag` / `chunks` 与 `prompt-lineage` 的 `sysPrompt` 组合 `ControlSnapshot`。
+- 读资源组合：HTTP 走 `GET /agents`、`/models`、`/aliases`、`/findings`、`/assemblies`、`/registry-layers`；RPC 调同名命名空间方法；legacy `snapshot()` 经 `legacy-snapshot.ts` 的 `composeControlSnapshot` 用服务端 `entryETag` / `chunks` 与 `prompt-lineage` 的 `sysPrompt` 组合 `ControlSnapshot`。`read-resources.ts` 只保留读资源 DTO 与 `agentResourceOf` / `modelResourceOf`，不再导出 / 导入快照组合。
 
 ### 4. 不变量与状态 / 生命周期
 
-- 三个适配器是同一个契约的三实现：同一输入应在状态码、错误码、报告与拒绝列表上给出相同结果（契约套件 `test/control-client.test.ts` 同时跑内存 / HTTP / RPC）。
+- 三个适配器是同一个契约的三实现：同一输入应在状态码、错误码、报告与拒绝列表上给出相同结果（新能力契约套件 `test/control-client.test.ts` 同时跑内存 / HTTP / RPC；legacy `ControlClient` 七成员兼容组在 `test/control-client-legacy.test.ts`）。
 - 客户端不计算 BLAKE3、不组装 entry ETag、不补造摘要；`WriteReport.digests` 只原样透传服务端值。
-- `ControlClient` 成员表冻结为七个；新增能力通过独立可选能力端口扩展，不往接口里加成员；每个端口导出规范 `is<Capability>Capable` 结构守卫，浏览器 binder 经精确窄入口消费守卫与 `Pick` 切片（共享 `methodSliceOf`），不复制本地接口或守卫；唯一全能力聚合 `ControlClientWithCapabilities` 仅用于三适配器 / 连接器 / 契约夹具类型汇合，不是结构守卫。客户端不计算摘要、不组装 entry，也不使用 `If-Match` 或条件写。
+- `ControlClient` 成员表冻结为七个；新增能力通过独立可选能力端口扩展，不往接口里加成员；每个端口导出规范 `is<Capability>Capable` 结构守卫，浏览器 binder 经精确窄入口消费守卫与 `Pick` 切片（共享 `methodSliceOf`），不复制本地接口或守卫；唯一全能力聚合 `ControlClientWithCapabilities` 仅用于三适配器 / 连接器 / 契约夹具类型汇合，不是结构守卫。客户端不计算摘要、不组装 entry，也不使用 `If-Match` 或条件写。共享纯逻辑集中在 browser-safe `client-contract`（`call-scope` / `group-selection-client` / `resource-write-port` / `client-errors` / `result-validation`），传输细节留在 HTTP / RPC 适配器；`legacy-snapshot.ts` 只准 legacy `snapshot()` 路径与兼容测试导入（矩阵守卫强制）。
 - 读操作不写盘；`plan` 不写盘；`commit` 遇拒绝整体不写。
-- 适配器均 Node-free（`src/control/client-contract/client-errors.ts`、`src/control/client-contract/http-client.ts` 与 `src/control/client-contract/read-resources.ts` 不 import `node:*`），浏览器 bundle 与 `test/` 可共用；作用域 `invalidate` 只清对应 key，下一次读才重扫，其他作用域缓存保持。
+- 适配器均 Node-free（`src/control/client-contract/client-errors.ts`、`http-client.ts`、`http-legacy.ts`、`rpc-client.ts`、`rpc-legacy.ts`、`legacy-snapshot.ts`、`call-scope.ts`、`group-selection-client.ts` 与 `read-resources.ts` 不 import `node:*`），浏览器 bundle 与 `test/` 可共用；作用域 `invalidate` 只清对应 key，下一次读才重扫，其他作用域缓存保持。
 
 ### 5. 错误与失败语义
 
@@ -1469,7 +1469,7 @@ mutation 请求的标记头名（`x-dsh-agent-atelier`），用于 CSRF 纵深�
 ### 7. 示例或测试指针
 
 - 调用方：`src/client` 设置页数据层、`src/client/ui-core/registry-writes.ts`、`test/` 三适配器契约套件。
-- 测试：`test/control-client.test.ts`（内存 / HTTP / RPC 同结果、摘要透传、promptLineage / readPromptLineage、未知 agent 404 与 plan 拒绝数据、首参失配与跨 agent 混合 plan、只读 409、预取消与取消 abort、marker 只随 HTTP mutation 发送）、`test/resource-write-port-contract.test.ts`（三适配器资源写 plan / apply / unchanged / stale-plan / 冲突 / 部分失败 / abort / 非 GET 围栏）、`test/control-write-digests.test.ts`（HTTP 缺 digests 拒绝与不透明透传）、`test/control-write-digest-failures.test.ts`（内存客户端失败折回）、`test/control-rpc-surface.test.ts`（令牌透传与失败映射）、`test/prompt-lineage-route.test.ts`（继承读面 REST 接线）、`test/prompt-preview-port.test.ts`（预览能力切片）、`test/registry-view-port.test.ts`（关系投影能力与 GET 查询串）、`test/host-wiring.test.ts`、`test/registry-writes.test.ts`、`test/resource-write-face.test.ts`（REST 写路由 / 写计划资源 / 错误与围栏）。
+- 测试：`test/control-client.test.ts`（三适配器新能力契约：promptLineage / readPromptLineage / readSnapshot / 诊断读面 / 预览与 abort）、`test/control-client-legacy.test.ts`（冻结 `ControlClient` 七成员兼容组：snapshot / compose / chainReport / plan / commit / applyRegistryEdit / invalidate 与旧路由语义）、`test/legacy-snapshot.test.ts`（legacy 快照组合与导入隔离）、`test/call-scope.test.ts`、`test/group-selection-client.test.ts`、`test/client-contract-helpers.test.ts`（共享纯模块单测）、`test/resource-write-port-contract.test.ts`（三适配器资源写 plan / apply / unchanged / stale-plan / 冲突 / 部分失败 / abort / 非 GET 围栏）、`test/control-write-digests.test.ts`（HTTP 缺 digests 拒绝与不透明透传）、`test/control-write-digest-failures.test.ts`（内存客户端失败折回）、`test/control-rpc-surface.test.ts`（令牌透传与失败映射）、`test/prompt-lineage-route.test.ts`（继承读面 REST 接线）、`test/prompt-preview-port.test.ts`（预览能力切片）、`test/registry-view-port.test.ts`（关系投影能力与 GET 查询串）、`test/host-wiring.test.ts`、`test/registry-writes.test.ts`、`test/resource-write-face.test.ts`（REST 写路由 / 写计划资源 / 错误与围栏）。
 
 ### 8. 相关链接
 
@@ -1978,7 +1978,7 @@ agent 列表的过滤 / 排序配置编译成的纯数据查询；由 `evaluateA
 
 ### 4. 不变量与状态 / 生命周期
 
-- 文档相对 base URL，使 Desktop 与子路径宿主一致；适配器自身无缓存，`invalidate` 只是把作用域 cwd 转发给宿主 `DELETE /cache`。`readSnapshot` / `readRegistryView` / `readPromptLineage` 把响应头带引号的 `etag` 解为逻辑内容清单令牌返回；传 `ifNoneMatch` 时以 `"<token>"` 发送 `If-None-Match`，304 折成 `{ kind: 'not-modified', token }` 且不要求 body；`snapshot()` 并读八个端点并交给 `composeControlSnapshot`。
+- 文档相对 base URL，使 Desktop 与子路径宿主一致；适配器自身无缓存，legacy `invalidate` 只是把作用域 cwd 转发给宿主 `DELETE /cache`。`readSnapshot` / `readRegistryView` / `readPromptLineage` 把响应头带引号的 `etag` 解为逻辑内容清单令牌返回；传 `ifNoneMatch` 时以 `"<token>"` 发送 `If-None-Match`，304 折成 `{ kind: 'not-modified', token }` 且不要求 body；legacy `snapshot()` 并读八个端点并交给 `legacy-snapshot.ts` 的 `composeControlSnapshot`。冻结七成员位于 `http-legacy.ts` 外层兼容模块，新能力路径不调用 legacy 成员。
 - 每个 mutation 都带 marker 与 content-type；只读的 `GET state` / `GET registry-view` / `GET prompt-lineage`、模型详情、读资源集合 / 详情 / chunk 槽位与三个投影端点永不携带 marker、content-type（chunk 槽位只发接受文本）或 body；signal 原样传入 `fetch`。
 - 2xx 协议漂移不默认化（尤其 `exhausted` 必须显式布尔），错误统一为 `ControlClientError`；abort 与业务错误分离。
 - 与内存适配器共享同一 `ControlClientError` 类与 marker 常量，契约测试对两者同跑。
@@ -2413,7 +2413,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 ### 3. 行为契约
 
 - 三十三个方法按连接器挂载的命名空间调用（含 #266 的 `applyGroupAvailability`，其客户端消费端口归 #269；#276 的 `agentChunks` / `modelChunks` 返回裸 `ChunkPayload[]`；#304 的 `agentChainReport` / `agentPromptPreview` 透传三元身份；`modelDetail` 返回 `{ value, etag }` 数据、由调用方自行实现条件判断）；结果失败分支映射控制错误：`gateway/input-invalid` / `gateway/arguments-invalid` / `gateway/bad-request` / `agent-atelier/invalid-request` → 400 `invalid-request`，`agent-atelier/not-found` → 404，`edit-rejected` → 400（保留 rejections），`agent-atelier/stale-plan` → 409 `stale-plan`，`conflict` / `read-only` → 409（保留 report），`unavailable` → 503，`gateway/cancelled` → `AbortError`；写报告失败仍走 `reportOrThrow`。组选择 apply 在 RPC 支持可选 `mode: 'stream'`（客户端消费 `accepted → committed → state` 帧并回调 `onFrame`；`state` 为唯一终态，断线按结果未知报错并提示回读）；HTTP 适配器对该模式走一元降级。资源写：`plan*` 调 `plan*Write` 返回 `plan`；`apply*` 调 `apply*Write` 并以 `reportOrThrow` 校验成功报告，成功后经 `agentDetail` / `modelDetail` / `listAliases` 读取服务端表示、DELETE 不读，结果归一为 `ResourceWriteOutcome`（客户端不计算摘要）。
-- `snapshot()` 并调 `snapshot`、`listAgents`、`listModels`、`listAliases`、`findings`、`assemblies`、`registryLayers`、`promptLineage` 后经 `composeControlSnapshot` 组合（不取 agent 正文；sysPrompt 取自 `promptLineage`，digest 元数据用服务端 `entryETag` / `chunks`）。
+- legacy `snapshot()` 并调 `snapshot`、`listAgents`、`listModels`、`listAliases`、`findings`、`assemblies`、`registryLayers`、`promptLineage` 后经 `legacy-snapshot.ts` 的 `composeControlSnapshot` 组合（不取 agent 正文；sysPrompt 取自 `promptLineage`，digest 元数据用服务端 `entryETag` / `chunks`）；冻结七成员位于 `rpc-legacy.ts` 外层兼容模块，新能力路径不调用 legacy 成员。
 - `readSnapshot` / `readRegistryView` / `readPromptLineage` 返回 `{ kind: 'fresh', value, token }`，token 是服务端 `etag` 数据字段映射的内容清单令牌；`readSnapshot.value` 为 `{ cwd, scope }`；RPC 面不发送条件请求。
 
 ### 4. 不变量与状态 / 生命周期
@@ -2430,7 +2430,7 @@ RPC 客户端调用结果的联合形状：成功为 `{ ok: true, value }`，失
 
 ### 7. 示例或测试指针
 
-- 测试：`test/control-client.test.ts`（与内存 / HTTP 三适配器契约）、`test/resource-write-port-contract.test.ts`（资源写 RPC 契约与错误映射）、`test/control-rpc-surface.test.ts`（令牌透传与失败映射）、`test/endpoint-seam.test.ts`（两面同值令牌与读资源 / 资源写 descriptor）、`test/read-resources.test.ts`（RPC 读资源镜像）、`test/prompt-lineage-route.test.ts`（继承读面）。
+- 测试：`test/control-client.test.ts`（与内存 / HTTP 三适配器新能力契约）、`test/control-client-legacy.test.ts`（冻结七成员 RPC 兼容路由）、`test/legacy-snapshot.test.ts`（RPC legacy 快照组合与隔离）、`test/resource-write-port-contract.test.ts`（资源写 RPC 契约与错误映射）、`test/control-rpc-surface.test.ts`（令牌透传与失败映射）、`test/endpoint-seam.test.ts`（两面同值令牌与读资源 / 资源写 descriptor）、`test/read-resources.test.ts`（RPC 读资源镜像）、`test/prompt-lineage-route.test.ts`（继承读面）。
 
 ### 8. 相关链接
 
@@ -3472,6 +3472,161 @@ RPC 可选 `mode: 'stream'` 的组选择 apply 帧联合：`accepted → committ
 
 - 概念：[组装与提示词 · 组装规划](../learn/composition.md#组装规划)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
 - [DiagnosticReadPort 参考](./control.md#diagnosticreadport)、[AgentResource 参考](./control.md#agentresource)、[control README](../control/README.md)、[client README](../client/README.md)
+
+## AliasCollectionPayload
+
+### 1. 一句话职责
+
+`AliasCollectionPayload` 是 `GET /agent-atelier/aliases` 的别名集合响应：归一化后的软 `cwd`、同代 `scope` 与服务端合并后的 `AliasDefinition[]`；它不携带提示词载荷，也不参与写面。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/client-contract/read-resources.ts`；经 `src/control/index.ts` type-only 导出。
+- **服务端入口**：`ControlCore.listAliases`、`ControlHandler.listAliases`；REST `GET /agent-atelier/aliases`、RPC `listAliases(cwd?, signal?)`；共享结果校验器 `validateAliasCollectionPayload` 校验 `cwd` / `scope` / `aliases` 数组形状。
+- **客户端消费**：`DiagnosticReadPort.readAliases` 供顾问面板消费；RPC 资源写成功后经 `listAliases` 取别名表示；legacy `snapshot()` 组合也读取该集合。
+
+### 3. 行为契约
+
+- `cwd` 是软边界回显（缺失 / 坏值退用户全局），`scope` 与同代读面同源；`aliases` 按服务端合并顺序给出（内置指针排最后），客户端不重排、不重新合并。
+- 集合响应不含正文 / 提示词载荷、不设 HTTP ETag / 304；只读 GET 不要求 mutation marker 或 JSON content-type；查询只接受软 `cwd`。
+- 别名条目是纯指针（目标名），客户端不把别名当成模型条目或在客户端展开别名池。
+
+### 4. 不变量与状态 / 生命周期
+
+- DTO 无缓存、无内部状态；每次请求现算，不跨代复用；别名合并与去重规则唯一归 catalog。
+
+### 5. 错误与失败语义
+
+- 传输 / 协议失败（含 2xx 缺必填字段或形状不符）由适配器映射为 `ControlClientError`；预取消 / 进行中取消为 `AbortError`；未知查询参数由宿主 400 `invalid-request`。
+
+### 6. 扩展点
+
+- 新增别名字段须同步 DTO、`ControlCore` / handler、宿主 strict result codec 与三适配器读器；不要在客户端重写合并或把别名集合塞进 `ControlSnapshot`。
+
+### 7. 示例或测试指针
+
+- 测试：`test/read-resources.test.ts`（REST / RPC 别名集合镜像与无 ETag）、`test/control-client.test.ts`（三适配器 `readAliases`）、`test/result-validation.test.ts`（集合形状校验）、`test/rest-action-resources.test.ts`（路由与信封）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 别名](../learn/models.md#别名)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [DiagnosticReadPort 参考](./control.md#diagnosticreadport)、[ModelCollectionPayload 参考](./control.md#modelcollectionpayload)、[control README](../control/README.md)、[client README](../client/README.md)
+
+## ModelCollectionPayload
+
+### 1. 一句话职责
+
+`ModelCollectionPayload` 是 `GET /agent-atelier/models` 的模型集合响应：归一化软 `cwd`、同代 `scope` 与服务端合并后的 `ModelResource[]`（元数据 + `entryETag` + 有序 `chunks`，不含 `sysPrompt` / 正文）。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/client-contract/read-resources.ts`；经 `src/control/index.ts` type-only 导出。
+- **服务端入口**：`ControlCore.listModels`、`ControlHandler.listModels`；REST `GET /agent-atelier/models`、RPC `listModels(cwd?, signal?)`；共享结果校验器 `validateModelCollectionPayload` 校验 `cwd` / `scope` / `models` 数组形状。
+- **客户端消费**：`DiagnosticReadPort.readModels` 供顾问面板消费；legacy `snapshot()` 组合读取该集合并与 `prompt-lineage` 的 `sysPrompt` 拼接。
+
+### 3. 行为契约
+
+- `models` 按跨层合并优先级给出（同名首个声明层胜出），客户端不重排、不重新合并、不自行计算摘要或组装 entry。
+- 每行 `entryETag` 为服务端内容摘要或 `null`（模型无 `sysPrompt` / 空串时 `chunks: []`），`chunks` 按 slot 升序；列表不设 HTTP ETag / 304，只读 GET、查询只接受软 `cwd`。
+- 模型详情（`ModelDetailPayload`）另有内容清单令牌与 ETag / 304；集合列表不携带 `sysPrompt` 正文。
+
+### 4. 不变量与状态 / 生命周期
+
+- DTO 无缓存、无内部状态；模型合并与摘要元数据由服务端同代投影给出，客户端只透传。
+
+### 5. 错误与失败语义
+
+- 传输 / 协议失败（含 2xx 缺必填字段或形状不符）由适配器映射为 `ControlClientError`；取消为 `AbortError`；宿主 strict result codec 与 HTTP 成功响应共用 `result-validation` 的字段清单。
+
+### 6. 扩展点
+
+- 新增模型集合字段须同步 DTO、服务端投影、宿主 strict result codec 与三适配器读器；不要把 `sysPrompt` 或完整 chunk 文本塞回集合行。
+
+### 7. 示例或测试指针
+
+- 测试：`test/read-resources.test.ts`（REST / RPC 模型集合镜像、模型详情 ETag / 304）、`test/control-client.test.ts`（三适配器 `readModels`）、`test/result-validation.test.ts`（集合形状校验）、`test/rest-action-resources.test.ts`（路由与信封）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 模型条目](../learn/models.md#模型条目)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [DiagnosticReadPort 参考](./control.md#diagnosticreadport)、[ModelResource 参考](./control.md#modelresource)、[AliasCollectionPayload 参考](./control.md#aliascollectionpayload)、[control README](../control/README.md)、[client README](../client/README.md)
+
+## FindingsPayload
+
+### 1. 一句话职责
+
+`FindingsPayload` 是只读诊断端点 `GET /agent-atelier/findings`（RPC `findings`）的响应：归一化软 `cwd`、同代 `scope`、原始 `agentDiagnostics` / `aliasDiagnostics` 与统一 `findings` 列表。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/client-contract/read-resources.ts`；经 `src/control/index.ts` type-only 导出。
+- **服务端入口**：`ControlCore.findings`（经 `agent-diagnostics.ts` 的 `controlFindingsOf`）、`ControlHandler.findings`；REST `GET /agent-atelier/findings`、RPC `findings(cwd?, signal?)`。
+- **客户端消费**：`DiagnosticReadPort.readFindings` 供顾问面板展开时按需消费；legacy `snapshot()` 组合也读取该载荷。
+
+### 3. 行为契约
+
+- `findings` 是单一归一化列表，按顺序拼接 `agentDiagnostics`（`origin: 'agent-scan'`）→ `aliasDiagnostics`（`origin: 'registry-layer'`）→ cross-layer findings（`origin: 'cross-layer'`）；消费方只渲染这一份，不自行重合并。
+- 响应带 `cwd` / `scope`，无 HTTP ETag / 304；只读 GET、查询只接受软 `cwd`；不携带提示词正文。
+- 集合 / 详情上的轻量 `diagnostics` 计数与该列表共用同一归属 / 严重度规则，但计数不是本载荷的替代品。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯派生、无缓存、无时钟；每次请求按同代扫描重新投影，客户端不持久化 findings。
+
+### 5. 错误与失败语义
+
+- 传输 / 形状失败映射 `ControlClientError`；取消为 `AbortError`；畸形 2xx 由适配器与宿主 strict codec 拒绝为内部错误，不伪装成空 findings。
+
+### 6. 扩展点
+
+- 新增 findings 字段或 origin 须同步 `controlFindingsOf`、DTO、宿主 strict codec 与三适配器 `readFindings`；不要把完整 findings 塞回 `/state` 或集合行。
+
+### 7. 示例或测试指针
+
+- 测试：`test/control-client.test.ts`（三适配器 `readFindings`）、`test/read-resources.test.ts`（REST / RPC 镜像与形状）、`test/result-validation.test.ts`、`test/control-core.test.ts`（findings 归一化）。
+
+### 8. 相关链接
+
+- 概念：[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [DiagnosticReadPort 参考](./control.md#diagnosticreadport)、[AssembliesPayload 参考](./control.md#assembliespayload)、[control README](../control/README.md)、[client README](../client/README.md)
+
+## RegistryLayersPayload
+
+### 1. 一句话职责
+
+`RegistryLayersPayload` 是只读投影端点 `GET /agent-atelier/registry-layers`（RPC `registryLayers`）的响应：归一化软 `cwd`、同代 `scope` 与合并前各 `registry.yaml` 层的原始 `AliasRegistryLayerSnapshot[]`。
+
+### 2. 定义 / 入口
+
+- **类型定义**：`src/control/client-contract/read-resources.ts`；经 `src/control/index.ts` type-only 导出。
+- **服务端入口**：`ControlCore.registryLayers`、`ControlHandler.registryLayers`；REST `GET /agent-atelier/registry-layers`、RPC `registryLayers(cwd?, signal?)`。
+- **客户端消费**：legacy `snapshot()` 组合读取原始层投影；顾问面板展开时四项诊断读取不请求本端点（`/registry-layers` 零请求）。
+
+### 3. 行为契约
+
+- `registryLayers` 按层优先级高到低给出各层原始声明，**不重新合并**；消费方不得从原始层自行推导合并结果或遮蔽关系。
+- 响应带 `cwd` / `scope`，无 HTTP ETag / 304；只读 GET、查询只接受软 `cwd`；不携带提示词正文。
+
+### 4. 不变量与状态 / 生命周期
+
+- 纯派生、无缓存；与同代合并快照来自同一份 memoised 加载，不跨代复用。
+
+### 5. 错误与失败语义
+
+- 传输 / 形状失败映射 `ControlClientError`；取消为 `AbortError`；畸形 2xx 由适配器与宿主 strict codec 拒绝为内部错误。
+
+### 6. 扩展点
+
+- 新增原始层字段须同步 catalog 层投影、DTO、宿主 strict codec 与三适配器读器；不要在客户端重写层合并。
+
+### 7. 示例或测试指针
+
+- 测试：`test/read-resources.test.ts`（原始层投影与 REST / RPC 镜像）、`test/result-validation.test.ts`、`test/rest-action-resources.test.ts`（路由与信封）。
+
+### 8. 相关链接
+
+- 概念：[模型与别名 · 层](../learn/models.md#层)、[宿主接线与面板 · 控制路由](../learn/host-and-panel.md#控制路由)
+- [AssembliesPayload 参考](./control.md#assembliespayload)、[FindingsPayload 参考](./control.md#findingspayload)、[control README](../control/README.md)、[client README](../client/README.md)
 
 ## ModelResource
 

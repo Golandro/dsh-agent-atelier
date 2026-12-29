@@ -19,20 +19,28 @@ import { planDirtyEdits, type ControlCore } from './core.ts'
 import {
   composeError,
   ControlClientError,
-  errorMessage,
   groupAvailabilityResultOrThrow,
-  groupSelectionResultError,
   groupSelectionResultOrThrow,
   InvalidWriteRequestError,
   isAbortError,
   ResourceNotFoundError,
   reportOrThrow,
+  resourceWriteError,
   throwIfAborted,
+  writeInternalError,
 } from './client-contract/client-errors.ts'
+import { resolveCallCwd } from './client-contract/call-scope.ts'
+import {
+  groupSelectionAcceptedFrameOf,
+  groupSelectionCommittedFrameOf,
+  groupSelectionMetaOf,
+  groupSelectionStateFrameOf,
+} from './client-contract/group-selection-client.ts'
 import { normalizeEndpointCwd } from './endpoint.ts'
 import { normalizeGroupSelectionRequest } from './group-selection-write.ts'
 import {
   resourceWriteMethodOf,
+  resourceWriteOutcomeOf,
   resourceWriteStatusOf,
   resourceWriteUnchanged,
   type ResourceWriteMethod,
@@ -47,10 +55,8 @@ import type {
 } from './client-contract/read-resources.ts'
 import type { ControlClientOptions } from './client-contract/call-contract.ts'
 import type { DocumentEdit } from './document/types.ts'
-import type { GroupSelectionOperationKind } from './group-operation.ts'
 import type {
   GroupSelectionRequest,
-  GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
 } from './group-write-contract.ts'
 import type { RegistryEdit } from './registry-edit-contract.ts'
@@ -80,44 +86,20 @@ export type MemoryPreviewHandler = (
   identity?: { readonly providerId: string; readonly origin: string },
 ) => Promise<PromptPreviewView>
 
-/** A post-write digest failure is an explicit internal client error, never a partial report. */
-function writeInternalError(error: unknown): ControlClientError {
-  if (error instanceof ControlClientError) return error
-  return new ControlClientError(500, 'internal', errorMessage(error))
-}
-
 /** Message shared with the HTTP/RPC faces for a stale resource write plan base. */
 const STALE_PLAN_MESSAGE = 'the write plan base does not match the current read set'
-
-/** Map resource-write domain failures onto the shared client error vocabulary. */
-function resourceWriteError(error: unknown): ControlClientError {
-  if (error instanceof ControlClientError) return error
-  if (error instanceof InvalidWriteRequestError) return new ControlClientError(400, 'invalid-request', error.message)
-  return new ControlClientError(500, 'internal', errorMessage(error))
-}
 
 /** The in-memory adapter: the control core behind the client port. */
 export function createMemoryControlClient(core: ControlCore, options: MemoryControlClientOptions = {}): ControlClientWithCapabilities {
   // The port's absent `cwd` means user-global (ticket 37) — the same thing the
   // HTTP adapter gets by omitting the field, so both adapters agree.
-  const scopeOf = (call: ControlClientOptions | undefined) => ({ cwd: normalizeEndpointCwd(call?.cwd ?? options.cwd ?? null) })
+  const scopeOf = (call: ControlClientOptions | undefined) => ({ cwd: normalizeEndpointCwd(resolveCallCwd(call, options) ?? null) })
   // Injected host read face (ticket 85); absent is honest, see MemoryControlClientOptions.
   const injectedPreview = options.preview
   const groupSelectionScopeOf = (
     request: GroupSelectionRequest,
     call: ControlClientOptions | GroupSelectionApplyOptions | undefined,
-  ) => ({ cwd: normalizeEndpointCwd(call?.cwd ?? options.cwd ?? request.cwd ?? null) })
-  const groupSelectionMeta = (normalized: ReturnType<typeof normalizeGroupSelectionRequest>): {
-    readonly group: string
-    readonly layer: string
-    readonly operation: GroupSelectionOperationKind
-    readonly entry?: string
-  } => ({
-    group: normalized.group,
-    layer: normalized.layer,
-    operation: normalized.operation,
-    ...(normalized.entry === undefined ? {} : { entry: normalized.entry }),
-  })
+  ) => ({ cwd: normalizeEndpointCwd(resolveCallCwd(call, options, request) ?? null) })
   const groupSelectionFrames = async (
     request: GroupSelectionRequest,
     optionsArg: GroupSelectionApplyOptions | undefined,
@@ -131,16 +113,10 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
       throw error
     }
     const scope = groupSelectionScopeOf(request, optionsArg)
-    const meta = groupSelectionMeta(normalized)
+    const meta = groupSelectionMetaOf(normalized)
     const wantsStream = optionsArg?.mode === 'stream' || request.mode === 'stream'
     if (wantsStream) {
-      optionsArg?.onFrame?.({
-        kind: 'accepted',
-        cwd: scope.cwd,
-        ...meta,
-        ...(normalized.entry === undefined ? {} : { entry: normalized.entry }),
-        ...(normalized.base === undefined ? {} : { base: normalized.base }),
-      })
+      optionsArg?.onFrame?.(groupSelectionAcceptedFrameOf({ cwd: scope.cwd, meta, base: normalized.base }))
     }
     let result: Awaited<ReturnType<ControlCore['applyGroupSelection']>>
     try {
@@ -151,40 +127,20 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
         ? new ControlClientError(400, 'invalid-request', error.message)
         : writeInternalError(error)
       if (wantsStream) {
-        optionsArg?.onFrame?.({
-          kind: 'state',
+        optionsArg?.onFrame?.(groupSelectionStateFrameOf({
           cwd: scope.cwd,
-          ...meta,
+          meta,
           result: { kind: 'error', code: mapped.code, message: mapped.message },
           error: { code: mapped.code, message: mapped.message },
-        })
+        }))
       }
       throw mapped
     }
     if (wantsStream && result.kind === 'report' && result.report.changed) {
-      optionsArg?.onFrame?.({
-        kind: 'committed',
-        cwd: scope.cwd,
-        ...meta,
-        report: result.report,
-      })
+      optionsArg?.onFrame?.(groupSelectionCommittedFrameOf({ cwd: scope.cwd, meta, report: result.report }))
     }
-    const report = result.kind === 'report' ? result.report : undefined
     if (wantsStream) {
-      const failure = groupSelectionResultError(result)
-      const error = failure === undefined ? undefined : { code: failure.code, message: failure.message }
-      const frame: GroupSelectionStreamFrame = {
-        kind: 'state',
-        cwd: scope.cwd,
-        ...meta,
-        result,
-        ...(report === undefined ? {} : { report }),
-        ...(report?.selection === undefined ? {} : { selection: report.selection }),
-        ...(report?.resolution === undefined ? {} : { resolution: report.resolution }),
-        ...(report?.unchanged === undefined ? {} : { unchanged: true }),
-        ...(error === undefined ? {} : { error }),
-      }
-      optionsArg?.onFrame?.(frame)
+      optionsArg?.onFrame?.(groupSelectionStateFrameOf({ cwd: scope.cwd, meta, result }))
     }
     return groupSelectionResultOrThrow(result)
   }
@@ -380,15 +336,11 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
         providerId: target.providerId,
         origin: target.origin,
       })
-      if (applied.method === 'DELETE') return { status: 204, unchanged: applied.unchanged }
+      if (applied.method === 'DELETE') return resourceWriteOutcomeOf<AgentResource>(204, undefined, applied.unchanged)
       throwIfAborted(options?.signal)
       const resource = await agentRepresentation(target, options)
       throwIfAborted(options?.signal)
-      return {
-        status: resourceWriteStatusOf(applied.method),
-        ...(resource === undefined ? {} : { resource }),
-        unchanged: applied.unchanged,
-      }
+      return resourceWriteOutcomeOf(resourceWriteStatusOf(applied.method), resource, applied.unchanged)
     },
 
     async planModelWrite(modelName, edits, options) {
@@ -397,15 +349,11 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
 
     async applyModelWrite(modelName, edits, options) {
       const applied = await applyResourceWrite('model', modelName, edits, options)
-      if (applied.method === 'DELETE') return { status: 204, unchanged: applied.unchanged }
+      if (applied.method === 'DELETE') return resourceWriteOutcomeOf<ModelResource>(204, undefined, applied.unchanged)
       throwIfAborted(options?.signal)
       const resource = await modelRepresentation(modelName, options)
       throwIfAborted(options?.signal)
-      return {
-        status: resourceWriteStatusOf(applied.method),
-        ...(resource === undefined ? {} : { resource }),
-        unchanged: applied.unchanged,
-      }
+      return resourceWriteOutcomeOf(resourceWriteStatusOf(applied.method), resource, applied.unchanged)
     },
 
     async planAliasWrite(alias, edits, options) {
@@ -414,15 +362,11 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
 
     async applyAliasWrite(alias, edits, options) {
       const applied = await applyResourceWrite('alias', alias, edits, options)
-      if (applied.method === 'DELETE') return { status: 204, unchanged: applied.unchanged }
+      if (applied.method === 'DELETE') return resourceWriteOutcomeOf<AliasDefinition>(204, undefined, applied.unchanged)
       throwIfAborted(options?.signal)
       const resource = await aliasRepresentation(alias, options)
       throwIfAborted(options?.signal)
-      return {
-        status: resourceWriteStatusOf(applied.method),
-        ...(resource === undefined ? {} : { resource }),
-        unchanged: applied.unchanged,
-      }
+      return resourceWriteOutcomeOf(resourceWriteStatusOf(applied.method), resource, applied.unchanged)
     },
 
     async invalidate(options) {
@@ -504,7 +448,7 @@ export function createMemoryControlClient(core: ControlCore, options: MemoryCont
 
     async applyGroupAvailability(request, optionsArg) {
       throwIfAborted(optionsArg?.signal)
-      const scope = { cwd: normalizeEndpointCwd(optionsArg?.cwd ?? options.cwd ?? request.cwd ?? null) }
+      const scope = { cwd: normalizeEndpointCwd(resolveCallCwd(optionsArg, options, request) ?? null) }
       let result: Awaited<ReturnType<ControlCore['applyGroupAvailability']>>
       try {
         result = await core.applyGroupAvailability(request, { cwd: scope.cwd, signal: optionsArg?.signal })

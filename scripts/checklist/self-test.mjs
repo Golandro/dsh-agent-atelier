@@ -646,6 +646,26 @@ function selfTest() {
       cput('src/control/client-contract/capabilities.ts', capabilitiesSource())
       const restoredProblems = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
       check('matrix 端口守卫：恢复后合成合同树零违规', restoredProblems.length === 0)
+
+      // #305：legacy snapshot 兼容隔离正负例（只准 HTTP / RPC legacy 外层导入）。
+      cput('src/control/client-contract/legacy-snapshot.ts', 'export function composeControlSnapshot(): void {}\n')
+      cput('src/control/client-contract/http-legacy.ts', "import { composeControlSnapshot } from './legacy-snapshot.ts'\nexport const legacySnapshot = composeControlSnapshot\n")
+      const legacyAllowed = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix legacy snapshot：HTTP / RPC legacy 外层导入放行', legacyAllowed.length === 0)
+      cput('src/control/client-contract/new-capability.ts', "import { composeControlSnapshot } from './legacy-snapshot.ts'\nexport const leaked = composeControlSnapshot\n")
+      const legacyLeak = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix legacy snapshot：新能力模块导入报隔离违规', legacyLeak.some((p) => p.includes('legacy snapshot 隔离') && p.includes('new-capability.ts')))
+      rmSync(join(ctmp, 'src/control/client-contract/new-capability.ts'), { force: true })
+      cput('src/control/client-contract/w3/capability.ts', "import { composeControlSnapshot } from '../legacy-snapshot.ts'\nexport const leaked = composeControlSnapshot\n")
+      const legacyFuture = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix legacy snapshot：后续 W3/W4 子模块导入报隔离违规', legacyFuture.some((p) => p.includes('legacy snapshot 隔离') && p.includes('w3/capability.ts')))
+      rmSync(join(ctmp, 'src/control/client-contract/w3'), { recursive: true, force: true })
+      cput('src/control/client-contract/read-resources.ts', 'export function composeControlSnapshot(): void {}\nexport interface SnapshotReadInput { readonly x: string }\n')
+      const legacyReadResources = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix legacy snapshot：read-resources 不得再导出 legacy 快照组合', legacyReadResources.some((p) => p.includes('legacy snapshot 隔离') && p.includes('read-resources.ts')))
+      rmSync(join(ctmp, 'src/control/client-contract/read-resources.ts'), { force: true })
+      const restoredLegacy = analyzeImportMatrix(ctmp, { layers: contractLayers }).problems
+      check('matrix legacy snapshot：清理后合成合同树仍零违规', restoredLegacy.length === 0)
     } finally {
       rmSync(ctmp, { recursive: true, force: true })
     }

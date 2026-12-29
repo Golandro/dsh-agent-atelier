@@ -240,3 +240,16 @@ export function composeError(error: unknown): ControlClientError {
   const unknown = error instanceof UnknownAgentError || error instanceof ResourceNotFoundError
   return new ControlClientError(unknown ? 404 : 500, unknown ? 'not-found' : 'internal', message)
 }
+
+/** Maps any post-write internal failure onto the shared 500 client error. */
+export function writeInternalError(error: unknown): ControlClientError {
+  if (error instanceof ControlClientError) return error
+  return new ControlClientError(500, 'internal', errorMessage(error))
+}
+
+/** Map resource-write domain failures onto the shared client error vocabulary. */
+export function resourceWriteError(error: unknown): ControlClientError {
+  if (error instanceof ControlClientError) return error
+  if (error instanceof InvalidWriteRequestError) return new ControlClientError(400, 'invalid-request', error.message)
+  return new ControlClientError(500, 'internal', errorMessage(error))
+}

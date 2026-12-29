@@ -8,6 +8,7 @@
  * imports or re-exports the top-level `src/control/index.ts` barrel.
  */
 export * from './call-contract.ts'
+export * from './call-scope.ts'
 export type * from './capabilities.ts'
 export * from './agent-read-port.ts'
 export * from './agent-resource-read-port.ts'
@@ -16,6 +17,7 @@ export * from './diagnostic-read-port.ts'
 export * from './diagnostic-text.ts'
 export * from './endpoint-operations.ts'
 export * from './group-availability-port.ts'
+export * from './group-selection-client.ts'
 export * from './group-selection-port.ts'
 export * from './http-client.ts'
 export * from './preview.ts'

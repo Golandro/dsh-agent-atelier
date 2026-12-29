@@ -1,13 +1,12 @@
-// Browser-safe read-resource DTOs and snapshot composition (#255).
+// Browser-safe read-resource DTOs (#255 / #305).
 //
 // The REST resource faces and RPC read methods expose registry metadata
 // without slot payload text: an agent's parent detail carries its raw
 // `framing` / `blocks` (never chunk text) and a model's effective `sysPrompt`
 // lives only in the chunk subresource. Digest metadata is returned as the
 // server-computed `entryETag` plus ordered `chunks`; clients never hash a
-// payload or assemble an entry ETag themselves. The legacy `ControlSnapshot`
-// on HTTP/RPC is assembled from these server reads so it carries metadata
-// only (the body-less snapshot agent).
+// payload or assemble an entry ETag themselves. Legacy `ControlSnapshot`
+// composition lives in `legacy-snapshot.ts` (#305) and is never imported here.
 import type {
   AgentDefinition,
   AgentDiagnostic,
@@ -22,10 +21,7 @@ import type {
 import type {
   ControlFinding,
   ControlScope,
-  ControlSnapshot,
-  SnapshotAgent,
 } from './read-contract.ts'
-import type { PromptLineageView } from '../prompt-lineage.ts'
 
 /** Lightweight per-agent diagnostics counts carried by every agent resource (#278). */
 export interface AgentDiagnosticsCounts {
@@ -117,18 +113,6 @@ export interface RegistryLayersPayload {
   readonly registryLayers: readonly AliasRegistryLayerSnapshot[]
 }
 
-/** The same-generation read answers combined into one legacy `ControlSnapshot`. */
-export interface SnapshotReadInput {
-  readonly state: { readonly cwd: string | null; readonly scope: ControlScope }
-  readonly agents: AgentCollectionPayload
-  readonly models: ModelCollectionPayload
-  readonly aliases: AliasCollectionPayload
-  readonly findings: FindingsPayload
-  readonly assemblies: AssembliesPayload
-  readonly registryLayers: RegistryLayersPayload
-  readonly promptLineage: PromptLineageView
-}
-
 /** Strip the prompt body from an agent definition and expose its server digests and counts. */
 export function agentResourceOf(
   agent: AgentDefinition,
@@ -145,39 +129,5 @@ export function modelResourceOf(model: ModelDefinition): ModelResource {
     ...metadata,
     entryETag: digests?.entryETag ?? null,
     chunks: digests?.chunks ?? [],
-  }
-}
-
-/**
- * Compose the legacy snapshot from the new read resources plus the prompt
- * lineage read. No prompt body is fetched or hashed: agent bodies stay empty
- * by type (the snapshot agent has no `body`), model prompts are the server's
- * effective lineage text, and digest metadata comes straight from the server.
- */
-export function composeControlSnapshot(input: SnapshotReadInput): ControlSnapshot {
-  const sysPrompts = new Map(input.promptLineage.models.map((model) => [model.name, model.sysPrompt] as const))
-  const agents: SnapshotAgent[] = input.agents.agents.map((agent) => {
-    const { entryETag, chunks, diagnostics: _diagnostics, ...metadata } = agent
-    return { ...metadata, digests: { entryETag, chunks } }
-  })
-  const models: ModelDefinition[] = input.models.models.map((model) => {
-    const { entryETag, chunks, ...metadata } = model
-    const sysPrompt = sysPrompts.get(model.modelName)
-    return {
-      ...metadata,
-      ...(sysPrompt === undefined ? {} : { sysPrompt }),
-      ...(entryETag === null ? {} : { digests: { entryETag, chunks } }),
-    }
-  })
-  return {
-    agents,
-    models,
-    aliases: input.aliases.aliases,
-    registryLayers: input.registryLayers.registryLayers,
-    agentDiagnostics: input.findings.agentDiagnostics,
-    aliasDiagnostics: input.findings.aliasDiagnostics,
-    findings: input.findings.findings,
-    assemblies: input.assemblies.assemblies,
-    scope: input.state.scope,
   }
 }

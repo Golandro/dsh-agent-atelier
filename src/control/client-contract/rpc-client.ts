@@ -14,21 +14,32 @@ import {
   ControlClientError,
   errorMessage,
   groupAvailabilityResultOrThrow,
-  groupSelectionResultError,
   groupSelectionResultOrThrow,
   isAbortError,
   reportOrThrow,
   throwIfAborted,
 } from './client-errors.ts'
+import { resolveCallCwd } from './call-scope.ts'
+import {
+  groupAvailabilityReportShapeProblem,
+  groupSelectionAcceptedFrameOf,
+  groupSelectionCommittedFrameOf,
+  groupSelectionErrorResultOf,
+  groupSelectionMetaOf,
+  groupSelectionReportShapeProblem,
+  groupSelectionStateFrameOf,
+  isGroupSelectionReport,
+} from './group-selection-client.ts'
 import { previewViewOf } from './preview.ts'
-import { composeControlSnapshot } from './read-resources.ts'
 import {
   resourceWriteMethodOf,
+  resourceWriteOutcomeOf,
   resourceWriteStatusOf,
   resourceWriteUnchanged,
 } from './resource-write-port.ts'
+import { createRpcLegacySurface } from './rpc-legacy.ts'
 
-import type { ControlClientOptions } from './call-contract.ts'
+import type { ControlClient, ControlClientOptions } from './call-contract.ts'
 import type { ControlClientWithCapabilities } from './capabilities.ts'
 import type {
   EndpointChainPayload,
@@ -62,7 +73,6 @@ import type { RegistryView, RegistryViewQuery } from '../registry-view.ts'
 import type { AgentDetailPayload } from '../document/index.ts'
 import type { DocumentEdit } from '../document/types.ts'
 import type {
-  ControlSnapshot,
   ControlStatePayload,
 } from './read-contract.ts'
 import type {
@@ -74,7 +84,6 @@ import type {
   GroupSelectionStreamFrame,
   GroupSelectionWriteReport,
 } from '../group-write-contract.ts'
-import type { GroupSelectionOperationKind } from '../group-operation.ts'
 import type { RegistryEdit } from '../registry-edit-contract.ts'
 import type { WriteRejection, WriteReport } from '../write-contract.ts'
 import type { AliasDefinition, PromptPreviewResponse } from '../../contract/index.ts'
@@ -303,7 +312,7 @@ type JsonRecord = Record<string, unknown>
 
 /** The RPC adapter: one `ControlClient` over the shared endpoint handler. */
 export function createRpcControlClient(options: RpcControlClientOptions): ControlClientWithCapabilities {
-  const scopeOf = (call: ControlClientOptions | undefined): string | undefined => call?.cwd ?? options.cwd
+  const scopeOf = (call: ControlClientOptions | undefined): string | undefined => resolveCallCwd(call, options)
 
   async function invoke<Value>(
     action: (namespace: AgentAtelierRpcNamespace, cwd: string | undefined, signal: AbortSignal | undefined) => Promise<RpcControlResult<Value>>,
@@ -359,50 +368,8 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     return { kind: 'fresh', value: read.value, token: read.etag }
   }
 
-  async function composedSnapshot(call: ControlClientOptions | undefined): Promise<ControlSnapshot> {
-    const state = await invoke((namespace, cwd, signal) => namespace.snapshot(cwd, signal), call)
-    const [agents, models, aliases, findings, assemblies, registryLayers, promptLineage] = await Promise.all([
-      invoke((namespace, cwd, signal) => namespace.listAgents(cwd, signal), call),
-      invoke((namespace, cwd, signal) => namespace.listModels(cwd, signal), call),
-      invoke((namespace, cwd, signal) => namespace.listAliases(cwd, signal), call),
-      invoke((namespace, cwd, signal) => namespace.findings(cwd, signal), call),
-      invoke((namespace, cwd, signal) => namespace.assemblies(cwd, signal), call),
-      invoke((namespace, cwd, signal) => namespace.registryLayers(cwd, signal), call),
-      invoke((namespace, cwd, signal) => namespace.promptLineage(cwd, signal), call),
-    ])
-    return composeControlSnapshot({
-      state: state.value,
-      agents,
-      models,
-      aliases,
-      findings,
-      assemblies,
-      registryLayers,
-      promptLineage: promptLineage.value,
-    })
-  }
-
-  interface GroupSelectionMeta {
-    readonly group: string
-    readonly layer: string
-    readonly operation: GroupSelectionOperationKind
-    readonly entry?: string
-  }
-
-  function groupSelectionMetaOf(request: GroupSelectionRequest): GroupSelectionMeta {
-    const operation = typeof request.operation === 'string' ? request.operation : request.operation.kind
-    const innerEntry = typeof request.operation === 'object' ? request.operation.entry : undefined
-    const entry = innerEntry ?? request.entry
-    return {
-      group: request.group,
-      layer: request.layer,
-      operation,
-      ...(entry === undefined ? {} : { entry }),
-    }
-  }
-
   async function planGroupSelection(request: GroupSelectionRequest, call?: ControlClientOptions): Promise<GroupSelectionPlan> {
-    const cwd = call?.cwd ?? options.cwd ?? request.cwd
+    const cwd = resolveCallCwd(call, options, request)
     const payload = await invoke(
       (namespace, mountedCwd, signal) => namespace.planGroupSelection(request, cwd ?? mountedCwd, signal),
       call,
@@ -427,7 +394,7 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     if (namespace === undefined) {
       throw new ControlClientError(503, 'unavailable', 'the agent-atelier RPC namespace is not mounted')
     }
-    const cwd = call?.cwd ?? options.cwd ?? request.cwd
+    const cwd = resolveCallCwd(call, options, request)
     const wantsStream = call?.mode === 'stream' || request.mode === 'stream'
     const outgoing: GroupSelectionRequest = call?.mode === 'stream' && request.mode === undefined
       ? { ...request, mode: 'stream' }
@@ -441,36 +408,19 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     const emitAccepted = (): void => {
       if (!wantsStream || acceptedSent) return
       acceptedSent = true
-      emit({
-        kind: 'accepted',
-        cwd: cwd ?? null,
-        ...meta,
-        ...(outgoing.base === undefined ? {} : { base: outgoing.base }),
-      })
+      emit(groupSelectionAcceptedFrameOf({ cwd: cwd ?? null, meta, base: outgoing.base }))
     }
     const errorFromControl = (error: ControlClientError, cwdEcho: string | null): ControlClientError => {
       if (wantsStream) {
         emitAccepted()
-        const result: GroupSelectionApplyResult | { readonly kind: 'error'; readonly code: string; readonly message: string } =
-          error.code === 'stale-plan'
-            ? { kind: 'stale-plan' }
-            : error.code === 'edit-rejected'
-              ? { kind: 'plan-rejected', rejections: error.rejections ?? [] }
-              : error.report !== undefined && isGroupSelectionReport(error.report)
-                ? { kind: 'report', report: error.report }
-                : { kind: 'error', code: error.code, message: error.message }
-        const report = error.report !== undefined && isGroupSelectionReport(error.report) ? error.report : undefined
-        emit({
-          kind: 'state',
+        const errorOutcome = groupSelectionErrorResultOf(error)
+        emit(groupSelectionStateFrameOf({
           cwd: cwdEcho,
-          ...meta,
-          result,
-          ...(report === undefined ? {} : { report }),
-          ...(report?.selection === undefined ? {} : { selection: report.selection }),
-          ...(report?.resolution === undefined ? {} : { resolution: report.resolution }),
-          ...(report?.unchanged === undefined ? {} : { unchanged: true }),
+          meta,
+          result: errorOutcome.result,
+          report: errorOutcome.report,
           error: { code: error.code, message: error.message },
-        })
+        }))
       }
       return error
     }
@@ -479,19 +429,16 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
         throw new ControlClientError(500, 'internal', 'control RPC group selection stream ended without a state frame')
       }
       emitAccepted()
-      const failure = frame.result.kind === 'error' ? undefined : groupSelectionResultError(frame.result)
-      const streamError = frame.error ?? (frame.result.kind === 'error'
-        ? { code: frame.result.code, message: frame.result.message }
-        : failure === undefined ? undefined : { code: failure.code, message: failure.message })
-      emit({
-        ...frame,
+      emit(groupSelectionStateFrameOf({
         cwd: frame.cwd ?? cwdEcho,
-        ...(streamError === undefined ? {} : { error: streamError }),
-      })
+        meta: { group: frame.group, layer: frame.layer, operation: frame.operation },
+        result: frame.result,
+        error: frame.error,
+      }))
       if (frame.result.kind === 'error') {
         throw new ControlClientError(500, 'internal', frame.result.message)
       }
-      if (frame.result.kind === 'report' && !isValidGroupSelectionReport(frame.result.report)) {
+      if (frame.result.kind === 'report' && groupSelectionReportShapeProblem(frame.result.report) !== undefined) {
         throw new ControlClientError(500, 'internal', 'control RPC group selection stream returned an invalid report')
       }
       return groupSelectionResultOrThrow(frame.result)
@@ -513,42 +460,17 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
       } else {
         throw new ControlClientError(500, 'internal', 'control RPC applyGroupSelection returned an invalid payload')
       }
-      if (domain.kind === 'report' && !isValidGroupSelectionReport(domain.report)) {
+      if (domain.kind === 'report' && groupSelectionReportShapeProblem(domain.report) !== undefined) {
         throw new ControlClientError(500, 'internal', 'control RPC applyGroupSelection returned an invalid report')
       }
       if (wantsStream) {
         emitAccepted()
         if (domain.kind === 'report' && domain.report.changed) {
-          emit({
-            kind: 'committed',
-            cwd: cwdEcho,
-            ...meta,
-            report: domain.report,
-          })
+          emit(groupSelectionCommittedFrameOf({ cwd: cwdEcho, meta, report: domain.report }))
         }
-        const report = domain.kind === 'report' ? domain.report : undefined
-        const resultForFrame = domain.kind === 'report' && domain.report.outcome !== 'ok'
-          ? { kind: 'report' as const, report: domain.report }
-          : domain
-        const failure = groupSelectionResultError(domain)
-        emit({
-          kind: 'state',
-          cwd: cwdEcho,
-          ...meta,
-          result: resultForFrame,
-          ...(report === undefined ? {} : { report }),
-          ...(report?.selection === undefined ? {} : { selection: report.selection }),
-          ...(report?.resolution === undefined ? {} : { resolution: report.resolution }),
-          ...(report?.unchanged === undefined ? {} : { unchanged: true }),
-          ...(failure === undefined ? {} : { error: { code: failure.code, message: failure.message } }),
-        })
+        emit(groupSelectionStateFrameOf({ cwd: cwdEcho, meta, result: domain }))
       }
-      try {
-        return groupSelectionResultOrThrow(domain)
-      } catch (error) {
-        if (error instanceof ControlClientError) throw error
-        throw error
-      }
+      return groupSelectionResultOrThrow(domain)
     }
     const consumeIterable = async (
       iterable: AsyncIterable<unknown>,
@@ -703,13 +625,9 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     )
     const report = reportOrThrow(result.report)
     const unchanged = resourceWriteUnchanged(report)
-    if (method === 'DELETE') return { status: 204, unchanged }
+    if (method === 'DELETE') return resourceWriteOutcomeOf<AgentResource>(204, undefined, unchanged)
     const resource = await agentRepresentation(target, call)
-    return {
-      status: resourceWriteStatusOf(method),
-      ...(resource === undefined ? {} : { resource }),
-      unchanged,
-    }
+    return resourceWriteOutcomeOf(resourceWriteStatusOf(method), resource, unchanged)
   }
 
   async function applyModelOutcome(
@@ -724,13 +642,9 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     )
     const report = reportOrThrow(result.report)
     const unchanged = resourceWriteUnchanged(report)
-    if (method === 'DELETE') return { status: 204, unchanged }
+    if (method === 'DELETE') return resourceWriteOutcomeOf<ModelResource>(204, undefined, unchanged)
     const resource = await modelRepresentation(modelName, call)
-    return {
-      status: resourceWriteStatusOf(method),
-      ...(resource === undefined ? {} : { resource }),
-      unchanged,
-    }
+    return resourceWriteOutcomeOf(resourceWriteStatusOf(method), resource, unchanged)
   }
 
   async function applyAliasOutcome(
@@ -745,20 +659,16 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     )
     const report = reportOrThrow(result.report)
     const unchanged = resourceWriteUnchanged(report)
-    if (method === 'DELETE') return { status: 204, unchanged }
+    if (method === 'DELETE') return resourceWriteOutcomeOf<AliasDefinition>(204, undefined, unchanged)
     const resource = await aliasRepresentation(alias, call)
-    return {
-      status: resourceWriteStatusOf(method),
-      ...(resource === undefined ? {} : { resource }),
-      unchanged,
-    }
+    return resourceWriteOutcomeOf(resourceWriteStatusOf(method), resource, unchanged)
   }
 
   async function applyGroupAvailability(
     request: GroupAvailabilityRequest,
     call?: ControlClientOptions,
   ): Promise<GroupAvailabilityWriteReport> {
-    const cwd = call?.cwd ?? options.cwd ?? request.cwd
+    const cwd = resolveCallCwd(call, options, request)
     const payload = await invoke(
       (namespace, mountedCwd, signal) => namespace.applyGroupAvailability(request, cwd ?? mountedCwd, signal),
       call,
@@ -770,30 +680,12 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
     return groupAvailabilityResultOrThrow({ kind: 'report', report })
   }
 
-  return {
-    async snapshot(call) {
-      return await composedSnapshot(call)
-    },
-
-    async compose(agentName, call) {
-      const result = await invoke((namespace, cwd, signal) => namespace.compose(agentName, cwd, signal), call)
-      return result.document
-    },
-
+  const capabilities: Omit<ControlClientWithCapabilities, keyof ControlClient> = {
     async readAgentDetail(target, call) {
       return await invoke(
         (namespace, cwd, signal) => namespace.agentDetail(target.providerId, target.origin, target.agentName, cwd, signal),
         call,
       )
-    },
-
-    async chainReport(agentName, call) {
-      const result = await invoke((namespace, cwd, signal) => namespace.chain(agentName, cwd, signal), call)
-      return {
-        report: result.report,
-        exhausted: result.exhausted,
-        healthObservation: result.healthObservation,
-      }
     },
 
     async readAgentChainReport(target, call) {
@@ -806,25 +698,6 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
         exhausted: result.exhausted,
         healthObservation: result.healthObservation,
       }
-    },
-
-    async plan(_agentName, edits, call) {
-      const result = await invoke((namespace, cwd, signal) => namespace.plan(edits, cwd, signal), call)
-      return result.plan
-    },
-
-    async commit(edits, call) {
-      const result = await invoke((namespace, cwd, signal) => namespace.commit(edits, cwd, signal), call)
-      return reportOrThrow(result.report)
-    },
-
-    async applyRegistryEdit(edit, call) {
-      const result = await invoke((namespace, cwd, signal) => namespace.applyRegistryEdit(edit, cwd, signal), call)
-      return reportOrThrow(result.report)
-    },
-
-    async invalidate(call) {
-      await invoke((namespace, cwd, signal) => namespace.invalidate(cwd, signal), call)
     },
 
     async promptPreview(agentName, call) {
@@ -913,6 +786,8 @@ export function createRpcControlClient(options: RpcControlClientOptions): Contro
       return await applyAliasOutcome(alias, edits, call)
     },
   }
+  const legacy = createRpcLegacySurface({ invoke })
+  return { ...capabilities, ...legacy }
 }
 
 /** Map one Remote failure onto the shared client error vocabulary. */
@@ -966,41 +841,19 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
     && typeof (value as { readonly [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function'
 }
 
-function isGroupSelectionReport(value: unknown): value is GroupSelectionWriteReport {
-  return isRecord(value)
-    && typeof value['group'] === 'string'
-    && typeof value['outcome'] === 'string'
-    && Array.isArray(value['results'])
-}
-
-function isValidGroupSelectionReport(value: GroupSelectionWriteReport): boolean {
-  return typeof value.layer === 'string'
-    && typeof value.operation === 'string'
-    && typeof value.changed === 'boolean'
-    && typeof value.writeState === 'string'
-    && Array.isArray(value.digests)
-    && Array.isArray(value.diagnostics)
-}
-
 function readGroupAvailabilityReport(value: unknown): GroupAvailabilityWriteReport {
-  if (!isRecord(value) || typeof value['group'] !== 'string') {
-    throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report')
+  const problem = groupAvailabilityReportShapeProblem(value)
+  if (problem === undefined) return value as unknown as GroupAvailabilityWriteReport
+  switch (problem.kind) {
+    case 'invalid-action':
+      throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report action')
+    case 'invalid-skipped':
+      throw new ControlClientError(500, 'internal', `control RPC applyGroupAvailability returned an invalid report skipped[${problem.index}]`)
+    case 'invalid-unchanged':
+      throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report unchanged')
+    default:
+      throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report')
   }
-  if (value['action'] !== 'open' && value['action'] !== 'close') {
-    throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report action')
-  }
-  if (!Array.isArray(value['results']) || !Array.isArray(value['digests']) || !Array.isArray(value['skipped'])) {
-    throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report')
-  }
-  for (const [index, raw] of value['skipped'].entries()) {
-    if (!isRecord(raw) || typeof raw['name'] !== 'string' || (raw['reason'] !== 'built-in' && raw['reason'] !== 'missing-path')) {
-      throw new ControlClientError(500, 'internal', `control RPC applyGroupAvailability returned an invalid report skipped[${index}]`)
-    }
-  }
-  if (value['unchanged'] !== undefined && value['unchanged'] !== true) {
-    throw new ControlClientError(500, 'internal', 'control RPC applyGroupAvailability returned an invalid report unchanged')
-  }
-  return value as unknown as GroupAvailabilityWriteReport
 }
 
 function isRecord(value: unknown): value is JsonRecord {

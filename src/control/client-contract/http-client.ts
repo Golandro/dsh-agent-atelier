@@ -10,8 +10,21 @@
  */
 import { abortError, CLIENT_MARKER_HEADER, CLIENT_MARKER_VALUE, ControlClientError } from './client-errors.ts'
 import { errorMessage } from './client-errors.ts'
-import { encodeResourcePathSegment, resourceWriteMethodOf, resourceWriteStatusOf } from './resource-write-port.ts'
-import { composeControlSnapshot } from './read-resources.ts'
+import { resolveCallCwd } from './call-scope.ts'
+import { createHttpLegacySurface } from './http-legacy.ts'
+import {
+  groupAvailabilityReportShapeProblem,
+  groupSelectionErrorResultOf,
+  groupSelectionMetaOf,
+  groupSelectionReportShapeProblem,
+  groupSelectionStateFrameOf,
+} from './group-selection-client.ts'
+import {
+  encodeResourcePathSegment,
+  resourceWriteMethodOf,
+  resourceWriteOutcomeOf,
+  resourceWriteStatusOf,
+} from './resource-write-port.ts'
 import { AGENT_SOURCE_RANK } from '../../contract/index.ts'
 import {
   ResultValidationError,
@@ -21,7 +34,7 @@ import {
   validateModelCollectionPayload,
 } from './result-validation.ts'
 
-import type { ControlClientOptions } from './call-contract.ts'
+import type { ControlClient, ControlClientOptions } from './call-contract.ts'
 import type { ControlClientWithCapabilities } from './capabilities.ts'
 import type { PromptLineageView } from '../prompt-lineage.ts'
 import type {
@@ -40,7 +53,6 @@ import type { RegistryView, RegistryViewQuery } from '../registry-view.ts'
 import type { AgentDetailPayload, ComposedAgentDocument } from '../document/index.ts'
 import type { DocumentEdit } from '../document/types.ts'
 import type {
-  ControlSnapshot,
   ControlStatePayload,
 } from './read-contract.ts'
 import type {
@@ -49,7 +61,6 @@ import type {
   GroupSelectionRequest,
   GroupSelectionWriteReport,
 } from '../group-write-contract.ts'
-import type { GroupSelectionOperationKind } from '../group-operation.ts'
 import type { RegistryEdit } from '../registry-edit-contract.ts'
 import type { WritePlan, WriteRejection, WriteReport } from '../write-contract.ts'
 import type { GroupSelectionApplyOptions } from './group-selection-port.ts'
@@ -97,7 +108,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
   ): Promise<RawResponse> {
     const signal = call?.signal
     if (isAborted(signal)) throw abortError()
-    const cwd = call?.cwd ?? options.cwd
+    const cwd = resolveCallCwd(call, options)
     const search = new URLSearchParams()
     if (cwdPlacement === 'query' && cwd !== undefined) search.set('cwd', cwd)
     if (query !== undefined) {
@@ -170,7 +181,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     status: number,
     body: JsonRecord,
   ): { readonly status: 200 | 201 | 204; readonly resource?: Resource | undefined; readonly unchanged: boolean } {
-    if (status === 204) return { status: 204, unchanged: false }
+    if (status === 204) return resourceWriteOutcomeOf<Resource>(204, undefined, false)
     if (status !== 200 && status !== 201) {
       throw new ControlClientError(500, 'internal', `control route resource write returned unexpected status ${status}`)
     }
@@ -179,11 +190,11 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     }
     const unchanged = body.unchanged === true
     const { unchanged: _unchanged, ...resource } = body
-    return {
+    return resourceWriteOutcomeOf(
       status,
-      ...(Object.keys(resource).length === 0 ? {} : { resource: resource as unknown as Resource }),
+      Object.keys(resource).length === 0 ? undefined : resource as unknown as Resource,
       unchanged,
-    }
+    )
   }
 
   async function writePlanRequest(
@@ -256,40 +267,39 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     return readRegistryView(body)
   }
 
-  async function composedSnapshot(call: ControlClientOptions | undefined): Promise<ControlSnapshot> {
-    const state = stateValue(await request('state', 'GET', undefined, call))
-    const [agentsBody, modelsBody, aliasesBody, findingsBody, assembliesBody, layersBody, lineageBody] = await Promise.all([
-      request('agents', 'GET', undefined, call),
-      request('models', 'GET', undefined, call),
-      request('aliases', 'GET', undefined, call),
-      request('findings', 'GET', undefined, call),
-      request('assemblies', 'GET', undefined, call),
-      request('registry-layers', 'GET', undefined, call),
-      request('prompt-lineage', 'GET', undefined, call),
-    ])
-    return composeControlSnapshot({
-      state,
-      agents: validatedResult(() => validateAgentCollectionPayload(agentsBody, 'listAgents')),
-      models: validatedResult(() => validateModelCollectionPayload(modelsBody, 'listModels')),
-      aliases: validatedResult(() => validateAliasCollectionPayload(aliasesBody, 'listAliases')),
-      findings: readFindingsPayload(findingsBody),
-      assemblies: readAssembliesPayload(assembliesBody),
-      registryLayers: readRegistryLayersPayload(layersBody),
-      promptLineage: readPromptLineage(lineageBody),
-    })
+  function readChainReportPayload(body: JsonRecord): AgentChainReport {
+    const report = readField<ChainResolutionReport>(body, 'report')
+    // Two wire fields, one domain shape: the exhausted flag is checked, not
+    // defaulted, so a schema drift cannot read as "the chain resolved".
+    const exhausted = body.exhausted
+    if (typeof exhausted !== 'boolean') {
+      throw new ControlClientError(500, 'internal', 'control route response is missing "exhausted"')
+    }
+    return { report, exhausted, healthObservation: readHealthObservation(body) }
   }
-  return {
-    async snapshot(call) {
-      return await composedSnapshot(call)
+
+  const legacy = createHttpLegacySurface({
+    request: (endpoint, method, payload, call, query, cwdPlacement) =>
+      request(endpoint, method, payload, call, query, cwdPlacement),
+    snapshotReaders: {
+      state: stateValue,
+      agents: (body) => validatedResult(() => validateAgentCollectionPayload(body, 'listAgents')),
+      models: (body) => validatedResult(() => validateModelCollectionPayload(body, 'listModels')),
+      aliases: (body) => validatedResult(() => validateAliasCollectionPayload(body, 'listAliases')),
+      findings: readFindingsPayload,
+      assemblies: readAssembliesPayload,
+      registryLayers: readRegistryLayersPayload,
+      promptLineage: readPromptLineage,
     },
+    composeDocument: (body) => readField<ComposedAgentDocument>(body, 'document'),
+    chainReport: readChainReportPayload,
+    writePlan: (body) => readField<WritePlan>(body, 'plan'),
+  })
+
+  const capabilities: Omit<ControlClientWithCapabilities, keyof ControlClient> = {
 
     async readSnapshot(call) {
       return await requestRead('state', stateValue, call)
-    },
-
-    async compose(agentName, call) {
-      const body = await request('compose', 'POST', { agentName }, call)
-      return readField<ComposedAgentDocument>(body, 'document')
     },
 
     async readAgentDetail(target, call) {
@@ -297,41 +307,9 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       return readAgentDetailPayload(body)
     },
 
-    async chainReport(agentName, call) {
-      const body = await request('chain', 'POST', { agentName }, call)
-      const report = readField<ChainResolutionReport>(body, 'report')
-      // Two wire fields, one domain shape: the exhausted flag is checked, not
-      // defaulted, so a schema drift cannot read as "the chain resolved".
-      const exhausted = body.exhausted
-      if (typeof exhausted !== 'boolean') {
-        throw new ControlClientError(500, 'internal', 'control route response is missing "exhausted"')
-      }
-      return { report, exhausted, healthObservation: readHealthObservation(body) } satisfies AgentChainReport
-    },
-
     async readAgentChainReport(target, call) {
       const body = await request(agentResourceEndpoint(target, 'chain-report'), 'GET', undefined, call)
-      const report = readField<ChainResolutionReport>(body, 'report')
-      const exhausted = body.exhausted
-      if (typeof exhausted !== 'boolean') {
-        throw new ControlClientError(500, 'internal', 'control route response is missing "exhausted"')
-      }
-      return { report, exhausted, healthObservation: readHealthObservation(body) } satisfies AgentChainReport
-    },
-
-    async plan(agentName, edits: readonly DocumentEdit[], call) {
-      const body = await request('plan', 'POST', { agentName, edits }, call)
-      return readField<WritePlan>(body, 'plan')
-    },
-
-    async commit(edits: readonly DocumentEdit[], call) {
-      const body = await request('commit', 'POST', { edits }, call)
-      return readWriteReport(body)
-    },
-
-    async applyRegistryEdit(edit: RegistryEdit, call) {
-      const body = await request('registry', 'POST', { edit }, call)
-      return readWriteReport(body)
+      return readChainReportPayload(body)
     },
 
     /**
@@ -390,14 +368,8 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       return await requestRead('prompt-lineage', readPromptLineage, call)
     },
 
-    async invalidate(call) {
-      // The cache resource takes the soft cwd boundary as its strict query;
-      // user-global has no cwd and leaves the query empty.
-      await request('cache', 'DELETE', undefined, call, undefined, 'query')
-    },
-
     async planGroupSelection(requestBody, call) {
-      const cwd = call?.cwd ?? options.cwd ?? requestBody.cwd
+      const cwd = resolveCallCwd(call, options, requestBody)
       const payload = { ...groupSelectionBodyOf(requestBody), ...(cwd === undefined ? {} : { cwd }) }
       const body = await request('model-groups/selection/plan', 'POST', payload, call)
       const plan = body.plan
@@ -408,7 +380,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
     },
 
     async applyGroupSelection(requestBody, call) {
-      const cwd = call?.cwd ?? options.cwd ?? requestBody.cwd
+      const cwd = resolveCallCwd(call, options, requestBody)
       const payload = { ...groupSelectionBodyOf(requestBody), ...(cwd === undefined ? {} : { cwd }) }
       const streamCall: GroupSelectionApplyOptions = call ?? {}
       const wantsStream = streamCall.mode === 'stream' || requestBody.mode === 'stream'
@@ -418,16 +390,11 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
         const report = readGroupSelectionWriteReport(body['report'])
         const responseCwd = body['cwd'] === null || typeof body['cwd'] === 'string' ? body['cwd'] as string | null : null
         if (wantsStream) {
-          streamCall.onFrame?.({
-            kind: 'state',
+          streamCall.onFrame?.(groupSelectionStateFrameOf({
             cwd: responseCwd,
-            ...meta,
+            meta,
             result: { kind: 'report', report },
-            report,
-            ...(report.selection === undefined ? {} : { selection: report.selection }),
-            ...(report.resolution === undefined ? {} : { resolution: report.resolution }),
-            ...(report.unchanged === undefined ? {} : { unchanged: true }),
-          })
+          }))
         }
         return report
       } catch (error) {
@@ -437,34 +404,26 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
           const code = controlled?.code ?? 'internal'
           const message = controlled?.message ?? errorMessage(error)
           const cwdEcho = controlled?.cwd ?? null
-          const report = controlled?.report !== undefined && isGroupSelectionReport(controlled.report)
-            ? controlled.report
-            : undefined
-          const result = code === 'stale-plan'
-            ? { kind: 'stale-plan' as const }
-            : code === 'edit-rejected'
-              ? { kind: 'plan-rejected' as const, rejections: controlled?.rejections ?? [] }
-              : report !== undefined
-                ? { kind: 'report' as const, report }
-                : { kind: 'error' as const, code, message }
-          streamCall.onFrame?.({
-            kind: 'state',
-            cwd: cwdEcho,
-            ...meta,
-            result,
-            ...(report === undefined ? {} : { report }),
-            ...(report?.selection === undefined ? {} : { selection: report.selection }),
-            ...(report?.resolution === undefined ? {} : { resolution: report.resolution }),
-            ...(report?.unchanged === undefined ? {} : { unchanged: true }),
-            error: { code, message },
+          const errorOutcome = groupSelectionErrorResultOf({
+            code,
+            message,
+            rejections: controlled?.rejections,
+            report: controlled?.report,
           })
+          streamCall.onFrame?.(groupSelectionStateFrameOf({
+            cwd: cwdEcho,
+            meta,
+            result: errorOutcome.result,
+            report: errorOutcome.report,
+            error: { code, message },
+          }))
         }
         throw error
       }
     },
 
     async applyGroupAvailability(requestBody, call) {
-      const cwd = call?.cwd ?? options.cwd ?? requestBody.cwd
+      const cwd = resolveCallCwd(call, options, requestBody)
       const payload = { ...(requestBody as unknown as JsonRecord), ...(cwd === undefined ? {} : { cwd }) }
       const body = await request('model-groups/availability', 'PATCH', payload, call)
       return readGroupAvailabilityWriteReport(body['report'])
@@ -479,7 +438,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       const payload: JsonRecord = { edits, ...(call?.base === undefined ? {} : { base: call.base }) }
       const { status, body } = await resourceWriteRequest(agentWriteEndpoint(target), method, payload, call)
       const outcome = parseResourceWriteOutcome<AgentResource>(status, body)
-      return { ...outcome, status: outcome.status === 204 ? 204 : resourceWriteStatusOf(method) }
+      return resourceWriteOutcomeOf(outcome.status === 204 ? 204 : resourceWriteStatusOf(method), outcome.resource, outcome.unchanged)
     },
 
     async planModelWrite(modelName, edits, call) {
@@ -491,7 +450,7 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       const payload: JsonRecord = { edits, ...(call?.base === undefined ? {} : { base: call.base }) }
       const { status, body } = await resourceWriteRequest(modelWriteEndpoint(modelName), method, payload, call)
       const outcome = parseResourceWriteOutcome<ModelResource>(status, body)
-      return { ...outcome, status: outcome.status === 204 ? 204 : resourceWriteStatusOf(method) }
+      return resourceWriteOutcomeOf(outcome.status === 204 ? 204 : resourceWriteStatusOf(method), outcome.resource, outcome.unchanged)
     },
 
     async planAliasWrite(alias, edits, call) {
@@ -503,9 +462,10 @@ export function createHttpControlClient(options: HttpControlClientOptions = {}):
       const payload: JsonRecord = { edits, ...(call?.base === undefined ? {} : { base: call.base }) }
       const { status, body } = await resourceWriteRequest(aliasWriteEndpoint(alias), method, payload, call)
       const outcome = parseResourceWriteOutcome<AliasDefinition>(status, body)
-      return { ...outcome, status: outcome.status === 204 ? 204 : resourceWriteStatusOf(method) }
+      return resourceWriteOutcomeOf(outcome.status === 204 ? 204 : resourceWriteStatusOf(method), outcome.resource, outcome.unchanged)
     },
   }
+  return { ...capabilities, ...legacy }
 }
 
 /** Serialize one relation-projection query; absent optional fields stay absent. */
@@ -703,57 +663,6 @@ function readField<T>(body: JsonRecord, field: string): T {
   return value as T
 }
 
-/**
- * Read a legacy write response's report. `WriteReport.digests` is required
- * (#249/#256); the client only checks the opaque metadata's shape and never
- * computes or re-orders digests.
- */
-function readWriteReport(body: JsonRecord): WriteReport {
-  const report = body.report
-  if (!isRecord(report)) throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "report"')
-  if (!Array.isArray(report.results)) throw new ControlClientError(500, 'internal', 'control route report is missing its "results" array')
-  readWriteDigests(report.digests)
-  return report as unknown as WriteReport
-}
-
-function readWriteDigests(value: unknown): void {
-  if (!Array.isArray(value)) throw new ControlClientError(500, 'internal', 'control route report is missing its "digests" array')
-  let previousResourceId: string | undefined
-  for (const [index, raw] of value.entries()) {
-    if (!isRecord(raw)) throw new ControlClientError(500, 'internal', `control route report digests[${index}] must be an object`)
-    const resourceId = raw.resourceId
-    if (typeof resourceId !== 'string' || !/^(?:agent|model):.+$/u.test(resourceId)) {
-      throw new ControlClientError(500, 'internal', `control route report digests[${index}].resourceId must be agent:<name> or model:<name>`)
-    }
-    if (previousResourceId !== undefined && !(previousResourceId < resourceId)) {
-      throw new ControlClientError(500, 'internal', 'control route report digests must be sorted by resourceId ascending')
-    }
-    previousResourceId = resourceId
-    const entryETag = raw.entryETag
-    if (entryETag !== null && (typeof entryETag !== 'string' || entryETag.length === 0)) {
-      throw new ControlClientError(500, 'internal', `control route report digests[${index}].entryETag must be a nonempty string or null`)
-    }
-    if (!Array.isArray(raw.chunks)) throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks must be an array`)
-    if ((entryETag === null) !== (raw.chunks.length === 0)) {
-      throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks must be empty exactly when entryETag is null`)
-    }
-    let previousSlot = -1
-    for (const [chunkIndex, rawChunk] of raw.chunks.entries()) {
-      if (!isRecord(rawChunk)) throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks[${chunkIndex}] must be an object`)
-      if (typeof rawChunk.slot !== 'number' || !Number.isInteger(rawChunk.slot) || rawChunk.slot < 0) {
-        throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks[${chunkIndex}].slot must be a nonnegative integer`)
-      }
-      if (rawChunk.slot <= previousSlot) {
-        throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks must be sorted by slot ascending`)
-      }
-      previousSlot = rawChunk.slot
-      if (typeof rawChunk.etag !== 'string' || rawChunk.etag.length === 0) {
-        throw new ControlClientError(500, 'internal', `control route report digests[${index}].chunks[${chunkIndex}].etag must be a nonempty string`)
-      }
-    }
-  }
-}
-
 /** Serialize one group-selection request body for the PATCH / plan routes. */
 function groupSelectionBodyOf(request: GroupSelectionRequest): JsonRecord {
   // Preserve the caller's envelope shape so malformed extra/misplaced fields
@@ -761,81 +670,64 @@ function groupSelectionBodyOf(request: GroupSelectionRequest): JsonRecord {
   return { ...(request as unknown as JsonRecord) }
 }
 
-/** Echo metadata used when a client-side stream callback is synthesised from a unary answer. */
-function groupSelectionMetaOf(request: GroupSelectionRequest): {
-  readonly group: string
-  readonly layer: string
-  readonly operation: GroupSelectionOperationKind
-  readonly entry?: string
-} {
-  const operation: GroupSelectionOperationKind = typeof request.operation === 'string'
-    ? request.operation
-    : request.operation.kind
-  return {
-    group: request.group,
-    layer: request.layer,
-    operation,
-    ...(request.entry === undefined ? {} : { entry: request.entry }),
-  }
-}
-
-function isGroupSelectionReport(value: unknown): value is GroupSelectionWriteReport {
-  return isRecord(value) && typeof value['group'] === 'string' && typeof value['outcome'] === 'string'
-    && Array.isArray(value['results'])
-}
-
 /** Validate the group-selection report shape; malformed 2xx bodies are protocol errors. */
 function readGroupSelectionWriteReport(value: unknown): GroupSelectionWriteReport {
-  if (!isRecord(value)) throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "report"')
-  if (typeof value['group'] !== 'string' || typeof value['layer'] !== 'string' || typeof value['operation'] !== 'string') {
-    throw new ControlClientError(500, 'internal', 'control route group selection report is missing group/layer/operation')
-  }
-  if (typeof value['outcome'] !== 'string') {
-    throw new ControlClientError(500, 'internal', 'control route group selection report is missing "outcome"')
-  }
-  if (typeof value['writeState'] !== 'string') {
-    throw new ControlClientError(500, 'internal', 'control route group selection report is missing "writeState"')
-  }
-  if (typeof value['changed'] !== 'boolean') {
-    throw new ControlClientError(500, 'internal', 'control route group selection report is missing "changed"')
-  }
-  if (!Array.isArray(value['results']) || !Array.isArray(value['digests'])) {
-    throw new ControlClientError(500, 'internal', 'control route group selection report is missing results/digests arrays')
-  }
-  if (!Array.isArray(value['diagnostics'])) {
-    throw new ControlClientError(500, 'internal', 'control route group selection report is missing "diagnostics"')
+  const problem = groupSelectionReportShapeProblem(value)
+  if (problem !== undefined) {
+    throw new ControlClientError(500, 'internal', groupSelectionReportProblemMessage(problem))
   }
   return value as unknown as GroupSelectionWriteReport
 }
 
+function groupSelectionReportProblemMessage(problem: ReturnType<typeof groupSelectionReportShapeProblem>): string {
+  switch (problem) {
+    case 'not-object':
+      return 'control route response is missing or invalid "report"'
+    case 'missing-meta':
+      return 'control route group selection report is missing group/layer/operation'
+    case 'missing-outcome':
+      return 'control route group selection report is missing "outcome"'
+    case 'missing-write-state':
+      return 'control route group selection report is missing "writeState"'
+    case 'missing-changed':
+      return 'control route group selection report is missing "changed"'
+    case 'missing-results-digests':
+      return 'control route group selection report is missing results/digests arrays'
+    case 'missing-diagnostics':
+      return 'control route group selection report is missing "diagnostics"'
+    default:
+      return 'control route group selection report is invalid'
+  }
+}
+
 /** Validate the group-availability report shape; malformed 2xx bodies are protocol errors. */
 function readGroupAvailabilityWriteReport(value: unknown): GroupAvailabilityWriteReport {
-  if (!isRecord(value)) throw new ControlClientError(500, 'internal', 'control route response is missing or invalid "report"')
-  if (typeof value['group'] !== 'string') {
-    throw new ControlClientError(500, 'internal', 'control route group availability report is missing "group"')
-  }
-  const action = value['action']
-  if (action !== 'open' && action !== 'close') {
-    throw new ControlClientError(500, 'internal', 'control route group availability report has an invalid "action"')
-  }
-  if (!Array.isArray(value['results'])) {
-    throw new ControlClientError(500, 'internal', 'control route group availability report is missing its "results" array')
-  }
-  if (!Array.isArray(value['digests'])) {
-    throw new ControlClientError(500, 'internal', 'control route group availability report is missing its "digests" array')
-  }
-  if (!Array.isArray(value['skipped'])) {
-    throw new ControlClientError(500, 'internal', 'control route group availability report is missing its "skipped" array')
-  }
-  for (const [index, raw] of value['skipped'].entries()) {
-    if (!isRecord(raw) || typeof raw['name'] !== 'string' || (raw['reason'] !== 'built-in' && raw['reason'] !== 'missing-path')) {
-      throw new ControlClientError(500, 'internal', `control route group availability report skipped[${index}] is invalid`)
-    }
-  }
-  if (value['unchanged'] !== undefined && value['unchanged'] !== true) {
-    throw new ControlClientError(500, 'internal', 'control route group availability report has an invalid "unchanged"')
+  const problem = groupAvailabilityReportShapeProblem(value)
+  if (problem !== undefined) {
+    throw new ControlClientError(500, 'internal', groupAvailabilityReportProblemMessage(problem))
   }
   return value as unknown as GroupAvailabilityWriteReport
+}
+
+function groupAvailabilityReportProblemMessage(problem: NonNullable<ReturnType<typeof groupAvailabilityReportShapeProblem>>): string {
+  switch (problem.kind) {
+    case 'not-object':
+      return 'control route response is missing or invalid "report"'
+    case 'missing-group':
+      return 'control route group availability report is missing "group"'
+    case 'invalid-action':
+      return 'control route group availability report has an invalid "action"'
+    case 'missing-results':
+      return 'control route group availability report is missing its "results" array'
+    case 'missing-digests':
+      return 'control route group availability report is missing its "digests" array'
+    case 'missing-skipped':
+      return 'control route group availability report is missing its "skipped" array'
+    case 'invalid-skipped':
+      return `control route group availability report skipped[${problem.index}] is invalid`
+    case 'invalid-unchanged':
+      return 'control route group availability report has an invalid "unchanged"'
+  }
 }
 
 /** Read and validate the shared top-level observation state of a route body. */

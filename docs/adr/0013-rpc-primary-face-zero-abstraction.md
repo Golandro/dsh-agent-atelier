@@ -2,6 +2,14 @@
 
 状态：**2026-12-21 落定**（来源：map [#197](https://github.com/Golandro/dsh-agent-atelier/issues/197)；研究记录 [2026-12-21-endpoint-seam-typert-rpc.md](../research/2026-12-21-endpoint-seam-typert-rpc.md)）。本文修订 [ADR-0004](0004-runtime-cordis-service-base.md) 的宿主翼运行期边界（见该 ADR 的 #197 修订）；只记决策摘要与指针，符号真相在 `src/`。
 
+**修订（#305 / #291）**：按 map #291 的 W2 裁决薄化三传输适配器并隔离 legacy 兼容外层（连同 #304 已落地的 31→33 严格身份方法与共享结果校验器）：
+
+- **共享纯模块收敛进 browser-safe `client-contract`**：新增 `call-scope.ts`（调用级 cwd 优先级 `call.cwd` > 构造默认 > 组请求 cwd；软边界归一只留 `control/endpoint.ts` 的 `normalizeEndpointCwd`，内存仍在 core 边界归一）、`group-selection-client.ts`（请求元数据提取、错误→终态结果、流式 accepted / committed / state 帧组装与组选 / 组可用性报告形状判定）与 `resource-write-port.ts` 的 `resourceWriteOutcomeOf`；`client-errors.ts` 收敛适配器中立的 `writeInternalError` / `resourceWriteError`（保留 `composeError`）。复用 #304 的 `result-validation.ts` 不另建第二校验器。
+- **传输适配器只管传输**：HTTP 适配器保留 base URL、路径段编码、HTTP 方法、marker / content-type 头、cwd 查询 / body 放置、ETag 引号与 304 折叠、HTTP 状态 / body 错误映射与资源写状态响应；RPC 适配器保留命名空间解析与 503 缺失挂载、结果信封校验、RemoteError 翻译、流帧迭代与取消。内存适配器留在父层 `control/client.ts`。
+- **legacy 兼容外层隔离**：冻结 `ControlClient` 的七个成员（`snapshot` / `compose` / `chainReport` / `plan` / `commit` / `applyRegistryEdit` / `invalidate`）在 HTTP / RPC 适配器上各自收进显式外层兼容模块 `http-legacy.ts` / `rpc-legacy.ts`；legacy 路由、响应与错误映射不变，新能力路径不调用 legacy 成员，不建跨传输 legacy 抽象或新兼容子层；`ControlClient` / `ControlClientOptions` 留在 `call-contract.ts`，`ControlClientWithCapabilities` 留在 `capabilities.ts`。
+- **legacy 快照组合隔离**：`composeControlSnapshot` 与 `SnapshotReadInput` 从 `read-resources.ts` 迁入 browser-safe `legacy-snapshot.ts`，只准 HTTP / RPC legacy `snapshot()` 与 legacy 快照兼容测试导入，`read-resources.ts` 只留当前读资源 DTO 与纯投影；`ControlSnapshot` / `SnapshotAgent` 类型仍在 `read-contract.ts`。矩阵与 self-test 新增导入隔离守卫。
+- **不改范围**：不拆 `endpoint.ts` / `core.ts`，不做 W3 写内核与写后表示重构；不新增请求 DSL、拦截器框架、跨传输 legacy 抽象、兼容子层、包 export 或 Cordis 服务键。
+
 **修订（#285 / W1-4）**：读面同构定义、chunk 两面分工与模型详情内容清单令牌落地，并关闭 map #271 遗留 Fog「RPC 与 REST 读面同构」。
 
 - **读面同构**：同一领域读模型经共享 handler / 领域投影在 REST 与 RPC 两面提供时，资源身份、字段名、字段语义、排序、空值 / 缺席规则、错误码与 `cwd` 软边界保持一致；RPC 以单一 `agent-atelier` 命名空间的具名方法与结构化结果承载，REST 以资源路径、HTTP 方法 / 状态码与传输适配承载（如 `text/plain`、带引号强 ETag、条件请求 304，以及用 REST header 表达 RPC `{ value, etag }` 的等价值）。两面不互相派生路由或方法名、不建 endpoint ↔ path 映射表；结构化读结果（集合 / 详情 / chunks 数组）在 REST JSON body 与 RPC result 中字段级同构；RPC 的 `compose` 返回 `{ cwd, document }`，REST `POST /compose` 同语义，旧动作 alias 保留既有兼容窗口。

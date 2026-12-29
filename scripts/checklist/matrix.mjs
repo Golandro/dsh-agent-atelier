@@ -55,6 +55,9 @@ const ENTRY_AUTHORIZATION = {
   // #303：可选能力端口迁入 browser-safe client-contract 子层；浏览器层经精确窄入口消费守卫。
   'src/control/client-contract/agent-read-port.ts': { runtime: ['client'], typeOnly: [] },
   'src/control/client-contract/agent-resource-read-port.ts': { runtime: [], typeOnly: [] },
+  // #305：共享纯适配器 helper（cwd 优先级与 group-selection 转换）；父 control 内存适配器运行期消费。
+  'src/control/client-contract/call-scope.ts': { runtime: ['control'], typeOnly: [] },
+  'src/control/client-contract/group-selection-client.ts': { runtime: ['control'], typeOnly: [] },
   'src/control/client-contract/diagnostic-read-port.ts': { runtime: ['client'], typeOnly: [] },
   'src/control/client-contract/group-availability-port.ts': { runtime: ['client'], typeOnly: [] },
   'src/control/client-contract/group-selection-port.ts': { runtime: [], typeOnly: [] },
@@ -92,6 +95,13 @@ const CONTROL_SOURCE_PREFIX = 'src/control/'
 const CALL_CONTRACT_FILE = 'src/control/client-contract/call-contract.ts'
 const CAPABILITIES_FILE = 'src/control/client-contract/capabilities.ts'
 const STRUCTURAL_SLICE_FILE = 'src/control/client-contract/structural-slice.ts'
+const LEGACY_SNAPSHOT_FILE = 'src/control/client-contract/legacy-snapshot.ts'
+// #305：legacy 快照组合只准 HTTP / RPC legacy 兼容外层导入，新能力模块与后续 W3/W4 子包禁止依赖。
+const LEGACY_SNAPSHOT_IMPORTERS = new Set([
+  LEGACY_SNAPSHOT_FILE,
+  'src/control/client-contract/http-legacy.ts',
+  'src/control/client-contract/rpc-legacy.ts',
+])
 const CALL_CONTRACT_ALLOWED_TARGETS = new Set([
   'src/control/document/types.ts',
   'src/control/write-contract.ts',
@@ -132,7 +142,9 @@ const CONTRACT_IMPORTERS = new Set([
   CAPABILITIES_FILE,
   'src/control/client.ts',
   'src/control/client-contract/http-client.ts',
+  'src/control/client-contract/http-legacy.ts',
   'src/control/client-contract/rpc-client.ts',
+  'src/control/client-contract/rpc-legacy.ts',
   'src/control/index.ts',
   'src/control/client-contract/index.ts',
 ])
@@ -549,6 +561,43 @@ function controlPortProblems(root, layers, sourceFiles, scannedImports) {
 }
 
 /**
+ * #305：legacy 快照兼容隔离。`legacy-snapshot.ts` 只准位于 browser-safe 层，
+ * 只准被 HTTP / RPC legacy snapshot 外层模块导入；新能力模块与后续 W3/W4 子包禁止依赖。
+ * `read-resources.ts` 不再导出 `composeControlSnapshot` / `SnapshotReadInput`。
+ */
+function legacySnapshotProblems(root, layers, sourceFiles, scannedImports) {
+  const problems = []
+  const fileSet = new Set(sourceFiles)
+  const realRepo = root === ROOT
+  if (realRepo && !fileSet.has(LEGACY_SNAPSHOT_FILE)) {
+    problems.push('legacy snapshot 隔离：缺少 ' + LEGACY_SNAPSHOT_FILE + '（legacy 快照组合必须独立成模块）')
+  }
+  if (fileSet.has(LEGACY_SNAPSHOT_FILE)) {
+    const layer = layerOf(LEGACY_SNAPSHOT_FILE, layers)
+    if (!isBrowserSafe(layer)) {
+      problems.push('legacy snapshot 隔离：' + LEGACY_SNAPSHOT_FILE + ' 必须在 browserSafe 层（当前为 ' + (layer?.name ?? '不在任何层') + '）')
+    }
+  }
+  for (const rel of sourceFiles) {
+    if (!rel.startsWith(CONTROL_SOURCE_PREFIX)) continue
+    for (const imp of scannedImports.get(rel) ?? []) {
+      if (!imp.source.startsWith('.')) continue
+      const target = resolveRelativeTarget(root, rel, imp.source)
+      if (target !== LEGACY_SNAPSHOT_FILE) continue
+      if (LEGACY_SNAPSHOT_IMPORTERS.has(rel)) continue
+      problems.push('legacy snapshot 隔离：' + rel + ':' + imp.line + ' 导入 "' + imp.source + '"（legacy-snapshot 只准 HTTP / RPC legacy snapshot 外层模块导入，新能力模块与后续 W3/W4 子包禁止依赖）')
+    }
+  }
+  if (fileSet.has('src/control/client-contract/read-resources.ts')) {
+    const text = readFileSync(join(root, 'src/control/client-contract/read-resources.ts'), 'utf8')
+    if (/export\s+(?:function\s+composeControlSnapshot|interface\s+SnapshotReadInput)/.test(text)) {
+      problems.push('legacy snapshot 隔离：src/control/client-contract/read-resources.ts 不得再导出 composeControlSnapshot / SnapshotReadInput')
+    }
+  }
+  return problems
+}
+
+/**
  * 用 TypeScript AST 扫一个模块的 import/export-from：静态、副作用、动态，
  * 以及类型查询 `import('…')`（`ImportTypeNode`，含 `typeof import('…')`）。
  * 不依赖 `lib/`，也不做类型检查——`pnpm run typecheck` 负责那一层。
@@ -757,6 +806,7 @@ export function analyzeImportMatrix(root = ROOT, options = {}) {
   problems.push(...controlImportCycleProblems(relativeEdges, sourceFiles))
   problems.push(...callContractProblems(root, sourceFiles, scannedImports))
   problems.push(...controlPortProblems(root, layers, sourceFiles, scannedImports))
+  problems.push(...legacySnapshotProblems(root, layers, sourceFiles, scannedImports))
   return { problems, files, imports, byLayer }
 }
 

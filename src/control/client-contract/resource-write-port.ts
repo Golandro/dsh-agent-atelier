@@ -83,6 +83,15 @@ export function resourceWriteUnchanged(report: WriteReport): boolean {
   return report.results.every((row) => row.ok && row.unchanged === true)
 }
 
+/** Assemble one face-neutral resource write outcome, omitting an absent resource. */
+export function resourceWriteOutcomeOf<Resource>(
+  status: 200 | 201 | 204,
+  resource: Resource | undefined,
+  unchanged: boolean,
+): ResourceWriteOutcome<Resource> {
+  return { status, ...(resource === undefined ? {} : { resource }), unchanged }
+}
+
 /** Optional single-entity resource write capability on a `ControlClient`. */
 export interface ResourceWritePort {
   /** Preview one agent-document resource write; returns the plan with its opaque `base`. */

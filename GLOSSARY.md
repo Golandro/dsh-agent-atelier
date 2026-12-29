@@ -572,9 +572,9 @@ _Owner_: dsh
 _Avoid_: RPC 主面 / REST 薄包装（旧称，已由 #249 修订）、统一通道（会误读成单一传输）、seam 层（已裁决零抽象）
 
 **客户端控制端口**:
-浏览器控制客户端的端口面：冻结的 `ControlClient` 与十个可选能力端口各自独立（预览、关系投影、提示词继承投影、agent 集合读、agent 资源读、诊断读、读面令牌、组选择写、组可用性写与单实体资源写），唯一全能力聚合为 `ControlClientWithCapabilities`，仅用于适配器 / 连接器 / 契约夹具的类型汇合，不是结构守卫；各端口由规范结构守卫在运行期按全部方法存在性确认，消费者只取需要的端口或切片，不复制接口与守卫。内存、HTTP 与 RPC 三个适配器实现同一端口；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回统一客户端错误与中止语义。壳只消费读面令牌端口的状态读来启动 / 切空间校验 / 手动刷新，各页签读自己的清单；UI 运行时零 `ControlSnapshot` 使用，冻结端口的兼容快照成员与三适配器组合只保留为冻结端口 / 测试兼容。读面令牌为内容清单令牌，不要求跨面同值，客户端不计算摘要或组装 entry。
+浏览器控制客户端的端口面：冻结的 `ControlClient` 与十个可选能力端口各自独立（预览、关系投影、提示词继承投影、agent 集合读、agent 资源读、诊断读、读面令牌、组选择写、组可用性写与单实体资源写），唯一全能力聚合为 `ControlClientWithCapabilities`，仅用于适配器 / 连接器 / 契约夹具的类型汇合，不是结构守卫；各端口由规范结构守卫在运行期按全部方法存在性确认，消费者只取需要的端口或切片，不复制接口与守卫。内存、HTTP 与 RPC 三个适配器实现同一端口；内存适配器留在父层 `control/client.ts`，HTTP / RPC 适配器只保留传输细节，共享纯转换（`call-scope` 的 cwd 优先级、`group-selection-client` 的元数据 / 流帧 / 报告形状、`resourceWriteOutcomeOf` 结果拼装、`client-errors` 的错误归一与 `result-validation` 结果校验）收在 browser-safe `client-contract`；RPC 适配器浏览器安全地消费连接器传入的 Remote 实例，结果折回统一客户端错误与中止语义。冻结的七个 legacy 成员（`snapshot` / `compose` / `chainReport` / `plan` / `commit` / `applyRegistryEdit` / `invalidate`）在 HTTP / RPC 上作为明确隔离的外层兼容面（`http-legacy.ts` / `rpc-legacy.ts`），legacy 路由 / 响应不变、新能力路径不调用 legacy 成员，不建跨传输 legacy 抽象或新兼容子层；`composeControlSnapshot` / `SnapshotReadInput` 只住 browser-safe `legacy-snapshot.ts`，仅供 legacy `snapshot()` 与兼容测试导入。壳只消费读面令牌端口的状态读来启动 / 切空间校验 / 手动刷新，各页签读自己的清单；UI 运行时零 `ControlSnapshot` 使用，冻结端口的兼容快照成员与三适配器组合只保留为冻结端口 / 测试兼容。读面令牌为内容清单令牌，不要求跨面同值，客户端不计算摘要或组装 entry。
 _Owner_: control
-_Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）、UI 调用聚合快照、把全能力聚合当结构守卫、用单能力名命名多能力交叉、消费者复制端口接口或守卫
+_Avoid_: seam 层、传输封装（适配器只投影端口，不新增抽象层）、UI 调用聚合快照、把全能力聚合当结构守卫、用单能力名命名多能力交叉、消费者复制端口接口或守卫、新能力调用 legacy 成员、新模块依赖 legacy-snapshot
 
 **客户端选面**:
 客户端连接器按能力探测（`ctx.get('remote')`）、调试口（URL 参数 / 连接器 config）与成本权重输入接缝在 RPC 主面与 REST 回退面之间选择；没有用户可见的「切到 REST」设置，调试口可强制一面，无 `remote` 或本地 `$mount` 失败落 REST；本地 `$mount` 只证明浏览器本地 namespace 就绪，不承诺宿主跨进程 RPC 可用性必落 REST，当前不读取浏览器网络信息 API。
